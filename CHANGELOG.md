@@ -6,6 +6,15 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#255](https://github.com/hireAlanAyala/kissly/pull/255)
+
+  `kissly check` no longer misses a mistake in a project where a handler ends its own
+  process. It asks calls again in a second process, to find a handler that remembers, and did
+  so only for runs that reached their end; most of such a project's do not.
+
+  - A shortened run is confirmed on a new process before it is written as a test.
+  - Up to eight runs that made a mistake are tried before it is said to have come once.
+
 - [#254](https://github.com/hireAlanAyala/kissly/pull/254)
 
   The adapter kit, third part: four more rules are checked (`packages/kit/ADAPTER.md`).
