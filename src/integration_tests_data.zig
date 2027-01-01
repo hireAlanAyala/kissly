@@ -816,6 +816,19 @@ test "start: a place where the data would be lost is refused, by create too" {
         try testing.expect(std.mem.endsWith(u8, result.stderr, words));
     }
 
+    // The same server, its file replaced after it was started and before it
+    // asked for its own path: here deleted before it runs, which Linux says
+    // the same way. The shell holds the file open, and becomes it.
+    const script = "exec 9<\"$0\" && rm \"$0\" && exec /proc/self/fd/9 create \"$1\"";
+    const replaced = try std.process.Child.run(.{
+        .allocator = site.arena(),
+        .argv = &.{ "sh", "-c", script, server, in_project },
+        .cwd = root,
+    });
+    errdefer std.debug.print("{s}\n", .{replaced.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, replaced.term);
+    try testing.expect(std.mem.endsWith(u8, replaced.stderr, words));
+
     // Memory: `/tmp` of many machines, and `/dev/shm` of all.
     var memory: Site = undefined;
     try memory.init_empty(100);
