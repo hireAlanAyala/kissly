@@ -84,6 +84,7 @@ The owner decides when 0.1.0 is released, and who the person is.
 | In Zig: a stand-in clock for workers in `check`, packed files there, a live page drawn by a Zig action inside the server, a worker's named action in Zig inside the server | ours | not built | `../guide/zig.md`, todo.md |
 | The kit that proves a new language: an application that uses everything, rules for messages, a run through the language's own loop | owner, 2026-12-30 | part built | adapter-kit.md |
 | A new language needs less code: reading a request is shared. Measured alone first; slower means it is not done. At most one call into the core to take a request and one to answer | owner, 2026-12-31 | designed | todo.md, "Sidecars" |
+| What each language works out again is written once, on Kissly's side: the build's rules, replay, the fingerprint. Before the language after Rust | owner, 2027-01-01 | begun: the rules on SQL (#268) | todo.md, "Written again for each language" |
 | One reader of SQL, the database's own, for every language | owner, 2026-12-27 | designed | database-guarantees.md, 5b |
 | The shared library is compiled on your machine; memory and socket have names nobody can guess | owner, 2026-12-30 | designed | sidecar-core.md, step 8 |
 | The Zig example is written as users write Zig | ours | designed | sidecar-core.md, step 9 |
@@ -168,9 +169,11 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 
 | What a user gets | Asked | Now | Page |
 |---|---|---|---|
+| Each place where our commit is weaker than TigerBeetle's, looked at again. The five rows below are most of them | owner, 2027-01-01 | written down | todo.md, "The commit, beside TigerBeetle's" |
 | **"Saved" means it survives a power cut.** Until then the last seconds can go; a killed server loses nothing | owner, 2026-12-28: after the first people, before anyone runs a business on it | designed, reviewed twice | when-a-save-is-saved.md |
 | **One lasting copy**: the database, and no log that grows for ever. Sooner when a site nears a million saves a day | owner, 2026-12-29 | designed | one-durable-thing.md |
 | **No worker is lost**: they are rows | owner, 2026-12-27 | designed | workers-places-and-lost-work.md |
+| **Signing out ends the sign-in, also for a copied cookie**, and a sign-in says how long it lasts | owner, 2026-12-31 | designed, reviewed twice | sign-out.md |
 | A query that does not end is stopped | ours | designed; nothing stops one | database-guarantees.md, step 6 |
 | No other program writes beside the server | owner, 2026-12-29 | an idea | "The only writer", below |
 | `ON CONFLICT REPLACE` in a schema is refused | ours | not built | database-guarantees.md, step 5 |

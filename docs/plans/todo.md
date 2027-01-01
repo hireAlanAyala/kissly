@@ -686,6 +686,158 @@ this is the writing and the proof.
   - `ctx.prefetched` becomes `ctx.rows`: proposed, and not ruled.
   - An old name is refused by the build, which says the new one.
 
+## Written again for each language, and belongs to Kissly (owner, 2027-01-01)
+
+Kissly works out some things again in every language's adapter. Each belongs on
+Kissly's side, written once. Done before the adapter after Rust (Blood), since
+each language added first is one more copy to remove. Who owns what is already
+decided in `../internal/decision-adapter-core.md`; this is what is left of it.
+
+- [ ] **The build's rules.** A language's reader only reports what the code holds
+  (its calls, SQL, parameters, statuses, and where each is). The rules are
+  written once over that: one trip or two, a write says its rows, no status
+  after a write, what a worker may read and must name. Begun for SQL:
+  `src/annotation_native_sql.zig` (#268).
+- [ ] **Rust's handles are checked as the others are**, the first use of it. Today
+  the build lets through: a write that does not say its rows, a refusal after a
+  write, SQL not written out, a write in a GET. Before the site opens on Rust.
+- [ ] **Replay's pipe, and the lines `kissly check` exchanges with a worker**, go in
+  the core.
+- [ ] **TypeScript's generated code and its fingerprint** are made by the build, as
+  for the other languages.
+- [ ] **SHA-256 and HMAC are offered by the core** to a language that has none.
+  Rust keeps its own.
+
+What stays with the language: how `db`, `page`, `worker` and an action are
+written in it, its types, its own compiler's errors, and its packaging.
+
+It waits for one decision of the owner: whether the compiler itself is built on
+Kissly (measured since 1 January), because that says where the rules live.
+
+## Writes: several in one trip, and where heavy work goes (2027-01-01)
+
+- [ ] **Several writes in one trip to the actions.** One at a time is right and
+  stays; that each makes a trip of its own is the cost (transfers went from 41k to
+  30k a second, `../internal/decision-mutation-turn.md`, "Cost"). TigerBeetle's
+  speed comes from handling thousands at once. To design first: a later write in
+  the group must see what an earlier one changed.
+- [ ] **The guide says where heavy work goes**: what needs no rows in `route`, which
+  overlaps with other writes; what is long in a worker; never in `handle`, which
+  holds up every other write.
+- [ ] **`kissly dev` says when a list came back exactly as long as its `LIMIT`.** Rows
+  past it are dropped in silence today.
+
+## The commit, beside TigerBeetle's: revise each difference (owner, 2027-01-01)
+
+The differences, and what can go wrong: `../internal/decision-divergences.md`, "The
+commit". In the order of what they can cost a user:
+
+- [ ] **A fault at a start, which could damage a database: make it happen first.**
+  After a failed write to the disk and a restart, a power cut during SQLite's tidying
+  could leave a damaged file, not only lost saves. Read in the source, never
+  reproduced (`when-a-save-is-saved.md`, "A start, afterwards").
+- [ ] **"Saved" is said when it is on the disk.** Designed; its cost is to be measured
+  on a good disk first. Before anyone takes payments with Kissly.
+- [ ] **A save and the worker it asks for stand or fall together**: the worker is a
+  row, and its start waits for the disk (`workers-places-and-lost-work.md`).
+- [ ] **A query that runs too long is stopped.** The cost of looking is measured first.
+- [ ] **No other program writes while the server runs.** Needs a design.
+- [ ] **Damage in the database file is found.** Not designed. First question: what a
+  checksum for each page costs, and when to look.
+- [ ] Several writes in one trip: "Writes", above.
+- [ ] Look again at what we chose on purpose, and say if it still holds: a request
+  that comes twice runs twice; reads run beside writes.
+- [ ] **The rest of `decision-divergences.md` is brought up to date**: it still
+  describes a server with its data in memory.
+
+## Worker mocks: `// [worker-mock] .name` (ruled by the owner, 2027-01-01)
+
+This is the answer to "A worker that runs during a test", above.
+
+- [ ] Each worker has a mock in the application: a function that runs in its place in
+  tests and under `kissly dev`, and names an action as the real one does. The build
+  asks for it.
+- [ ] A test says `ends as mocked` where it does not say how the worker ended.
+- [ ] `kissly dev --real=<name>` runs the real worker.
+- [ ] `kissly check` ends workers as mocked in the requests it makes up itself, shown by
+  a planted fault that is found that way.
+- It waits for the rule that a worker always names an action.
+
+## Found by making projects as large as the limits allow (2027-01-01)
+
+On rented machines, generated projects up to 1,000 actions. First findings:
+
+- [ ] **A Zig project of 1,000 actions does not build**, though the limit allows it:
+  1,190 lines of the compiler's own errors, from loops in `packages/zig/src`
+  (`action_check.zig`, `adapter.zig`, `worker.zig`) that do not raise the compiler's
+  allowance. The test of the limits uses a TypeScript project only: add Zig and Rust.
+- [ ] **`kissly check` slows with tests times actions.** At 1,000 actions 200 tests take
+  185 seconds, in the check program itself. Profile it, then mend it.
+
+## Small ones, found while building (2027-01-01)
+
+- [ ] **Kissly's cache on a user's computer never shrinks**: 42 GB in `~/.cache/kissly`
+  after a few weeks here. It should clear what was not used for a while, by itself.
+- [ ] **One `.zig` helper in `src/` turns TypeScript's build off**, and nothing says so
+  (`many-languages.md`).
+- [ ] **A server told to stop took over 5 seconds once**, under load (the test "a stop
+  for an update answers every save, or never began it"). The test should say the time
+  and what was still open.
+- [ ] **A build error about a file's ending says `.ts`, and speaks of JSX, in every
+  project** (`annotation_folders.zig`). Say the project's own ending.
+- [ ] **Some errors are named for one language** (`zig_handle_left_out`,
+  `worker_names_zig_action`, `action_in_two_languages`). Neutral names.
+- [ ] `annotation_audit.zig` says asserts are not listed for Zig only; Rust's are not
+  either.
+- [ ] The page of build errors shows another language's "help" and not its "why".
+- [ ] **`sql_parameters_not_list` can show the wrong line to write.** For a list that
+  comes from a function, `stock_values(a, b)`, it shows `[stock_values(a, b)]`, a
+  list inside a list. The right one is `[...stock_values(a, b)]`.
+- [ ] **`check` says "nothing went wrong" where nothing could have shown it.** With the
+  tests of the shop's `cancel_order` taken out, three planted mistakes passed 6,400
+  random requests, with only a "never reached" note. One assert before the write, and
+  `{ rows: 1 }` for `"any"`, found all three. To decide: the guide shows this, or
+  `check` says that an action's writes have nothing that checks them. One action only.
+- [ ] A missing C linker is said in Rust's compiler's words: ask for `cc` as for cargo.
+- [ ] The kit counts 61 calls that are kept exceptions as "not met": show them apart.
+- [ ] Rust, what is left after its first release: packed files, `kissly benchmark`,
+  `leave_behind`.
+
+## Asked for in the last week of 2026, and written nowhere until now (2027-01-01)
+
+Found by reading every message of the owner's since 25 December.
+
+- [ ] **A sign-out ends the sign-in, also for a copied cookie**, and the developer says
+  how long a sign-in lasts: [sign-out](sign-out.md).
+- [ ] **The landing page's numbers are measured.** Its 3 hours against 10 minutes, and its
+  50 and 92 percent, are made up; the owner asked for stand-ins on 2026-12-27. With the
+  Next.js comparison, count both: how much of an agent's work is business rules; and, for
+  the same faults in both applications, how many were made to happen again, the time
+  to a tested mend, and how many came back.
+- [ ] OWNER: **may a live site keep its recent successful requests, for a limited time?** A
+  wrong answer that was no failure cannot be replayed today, and the landing page's
+  own example is one. It is customers' data, so both advisers look at that first.
+- [ ] **Does the compiler keep its facts in one SQLite file and read again only the files
+  that changed?** The owner, 2027-01-01: wait for the experiment and the advisers, then
+  settle it without asking. The result goes in `../internal/experiments.md`.
+- [ ] **The guide says where the state of one tab goes** (owner, 2026-12-31: "all tabs get
+  their own id?"). A filter goes in the address, an open menu stays in the page, a
+  half-finished order is a row with its own id. Never one "currently open" for each
+  person: with two tabs it saves to the wrong one.
+- [ ] **What of Linux's `io_uring` we do not use**: one request for many accepts and
+  receives, and sends without a copy. Each measured alone, with TigerBeetle's new
+  event loop.
+- [ ] Essay: types catch typing mistakes, checks guard the business (owner,
+  2026-12-31). A draft was made; its title is the owner's.
+- [ ] **The site tells us how many open and how many finish each essay** (owner,
+  2027-01-01: "Yes to us"). Totals only: the essay's name and which of the two, with no
+  name, cookie, address or id kept. The page already knows both (`essay_read` in
+  `site/docs/template.html`); missing is a place that counts. `site/docs/STRUCTURE.md`
+  says today that nothing is sent: that changes in the same commit.
+- Parked by the owner, 2026-12-29, not to be raised: the essay on intertwined logic.
+- Later, only asked about: one standby copy of the server that takes over when the
+  machine dies; and a worker that says how many of it may run at once.
+
 ## Languages in the scanner: a rename, when no branch is open (2027-01-01)
 
 Found while Rust was added. Two words of the scanner's table of languages

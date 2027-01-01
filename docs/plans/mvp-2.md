@@ -404,7 +404,7 @@ From `syntax-audit.md` unless said otherwise.
   which page this action is. "Dispatch" is our word, and in React it is
   something one does, not something one reads. Breaking: the SDK, the guide,
   `docs/guide/action-order.md`, the examples, the name in a kept call.
-- [ ] Webhooks: the recipe "Ask, don't trust" (owner, 2026-12-27). The
+- [x] Webhooks: the recipe "Ask, don't trust" (owner, 2026-12-27). The
   message only names the charge; a worker asks the bank, an action decides,
   and a cron asks about what no message came for. So a false message, a
   repeated one and a lost one all do no harm, with what Kissly has now.
@@ -429,6 +429,8 @@ From `syntax-audit.md` unless said otherwise.
   facts. First of the three: the server guide needs it. The split between
   these and the records: `repl-and-status.md`.
 - [ ] **`repl`: what an action would do** (the owner's goal of April 2026).
+  The first part is built (#196). The rest is paused by the owner
+  (`../internal/decision-repl-paused.md`).
   Run by name, address or reference, on given, made-up or recorded data, one
   phase or all, nothing saved. The raw HTTP request above is one of its
   options. After `check`'s random requests.

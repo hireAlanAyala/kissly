@@ -73,7 +73,7 @@ Grouped by subject (owner, 2026-12-31), a drop-down each in the menu: the list `
 - Correctness: Does it work?, Prod is untested, Safe database, unsafe server, Determinism (philosophy, not SDK detail), Check it again.
 - Clear code: Hidden control flow, Implicit code, Explicitness is About Control.
 - The client: Two copies of the truth, Client state sucks, I wanted to be the best UI developer (the owner's own story).
-- Philosophy: The Linux way, Primitives, Responsibility, Agents should decide less.
+- Philosophy: The Linux way, Primitives, Responsibility, Agents should decide less, Your software is guessing.
 
 Primitives, Implicit code and Explicitness is About Control have no story and no worked example, on purpose (owner, 2026-12-28, 2026-12-29 and 2026-12-30): each states, in as few words as it can, and is not about Kissly.
 

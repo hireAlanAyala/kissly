@@ -2,6 +2,35 @@
 
 This project follows TigerBeetle conventions closely. This document records where we intentionally diverge and why — the differences are driven by being a single-node HTTP server rather than a replicated consensus system.
 
+## The commit: where ours differs, and where it is weaker
+
+Written 2027-01-01, when the owner asked whether our commit is as safe as
+TigerBeetle's. Read in both sources that day.
+
+**The order is the same.** One operation at a time reads its rows, decides and
+saves, in the order of the times they were given, and it saves whole or not at all
+(`decision-mutation-turn.md`). No fault in that order is known. What differs is
+around it:
+
+| | TigerBeetle | Kissly | What can go wrong here | Where it is designed |
+|---|---|---|---|---|
+| When a change is answered | after enough replicas have it on disk | after SQLite's COMMIT, which does not wait for the disk (`synchronous=NORMAL`) | a power cut takes the last seconds of saves that people were told had worked. A killed server loses nothing | `../plans/when-a-save-is-saved.md` |
+| What is written first | one log, and the state follows from it | our log's entry, then the database: two files, neither waited for | a power cut keeps one and not the other: an order without its charge, or a charge without its order | `../plans/workers-places-and-lost-work.md`, `../plans/one-durable-thing.md` |
+| Who else may write | nobody: the file is its own | any program that opens the SQLite file | an action saves over what that program wrote after the action had read | roadmap.md, "The only writer" |
+| A request that comes twice | known by its session, and answered with the kept reply | runs twice | a second order, unless the action checks. On purpose (`decision-order-and-repeats.md`) | nowhere: the application's rule |
+| What runs inside the turn | its own code, with a limit on all of it | the developer's SQL and `handle` | one slow query stops every visitor, with no limit. A `handle` that hangs holds up every other write until its limit, 5 seconds | `database-guarantees.md`, 13 |
+| Changes in one trip | thousands | one | nothing wrong, only slower | todo.md, "Writes: several in one trip" |
+| Reads | in the same order as the writes | beside the writes | nothing wrong: a read sees the state before or after a save, never half of one, and decides nothing | nowhere: wanted |
+| What is kept of a change that went well | the request itself: the newest in its log, 1,024 of them, and every one with its `--aof-file` | what it saved, as SQL in `<db>.wal`. The request and the rows it was decided from are kept for a failure, or under `dev` | an answer that was wrong, and no failure, cannot be given to the handlers again | todo.md, "may a live site keep its recent successful requests" |
+| Damage on the disk | found by checksums, and mended from another replica | one machine; SQLite's pages carry no checksum of ours | damage is found late or never, and only a backup mends it | not designed |
+
+What is left to do about each: `../plans/todo.md`, "The commit, beside
+TigerBeetle's".
+
+**Older parts of this page are out of date.** They speak of epoll, `MemoryStorage`,
+`schema.zig` and a store in memory. Where they and the table disagree, the table is
+right.
+
 ## No Idempotency / Reply Cache
 
 TigerBeetle gives every request a unique checksum and caches replies per client session. If a response is lost, the client retries the exact same request and the replica returns the cached reply without re-executing.
