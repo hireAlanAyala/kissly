@@ -438,6 +438,21 @@ fn argument_read(content: []const u8, from: usize, end: usize, line_comment: []c
 /// comments after it, read by `literal_read`. `error.NotLiteral` for
 /// anything else: a constant, strings joined with `+`, a tagged
 /// template, a call, no argument.
+///
+/// **A constant is refused and never traced back to its value** (owner,
+/// 2026-12-22, and again 2027-01-01). To take `db.query(SQL, ...)` the
+/// build would decide which `SQL` the name means where it stands, in a
+/// language it does not compile: one of the file, one that hides it in the
+/// function or a block, a `let` given another value, a parameter, one of
+/// another file. Refused wrongly, a developer sees an error and writes the
+/// SQL at the call. Traced wrongly, the build checks one statement and
+/// another runs, and says nothing: the promise that SQL is checked before
+/// it runs is broken by the check itself. The tests "a constant is refused
+/// whatever it holds" have each of these.
+///
+/// A Zig constant is followed (`constant_find` in
+/// `annotation_zig_phases.zig`): only one at the top of the file, as Zig
+/// does not compile a file where another declaration hides it.
 pub fn argument_sql(
     content: []const u8,
     argument: Argument,
