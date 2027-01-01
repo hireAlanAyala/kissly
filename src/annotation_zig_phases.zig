@@ -1,11 +1,14 @@
-//! What the build holds the handle of a Zig action to when it runs in a
-//! program beside the server (`annotation_placement.zig`), before that
-//! program is compiled: a write that can miss says its rows, as a
-//! TypeScript one does (`annotation_handle_checks.write_rows_check`),
-//! `.{ .rows = 1 }` or `.{ .rows = .any }`, the third argument of
-//! `db.execute`. The calls read are those the handle makes on its own `db`.
-//! One a helper makes is not seen, and neither is one on another name for
-//! it.
+//! What the build holds the route and the handle of a Zig action to when it
+//! runs in a program beside the server (`annotation_placement.zig`), before
+//! that program is compiled.
+//!
+//! - A handle's write that can miss says its rows, as a TypeScript one does
+//!   (`annotation_handle_checks.write_rows_check`), `.{ .rows = 1 }` or
+//!   `.{ .rows = .any }`, the third argument of `db.execute`.
+//! - A name a route gives `params.get` is one its match line has.
+//!
+//! The calls read are those the function makes on its own parameter. One a
+//! helper makes is not seen, and neither is one on another name for it.
 //!
 //! What an action does with an error is not looked for: what a function
 //! gives back says what happens next, and the adapter holds it to that when
@@ -28,14 +31,14 @@ const Diagnostics = diagnostic.List;
 const Span = diagnostic.Span;
 
 /// Hold one phase of a Zig action, whose file is `source`, to the above:
-/// there is nothing to hold one that is no handle to.
+/// there is nothing to hold a prefetch or a render to.
 pub fn check(
     arena: std.mem.Allocator,
     diagnostics: *Diagnostics,
     phase: *const Annotation,
     source: []const u8,
 ) error{OutOfMemory}!void {
-    if (phase.phase != .execute) return;
+    if (phase.phase != .execute and phase.phase != .translate) return;
     const function = switch (phase.binding) {
         .function => |function| function,
         // Refused where it is bound, or no code of the action's.
@@ -53,7 +56,11 @@ pub fn check(
         .tree = &tree,
         .declaration = declaration,
     };
-    try reader.writes_check();
+    switch (phase.phase) {
+        .execute => try reader.writes_check(),
+        .translate => try reader.params_check(),
+        else => unreachable,
+    }
 }
 
 /// The function whose body's first byte, past its `{`, is at `body_start`.
@@ -92,7 +99,7 @@ const Reader = struct {
 
     fn writes_check(reader: *const Reader) error{OutOfMemory}!void {
         const tree = reader.tree;
-        const db = parameter_second(tree, reader.declaration) orelse return;
+        const db = parameter_named(tree, reader.declaration, 1) orelse return;
         for (tree.nodes.items(.tag), 0..) |tag, index| {
             switch (tag) {
                 .call, .call_comma, .call_one, .call_one_comma => {},
@@ -101,7 +108,7 @@ const Reader = struct {
             const node: Node.Index = @intCast(index);
             var buffer: [1]Node.Index = undefined;
             const call = tree.fullCall(&buffer, node).?;
-            if (!execute_is(tree, call.ast.fn_expr, db) or !reader.own(node)) continue;
+            if (!method_is(tree, call.ast.fn_expr, db, "execute") or !reader.own(node)) continue;
             // Of another shape: the compiler says so.
             if (call.ast.params.len == 0) continue;
             const form = try reader.rows_form(call.ast.params[0]) orelse continue;
@@ -111,6 +118,35 @@ const Reader = struct {
                 .unread => |value| value,
             };
             reader.refuse(.write_rows_unstated, tree.nodeToSpan(at), form);
+        }
+    }
+
+    /// Every name a route gives `params.get` is one its match line has: the
+    /// path's, or a `// query`'s.
+    fn params_check(reader: *const Reader) error{OutOfMemory}!void {
+        const tree = reader.tree;
+        // A route with no match line is refused for that.
+        const match = reader.phase.route_match orelse return;
+        const params = parameter_named(tree, reader.declaration, 0) orelse return;
+        for (tree.nodes.items(.tag), 0..) |tag, index| {
+            switch (tag) {
+                .call, .call_comma, .call_one, .call_one_comma => {},
+                else => continue,
+            }
+            const node: Node.Index = @intCast(index);
+            var buffer: [1]Node.Index = undefined;
+            const call = tree.fullCall(&buffer, node).?;
+            if (!method_is(tree, call.ast.fn_expr, params, "get") or !reader.own(node)) continue;
+            // Of another shape: the compiler says so.
+            if (call.ast.params.len != 1) continue;
+            const argument = call.ast.params[0];
+            // A name the build cannot read is held to this when it runs
+            // (`RouteParams.get`, `packages/zig/src/context.zig`).
+            const name = try text_read(reader.arena, tree, argument, 0) orelse continue;
+            if (match_names(&match, name)) continue;
+            // The words say the name: one of no text is said as it is written.
+            const said = if (name.len > 0) name else "\"\"";
+            reader.refuse(.route_parameter_unknown, tree.nodeToSpan(argument), said);
         }
     }
 
@@ -140,23 +176,42 @@ fn token_within(tree: *const Ast, token: Ast.TokenIndex, node: Node.Index) bool 
     return token >= tree.firstToken(node) and token <= tree.lastToken(node);
 }
 
-/// The name of a function's second parameter: a handle's `db`.
-fn parameter_second(tree: *const Ast, declaration: Node.Index) ?[]const u8 {
+/// Whether the route's match line has a parameter `name`: `:name` in its
+/// path, or a `// query name`.
+fn match_names(match: *const scanner.RouteMatch, name: []const u8) bool {
+    var parts = std.mem.splitScalar(u8, match.pattern, '/');
+    while (parts.next()) |part| {
+        if (part.len > 1 and part[0] == ':' and std.mem.eql(u8, part[1..], name)) return true;
+    }
+    for (match.query_params) |query_name| {
+        if (std.mem.eql(u8, query_name, name)) return true;
+    }
+    return false;
+}
+
+/// The name of a function's parameter, by its place: a route's `params` is
+/// the first, a handle's `db` the second.
+fn parameter_named(tree: *const Ast, declaration: Node.Index, place: u8) ?[]const u8 {
     var buffer: [1]Node.Index = undefined;
     const prototype = tree.fullFnProto(&buffer, declaration) orelse return null;
     var parameters = prototype.iterate(tree);
-    _ = parameters.next() orelse return null;
-    const second = parameters.next() orelse return null;
-    return tree.tokenSlice(second.name_token orelse return null);
+    for (0..place) |_| _ = parameters.next() orelse return null;
+    const parameter = parameters.next() orelse return null;
+    return tree.tokenSlice(parameter.name_token orelse return null);
 }
 
-/// Whether `node` is `<db>.execute`.
-fn execute_is(tree: *const Ast, node: Node.Index, db: []const u8) bool {
+/// Whether `node` is `<object>.<method>`.
+fn method_is(
+    tree: *const Ast,
+    node: Node.Index,
+    object: []const u8,
+    method: []const u8,
+) bool {
     if (tree.nodes.items(.tag)[node] != .field_access) return false;
     const data = tree.nodes.items(.data)[node];
-    if (!std.mem.eql(u8, tree.tokenSlice(data.rhs), "execute")) return false;
+    if (!std.mem.eql(u8, tree.tokenSlice(data.rhs), method)) return false;
     if (tree.nodes.items(.tag)[data.lhs] != .identifier) return false;
-    return std.mem.eql(u8, tree.getNodeSource(data.lhs), db);
+    return std.mem.eql(u8, tree.getNodeSource(data.lhs), object);
 }
 
 const RowsSaid = union(enum) {
@@ -326,5 +381,43 @@ test "write rows: which statements can miss, however their text is written" {
         try refusals_expect(source, if (form.len == 0) &.{} else &.{
             .{ .write_rows_unstated, "db.execute", form },
         });
+    }
+}
+
+/// A route of `GET /items/:id` with `// query before`, whose body is `body`.
+fn route_source(comptime body: []const u8) []const u8 {
+    return "// [route] .get_a\n// match GET /items/:id\n// query before\n" ++
+        "pub fn route(params: t.RouteParams, _: []const u8) ?t.Message {\n" ++ body ++ "\n}\n\n";
+}
+
+test "route parameters: a name that is not in the match line is refused where it is written" {
+    inline for (.{
+        "    _ = params.get(\"id\");",
+        "    _ = params.get(\"before\");",
+        "    _ = params.get(known);",
+        // Not read here: the request that runs it fails.
+        "    _ = params.get(name(1));",
+        "    _ = params.get(Other.name);",
+        // Another thing's.
+        "    _ = other.get(\"idd\");",
+        "    _ = params.other(\"idd\");",
+        "    const Inner = struct { fn f(x: X) void { _ = x.get(\"idd\"); } };",
+    }) |body| {
+        const source = comptime route_source(body) ++ "const known = \"id\";\n";
+        try refusals_expect(source, &.{});
+    }
+    inline for (.{
+        .{ "\"idd\"", "idd" },
+        .{ "\"ID\"", "ID" },
+        .{ "\":id\"", ":id" },
+        .{ "\"items\"", "items" },
+        .{ "\"\"", "\"\"" },
+        .{ "\"be\" ++ \"fore_id\"", "before_id" },
+        .{ "unknown", "other" },
+    }) |case| {
+        const text, const name = case;
+        const source = comptime route_source("    _ = params.get(" ++ text ++ ") orelse \"\";") ++
+            "const unknown = \"other\";\n";
+        try refusals_expect(source, &.{.{ .route_parameter_unknown, text, name }});
     }
 }

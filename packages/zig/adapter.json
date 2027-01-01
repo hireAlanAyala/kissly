@@ -26,7 +26,7 @@
     "serve": "not built yet: it answers over a pipe and serves no server",
     "worker": "not built yet: it runs no worker",
     "benchmark": "not written yet",
-    "leave_behind": "a Zig struct takes no field at run time, and nothing a lifecycle is given can be written through: the text could only go in the file's own variable (test/leave_test.zig)"
+    "leave_behind": "not run, because a Zig struct takes no field at run time, and nothing a lifecycle is given can be written through: the text could only go in the file's own variable (test/leave_test.zig)"
   },
   "vectors": {
     "param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-adapter",

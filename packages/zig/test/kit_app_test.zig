@@ -131,6 +131,17 @@ test "by_id: an id is carried as it is, and what is none turns the request away"
         try testing.expectEqual(@intFromEnum(project.Operation.by_id), reader.int(u16, .big));
         try testing.expectEqual(bytes.id, reader.int(u128, .little));
     }
+    // On the page it is the text that TypeScript's `ctx.id` is.
+    var call: Bytes = .{};
+    call.handle_render(0, @intFromEnum(project.Operation.by_id), bytes.id, "{}");
+    call.raw(&.{1});
+    call.rows(&.{"name"}, 0);
+    const shown = try bytes.answer("handle_render", call.slice());
+    try testing.expectEqual(wire.ResultFlag.success, shown.flag);
+    var page: bytes.Reader = .{ .bytes = shown.data };
+    try bytes.said_expect(&page, .{ .status = "ok" });
+    try bytes.pieces_expect(&page, &.{.{ .signals, "{\"id\":\"" ++ bytes.id_text ++ "\"}" }});
+
     for ([_][]const u8{ "0102", "0" ** 32, "A" ** 32, "g" ** 32, "1" ** 100 }) |id| {
         const asked = try std.fmt.bufPrint(&body, "{{\"id\":\"{s}\"}}", .{id});
         const result = try route("/by-id", asked);

@@ -4,6 +4,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const project = @import("project");
 const protocol = @import("protocol");
+const stdx = @import("stdx");
 
 const json = @import("json.zig");
 const memory = @import("memory.zig");
@@ -23,6 +24,68 @@ comptime {
     assert(body_max >= protocol.http.body_max_floor);
     assert(body_max <= protocol.http.body_max_ceiling);
 }
+
+/// What a route is given of its address: the parameters of its path and
+/// those of its `// query`, each text, as the request has them.
+pub const RouteParams = struct {
+    /// Those the request gives a value: all of the path's, and of the
+    /// query's the ones it holds.
+    given: protocol.parse.RouteParams,
+    /// The names of the route's `// query`, in the request or not.
+    query_names: []const []const u8,
+
+    /// The value of one, by its name in the route's match line; null when
+    /// it is a query's that this request does not have. Another name is a
+    /// mistake, never an absent value: it fails the request by name. The
+    /// build refuses it first where it can read the name
+    /// (`src/annotation_zig_phases.zig`).
+    pub fn get(params: *const RouteParams, name: []const u8) ?[]const u8 {
+        if (params.given.get(name)) |value| return value;
+        for (params.query_names) |query_name| {
+            if (std.mem.eql(u8, query_name, name)) return null;
+        }
+        params.refuse(name);
+        return null;
+    }
+
+    /// The names there are, as a TypeScript route is told them when its id
+    /// is undefined (`idEmptyWords`, `packages/ts/src/route_request.ts`).
+    fn refuse(params: *const RouteParams, name: []const u8) void {
+        // The name may be a visitor's text: shown as far as it is a word's.
+        const most = names_shown_max;
+        const text = query_reader.text_utf8(name[0..@min(name.len, most + 3)]);
+        const shown = protocol.wire.text_cut(text, most);
+
+        const paths = params.given.keys[0..params.given.len];
+        var names = stdx.BoundedArrayType([]const u8, 2 * protocol.parse.max_route_params){};
+        for (paths) |path_name| names.push(path_name);
+        for (params.query_names) |query_name| {
+            const held = for (paths) |path_name| {
+                if (std.mem.eql(u8, path_name, query_name)) break true;
+            } else false;
+            if (!held) names.push(query_name);
+        }
+        var buffer: [names.buffer.len * (names_shown_max + 4)]u8 = undefined;
+        var stream = std.io.fixedBufferStream(&buffer);
+        for (names.const_slice(), 0..) |each, index| {
+            const separator = if (index == 0) "" else ", ";
+            // Each is cut to the room it has.
+            stream.writer().print("{s}`{s}`", .{
+                separator, protocol.wire.text_cut(each, most),
+            }) catch unreachable;
+        }
+        memory.refuse(.threw, "params.get(\"{s}\"): {s}{s}; the action did not run. Write the " ++
+            "name as the route's `// match` or `// query` has it", .{
+            shown,
+            if (names.empty()) "this path has no parameters" else "this path's parameters are ",
+            stream.getWritten(),
+        });
+    }
+
+    /// The most bytes of a name that are shown in a refusal: a name is a
+    /// word, and the refusal's own text is to be read past it.
+    const names_shown_max = 64;
+};
 
 /// What a route gives: the action, the id it is about as text, 32
 /// lowercase hex digits with or without dashes (null for none), and its

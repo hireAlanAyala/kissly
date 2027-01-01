@@ -9,5 +9,6 @@ test {
     _ = @import("leave_test.zig");
     _ = @import("one_trip_test.zig");
     _ = @import("refusals_test.zig");
+    _ = @import("twice_test.zig");
     _ = @import("pipe_test.zig");
 }

@@ -2832,7 +2832,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "route_shape",
         "error: [route] .get_item: it is not a route's shape. It is `pub fn " ++
             "route(params: t.RouteParams, body: []const u8) ?t.Message`; this one is `fn " ++
-            "(dte.parse.RouteParams) ?context.Message`",
+            "(context.RouteParams) ?context.Message`",
     },
     .{
         "prefetch_row",
@@ -2876,7 +2876,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "error: [route] .get_item: a phase returns no error: a helper may, and the phase " ++
             "catches it and returns null for a request that is not to be answered. It is " ++
             "`pub fn route(params: t.RouteParams, body: []const u8) ?t.Message`; this one is " ++
-            "`fn (dte.parse.RouteParams, []const u8) error{Bad}!?context.Message`",
+            "`fn (context.RouteParams, []const u8) error{Bad}!?context.Message`",
     },
     .{
         "prefetch_error",

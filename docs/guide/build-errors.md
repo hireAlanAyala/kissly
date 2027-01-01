@@ -2238,6 +2238,23 @@ error[route_params_returned]: a [route] returns `params`
   = help: pass what a later phase needs in `data`: `return { id: req.params.id, data: { tab: req.params.tab } };`
 ```
 
+## `route_parameter_unknown`
+
+a route asks for a parameter that its match line does not have.
+
+```
+error[route_parameter_unknown]: a route asks for a parameter that its match line does not have
+ --> handlers/orders.zig:4:50
+  |
+3 | pub fn route(params: t.RouteParams, _: []const u8) ?t.Message {
+4 |     return t.Message.init(.get_order, params.get("order_id"), Data{});
+  |                                                  ^^^^^^^^^^ no `order_id` in the path or a `// query`
+  |
+  = in: [route] .get_order
+  = why: no request would ever give it a value, and the route would take that for a visitor who sent none
+  = help: write the name as the path has it (`// match GET /orders/:id` is `params.get("id")`), or, for one after the `?`, add a `// query` line under the match
+```
+
 ## `handle_async`
 
 a [handle] is async.

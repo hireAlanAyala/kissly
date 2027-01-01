@@ -326,6 +326,7 @@ test "refused: data that is not of the action's type" {
 const Mistake = enum {
     none,
     message_of_another,
+    param_unknown,
     id_empty,
     read_not_returned,
     read_returned_twice,
@@ -371,7 +372,9 @@ const Mistaken = adapter.AdapterType(struct {
     pub const sign_in = struct {
         const Context = t.HandlerContext(Pair, NoData, PairStatus);
 
-        pub fn route(_: t.RouteParams, _: []const u8) ?t.Message {
+        pub fn route(params: t.RouteParams, _: []const u8) ?t.Message {
+            // What it gives back is passed over: the request fails already.
+            if (mistake == .param_unknown and params.get("cod") == null) return null;
             if (mistake == .id_empty) return t.Message.init(.sign_in, "", NoData{});
             const given = id_given orelse return t.Message.init(.sign_in, null, NoData{});
             // In a buffer of the route's own, as text it decoded would be.
@@ -484,6 +487,9 @@ test "refused: what a phase returns" {
 
     try mistaken_expect(.message_of_another, "route_prefetch", .threw, "[route] .get_item: it " ++
         "gave the action .add_note: a route's message is its own action's");
+    try mistaken_expect(.param_unknown, "route_prefetch", .threw, "[route] .sign_in: " ++
+        "params.get(\"cod\"): this path has no parameters; the action did not run. Write the " ++
+        "name as the route's `// match` or `// query` has it");
     try mistaken_expect(.id_empty, "route_prefetch", .threw, "[route] .sign_in: it gives the " ++
         "id \"\": an id is 32 lowercase hex digits, and the action did not run. Give null if " ++
         "the action has none");
@@ -505,6 +511,32 @@ test "refused: what a phase returns" {
     try mistaken_expect(.writes_and_page_too_large, "handle_render", .limit, "[render] " ++
         ".sign_in: the answer, its writes and its page together, is more than the " ++
         "262144 bytes a frame holds (frame_max)");
+}
+
+test "a route parameter: a value, none in this request, and a name the route does not have" {
+    var given: protocol.parse.RouteParams = .{};
+    for ([_][2][]const u8{ .{ "id", "7" }, .{ "before", "b" } }, 0..) |param, index| {
+        given.keys[index], given.values[index] = param;
+        given.len += 1;
+    }
+    const params: t.RouteParams = .{ .given = given, .query_names = &.{ "before", "after" } };
+    try testing.expectEqualStrings("7", params.get("id").?);
+    try testing.expectEqualStrings("b", params.get("before").?);
+    try testing.expectEqual(null, params.get("after"));
+    try testing.expectEqual(null, adapter.memory.refused());
+
+    const long = "\u{e9}" ** 100;
+    for ([_][2][]const u8{
+        .{ "idd", "idd" },      .{ "", "" }, .{ "Id", "Id" }, .{ "a\xff", "a\u{fffd}" },
+        .{ long, long[0..64] },
+    }) |case| {
+        const name, const shown = case;
+        try testing.expectEqual(null, params.get(name));
+        var words: [400]u8 = undefined;
+        try refused_expect(.threw, try std.fmt.bufPrint(&words, "params.get(\"{s}\"): this " ++
+            "path's parameters are `id`, `before`, `after`; the action did not run. Write the " ++
+            "name as the route's `// match` or `// query` has it", .{shown}));
+    }
 }
 
 test "an id that is none turns the request away, and is told, cut on a character" {
@@ -837,6 +869,27 @@ test "refused: values the browser would read as others" {
     page.run("f(id)", .{ .id = @as(u128, 0) });
     try refused_expect(.threw, "page.run's values: `id` is an id of zero, which is no id: make " ++
         "the field optional and give null");
+    page = .{};
+    page.sig(.{ .count = 1, .id = @as(?u128, null) });
+    try testing.expectEqual(0, page.count);
+    try refused_expect(.threw, "page.sig's values: `id` is null; a signal is a bool, a number, " ++
+        "text or an id");
+}
+
+test "an id in a signal is its digits as text, and a number is a number" {
+    defer adapter.memory.clear();
+
+    var page: t.Page = .{};
+    page.sig(.{
+        .given = @as(?u128, bytes.id),
+        .drawn = @as(u128, 0xbeef),
+        .count = @as(u64, 0xbeef),
+        .written = 48879,
+    });
+    try testing.expectEqual(null, adapter.memory.refused());
+    try testing.expectEqualStrings("{\"given\":\"" ++ bytes.id_text ++ "\",\"drawn\":" ++
+        "\"0000000000000000000000000000beef\",\"count\":48879,\"written\":48879}", adapter.memory
+        .page[wire.item_header_size..adapter.memory.page_used]);
 }
 
 /// An object in an object, `count` of them.

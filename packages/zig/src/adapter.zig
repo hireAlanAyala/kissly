@@ -225,7 +225,10 @@ pub fn AdapterType(comptime actions: type) type {
                     query_params_add(route.query_params, query, &params);
                     if (memory.refused() != null) return;
                     running.* = .{ .phase = "route", .operation = name };
-                    const message = Action.phases.route(params, body);
+                    const message = Action.phases.route(.{
+                        .given = params,
+                        .query_names = route.query_params,
+                    }, body);
                     if (memory.refused() != null) return;
                     if (message) |accepted| return prefetch_answer(
                         Action,

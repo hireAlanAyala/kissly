@@ -46,13 +46,5 @@ pub fn handle(_: Context, _: *t.Db) t.HandleResult {
 
 // [render] .by_id
 pub fn render(ctx: Context, page: *t.Page) void {
-    // The route gives an id, or the request is turned away.
-    const id = ctx.id.?;
-    var buffer: [32]u8 = undefined;
-    page.sig(.{ .id = id_text(&buffer, id) });
-}
-
-/// The digits of an id: 32 of them, always.
-fn id_text(buffer: *[32]u8, id: u128) []const u8 {
-    return std.fmt.bufPrint(buffer, "{x:0>32}", .{id}) catch unreachable;
+    page.sig(.{ .id = ctx.id });
 }

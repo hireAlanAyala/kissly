@@ -75,6 +75,41 @@ test "one trip: rows read for other parameters are not used: rerouted, as the fi
     try rerouted_expect(&(note_params ++ [_]u8{0}), expected);
 }
 
+test "one trip: a damaged parameters section answers rerouted, and nothing wrong is saved" {
+    var buffers: [2][512]u8 = undefined;
+    var first: Bytes = .{};
+    first.route_prefetch(0, 2, note_path, note_body);
+    const declared = try bytes.answer("route_prefetch", first.slice());
+    const expected = try std.fmt.bufPrint(&buffers[0], "{s}", .{declared.data});
+    var whole: Bytes = .{};
+    note_one_trip(&whole, &note_params);
+    const good = try bytes.answer("handle_render", whole.slice());
+    try testing.expectEqual(wire.ResultFlag.success, good.flag);
+    const saved = try std.fmt.bufPrint(&buffers[1], "{s}", .{good.data});
+
+    // Each byte of it every other value. The answer is what to read, the
+    // whole of it: it has no status, no write and no page.
+    for (0..note_params.len) |index| {
+        for (1..256) |change| {
+            var params = note_params;
+            params[index] ^= @intCast(change);
+            try rerouted_expect(&params, expected);
+        }
+    }
+
+    // The server reads again and asks for the second trip, which saves
+    // what the request would have saved at once.
+    var reader: Reader = .{ .bytes = expected };
+    const operation = reader.int(u16, .big);
+    const id = reader.int(u128, .little);
+    var again: Bytes = .{};
+    again.handle_render(0, operation, id, reader.sized());
+    note_rows(&again);
+    const second = try bytes.answer("handle_render", again.slice());
+    try testing.expectEqual(wire.ResultFlag.success, second.flag);
+    try testing.expectEqualSlices(u8, saved, second.data);
+}
+
 fn rerouted_expect(params: []const u8, expected: []const u8) !void {
     var call: Bytes = .{};
     note_one_trip(&call, params);

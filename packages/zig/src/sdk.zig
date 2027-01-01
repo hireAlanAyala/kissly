@@ -11,7 +11,7 @@
 const adapter = @import("adapter");
 const protocol = @import("protocol");
 
-pub const RouteParams = protocol.parse.RouteParams;
+pub const RouteParams = adapter.context.RouteParams;
 pub const Message = adapter.context.Message;
 pub const HandleResult = adapter.context.HandleResult;
 pub const Session = adapter.context.Session;

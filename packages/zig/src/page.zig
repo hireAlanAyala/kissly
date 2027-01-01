@@ -79,9 +79,17 @@ pub const Page = struct {
         page.piece_end(start);
     }
 
-    /// New values for signals, by name: `.{ .count = 3 }`.
+    /// New values for signals, by name: `.{ .count = 3 }`. An id, `ctx.id`,
+    /// is its 32 hex digits as text, as in every language. A value of the
+    /// type `u128` is an id: a count is never one.
     pub fn sig(page: *Page, values: anytype) void {
         comptime signals_check(@TypeOf(values));
+        inline for (@typeInfo(@TypeOf(values)).@"struct".fields) |field| {
+            if (field.type == ?u128 and @field(values, field.name) == null) {
+                return memory.refuse(.threw, "page.sig's values: `{s}` is null; a signal is a " ++
+                    "bool, a number, text or an id", .{field.name});
+            }
+        }
         page.json_piece("page.sig", .signals, values);
     }
 
@@ -175,7 +183,7 @@ fn struct_check(comptime call: []const u8, comptime Values: type) void {
 fn signals_check(comptime Values: type) void {
     struct_check("page.sig", Values);
     for (@typeInfo(Values).@"struct".fields) |field| {
-        const text = switch (@typeInfo(field.type)) {
+        const text = field.type == ?u128 or switch (@typeInfo(field.type)) {
             .bool, .int, .comptime_int, .float, .comptime_float => true,
             .pointer => |info| (info.size == .slice and info.child == u8) or
                 (info.size == .one and @typeInfo(info.child) == .array and
@@ -183,7 +191,7 @@ fn signals_check(comptime Values: type) void {
             else => false,
         };
         if (!text) @compileError("page.sig: `" ++ field.name ++ "` is a " ++
-            @typeName(field.type) ++ "; a signal is a bool, a number or text");
+            @typeName(field.type) ++ "; a signal is a bool, a number, text or an id");
     }
 }
 

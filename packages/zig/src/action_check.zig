@@ -6,7 +6,6 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const project = @import("project");
-const protocol = @import("protocol");
 
 const context = @import("context.zig");
 const Page = @import("page.zig").Page;
@@ -129,7 +128,7 @@ fn render_context(comptime name: []const u8, comptime Phases: type) type {
 
 fn route_check(comptime name: []const u8, comptime Function: type) void {
     if (@typeInfo(Function) == .@"fn") _ = returned(.route, name, Function);
-    if (Function != fn (protocol.parse.RouteParams, []const u8) ?context.Message) {
+    if (Function != fn (context.RouteParams, []const u8) ?context.Message) {
         refuse(.route, name, Function, "it is not a route's shape");
     }
 }

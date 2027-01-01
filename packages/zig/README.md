@@ -42,9 +42,11 @@ together, `std.debug.assert`.
 - **A route gives an id as text**, `params.get("id")`, or `null` for none: 32 lowercase
   hex digits, with or without dashes, and not all zeros. Text that is no id turns the
   request away, as returning null does, and the server's record shows the text. Text of
-  no bytes fails the request, by name. This is the TypeScript adapter's rule. One
-  difference: a name the request does not have is `null` in Zig, which is no id, where
-  TypeScript's `undefined` fails the request.
+  no bytes fails the request, by name. This is the TypeScript adapter's rule.
+- **`params.get` takes a name of the route's match line**, its path's or a `// query`'s, and
+  gives `null` for a `// query` one that the request does not have. Any other name is a
+  mistake and never "no id": the build refuses it where it can read it, and a name made at
+  run time fails the request. TypeScript finds only the one that was to be the id.
 - **No id is null.** `ctx.id` is `?u128`. Bound to a statement, null is NULL.
 - **A read gives one row or a list**, and the field of `Prefetch` says which: `?Row`, or
   `[]const Row`, never optional: no rows is an empty slice. Anything else there is refused
@@ -54,7 +56,12 @@ together, `std.debug.assert`.
   which is written over with zeros when the request is answered: a slice kept past it, in
   a `var` outside the functions, is a fault.
 - **A prefetch may run twice for one request**: once to say what it reads, and again when
-  the rows arrive, to say how many each list may hold. It is never given a row.
+  the rows arrive, to say how many each list may hold. It is never given a row. Both runs
+  are given the same time, randomness, id, visitor, user and data, so they ask for the same.
+  A second run that asks for other reads than the rows that came fails the request, as far
+  as the rows show it: their number, their columns, more than one row for a `?Row`, more
+  rows than a list may hold. The SQL and its parameters do not come back with the rows, so
+  a prefetch that reads something else, a clock of its own or a `var`, is not found out.
 - **An action writes all four phases.** A handle that decides nothing says so, and the
   build refuses an action without one: `pub fn handle(_: Context, _: *t.Db)
   t.HandleResult { return .{ .status = .ok }; }`.
@@ -65,6 +72,10 @@ together, `std.debug.assert`.
   nothing when another number changed. It is `.{}` for an INSERT of one row, which makes
   it or fails; for any other write the handle makes on its own `db`, the build asks for
   the rows. It does not see a write that a helper function makes.
+- **An id on the page**: `page.sig(.{ .id = ctx.id })` gives the browser its 32 lowercase
+  hex digits as text, as TypeScript's does. The adapter knows it by its type: a `u128` is an
+  id and nothing else here is one, so a count is given as another whole number. An id that is
+  null fails the request, as null is no signal's value.
 - **A render writes on its page** and returns nothing. The page's most bytes of markup
   are `t.page_max`, so that is the size of a buffer it is put together in:
   `var buffer: [t.page_max]u8 = undefined;`. The stack holds several at once.
@@ -105,10 +116,9 @@ kit copies the folder, scans it, and runs the two commands of `app` in `adapter.
 build step of this repository that compiles what the scan wrote (`zig-adapter-app`), and the
 program over the pipe. `test/kit_app_test.zig` asks it what the kit asks.
 
-- **`throw_at`** fails in the lifecycle its request names. A lifecycle in Zig returns no
-  error, so there is none to throw, and a panic is the end of the process. What fails a
-  request and leaves the process alive is a call that is given what it cannot take, one in
-  each lifecycle:
+- **`throw_at`** fails in the lifecycle its request names. An error cannot escape a
+  lifecycle in Zig; `throw_at` fails by a call the adapter refuses, one in each lifecycle,
+  which leaves the process alive, as a panic would not:
 
   | Lifecycle | The call | The failure's class |
   |---|---|---|
@@ -117,10 +127,11 @@ program over the pipe. `test/kit_app_test.zig` asks it what the kit asks.
   | handle | `ctx.random.id("")` | over a limit (3) |
   | render | `page.html` with a control character | threw (1) |
 
-- **`leave_behind` is not written.** It would put its request's text on what a lifecycle is
-  given, for the next request to find. A Zig struct takes no field at run time, every
-  pointer in what a lifecycle is given is const, and `storage`, `db` and `page` are made for
-  each CALL. What is left is the file's own `var`, which is not something it was given.
+- **`leave_behind` is not run, because** it would put its request's text on what a
+  lifecycle is given, for the next request to find, and that cannot be written: a Zig
+  struct takes no field at run time, every pointer in what a lifecycle is given is const,
+  and `storage`, `db` and `page` are made for each CALL. What is left is the file's own
+  `var`, which is not something it was given.
 
 ## The same answers as TypeScript
 
@@ -157,7 +168,7 @@ What was learned from another adapter's source, or the server's, because
 `docs/internal/sidecar-protocol.md`, the vectors in `packages/vectors/` and
 `packages/core/sidecar_core.h` do not say it.
 
-The pipe:
+The pipe (since written down in `docs/internal/sidecar-protocol.md`, "Replay's pipe"):
 
 - Each frame, both ways, is `[len: u32 LE][frame]`, with no checksum: `packages/ts/src/replay.ts`.
 - Answers go to the descriptor in `FRAMEWORK_REPLAY_FD`, and one below 3 is refused: `packages/ts/src/bin/framework-replay.ts`.
@@ -174,17 +185,15 @@ Reading a CALL:
 - A query is read in two steps. Its raw bytes are read as UTF-8 first; then `+` and `%XX` are read in each name and value, and the bytes that gives are read as UTF-8 again. So a raw C3 beside `%a9` is two U+FFFD and not `é`. The server's own reader takes a query of ASCII alone: `packages/ts/test/query_param_vectors_test.ts`.
 - A `// query` parameter with the name of a path's takes its place: `packages/ts/src/route_request.ts`.
 - A second trip whose body is empty has the data `{}`: `packages/ts/src/dispatch.ts`.
+- The second trip's CALL carries the first one's context whole (its time, visitor, user, seed and order), the id and the data the route gave, and the rows; of what the prefetch declared it carries the number of the reads and the columns each gave, and not their keys, modes, SQL or parameters: `src/dte/server.zig`, `src/dte/sidecar_dispatch.zig`.
+- A CALL cut inside its header (its tag, request id or name) never reaches the actions of a running TypeScript process: the core finishes it with no answer and looks at the next slot, the process lives, and the server fails that request (`it finished with no answer`). So does a CALL whose checksum does not match. Over replay's pipe the same bytes end the process: `src/dte/shm_process.zig` (`slot_claim`, `call_parse`), `packages/ts/src/shm_client.ts` (`poll`), `packages/ts/src/replay.ts`.
 - The row sets are in the order of the action's prefetch keys, and a set with no row still has its columns' names: `src/dte/protocol.zig`.
 
 Answering:
 
 - A failure's text begins with the phase and the action, `[handle] .add_note: `: `packages/ts/src/failure.ts`.
 - `declarations_max` is counted from the number of queries to the end of the keys: `packages/ts/src/answer.ts`.
+- An id in a signal is a string of 32 lowercase hex digits, and null is no signal's value: `packages/ts/src/answer.ts`, `idRead`; `packages/ts/src/items.ts`, `sig`.
 - An infinite float may be bound, only NaN is refused: `packages/ts/src/serde.ts`.
 - `page_max` counts the bytes of markup alone; selectors are not in it: `packages/ts/src/items.ts`.
 - A route's data over the project's `body_max` is refused by the adapter, in the route's name: `packages/ts/src/answer.ts`.
-
-Where the document is behind the code:
-
-- It writes the context as 72 bytes in the args of `route_prefetch` and `handle_render`; it is 92: `src/dte/protocol.zig`, `operation_context_size`.
-- Its table of a handle's answer has the session bytes 0 to 2; there are two more, a revoke (3) and a revoke with a sign-in (4): `src/dte/protocol.zig`, `SessionByte`.

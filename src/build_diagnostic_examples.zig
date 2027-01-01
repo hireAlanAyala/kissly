@@ -939,6 +939,15 @@ fn example_code_a(kind: Kind) ?Example {
             .at = "id",
             .in = "[route] .search_orders",
         },
+        .route_parameter_unknown => .{
+            .path = zig,
+            .source = "// [route] .get_order\n// match GET /orders/:id\n" ++
+                "pub fn route(params: t.RouteParams, _: []const u8) ?t.Message {\n" ++
+                "    return t.Message.init(.get_order, params.get(\"order_id\"), Data{});\n",
+            .at = "\"order_id\"",
+            .in = "[route] .get_order",
+            .name = "order_id",
+        },
         .route_params_returned => .{
             .path = ts,
             .source = "// [route] .get_order\nexport function route(req) {\n" ++

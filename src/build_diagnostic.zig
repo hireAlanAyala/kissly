@@ -833,6 +833,7 @@ pub const Kind = enum(u16) {
     route_returns_body,
     route_id_zeros,
     route_params_returned,
+    route_parameter_unknown,
     handle_async,
     render_async,
     render_page_not_named,
@@ -2084,6 +2085,15 @@ const texts_phase_code = .{
         "`ctx.id` is null when there is none, and 32 zeros name nothing",
         "leave `id` out, `return { data: { ... } };`, or give `null` where the request " ++
             "may have none: `id: parsed.id ?? null`",
+    ),
+    .route_parameter_unknown = error_text(
+        "a route asks for a parameter that its match line does not have",
+        "no `{name}` in the path or a `// query`",
+        "no request would ever give it a value, and the route would take that for a visitor " ++
+            "who sent none",
+        "write the name as the path has it (`// match GET /orders/:id` is " ++
+            "`params.get(\"id\")`), or, for one after the `?`, add a `// query` line " ++
+            "under the match",
     ),
     .route_params_returned = error_text(
         "a [route] returns `params`",
