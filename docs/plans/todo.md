@@ -803,6 +803,39 @@ On rented machines, generated projects up to 1,000 actions. First findings:
 - [ ] Rust, what is left after its first release: packed files, `kissly benchmark`,
   `leave_behind`.
 
+## Asked for in the last week of 2026, and written nowhere until now (2027-01-01)
+
+Found by reading every message of the owner's since 25 December.
+
+- [ ] **A sign-out ends the sign-in, also for a copied cookie**, and the developer says
+  how long a sign-in lasts: [sign-out](sign-out.md).
+- [ ] **The landing page's numbers are measured.** Its 3 hours against 10 minutes, and its
+  50 and 92 percent, are made up; the owner asked for stand-ins on 2026-12-27. With the
+  Next.js comparison, count both: how much of an agent's work is business rules; and, for
+  the same faults in both applications, how many were made to happen again, the time
+  to a tested mend, and how many came back.
+- [ ] OWNER: **may a live site keep its recent successful requests, for a limited time?** A
+  wrong answer that was no failure cannot be replayed today, and the landing page's
+  own example is one. It is customers' data, so both advisers look at that first.
+- [ ] OWNER: **does the compiler keep its facts in one SQLite file and read again only
+  the files that changed?** Measured since 1 January; the result goes in
+  `../internal/experiments.md` when it is whole.
+- [ ] **The guide says where the state of one tab goes** (owner, 2026-12-31: "all tabs get
+  their own id?"). A filter goes in the address, an open menu stays in the page, a
+  half-finished order is a row with its own id. Never one "currently open" for each
+  person: with two tabs it saves to the wrong one.
+- [ ] **What of Linux's `io_uring` we do not use**: one request for many accepts and
+  receives, and sends without a copy. Each measured alone, with TigerBeetle's new
+  event loop.
+- [ ] Essay: types catch typing mistakes, checks guard the business (owner,
+  2026-12-31). A draft was made; its title is the owner's.
+- [ ] Essay: "Your software is guessing" (owner, 2027-01-01). Drafted, not on the site.
+- [ ] OWNER: does the site send totals for each essay, opened and finished, with no name
+  and no cookie? Today it is kept only in the reader's browser.
+- Parked by the owner, 2026-12-29, not to be raised: the essay on intertwined logic.
+- Later, only asked about: one standby copy of the server that takes over when the
+  machine dies; and a worker that says how many of it may run at once.
+
 ## Languages in the scanner: a rename, when no branch is open (2027-01-01)
 
 Found while Rust was added. Two words of the scanner's table of languages
