@@ -548,7 +548,7 @@ fn mistake_check(shell: *Shell, project: []const u8, mistake: Mistake) !void {
 }
 
 /// What the build of the project says of a mistake: all of its stderr.
-fn build_said(shell: *Shell, project: []const u8) ![]const u8 {
+pub fn build_said(shell: *Shell, project: []const u8) ![]const u8 {
     try shell.env.put("KISSLY_ZIG", zig_exe);
     try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);

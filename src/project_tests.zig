@@ -848,6 +848,7 @@ comptime {
     _ = @import("project_tests_handle_answers.zig");
     _ = @import("project_tests_first_app.zig");
     _ = @import("project_tests_zig.zig");
+    _ = @import("project_tests_zig_mistakes.zig");
     _ = @import("project_tests_zig_workers.zig");
     _ = @import("project_tests_files.zig");
     _ = @import("project_tests_one_part.zig");

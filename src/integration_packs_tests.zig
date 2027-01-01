@@ -255,7 +255,7 @@ fn expect_seen(server: *Server, name: []const u8, bytes: []const u8) !void {
 
 fn expect_no_file(server: *Server, path: []const u8) !void {
     const nothing = try server.ask("GET", path, "", "");
-    const unmapped = try server.ask("GET", "/no-such-page", "", "");
+    const unmapped = try server.ask("GET", "/engine-no-such-file", "", "");
     try std.testing.expectEqualStrings(unmapped.body, nothing.body);
 }
 

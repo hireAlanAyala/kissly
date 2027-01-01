@@ -368,8 +368,10 @@ fn rule_broken(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try project_tests.handler_edit(shell, dir, vote_path, "fetched.vote !=", "fetched.votes !=");
     const refused = try run(shell, project, &one_vote);
     try project_tests.replay_expect(refused, 1, &.{
-        "\n" ++ vote_path ++ ":36:24: error: no field named 'votes' in struct",
-    }, &.{});
+        vote_path ++ ":36:24: error: no field named 'votes' in struct",
+        "\nerror: the build stopped: 1 error, in the words of Zig's compiler\n",
+    }, &.{ "zig build-exe", "Build Summary", "referenced by" });
+    try std.testing.expect(std.mem.startsWith(u8, refused.stderr, vote_path));
     try dir.writeFile(.{ .sub_path = vote_path, .data = source });
 }
 

@@ -101,7 +101,14 @@ pub fn file_open(arena: std.mem.Allocator, content: []const u8) error{OutOfMemor
         // What is missing after a token is said at the token's last byte.
         const past = tree.errorOffset(first) - @intFromBool(first.token_is_prev);
         const offset = tree.tokens.items(.start)[first.token] + past;
-        return .{ .failed = failed(.syntax, @min(offset, @as(u32, @intCast(content.len)))) };
+        var said: std.ArrayListUnmanaged(u8) = .{};
+        try said.appendSlice(arena, "Zig's compiler says: ");
+        try tree.renderError(first, said.writer(arena));
+        return .{ .failed = failed(.{
+            .reason = .syntax,
+            .offset = @min(offset, @as(u32, @intCast(content.len))),
+            .said = said.items,
+        }) };
     }
     const reader = try arena.create(Reader);
     reader.* = .{ .arena = arena, .content = content, .tree = tree };
@@ -132,11 +139,11 @@ pub fn files_link(readers: []const *Reader) error{OutOfMemory}!void {
     }
 }
 
-fn failed(reason: @FieldType(literals.Failure, "reason"), offset: u32) Literals {
+fn failed(failure: literals.Failure) Literals {
     return .{
         .items = &.{},
         .calls = &.{},
-        .failure = .{ .reason = reason, .offset = offset },
+        .failure = failure,
     };
 }
 
@@ -244,8 +251,7 @@ pub const Reader = struct {
     }
 
     fn stopped(reader: *const Reader) Literals {
-        const failure = reader.failure.?;
-        return failed(failure.reason, failure.offset);
+        return failed(reader.failure.?);
     }
 
     fn file_read(reader: *Reader) Error!void {

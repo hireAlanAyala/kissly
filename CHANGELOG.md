@@ -6,6 +6,22 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#264](https://github.com/hireAlanAyala/kissly/pull/264)
+
+  The build's errors speak the language of the file they are about, and a newcomer's commonest
+  mistakes say what was meant.
+
+  - In a Zig project, help shows Zig and not TypeScript. What Zig's compiler says of your code
+    comes without the steps and commands of our build.
+  - New refusals, each of something that did nothing or failed at the first visit: client code
+    that puts a value into a name nothing declares and nothing reads; an action's name with a
+    space in it; one row used as a list after it is taken out of `ctx.prefetched`.
+  - A misspelt signal or status says "did you mean".
+  - Under `kissly dev`, an address that no action takes is answered with the action that takes
+    it by another method, or the addresses there are. A server users reach says no more than
+    before.
+  - `kissly check` keeps what a worker's own code prints, in a file that the run names.
+
 - [#263](https://github.com/hireAlanAyala/kissly/pull/263)
 
   A project whose actions are all in Rust builds and is served: `kissly build`, `create`,

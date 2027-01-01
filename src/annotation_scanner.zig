@@ -2311,6 +2311,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         }
     }
 
+    try mistakes.names_join(allocator, &diagnostics, annotations.items, files.items);
     try annotation_placement.place(
         allocator,
         &diagnostics,

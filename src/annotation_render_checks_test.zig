@@ -16,7 +16,12 @@ const Kind = build_diagnostic.Kind;
 
 /// A refusal: of the render whole (`at` empty), naming the status it
 /// does not cover; or at the literal `at`, saying what to write.
-const Refusal = struct { at: []const u8 = "", name: []const u8 };
+const Refusal = struct {
+    at: []const u8 = "",
+    name: []const u8,
+    /// What a status not shown is said to be a misspelling of.
+    meant: ?[]const u8 = null,
+};
 
 /// The handle of most cases: `ok` and `not_found`.
 const handle_two =
@@ -30,6 +35,10 @@ const handle_two =
 
 const missing_ok: Refusal = .{ .name = "ok" };
 const missing_not_found: Refusal = .{ .name = "not_found" };
+const missing_misspelt: Refusal = .{
+    .name = "not_found",
+    .meant = "did you mean `not_fuond`? the render has a branch for it",
+};
 const missing_both = [_]Refusal{ missing_not_found, missing_ok };
 
 /// `content`, a handle and its render, is refused exactly as `expected`
@@ -87,6 +96,9 @@ fn test_check(content: []const u8, path: []const u8, expected: []const Refusal) 
         const at = if (missing) "[render] .t" else want.at;
         try std.testing.expectEqualStrings(at, diagnostic.span.text(content));
         try std.testing.expectEqualStrings("[render] .t", diagnostic.annotation.?.text(content));
+        if (want.meant) |meant| {
+            try std.testing.expectEqualStrings(meant, diagnostic.help_code orelse "");
+        } else try std.testing.expect(diagnostic.help_code == null);
         if (missing) {
             // The return it does not cover, unless no code returns it.
             const related = diagnostic.related orelse {
@@ -308,7 +320,7 @@ test "render: a status the handle does not return is refused, where it is named"
         \\    case "not_fuond": page.html("<p>No</p>", {}); return;
         \\  }
     , &.{
-        missing_not_found,
+        missing_misspelt,
         .{ .at = "\"not_fuond\"", .name = "`not_found`, which the handle returns" },
     });
     // A dead branch, near none: which there are.
@@ -413,4 +425,18 @@ test "render: a Zig render is held to the first rule alone, by its switch's arms
         "src/t.zig",
         &.{},
     );
+    // The misspelling is in the handle or in the render: which is asked.
+    try test_check(
+        handle ++ head ++ "        .not_fuond => \"no\",\n    };\n}\n",
+        "src/t.zig",
+        &.{missing_misspelt},
+    );
+    // One of two returns misspelt: the other still has its branch.
+    const twice = "// [handle] .t\npub fn handle(ctx: Context, db: *Db) Result {\n" ++
+        "    if (ctx.a) return .{ .status = .not_found };\n" ++
+        "    if (ctx.b) return .{ .status = .not_fuond };\n    return .{};\n}\n";
+    try test_check(twice ++ head ++ "        .not_found => \"no\",\n    };\n}\n", "src/t.zig", &.{.{
+        .name = "not_fuond",
+        .meant = "did you mean `not_found`? the render has a branch for it",
+    }});
 }

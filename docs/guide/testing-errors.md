@@ -344,7 +344,7 @@ error[value_form]: a row's value is not one
   |        ^^^^ not a value
   |
   = why: a number and a text are different values to SQLite, so a row says which
-  = help: a value is a number, null, a word, or text in double quotes; an id is compared in the SQL: `WHERE id = $lamp`; true and false are 1 and 0 in SQLite
+  = help: true and false are 1 and 0 in SQLite: write the number
 ```
 
 ## `packs_form`

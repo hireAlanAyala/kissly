@@ -35,6 +35,89 @@ const CodeTokenIterator = body_checks.CodeTokenIterator;
 const is_identifier_char = body_checks.is_identifier_char;
 
 // =====================================================================
+// An action's name, in all of its annotations
+// =====================================================================
+
+/// What stands after an annotation's name on its line, where it may be
+/// the rest of the name: `-order` of `.get-order`, and ` order` of
+/// `.get order`, one space and words to the line's end. Else empty.
+fn name_rest(content: []const u8, ann: *const Annotation) []const u8 {
+    const from = content[ann.span.start..];
+    const line = from[0 .. std.mem.indexOfScalar(u8, from, '\n') orelse from.len];
+    const dot = std.mem.indexOfScalar(u8, line, '.') orelse return "";
+    if (!std.mem.startsWith(u8, line[dot + 1 ..], ann.operation)) return "";
+    const rest = std.mem.trimRight(u8, line[dot + 1 + ann.operation.len ..], " \t\r");
+    if (rest.len == 0) return "";
+    if (rest[0] != ' ') return rest[0 .. std.mem.indexOfAny(u8, rest, " \t") orelse rest.len];
+    var words = std.mem.splitScalar(u8, rest[1..], ' ');
+    while (words.next()) |word| {
+        if (word.len == 0) return "";
+        for (word) |char| if (!is_identifier_char(char)) return "";
+    }
+    return rest;
+}
+
+/// The annotations whose action has a space or a `-` in its name, which
+/// the walk read as a shorter name: given the name that was meant, so
+/// that nothing else is said of the action it is not. The space is said
+/// here. What follows a name may be a note (`// [render] .get the page`),
+/// so it is the name only where every annotation of that name has the
+/// same, and there are two, or the name that they make is one's already.
+/// The walk said the `-`.
+pub fn names_join(
+    allocator: std.mem.Allocator,
+    diagnostics: *Diagnostics,
+    annotations: []Annotation,
+    files: []const diagnostic.File,
+) error{OutOfMemory}!void {
+    for (annotations, 0..) |*first, index| {
+        const rest = name_rest(files[first.file_index].content, first);
+        if (rest.len == 0) continue;
+        const short = first.operation;
+        const alike = for (annotations[0..index]) |*before| {
+            if (std.mem.eql(u8, before.operation, short)) break false;
+        } else true;
+        if (!alike) continue;
+
+        var buffer: [diagnostic.name_size_max]u8 = undefined;
+        if (short.len + rest.len > buffer.len) continue;
+        const name = buffer[0 .. short.len + rest.len];
+        for (name[0..short.len], short) |*to, from| to.* = from;
+        for (name[short.len..], rest) |*to, from| {
+            to.* = if (std.ascii.isAlphanumeric(from)) from else '_';
+        }
+        var count: u32 = 0;
+        const same = for (annotations) |*ann| {
+            if (std.mem.eql(u8, ann.operation, name)) count += 1;
+            if (!std.mem.eql(u8, ann.operation, short)) continue;
+            if (!std.mem.eql(u8, name_rest(files[ann.file_index].content, ann), rest)) break false;
+            count += 1;
+        } else true;
+        if (!same or count < 2) continue;
+
+        for (annotations[index..]) |*ann| {
+            if (ann != first and !std.mem.eql(u8, ann.operation, short)) continue;
+            if (rest[0] == ' ') {
+                const content = files[ann.file_index].content;
+                const line = content[ann.span.start..];
+                const at = std.mem.indexOfScalar(u8, line, '.').? + 1 + short.len + 1;
+                const place = Span.of(content, line[at..][0 .. rest.len - 1]);
+                diagnostics.add(diagnostic.make(.action_name_spelling, ann.file_index, place, .{
+                    .annotation = ann.span,
+                    .name = name,
+                }));
+            }
+            if (ann != first) {
+                allocator.free(ann.operation);
+                ann.operation = try allocator.dupe(u8, name);
+            }
+        }
+        allocator.free(short);
+        first.operation = try allocator.dupe(u8, name);
+    }
+}
+
+// =====================================================================
 // A line of the walk
 // =====================================================================
 
@@ -513,4 +596,83 @@ fn name_awaited(body: []const u8, name: []const u8) bool {
         before = word;
     }
     return false;
+}
+
+// =====================================================================
+// Tests
+// =====================================================================
+
+const testing = std.testing;
+
+/// `names_join` on a file of these annotations, each over a function:
+/// the actions' names after it, and the text of each place refused.
+fn names_join_test(
+    lines: []const []const u8,
+    names: []const []const u8,
+    refused: []const []const u8,
+) !void {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var source = std.ArrayList(u8).init(arena);
+    for (lines) |line| try source.writer().print(
+        "// {s}\nexport function f() {{}}\n\n",
+        .{line},
+    );
+    errdefer std.debug.print("{s}\n", .{source.items});
+    const path = "src/a.ts";
+    var annotations = std.ArrayList(Annotation).init(arena);
+    var diagnostics: Diagnostics = .{};
+    _ = try scanner.scan_file_content(
+        arena,
+        &diagnostics,
+        0,
+        source.items,
+        "//",
+        path,
+        &annotations,
+    );
+    const files = [_]diagnostic.File{.{ .path = path, .content = source.items }};
+    const before = diagnostics.errors_slice().len;
+    try names_join(arena, &diagnostics, annotations.items, &files);
+    try testing.expectEqual(names.len, annotations.items.len);
+    for (names, annotations.items) |name, ann| try testing.expectEqualStrings(name, ann.operation);
+    const said = diagnostics.errors_slice()[before..];
+    try testing.expectEqual(refused.len, said.len);
+    for (refused, said) |at, *found| {
+        try testing.expectEqual(.action_name_spelling, found.kind);
+        try testing.expectEqualStrings(at, found.span.text(source.items));
+        try testing.expectEqualStrings(names[0], found.name.slice());
+    }
+}
+
+test "names: an action with a space in its name is refused at the space, as one action" {
+    try names_join_test(
+        &.{ "[prefetch] .add vote", "[render] .add vote" },
+        &.{ "add_vote", "add_vote" },
+        &.{ "vote", "vote" },
+    );
+    try names_join_test(
+        &.{ "[render] .add a vote", "[handle] .add_a_vote" },
+        &.{ "add_a_vote", "add_a_vote" },
+        &.{"a vote"},
+    );
+    // The walk has said the `-` itself.
+    try names_join_test(
+        &.{ "[prefetch] .add-vote", "[render] .add-vote" },
+        &.{ "add_vote", "add_vote" },
+        &.{},
+    );
+}
+
+test "names: a note after an annotation's name is no part of it" {
+    for ([_][2][]const u8{
+        // On one of the action's annotations, or not the same on each.
+        .{ "[prefetch] .get", "[render] .get page" },
+        .{ "[prefetch] .get page", "[render] .get rows" },
+        .{ "[prefetch] .get", "[render] .get      the page" },
+        .{ "[prefetch] .get (fast)", "[render] .get (fast)" },
+        .{ "[prefetch] .get  page", "[render] .get  page" },
+    }) |lines| try names_join_test(&lines, &.{ "get", "get" }, &.{});
 }

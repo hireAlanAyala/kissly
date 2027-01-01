@@ -63,6 +63,7 @@ comptime {
     _ = @import("annotation_zig_plan.zig");
     _ = @import("annotation_rust.zig");
     _ = @import("annotation_query_limit.zig");
+    _ = @import("annotation_mistakes.zig");
     _ = @import("annotation_row_as_list.zig");
     _ = @import("annotation_statuses.zig");
     _ = @import("annotation_audit.zig");
@@ -109,8 +110,10 @@ comptime {
     _ = @import("project_tools.zig");
     _ = @import("start_address.zig");
     _ = @import("check_none.zig");
+    _ = @import("compiler_said.zig");
     _ = @import("command_error.zig");
     _ = @import("error_texts_test.zig");
+    _ = @import("error_texts_unnamed_test.zig");
     _ = @import("dte/failure_words.zig");
     _ = @import("dte/start_error.zig");
     _ = @import("start_refusal.zig");
@@ -125,6 +128,7 @@ comptime {
     _ = @import("protocol_page_test.zig");
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");
+    _ = @import("build_diagnostic_zig.zig");
     _ = @import("database_guarantees.zig");
     _ = @import("database_guarantees_test.zig");
     _ = @import("annotation_migrations.zig");
@@ -520,6 +524,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_zig_workers.zig",
     "src/project_tests_repl.zig",
     "src/project_tests_zig.zig",
+    "src/project_tests_zig_mistakes.zig",
     "src/project_tests_files.zig",
     "src/project_tests_one_part.zig",
     "src/project_tests_recipe_chaining_actions.zig",

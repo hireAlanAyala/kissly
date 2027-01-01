@@ -603,7 +603,7 @@ test "client_zig: no word of a Zig page's errors is TypeScript's" {
         const page = std.mem.startsWith(u8, name, "client_") or
             std.mem.startsWith(u8, name, "asset_");
         if (!page or typescript_only(kind)) continue;
-        const text = diagnostic.text_of_zig(kind);
+        const text = diagnostic.text_in(.zig, kind);
         for ([_][]const u8{ text.title, text.label, text.why, text.help }) |words| {
             for ([_][]const u8{
                 "${",       "TypeScript",       "npx",  "value(...)",
@@ -630,7 +630,7 @@ test "client_zig: a worker's errors in a Zig file show Zig's calls" {
     }) |case| {
         const kind, const shown = case;
         errdefer std.debug.print("{s}\n", .{@tagName(kind)});
-        const help = diagnostic.text_of_zig(kind).help;
+        const help = diagnostic.text_in(.zig, kind).help;
         try testing.expect(std.mem.indexOf(u8, help, shown) != null);
         for ([_][]const u8{ "throw", "[ctx.id]", " worker.", "`action." }) |foreign| {
             try testing.expect(std.mem.indexOf(u8, help, foreign) == null);

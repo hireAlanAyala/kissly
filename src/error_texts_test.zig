@@ -94,7 +94,7 @@ fn less_than(_: void, a: []const u8, b: []const u8) bool {
 }
 
 /// Every source file a text can be written in, sorted.
-fn paths_list(arena: std.mem.Allocator) ![]const []const u8 {
+pub fn paths_list(arena: std.mem.Allocator) ![]const []const u8 {
     var paths: std.ArrayListUnmanaged([]const u8) = .empty;
     try paths.append(arena, "cli.zig");
     for (folders) |folder| {
@@ -165,7 +165,7 @@ const as_known = [_][]const u8{
 
 /// Whether `path` is a file of tests only, whose texts are what a test
 /// types and expects.
-fn tests_only(path: []const u8) bool {
+pub fn tests_only(path: []const u8) bool {
     const name = std.fs.path.basename(path);
     if (std.mem.endsWith(u8, name, "_test.zig")) return true;
     for ([_][]const u8{ "integration_tests", "project_tests", "sim_" }) |prefix| {

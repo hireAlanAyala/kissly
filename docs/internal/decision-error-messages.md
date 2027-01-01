@@ -111,6 +111,15 @@ have a table instead: the build's, which works, and a failed request's
 causes, which are printed in five places. Rust moved its words to files of
 their own and moved them back.
 
+**The build's words are in the language of the file they are about.** What
+is the same in every language is in the table of the kinds. What shows
+code, or names what only one language has (a thrown error, `export`), has
+words for each: `text_in(language, kind)` of `build_diagnostic.zig` takes
+the language from the file's ending, and asks no kind. A test holds every
+kind that a Zig file can come to against words of TypeScript, and the
+other way round. A third language is one more tag of `Language` and one
+file of words.
+
 **The case that led to an error is its test**, and there is no register of
 cases beside it. The test makes the mistake somebody made and is named for
 that mistake, not for a number or a date. Where the test alone does not

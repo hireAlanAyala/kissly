@@ -3,9 +3,8 @@
 //! `build_diagnostic_assets.zig`) name what only TypeScript has: a
 //! template literal and its `${}`, `value(...)`, `npx tsc`. A kind that is
 //! not here says the same in both languages. Every kind a Zig file can
-//! come to says nothing of TypeScript (the test in `client_zig_test.zig`).
-//! A handle's and a worker's kinds whose help shows a call are here too:
-//! a call is written otherwise in Zig.
+//! come to says nothing of TypeScript (the test in
+//! `build_diagnostic_zig.zig`, which has the words of every other kind).
 //!
 //! Working, not official: the one project whose pages in Zig are read is
 //! the replay's (`adapter_scan.zig`).
@@ -37,30 +36,6 @@ const address_why = "the build gives each file of `assets/` an address that hold
     "digest of its bytes, and writes it where the page names the file by its whole path";
 
 pub const texts = .{
-    .write_before_refusal = Text{
-        .title = "a [handle] writes, then answers with a status that is not `.ok`",
-        .label = "`{name}` is a refusal, so the write is not saved",
-        .related = "the write it follows",
-        .why = "`.ok` is the one status that says an action was done: every other refuses, " ++
-            "and a refusal changes nothing, neither a write nor a dispatch",
-        .help = "if this is the success, answer `.ok` and say the rest on the page; if it is a " ++
-            "refusal, decide it above the write; if it is one whose writes are to stay, " ++
-            "`return .{ .status = .{name}, .keep = true };`",
-    },
-    .status_not_literal = error_text(
-        "a [handle] answers with a status the build cannot read",
-        "not a status written out",
-        "an action's statuses are collected from its handle's own answers, and its " ++
-            "render is held to each, so every answer writes its status out",
-        "write the status itself: `return .{ .status = .sold_out };`, or choose between " ++
-            "statuses written out: `return .{ .status = if (full) .sold_out else .ok };`",
-    ),
-    .keep_without_write = error_text(
-        "a [handle] says `.keep = true` beside `.ok`",
-        "nothing to keep",
-        "`.keep = true` says that a refusal's writes stay; those of `.ok` are saved anyway",
-        "remove it: `return .{ .status = .ok };`",
-    ),
     .client_literal_starts_in_tag = error_text(
         "a string starts inside a tag the build cannot see",
         "after a `>` and before any `<`",
@@ -233,15 +208,16 @@ pub const texts = .{
         "not read as Zig from here",
         "a syntax error stops the build at the first place that makes no sense, which may " ++
             "be a little after the mistake",
-        "look here and just above for a `;`, `)`, `}` or quote that is missing or too " ++
-            "many; `zig ast-check` on the file says more",
+        "look here and just above for a `;`, `)`, `}` or quote that is missing or too many",
     ),
     .client_literals_unreadable = error_text(
         "the build cannot read this string",
         "this string",
         "it has an escape the language refuses (`\\u{110000}`, `\\x4`), so its value " ++
             "is not known to the build",
-        "fix the escape; `zig ast-check` on the file says what is wrong with it",
+        "correct the escape: `\\n`, `\\\"`, `\\x41` and `\\u{e9}` are some Zig knows, and a " ++
+            "backslash " ++
+            "that is to be one is written twice",
     ),
     .client_render_returns_value = error_text(
         "a [render] returns a value",
@@ -314,60 +290,5 @@ pub const texts = .{
         "write each file's path whole, as a string of its own, and choose among the " ++
             "strings: `if (dark) \"/assets/dark.css\" else \"/assets/light.css\"`; a " ++
             "string that is a whole path is rewritten wherever it is used",
-    ),
-    // A worker's, in the words a Zig file writes them with.
-    .worker_sql_not_literal = error_text(
-        "a worker reads with SQL that is not written out",
-        "not one string literal",
-        "the build reads every statement a worker can run, so its SQL is one string " ++
-            "literal",
-        "write the SQL out and pass values as parameters: " ++
-            "`db.query(Row, \"SELECT ... WHERE id = ?1\", .{ctx.id})`",
-    ),
-    .worker_used_outside_handle = error_text(
-        "`t.worker` is used outside the body of a [handle]",
-        "outside a [handle]",
-        "a dispatch is committed with its handle's writes, so only a [handle] dispatches, " ++
-            "itself",
-        "dispatch from the [handle]'s own body: `t.worker.charge_payment(ctx.id, data);`",
-    ),
-    .action_used_outside_worker = error_text(
-        "`t.action` is used outside the body of a [worker]",
-        "outside a [worker]",
-        "only a worker names the action that records its run, and it does so itself",
-        "name it in the [worker]'s own body: `t.action.payment_done(ctx.id, data);`",
-    ),
-    .worker_calls_failure_action = Text{
-        .title = "a worker calls an action that runs when a worker fails",
-        .label = "`.{name}` runs when a worker fails",
-        .related = "named here, by a worker's `// failed`",
-        .why = "the framework submits a worker's failure action itself, when a run of that " ++
-            "worker fails",
-        .help = "to fail, return an error: the framework then submits the action this " ++
-            "worker's `// failed` names",
-    },
-    .worker_names_worker = error_text(
-        "a worker names another worker as the action that records its run",
-        "`.{name}` is a worker",
-        "the action that records a run has a [prefetch] and a [handle], and a worker " ++
-            "has neither",
-        "name an action with a [prefetch] and a [handle]; to start `.{name}`, " ++
-            "dispatch it from a [handle] with `t.worker.{name}(id, data)`",
-    ),
-    .worker_has_phase = error_text(
-        "a worker has a lifecycle a worker cannot have",
-        "a worker has no [{name}]",
-        "a worker is one function, run for a dispatch: the action it names has the " ++
-            "[prefetch] and [handle] that record its run",
-        "remove the [{name}], or give it to an action of its own that the worker " ++
-            "names with `t.action.<name>(id, data)`",
-    ),
-    .action_without_route = error_text(
-        "an action that nothing calls",
-        "`.{name}` has no [route] and no [render], and no worker names it",
-        "an action is called by a page, a form or a link, which its [route] says, or by a " ++
-            "worker, which names it",
-        "for a page, write its `// [route]` and `// [render]`; for a worker, name it in the " ++
-            "worker: `t.action.{name}(ctx.id, .{});`",
     ),
 };
