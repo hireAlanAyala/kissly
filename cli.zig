@@ -1715,7 +1715,14 @@ fn benchmark_earlier_build(
     var cause: []const u8 = exported.said;
     if (exported.passed) {
         var program_buffer: [std.fs.max_path_bytes]u8 = undefined;
-        const program = try std.fs.selfExePath(&program_buffer);
+        // This program, also when another Kissly was installed in its place
+        // since it started: the folder is named for this one's source, and
+        // Linux names a replaced file by its path with " (deleted)" behind
+        // it, which cannot be run. `/proc/self/exe` is the file itself.
+        const program = if (builtin.os.tag == .linux)
+            "/proc/self/exe"
+        else
+            try std.fs.selfExePath(&program_buffer);
         const built = try std.process.Child.run(.{
             .allocator = arena,
             .argv = &.{ program, "build" },
@@ -2034,14 +2041,21 @@ fn client_development(gpa: std.mem.Allocator) bool {
 // kissly dev
 // =============================================================
 
+/// `dev --timeout`. By a clock nobody sets: with the time of day, a clock
+/// corrected meanwhile ended `dev` early, or long after.
+const DevTimeout = struct {
+    timer: std.time.Timer,
+    after_ns: u64,
+};
+
 fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     const stdout = std.io.getStdOut().writer();
 
-    // Deadline: if --timeout=N, exit after N seconds (for CI/testing).
-    const deadline: ?i128 = if (args.timeout > 0)
-        std.time.nanoTimestamp() + @as(i128, args.timeout) * std.time.ns_per_s
-    else
-        null;
+    // If --timeout=N, exit after N seconds (for CI/testing).
+    var timeout: ?DevTimeout = if (args.timeout > 0) .{
+        .timer = try std.time.Timer.start(),
+        .after_ns = @as(u64, args.timeout) * std.time.ns_per_s,
+    } else null;
 
     // The server refuses it too, but only after the build.
     const address = switch (start_address.read(args.address, args.port, true)) {
@@ -2103,7 +2117,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     };
     defer dev.stop();
 
-    dev_run(gpa, deadline, &dev, &watcher) catch |err| {
+    dev_run(gpa, if (timeout) |*set| set else null, &dev, &watcher) catch |err| {
         // Ending: a Ctrl-C at a terminal, and a service manager's stop,
         // reach the server and a compiler too. What fails because they
         // ended is no error of anyone's.
@@ -2116,12 +2130,12 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
 
 fn dev_run(
     gpa: std.mem.Allocator,
-    deadline: ?i128,
+    timeout: ?*DevTimeout,
     dev: *DevProcesses,
     watcher: *FileWatcher,
 ) !void {
     try dev.start_or_wait(false);
-    try dev_watch_loop(gpa, deadline, dev, watcher);
+    try dev_watch_loop(gpa, timeout, dev, watcher);
 }
 
 /// Whether `dev` cannot work on this machine or in this folder
@@ -2218,7 +2232,8 @@ const DevProcesses = struct {
     running_said: bool,
 
     const Starting = struct {
-        since_ns: i128,
+        /// Since it was started. By a clock nobody sets, as `DevTimeout`.
+        timer: std.time.Timer,
         /// For a file that was saved, which is said once it serves; and
         /// not at the start of `dev`. The first server that serves is said
         /// to listen, whichever it is: the start's may have been refused
@@ -2276,7 +2291,7 @@ const DevProcesses = struct {
             },
             else => return err,
         };
-        dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .rebuilt = rebuilt };
+        dev.starting = .{ .timer = try std.time.Timer.start(), .rebuilt = rebuilt };
     }
 
     /// A server that stopped on its own has found something wrong, and
@@ -2399,8 +2414,7 @@ const DevProcesses = struct {
                 });
             },
             .starting => {
-                const waited_ns = std.time.nanoTimestamp() - starting.since_ns;
-                if (waited_ns < handlers_slow_s * std.time.ns_per_s) return;
+                if (starting.timer.read() < handlers_slow_s * std.time.ns_per_s) return;
                 if (starting.slow_said) return;
                 starting.slow_said = true;
                 try stdout_say(
@@ -2658,7 +2672,7 @@ const ServerChild = struct {
 
 fn dev_watch_loop(
     gpa: std.mem.Allocator,
-    deadline: ?i128,
+    timeout: ?*DevTimeout,
     dev: *DevProcesses,
     watcher: *FileWatcher,
 ) !void {
@@ -2671,22 +2685,20 @@ fn dev_watch_loop(
         try dev.ready_check();
 
         // Poll in 1s slices so we re-check signals, child liveness,
-        // and the optional deadline between waits; in short ones while
+        // and the optional timeout between waits; in short ones while
         // the handlers are starting.
         const slice_ms: i32 = if (dev.starting == null) 1000 else handlers_poll_ms;
-        const poll_ms: i32 = if (deadline) |dl| blk: {
-            const remaining_ns = dl - std.time.nanoTimestamp();
-            if (remaining_ns <= 0) {
+        const poll_ms: i32 = if (timeout) |set| blk: {
+            const remaining_ns = set.after_ns -| set.timer.read();
+            if (remaining_ns == 0) {
                 try stdout.print(
                     "[dev]     timeout reached, shutting down\n",
                     .{},
                 );
                 return;
             }
-            const remaining_ms_clamped =
-                @min(@divFloor(remaining_ns, std.time.ns_per_ms), slice_ms);
-            const remaining_ms: i32 = @intCast(remaining_ms_clamped);
-            break :blk remaining_ms;
+            const remaining_ms = remaining_ns / std.time.ns_per_ms;
+            break :blk @intCast(@min(remaining_ms, @as(u64, @intCast(slice_ms))));
         } else slice_ms;
 
         if (!watcher.wait(poll_ms)) continue;
@@ -2779,7 +2791,7 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
         // stays as it is.
         if (actions_program(gpa)) try server_compile(gpa, .server, .Debug, .baseline);
         try dev.sidecars_restart();
-        dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .rebuilt = true };
+        dev.starting = .{ .timer = try std.time.Timer.start(), .rebuilt = true };
         return;
     }
 

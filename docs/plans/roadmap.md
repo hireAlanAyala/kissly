@@ -61,7 +61,6 @@ The owner decides when 0.1.0 is released, and who the person is.
 | **The errors somebody new meets first** say what to do | owner, 2026-12-27 | part built; being worked on | errors.md |
 | **Brand-new machines, a second round**, with nothing asked of us | owner, 2026-12-28 | part built | fresh-machines.md |
 | **Experiment 2**: a new agent builds a new application, repair jobs with photos, card payments and a slow service, from the guide alone. Is Kissly under 10% of the effort? It starts as a sketch and then goes up a level: what did the speed save, and what did going up cost? | owner, 2026-12-27 | designed | `../internal/decision-grading-tools.md` |
-| **The rest of the 18 faults** TigerBeetle mended and we still have. Each taken or refused with its reason; no speed lost. Three are in (#217) | owner, 2026-12-30 | part built | "TigerBeetle's faults", below |
 | **We measure Kissly at every change**: a whole TypeScript application, the steps of a save | owner, 2026-12-30 | part built (the bridge) | measuring.md |
 | **Your own program as `kissly NAME`** | owner, 2026-12-30 | designed | "A program beside `kissly`", below |
 | **Send us a problem report, by hand** | owner, 2026-12-28 | designed | problem-reports.md |
@@ -351,14 +350,6 @@ its own program with its own releases, used as if it were part of Kissly, which 
 nothing about it. A few lines in `cli.zig`. To settle there: only programs on the `PATH`,
 never one of the project's folder; a name with no program is refused as an unknown command
 is now. The install script can fetch such a program with Kissly.
-
-### TigerBeetle's faults
-
-71 of our files began as theirs, all from their commit 5d934474e of 2026-02-21. They have
-mended 64 faults in them since. 18 of those were still in ours on 2026-12-30, four of them
-in the server a user runs. Three were taken first (#217): a comparison our compiler can get
-wrong, the wait for a killed server's lock, and CI's actions named by commit. The list and
-the scripts that made it are kept outside the repository.
 
 ### The four contracts
 
