@@ -1,8 +1,8 @@
 //! What a real server's log must not say in an end-to-end test that did
 //! not plant it: a line of the bridge that says an answer, a worker's
-//! RESULT or its QUERY was not what its process stored (a checksum that
-//! does not match, another request's id, a length past the area), or
-//! that the region was written before it was given out.
+//! RESULT or its QUERY was not what its process stored (another
+//! request's id, a length past the area, no RESULT at all), or that the
+//! region was written before it was given out.
 //!
 //! The tests that plant such an answer are the simulator's and the
 //! fuzzers', which run no real server. In a test with real processes no
@@ -99,7 +99,7 @@ test "bridge_log: a mismatch line is found, and no other" {
     try std.testing.expectEqual(@as(?[]const u8, null), mismatch_find(quiet));
     try std.testing.expectEqual(@as(?[]const u8, null), mismatch_find(""));
     const said = "warning(server): ref=0a: .create_product: its answer is not one " ++
-        "(a CRC that does not match)";
+        "(another request's)";
     try std.testing.expectEqualStrings(said, mismatch_find(quiet ++ "\n" ++ said ++ "\nmore").?);
     const worker = "warning(worker_dispatch): ref=0b: worker .charge: its run finished with no " ++
         "RESULT of its own (another request's): taken as a failure";

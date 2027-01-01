@@ -8,8 +8,8 @@
 //!
 //!   - Import paths rewritten for our layout (principled —
 //!     `../constants.zig` → `dte/constants.zig` etc).
-//!   - Test name `checksum` → `aegis_checksum` (flaw fix — disambiguates
-//!     from `crc_frame_benchmark.zig`).
+//!   - Test name `checksum` → `aegis_checksum` (flaw fix — says which
+//!     of our checksums it is).
 //!   - Report format `"{} for whole blob"` → `"aegis_checksum = {d} ns"`
 //!     (principled — DR-2: `scripts/devhub.zig` parser requires
 //!     `label = value unit`).

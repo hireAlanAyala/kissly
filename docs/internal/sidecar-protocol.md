@@ -54,7 +54,7 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
 [handlers_fingerprint: u128 BE][build_digest: u128 BE][role: u8]
 ```
 
-- `version` is `protocol_version` (31: the packed files a handle deletes, `pack.delete`, in
+- `version` is `protocol_version` (32: a frame in shared memory has no checksum; 31: the packed files a handle deletes, `pack.delete`, in
   its answer after its dispatches and before its items; 30: the files among the fields of a handle's data, vouched
   for in its CALL; 29: a render that answers with a file; 28: a failure's place, why a
   worker's query did not run, and how a route declined; since 27, the
@@ -133,7 +133,7 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
   is refused as a READY of the wrong length is, and so is a worker
   process past `worker_processes_max` ready ones.
 
-`registry_checksum` is CRC32 (the same CRC as frames, no length
+`registry_checksum` is CRC32 (the same CRC as the socket's frames, no length
 prefix) over these bytes for each operation, in ascending value order:
 
 ```
@@ -179,10 +179,10 @@ Slot[slot_count]:
     turn:         u64 LE @ 40  — worker region: g + k, the run's k-th QUERY
                                   stands. Process. 0 in the request region.
     request_len:  u32 LE @ 48  — the CALL's length. Server, while it holds the slot.
-    request_crc:  u32 LE @ 52  — CRC32 of (le_u32(request_len) ++ request[0..request_len]).
+    _reserved:    u32 LE @ 52  — zero, written and read by nobody.
     response_len: u32 LE @ 56  — the answer's length; 0: finished with nothing.
                                   Process, while it holds the slot.
-    response_crc: u32 LE @ 60  — CRC32 of (le_u32(response_len) ++ response[0..response_len]).
+    _reserved:    u32 LE @ 60  — zero, written and read by nobody.
     zero to the end of the block.
 
   request[frame_max]   — the server writes CALL frames here (and, in the
@@ -201,9 +201,16 @@ the region header and every request area again in place from the
 read-only one. Writing into a request area then crashes the process,
 and `mprotect` cannot make it writable again.
 
+The two reserved words held a checksum of each frame until protocol 32.
+Their places are kept, so every other offset is what it was. A process of
+version 31 is refused at READY, before it is given a CALL. Its READY is
+still read, since the socket's frame did not change: the server says which
+version it asked for.
+
 ## CRC Convention
 
-CRC32 (ISO 3309, same polynomial as zlib). Computed over:
+For frames on the control socket, READY's, and for no frame in shared
+memory. CRC32 (ISO 3309, same polynomial as zlib). Computed over:
 ```
 le_u32(payload_length) ++ payload_bytes[0..payload_length]
 ```
@@ -236,15 +243,14 @@ only through a store of a single word:
 Every load and store of the six words is an atomic with sequentially
 consistent ordering (C `__ATOMIC_SEQ_CST`, Zig `.seq_cst`, Rust
 `Ordering::SeqCst`). The host's 8-byte atomics have to be lock-free;
-an adapter should fail to build where they are not. The lengths, the
-CRCs and the two areas are ordinary memory. Only the side holding the
+an adapter should fail to build where they are not. The lengths and
+the two areas are ordinary memory. Only the side holding the
 slot writes them, and the word stores order those writes for the
 other side, so no compare-and-swap or fence is needed. Words are only
 ever compared for equality, so an old value never matches a new one.
 
 **Server publishes** (only into a free slot, `assignment` 0):
-1. Write the frame into `request`, then set `request_len` and
-   `request_crc`.
+1. Write the frame into `request`, then set `request_len`.
 2. Store `owner = P`.
 3. Store `assignment = g`; this is the publish itself.
 
@@ -259,10 +265,10 @@ it looked at last, and `ran`, the request id it last ran there):
    agree.
 4. Set `seen = a`. If `o` is some other process's id, leave the slot.
    If it is yours, the slot is yours until you store `done = a`.
-5. Read `request_len` and `request_crc`, copy that many request bytes
-   into memory of your own, and check the length, CRC and tag on that
-   copy. If any check fails, finish with nothing. Handlers only ever
-   see the copy, not the shared area.
+5. Read `request_len`, check it against the area, copy that many
+   request bytes into memory of your own, and check the header (tag,
+   name length) on that copy. If any check fails, finish with nothing.
+   Handlers only ever see the copy, not the shared area.
 6. If the copy's request id is `ran`, finish with nothing; otherwise
    set `ran` to it.
 7. Read `cancel`. If it is `a`, finish with nothing and do not run.
@@ -271,16 +277,15 @@ it looked at last, and `ran`, the request id it last ran there):
 **Process finishes**: first confirm that `assignment` is still `a`
 and `owner` is still your id; if either changed the server is broken,
 so abort without storing anything. To answer, write the RESULT into
-`response`, set `response_len` and `response_crc`, and store
-`done = a`. To finish with nothing, set `response_len` to 0 and its
-CRC, and store `done = a`. Once `done` is stored, touch nothing of the
+`response`, set `response_len`, and store `done = a`. To finish with
+nothing, set `response_len` to 0, and store `done = a`. Once `done` is stored, touch nothing of the
 slot under `a` again: keep, in your own memory, which assignment you
 hold each slot under, and refuse any write under one you have
 finished.
 
 **Server reads** once it sees `done == g`. If the CALL is still
-waiting, it copies `response_len` bytes into its own buffer and checks
-the length, the CRC and the request id on that copy. A whole answer
+waiting, it checks `response_len` against the area, copies that many
+bytes into its own buffer and checks the request id on that copy. A whole answer
 goes on to the request, and the server **reclaims** the slot with the
 single store `assignment = 0`, writing nothing else there before the
 next publish. A zero length or any failed check fails the CALL
@@ -323,6 +328,47 @@ in the transfer test (below). That the run on threads can fail is one of
 the script's checks (`tsan`): the server's load of `done`, and its load
 of `turn`, each made relaxed in a build of its own, must be reported as
 a race.
+
+## What is checked
+
+A frame in shared memory has no checksum. What stands between a wrong
+frame and its use, and where:
+
+| What is wrong | Who refuses it |
+|---|---|
+| An answer or a QUERY of another request: swapped, stale, or copied to the wrong place | The core, before it stores it (`NOT_THIS_CALL`), and the server again on its own copy: "another request's" |
+| A length past the area | The side that reads, before it copies |
+| A length of 0 | The server: "it finished with no answer" |
+| A length too short for the frame's header | The side that reads |
+| A length that is wrong and inside the area | A request's answer: its parser, which accounts for every byte. A worker's failure and a RESULT that names nothing: their parsers, the same. A worker's named data: the check that it is JSON, nearly always. A QUERY cut short, or with bytes after its last parameter: its parser. A CALL or a QUERY_RESULT: the adapter, which reads to the last byte |
+| A tag or a flag that is not one of the kind's | The side that reads |
+| A QUERY_RESULT of another query | The core: `BROKEN` |
+| A slot that is not the process's, a ticket that is finished | The core stops the process, or answers `NOT_HELD` |
+| `done` stored before the bytes, or an order the processor changed | Rule H's words, all sequentially consistent, held by the models and by the runs under ThreadSanitizer |
+| A process or a server of another version | READY |
+
+## What nobody is told of
+
+Bytes that change after they were copied, in a frame that is otherwise
+well formed, are taken as they are:
+
+- **A stray write into an answer** while it waits for the server, by code in
+  the application's own process that writes through a bad pointer: a native
+  library, never JavaScript. In a value, a page or SQL it is used as it
+  stands, so a wrong value can be saved. The time between the copy and the
+  server's reading is microseconds. The same code can as well damage the answer
+  before the copy, which no checksum on the message sees either.
+- **A copy that is not whole**, if the core had such a fault. The transfer test
+  compares every byte of its messages to see that it has none.
+- **A CALL or a QUERY_RESULT changed after it was written.** Only the server can
+  write there: a process has that memory read-only.
+
+Until protocol 32 a CRC-32 on each message refused the first (1,000 of 1,000
+planted). The owner accepted its loss on 2026-12-30: `docs/plans/sidecar-core.md`,
+"Decided by the owner". On record as tests: "not caught: a stray write ..."
+(`src/dte/shm_process.zig`), "handoff, Node: a stray write into a finished answer"
+(`src/project_tests_handoff.zig`), and the scenarios `torn-copy`,
+`stray-write`, `stray-write-run` and `wrong-byte-...` of the transfer test.
 
 ## The core's calls
 
@@ -553,17 +599,18 @@ shipped one has no fault to turn on.
 | answers swapped between two CALLs | the client | the core: `NOT_THIS_CALL`, both finished with nothing |
 | the same, the core's check of the request id skipped | planted | the server: "another request's" |
 | `done` stored before the answer's bytes | planted | the server: "it finished with no answer" |
-| half of the answer copied (torn) | planted | the server: its CRC does not match |
-| the answer copied one byte in | planted | the server: its CRC does not match |
+| half of what follows the answer's request id copied (torn) | planted | the test's comparison, and nothing else |
+| a byte of an answer, or of a run's result, written over after the copy (a stray write) | planted | the test's comparison, and nothing else |
+| the answer copied one byte in | planted | the server: "another request's" |
 | a length past the end of the area | planted | the server: "a length past the area" |
 | a ticket finished twice (stale), the core's check of it skipped | planted | the core stops the process: "a store into a slot this process does not hold" |
 | a QUERY handed over while one stands, the check skipped | planted | the core stops the process: "a QUERY handed over while the run's last stands unanswered" |
 | the descriptor the core gave to poll, closed | the client | the core stops the process at its next wait, or at its close, with its line |
 | a wake lost: the core sleeps past what was asked | planted | a CALL stands untaken while its process sleeps |
 | a `fork`'s child let into the core, the region left in its map | planted | the client: the child is not stopped |
-| one byte of an answer, of a run's result, or of a QUERY's SQL, changed | the client | the test's comparison |
+| one byte of an answer, of a run's result, or of a QUERY's SQL, changed | the client | the test's comparison, and nothing else |
 | a READY with another fingerprint than the handlers' | the client | the test's check of READY |
-| one byte of a CALL, or of a query's rows, changed | the server | the client's comparison |
+| one byte of a CALL, or of a query's rows, changed | the server | the client's comparison, and nothing else |
 | a held slot published again | the server | the core stops the process |
 | a held slot given to another process | the server | the core stops the process at its next take |
 | the same, to a process that takes no more, then stopped | the server | the core stops the process at its finish |
@@ -578,6 +625,10 @@ server leaves a QUERY unanswered until the second one comes, and a CALL
 is known to be held by the answer to the CALL after it, a run by its
 first QUERY. Each fault's
 scenario fails when its fault is taken out.
+
+"And nothing else": a real server may take such a frame as it is
+([What nobody is told of](#what-nobody-is-told-of)). The run lists those
+scenarios at its end (`Scenario.unseen`).
 
 If the server gives a slot again while the core still holds it, or
 takes it back before `done`, the server is broken: the core says so in
@@ -1347,24 +1398,24 @@ of turn).
 
 1. The process loads `cancel`. If it is `g`, the query is refused
    ("stopped"), and nothing is stored.
-2. It writes the QUERY into `response`, sets `response_len` and
-   `response_crc`, and stores `turn = g + k`. The turn is the server's:
+2. It writes the QUERY into `response`, sets `response_len`, and
+   stores `turn = g + k`. The turn is the server's:
    it neither writes nor reads the areas until it is handed back. Nor
    does it finish while the QUERY stands, unless the run was stopped:
    a function that returns before its query's answer finishes once the
    answer comes, and a query it asked after that one is refused.
 3. It waits, loading `cancel` and `reply`. `cancel == g`: the query is
    refused ("stopped"). `reply == g + k`: it copies `request_len` bytes
-   of `request` into memory of its own and checks the length, the CRC,
-   the tag QUERY_RESULT, the run's request id and the query's id on the
+   of `request` into memory of its own and checks the length, the
+   tag QUERY_RESULT, the run's request id and the query's id on the
    copy; the rows are read from the copy. The turn is its own again.
 
 **The server, on a run whose process has not stored `done`**: it loads
 `turn`. Equal to `g + k` for the next `k` it expects, it copies the
 QUERY out of `response`, checks it on the copy, runs it, writes the
-QUERY_RESULT into `request` with its length and CRC, and stores
+QUERY_RESULT into `request` with its length, and stores
 `reply = g + k`, last. A turn handed over with no QUERY of the run in
-`response` (its length, CRC, tag, request id or payload wrong) is not
+`response` (its length, tag, request id or payload wrong) is not
 answered: the run fails at once, and is stopped.
 
 ### Worker QUERY sequence diagram
@@ -1372,25 +1423,25 @@ answered: the run fails at once, and is stopped.
 ```
 Server                              Worker process (worker slot N)
   │                                    │
-  ├─── CALL ──────────────────────────►│  server: request, len, CRC, owner = W,
+  ├─── CALL ──────────────────────────►│  server: request, len, owner = W,
   │                                    │  assignment = g
   │                                    │  process: assignment, owner, assignment
   │                                    │  again: its own; copies, checks; runs
   │                                    │
   │                                    │  worker calls db.query(sql, [params])
   │◄── QUERY ─────────────────────────┤  process: cancel is not g; response,
-  │                                    │  len, CRC; turn = g + 1
+  │                                    │  len; turn = g + 1
   │    server loads turn g + 1         │
   │    copies, checks, runs the SQL    │
   │                                    │
-  ├─── QUERY_RESULT ──────────────────►│  server: request, len, CRC; reply = g + 1
+  ├─── QUERY_RESULT ──────────────────►│  server: request, len; reply = g + 1
   │                                    │  process loads reply g + 1: copies,
   │                                    │  checks, reads its rows
   │                                    │
   │                                    │  (repeat: g + 2, g + 3, ...)
   │                                    │
   │                                    │  worker function returns
-  │◄── RESULT ────────────────────────┤  process: response, len, CRC; done = g
+  │◄── RESULT ────────────────────────┤  process: response, len; done = g
   │                                    │
   │    server loads done g: copies,    │
   │    checks, the run has ended;      │
@@ -1410,7 +1461,7 @@ signal: the adapter aborts the run's `AbortSignal` (`ctx.signal`) and
 refuses its queries, a QUERY standing among them, whose wait ends on
 `cancel`. There is no timer in the adapter and no timeout on the wire.
 When the function has returned, the adapter finishes with nothing
-(`response_len` 0, its CRC, `done = g`); a process that saw `reply`
+(`response_len` 0, `done = g`); a process that saw `reply`
 before `cancel` and finished with its RESULT has that RESULT go
 unread all the same. A process that took the CALL only after the stop
 finishes with nothing as it takes it, and runs nothing. From the stop on the server
@@ -1593,7 +1644,7 @@ that is not part of this protocol (`packages/ts/src/worker_run.ts`).
 | Name | Value | Description |
 |------|-------|-------------|
 | `frame_max` | 262144 (256 KB) | Maximum payload per slot |
-| `protocol_version` | 31 | Sent in READY; the server refuses any other |
+| `protocol_version` | 32 | Sent in READY; the server refuses any other |
 | `ready_frame_size` | 48 | READY payload, its `role` last |
 | `operation_context_size` | 92 | The operation's time, visitor, user, seed and order of dispatch that begin the args of route_prefetch, handle_render and submitted_prefetch |
 | `session_user_size` | 16 | The user a handle answer's sign-in names |

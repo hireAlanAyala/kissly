@@ -30,7 +30,7 @@
 //! (`sim_sidecar_harness.zig`), and the fuzzers and tests that answer for
 //! one. So a change to the protocol's process side is one change, here.
 //! What a test
-//! stores that no core would (a wrong CRC, a torn answer, another
+//! stores that no core would (a length past the area, another
 //! request's id) is written by `testing/process_fault.zig`, named as a
 //! fault.
 //!
@@ -47,7 +47,7 @@
 //! assertions left here are of the core's own memory and its callers.
 //!
 //! **Why a file of its own, not `shm_layout.zig`.** shm_layout is the
-//! substrate both sides read (the offsets, the CRC, the numbers),
+//! substrate both sides read (the offsets, the numbers),
 //! and the server is built from it. This is one side's half, which the
 //! server never runs: no file of the server's imports it, and a server
 //! path that stored a process's word would be a bug that file boundary
@@ -287,8 +287,8 @@ pub const Reply = union(enum) {
 /// Why a take finished an assignment with nothing, at once, and passed
 /// it over.
 pub const Refused = enum {
-    /// Its length past the area, a CRC that does not match its copy, or
-    /// a frame that is not a CALL: not a CALL the server finished writing.
+    /// Its length past the area, or a frame that is not a CALL: not a
+    /// CALL the server finished writing.
     unreadable,
     /// The CALL's request id is the one this process ran last on the
     /// slot. Under rule H it cannot happen; a second check.
@@ -354,9 +354,10 @@ pub const Core = CoreType(Unplanted);
 /// place where a test runs its own code inside a call, so that what two
 /// threads would have to meet for happens every time, on one thread.
 pub const Planted = enum(u8) {
-    /// `done` stored before the answer's bytes, length and CRC.
+    /// `done` stored before the answer's bytes and length.
     done_before_bytes = 1,
-    /// Half of the answer's bytes copied.
+    /// The answer's request id copied, and half of what follows it: the
+    /// tear that no check of the server's sees.
     torn_copy = 2,
     /// The answer copied one byte into its area.
     wrong_offset = 3,
@@ -373,14 +374,17 @@ pub const Planted = enum(u8) {
     /// The library does not stop a forked child at its first call, and
     /// leaves the child its map.
     fork_unchecked = 9,
+    /// The answer's last byte changed in its area after the copy, as a
+    /// stray write of the process's own does.
+    stray_write = 10,
 };
 
 pub const Pause = enum {
     /// A ticket passed the first look at what the core holds, and the
     /// slot's lock is not yet taken.
     ticket_checked,
-    /// An answer's bytes are in its area; its length, CRC and `done` are
-    /// not yet stored.
+    /// An answer's bytes are in its area; its length and `done` are not
+    /// yet stored.
     answer_copied,
     /// `done` was stored before the bytes (`Planted.done_before_bytes`).
     done_early,
@@ -519,7 +523,7 @@ pub fn CoreType(comptime Plant: type) type {
 
         /// Assignment `assignment` of the slot is this process's:
         ///   1. copy `request_len` bytes into `frame`, the process's own, and
-        ///      check the length, the CRC and the tag on the copy;
+        ///      check the length and the tag on the copy;
         ///   2. a request id equal to the last run there is not run;
         ///   3. `cancel` equal to the assignment is not run;
         ///   4. the CALL, to run, from the copy: held from here.
@@ -548,14 +552,12 @@ pub fn CoreType(comptime Plant: type) type {
             holder.query_id = 0;
 
             const request_len = slot.header.request_len;
-            const request_crc = slot.header.request_crc;
             const why: Refused = why: {
                 if (request_len > slot.request.len) break :why .unreadable;
                 const copy = frame.bytes[0..request_len];
                 stdx.copy_disjoint(.exact, u8, copy, slot.request[0..request_len]);
                 // Not yet a frame the process is given: left over, until it is.
                 frame.spoiled(request_len);
-                if (shm_layout.crc_frame(request_len, copy) != request_crc) break :why .unreadable;
                 const call = call_parse(copy) orelse break :why .unreadable;
                 if (call.request_id == holder.request_id) break :why .ran_already;
                 holder.request_id = call.request_id;
@@ -619,8 +621,8 @@ pub fn CoreType(comptime Plant: type) type {
             const slot = &core.slots[index];
             const assignment = holder.held.load(.monotonic);
             // A worker's run: no QUERY of it stands unanswered, unless the run
-            // was stopped. From its `turn` to its `reply` the answer area, its
-            // length and CRC are the server's to read; after a stop the server
+            // was stopped. From its `turn` to its `reply` the answer area and
+            // its length are the server's to read; after a stop the server
             // reads only `done`.
             if (holder.handed != 0 and !holder.replied) {
                 if (!cancelled(slot, assignment)) return .query_stands;
@@ -678,8 +680,8 @@ pub fn CoreType(comptime Plant: type) type {
         /// Hand the turn to the server with the run's next QUERY, bytes of
         /// the process's own, read during this call only:
         ///   1. load `cancel`: `g` refuses the query, and nothing is stored;
-        ///   2. the QUERY's bytes in the answer area, its length and CRC,
-        ///      then `turn = g + k`, last. From that store the answer area is
+        ///   2. the QUERY's bytes in the answer area, its length, then
+        ///      `turn = g + k`, last. From that store the answer area is
         ///      the server's to read, until its `reply`.
         /// The core counts the run's queries (`k`); the process writes the
         /// frame, and its query id is kept for the reply's check.
@@ -713,7 +715,7 @@ pub fn CoreType(comptime Plant: type) type {
         ///   `cancel == g`: stopped (looked at first: the order between a stop
         ///   and an answer that both stand is the process's to take);
         ///   `reply == g + k`: the request area (`request_len` bytes) copied
-        ///   into `into`, the process's own, and the length, the CRC, the tag
+        ///   into `into`, the process's own, and the length, the tag
         ///   QUERY_RESULT, the run's request id and the query's id checked on
         ///   the copy.
         pub fn reply(core: *ThisCore, ticket: Ticket, into: *Frame) Reply {
@@ -738,14 +740,12 @@ pub fn CoreType(comptime Plant: type) type {
             holder.replied = true;
 
             const request_len = slot.header.request_len;
-            const request_crc = slot.header.request_crc;
             const header_size = protocol.query_result_header_size;
             if (request_len < header_size) return .broken;
             if (request_len > slot.request.len) return .broken;
             const copy = into.bytes[0..request_len];
             stdx.copy_disjoint(.exact, u8, copy, slot.request[0..request_len]);
             into.spoiled(request_len);
-            if (shm_layout.crc_frame(request_len, copy) != request_crc) return .broken;
             if (copy[0] != @intFromEnum(protocol.CallTag.query_result)) return .broken;
             if (std.mem.readInt(u64, copy[1..9], .big) != holder.request_id) return .broken;
             if (std.mem.readInt(u16, copy[9..11], .big) != holder.query_id) return .broken;
@@ -827,7 +827,6 @@ pub fn CoreType(comptime Plant: type) type {
                 @panic("shm process: a slot taken from this process before it finished");
             }
             const len: u32 = @intCast(bytes.len);
-            const crc = shm_layout.crc_frame(len, bytes);
             switch (word) {
                 .done => {
                     // Not finished already: a second finish would store into a
@@ -843,14 +842,17 @@ pub fn CoreType(comptime Plant: type) type {
                         Plant.pause(.done_early, slot);
                     }
                     // A fault copies half, or one byte in; the core, all of it.
-                    const copied = if (Plant.planted(.torn_copy)) len / 2 else len;
+                    const torn = Plant.planted(.torn_copy) and len > answer_header_size;
+                    const copied = if (torn) len - (len - answer_header_size) / 2 else len;
                     const wrong = Plant.planted(.wrong_offset) and len < slot.response.len;
                     const area = slot.response[@intFromBool(wrong)..][0..copied];
                     if (copied > 0) stdx.copy_disjoint(.exact, u8, area, bytes[0..copied]);
+                    // Past the flag, which is one byte after the request id.
+                    const stray = Plant.planted(.stray_write) and len > answer_header_size + 1;
+                    if (stray) slot.response[len - 1] ^= 1;
                     Plant.pause(.answer_copied, slot);
                     const past: u32 = @intCast(slot.response.len + 1);
                     slot.header.response_len = if (Plant.planted(.length_past_end)) past else len;
-                    slot.header.response_crc = crc;
                     if (Plant.planted(.done_before_bytes)) return;
                     // The ticket is dead before the slot can be another's.
                     ticket_end(holder, assignment);
@@ -877,7 +879,6 @@ pub fn CoreType(comptime Plant: type) type {
                     }
                     stdx.copy_disjoint(.exact, u8, slot.response[0..len], bytes);
                     slot.header.response_len = len;
-                    slot.header.response_crc = crc;
                     holder.handed += 1;
                     holder.replied = false;
                     const exchange = shm_layout.exchange(assignment, holder.handed);
@@ -1237,7 +1238,7 @@ test "rule H: publish, answer, publish again on one slot" {
     const p = try TestProcess.create(server.slots(), 7);
     defer p.destroy();
 
-    // 1. Frame, length, CRC; owner = P; assignment = 128. Before the
+    // 1. Frame, length; owner = P; assignment = 128. Before the
     // last store P would read 0; after it, its own.
     try std.testing.expectEqual(Core.SlotTaken.none, p.take(0));
     server.publish(0, 41, p.core.process);
@@ -1256,7 +1257,7 @@ test "rule H: publish, answer, publish again on one slot" {
     server.bus.poll_responses();
     try std.testing.expectEqual(@as(u32, 0), server.answers);
 
-    // 3. Answer, length, CRC; done = 128.
+    // 3. Answer, length; done = 128.
     try p.answer(call);
     try std.testing.expectEqual(@as(u64, 128), server.slot(0).header.done);
 
@@ -1380,16 +1381,16 @@ test "rule H, a finished answer that is not whole fails its CALL at once" {
 
     // Each but the first is a fault no core stores: planted
     // (`process_fault`), or written over what the core stored.
-    const Fault = enum { nothing, crc, request_id, length };
+    const Fault = enum { nothing, short, request_id, length };
     for (std.enums.values(Fault), 1..) |fault, broken| {
         server.publish(1, 70 + broken, p.core.process);
         const call = p.take(1).call;
         const slot = server.slot(1);
         switch (fault) {
             .nothing => try p.finish_nothing(call),
-            .crc => {
+            .short => {
                 try p.answer(call);
-                slot.header.response_crc +%= 1;
+                slot.header.response_len = answer_header_size - 1;
             },
             .request_id => {
                 const other_id = call.request_id + 1;
@@ -1435,26 +1436,17 @@ test "take: each step's refusal, finished with nothing where the slot is this pr
     try std.testing.expectEqual(Core.SlotTaken{ .refused = .cancelled }, other.take(0));
     server.bus.poll_responses();
 
-    // A CRC that does not match, a length past the area, a frame of
-    // another kind, a name longer than the frame (by any 16 bits, under
-    // a CRC that matches): finished with nothing, and the server's CALL
-    // fails.
-    const Fault = enum { crc, length, tag, name };
+    // A length past the area, one too short for a CALL, a frame of
+    // another kind, a name longer than the frame (by any 16 bits):
+    // finished with nothing, and the server's CALL fails.
+    const Fault = enum { length, short, tag, name };
     for (std.enums.values(Fault), 1..) |fault, broken| {
         server.publish(0, 80 + broken, p.core.process);
         switch (fault) {
-            .crc => slot.header.request_crc +%= 1,
             .length => slot.header.request_len = protocol.frame_max + 1,
-            .tag => {
-                slot.request[0] = @intFromEnum(protocol.CallTag.query_result);
-                slot.header.request_crc =
-                    shm_layout.crc_frame(slot.header.request_len, &slot.request);
-            },
-            .name => {
-                std.mem.writeInt(u16, slot.request[9..11], 0xFFFF, .big);
-                slot.header.request_crc =
-                    shm_layout.crc_frame(slot.header.request_len, &slot.request);
-            },
+            .short => slot.header.request_len = 10,
+            .tag => slot.request[0] = @intFromEnum(protocol.CallTag.query_result),
+            .name => std.mem.writeInt(u16, slot.request[9..11], 0xFFFF, .big),
         }
         try std.testing.expectEqual(Core.SlotTaken{ .refused = .unreadable }, p.take(0));
         try std.testing.expectEqual(server.assignment(0), slot.header.done);
@@ -1731,7 +1723,7 @@ test "rule H, worker region: a run with one query, step by step" {
     const slot = server.slot(index);
     const call = w.take(index).call;
     try std.testing.expectEqual(Core.SlotTaken.none, w.take(index));
-    // 2. db.query: QUERY, length, CRC; turn = g + 1; W waits.
+    // 2. db.query: QUERY, length; turn = g + 1; W waits.
     try std.testing.expectEqual(Stood.ok, w.query(call, 1));
     try std.testing.expectEqual(w.core.assignment_of(call.ticket) + 1, slot.header.turn);
     try std.testing.expectEqual(Reply.waiting, w.reply(call));
@@ -1746,7 +1738,7 @@ test "rule H, worker region: a run with one query, step by step" {
     // 4. turn is still g + 1, and the server expects g + 2: nothing.
     server.poll(&storage);
     try std.testing.expectEqual(@as(u32, 1), queries);
-    // The function returns: RESULT, length, CRC; done = g.
+    // The function returns: RESULT, length; done = g.
     try w.finish(call);
     try std.testing.expectEqual(w.core.assignment_of(call.ticket), slot.header.done);
     // 5. The server loads done g: copies, checks, completes; assignment = 0.
@@ -1951,23 +1943,24 @@ test "rule H, worker region: the next run on a slot is not answered by the last 
 // by playing the server's steps into a region of its own (each server
 // or fault step stores the server's words it lists and, where given,
 // the request area) and running its own for each process step, which
-// must end with the process's words (`done`, `turn`, `response_len`,
-// `response_crc`) and the outcome given.
+// must end with the process's words (`done`, `turn`, `response_len`)
+// and the outcome given.
 // ---------------------------------------------------------------------
 
 const Transport = struct {
     out: std.ArrayList(u8),
     steps: u32 = 0,
     cases: u32 = 0,
+    /// The request area as the last step left it: a frame of the same
+    /// length and other bytes is a new one.
+    request: [256]u8 = undefined,
     request_len: u32 = 0,
-    request_crc: u32 = 0,
 
     fn case_begin(t: *Transport, name: []const u8, region: []const u8) !void {
         if (t.cases > 0) try t.out.appendSlice(",");
         t.cases += 1;
         t.steps = 0;
         t.request_len = 0;
-        t.request_crc = 0;
         try t.out.writer().print("\n    {{\"name\": \"{s}\", \"region\": \"{s}\", \"steps\": [", .{
             name, region,
         });
@@ -1985,22 +1978,31 @@ const Transport = struct {
         t.steps += 1;
         try writer.print("\n      {{" ++ fields, args);
         const header = &slot.header;
+        // The CRCs of protocol 31 and before: neither side stores them.
+        try std.testing.expectEqual(@as(u32, 0), header._request_reserved);
+        try std.testing.expectEqual(@as(u32, 0), header._response_reserved);
         // A length past the area is a fault's, and the area is as it was.
-        const changed = header.request_len != t.request_len or header.request_crc != t.request_crc;
-        if (changed and header.request_len <= slot.request.len) {
+        if (t.request_changed(slot) and header.request_len <= slot.request.len) {
             const request = slot.request[0..header.request_len];
             try writer.print(", \"request\": \"{s}\"", .{std.fmt.fmtSliceHexLower(request)});
+            stdx.copy_disjoint(.exact, u8, t.request[0..request.len], request);
         }
         t.request_len = header.request_len;
-        t.request_crc = header.request_crc;
         try writer.print(", \"words\": {{\"assignment\": \"{d}\", \"owner\": \"{d}\", " ++
             "\"cancel\": \"{d}\", \"reply\": \"{d}\", \"done\": \"{d}\", \"turn\": \"{d}\", " ++
-            "\"request_len\": {d}, \"request_crc\": {d}, \"response_len\": {d}, " ++
-            "\"response_crc\": {d}}}}}", .{
-            header.assignment,   header.owner,        header.cancel,      header.reply,
-            header.done,         header.turn,         header.request_len, header.request_crc,
-            header.response_len, header.response_crc,
+            "\"request_len\": {d}, \"response_len\": {d}}}}}", .{
+            header.assignment, header.owner, header.cancel,      header.reply,
+            header.done,       header.turn,  header.request_len, header.response_len,
         });
+    }
+
+    /// Whether the server wrote another frame into the request area
+    /// since the last step.
+    fn request_changed(t: *const Transport, slot: anytype) bool {
+        const len = slot.header.request_len;
+        if (len != t.request_len) return true;
+        if (len > slot.request.len) return false;
+        return !std.mem.eql(u8, slot.request[0..len], t.request[0..len]);
     }
 
     fn take(t: *Transport, slot: anytype, process: u64, taken: Core.SlotTaken) !void {
@@ -2061,7 +2063,7 @@ const Transport = struct {
         }
         const slot = server.slot(index);
         if (std.mem.eql(u8, outcome, "nothing") and slot.header.reply != 0 and
-            slot.header.reply == slot.header.turn and t.request_crc != slot.header.request_crc)
+            slot.header.reply == slot.header.turn and t.request_changed(slot))
         {
             outcome = "query_answered";
         }
@@ -2073,8 +2075,8 @@ const RequestsCase = enum {
     answer_publish_again,
     cancelled_untaken,
     cancelled_running,
-    unreadable_crc,
     unreadable_length,
+    unreadable_short,
     unreadable_tag,
     ran_already,
     finished_nothing,
@@ -2086,8 +2088,8 @@ const RequestsCase = enum {
             .cancelled_untaken => "given up before it was taken: not run, finished with nothing",
             .cancelled_running => "given up while it ran: its answer is not read, " ++
                 "the slot then another's",
-            .unreadable_crc => "a CALL it cannot read: a CRC that does not match",
             .unreadable_length => "a CALL it cannot read: a length past the area",
+            .unreadable_short => "a CALL it cannot read: too short for its header",
             .unreadable_tag => "a CALL it cannot read: a frame that is not a CALL",
             .ran_already => "the request id it ran last: not run again, finished with nothing",
             .finished_nothing => "finished with nothing after it ran: the CALL fails at once",
@@ -2150,14 +2152,12 @@ fn transport_requests(t: *Transport) !void {
                 try t.answered(slot, r.core.process);
                 try t.requests_poll(&server);
             },
-            .unreadable_crc, .unreadable_length, .unreadable_tag => {
+            .unreadable_length, .unreadable_short, .unreadable_tag => {
                 switch (case) {
-                    .unreadable_crc => slot.header.request_crc +%= 1,
                     .unreadable_length => slot.header.request_len = protocol.frame_max + 1,
+                    .unreadable_short => slot.header.request_len = 10,
                     .unreadable_tag => {
                         slot.request[0] = @intFromEnum(protocol.CallTag.query_result);
-                        slot.header.request_crc =
-                            shm_layout.crc_frame(slot.header.request_len, &slot.request);
                     },
                     else => unreachable,
                 }
@@ -2301,9 +2301,9 @@ test "transport vectors: rule H's sequences, both regions, as committed" {
     try t.out.writer().print("{{\n  \"description\": \"Rule H, the hand-off, step by step: the " ++
         "server's side of each region run for real and the process's by the reference process " ++
         "(src/dte/shm_process.zig), the slot's words after every step. A server or fault " ++
-        "step stores the server's words (assignment, owner, cancel, reply, request_len, " ++
-        "request_crc) and the request area, where given; a process step is the process's own " ++
-        "and must end with its words (done, turn, response_len, response_crc) and outcome. " ++
+        "step stores the server's words (assignment, owner, cancel, reply, request_len) " ++
+        "and the request area, where given; a process step is the process's own " ++
+        "and must end with its words (done, turn, response_len) and outcome. " ++
         "Outcomes of a take: none (nothing new), other (another process's), run, " ++
         "finished_unreadable, finished_ran_already, finished_cancelled (finished with " ++
         "nothing at " ++
@@ -2529,20 +2529,20 @@ const TestAbandoned = struct {
 
 /// A slot's two areas as one number: a test compares it before and after
 /// a call that must leave them alone.
-fn checksum(area: []const u8) u32 {
-    return shm_layout.crc_frame(@intCast(area.len), area);
+fn checksum(area: []const u8) u64 {
+    return std.hash.Wyhash.hash(0, area);
 }
 
-/// Nothing of the slot was stored: every word, both lengths and CRCs,
-/// and the answer area are as they were.
+/// Nothing of the slot was stored: every word, both lengths and the
+/// answer area are as they were.
 fn slot_unchanged_expect(
     slot: *const Slot,
     header: *const shm_layout.HandoffSlotHeader,
-    area: u32,
+    area: u64,
 ) !void {
     inline for (.{
-        "assignment",  "owner",       "cancel",       "reply",        "done", "turn",
-        "request_len", "request_crc", "response_len", "response_crc",
+        "assignment",  "owner",             "cancel",       "reply",              "done", "turn",
+        "request_len", "_request_reserved", "response_len", "_response_reserved",
     }) |word| {
         try std.testing.expectEqual(@field(header, word), @field(slot.header, word));
     }
@@ -3027,21 +3027,19 @@ test "stopped: a ticket finished, and its slot taken again, between its two look
     try std.testing.expectEqual(@as(u32, 1), server.answers);
 }
 
-test "finish: a stray write into the answer area after the copy is refused by the server" {
-    // The answer's checksum is of the process's own bytes (`publish`). A
-    // byte changed in the area after the copy, by code that is not the
-    // core's, is then an answer the server refuses; a checksum made over
-    // the area would call it good. The stray write is the pause's code,
-    // between the copy and the store of the length, the CRC and `done`.
-    var server: TestServer = .{};
-    server.create();
-    defer server.bus.deinit();
-
-    try PausedProcess.take(&server, 331);
+/// A finish with one byte of the answer changed in its area after the
+/// core copied it there, before `done`: code of the process that is not
+/// the core's, a native library with a stale pointer.
+fn stray_write_finish(server: *TestServer, request_id: u64, comptime at: enum { id, last }) !void {
+    try PausedProcess.take(server, request_id);
     const Stray = struct {
         fn write(slot: *Slot) void {
-            // The answer's last byte.
-            slot.response[PausedProcess.answer_len - 1] ^= 0xFF;
+            slot.response[
+                switch (at) {
+                    .id => answer_header_size - 1,
+                    .last => PausedProcess.answer_len - 1,
+                }
+            ] ^= 0xFF;
         }
     };
     PausedPlant.at = .answer_copied;
@@ -3049,11 +3047,35 @@ test "finish: a stray write into the answer area after the copy is refused by th
     const finished = PausedProcess.core.finish(PausedProcess.ticket, PausedProcess.answer());
     try std.testing.expectEqual(Finished.ok, finished);
     try std.testing.expectEqual(@as(?Pause, null), PausedPlant.at);
-
     server.bus.poll_responses();
+    try std.testing.expect(server.bus.slot_available(0));
+}
+
+test "finish: a stray write into the answer's request id after the copy is refused" {
+    var server: TestServer = .{};
+    server.create();
+    defer server.bus.deinit();
+
+    try stray_write_finish(&server, 331, .id);
     try std.testing.expectEqual(@as(u32, 0), server.answers);
     try std.testing.expectEqual(@as(u32, 1), server.broken);
-    try std.testing.expect(server.bus.slot_available(0));
+}
+
+test "not caught: a stray write into the answer's data after the copy is taken as the answer" {
+    // On record, not wished for: the CRC refused it until protocol 32.
+    // The owner accepted this (docs/internal/sidecar-protocol.md, "What
+    // nobody is told of"). Whoever closes it turns this test round.
+    var server: TestServer = .{};
+    server.create();
+    defer server.bus.deinit();
+
+    try stray_write_finish(&server, 332, .last);
+    try std.testing.expectEqual(@as(u32, 1), server.answers);
+    try std.testing.expectEqual(@as(u32, 0), server.broken);
+    const given = PausedProcess.answer();
+    const taken = server.answer_last[0..server.answer_last_len];
+    try std.testing.expectEqualSlices(u8, given[0 .. given.len - 1], taken[0 .. taken.len - 1]);
+    try std.testing.expectEqual(given[given.len - 1] ^ 0xFF, taken[taken.len - 1]);
 }
 
 test "collected: a finished slot, once the server has taken it back" {
@@ -3276,7 +3298,7 @@ test "take: a short CALL after a long one is the short one's bytes, and zeros" {
     const request = server.bus.get_slot_request_buf(0).?;
     const unreadable_len = protocol.build_call(request, 202, "handle_render", long_args).?;
     server.bus.finalize_slot_send(0, @intCast(unreadable_len), p.core.process);
-    server.slot(0).header.request_crc +%= 1;
+    server.slot(0).request[0] = @intFromEnum(protocol.CallTag.query_result);
     try std.testing.expectEqual(Taken.none, p.core.take(&p.frame));
     try std.testing.expectEqual(@as(u64, 1), p.core.refused.get(.unreadable));
     try std.testing.expectEqual(@as(u32, @intCast(unreadable_len)), p.frame.used);
@@ -3330,9 +3352,8 @@ test "reply: an answer that is not this query's is broken, and none of it is lef
     const header_size = protocol.query_result_header_size;
 
     // What the server answered, and one thing of it wrong: each of the
-    // reply's checks, alone. The checksum is right for the bytes in all
-    // but the first, so that no other check refuses it.
-    const Wrong = enum { checksum, tag, request_id, query_id, too_short, too_long };
+    // reply's checks, alone.
+    const Wrong = enum { tag, request_id, query_id, too_short, too_long };
     for (std.enums.values(Wrong), 1..) |wrong, k| {
         try std.testing.expectEqual(Stood.ok, w.query(call, k));
         server.poll(&storage);
@@ -3347,16 +3368,12 @@ test "reply: an answer that is not this query's is broken, and none of it is lef
             else => long_len,
         };
         switch (wrong) {
-            .checksum, .too_short, .too_long => {},
+            .too_short, .too_long => {},
             .tag => slot.request[0] = @intFromEnum(protocol.CallTag.result),
             .request_id => slot.request[8] ^= 1,
             .query_id => slot.request[10] ^= 1,
         }
         slot.header.request_len = len;
-        if (len <= slot.request.len) {
-            const crc = shm_layout.crc_frame(len, slot.request[0..len]);
-            slot.header.request_crc = if (wrong == .checksum) crc ^ 1 else crc;
-        }
         try std.testing.expectEqual(Reply.broken, w.core.reply(ticket, &w.frame));
         // The QUERY was answered, however: there is no second look.
         try std.testing.expectEqual(Reply.no_query, w.core.reply(ticket, &w.frame));

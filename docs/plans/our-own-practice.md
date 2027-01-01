@@ -98,8 +98,8 @@ What is to be done, in order:
 - [ ] A fuzzer that fails writes the input it failed on to a file, ready to be
   moved there. Today it prints its seed only.
 - [ ] The first to bring in: the faults of the past whose seed still shows them,
-  and any damaged message that passes the bridge's new checksum
-  (TigerBeetle's, in place of the CRC-32 in shared memory).
+  and any damaged message that the bridge's checks let through and that did harm
+  (a message has no checksum).
 - [ ] No tool that thins them until there are hundreds: only real faults come in.
 
 ## What Ghostty has and we do not

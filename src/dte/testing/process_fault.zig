@@ -12,7 +12,7 @@
 //! Each takes the core that holds the slot and its ticket, and leaves the
 //! core as its own call would: after `answer` the ticket is dead, after
 //! `query` a QUERY stands. What a test plants on top of what a core
-//! stored (a CRC changed, a length past the area) it writes itself, into
+//! stored (a byte changed, a length past the area) it writes itself, into
 //! the region it made as the server.
 //!
 //! For tests, simulators and fuzzers only: nothing a server or a sidecar
@@ -42,7 +42,6 @@ pub fn answer(core: *Core, ticket: Ticket, bytes: []const u8) void {
     const len: u32 = @intCast(bytes.len);
     if (len > 0) stdx.copy_disjoint(.exact, u8, slot.response[0..len], bytes);
     slot.header.response_len = len;
-    slot.header.response_crc = shm_layout.crc_frame(len, bytes);
     holder.handed = 0;
     holder.replied = false;
     holder.finished_ticket = @intFromEnum(ticket);
@@ -70,7 +69,6 @@ pub fn query(core: *Core, ticket: Ticket, bytes: []const u8) void {
     const len: u32 = @intCast(bytes.len);
     if (len > 0) stdx.copy_disjoint(.exact, u8, slot.response[0..len], bytes);
     slot.header.response_len = len;
-    slot.header.response_crc = shm_layout.crc_frame(len, bytes);
     holder.handed += 1;
     holder.replied = false;
     // The id the reply is checked against, where the bytes have one.

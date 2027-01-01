@@ -1843,6 +1843,27 @@ pub const guarantees = [_]Guarantee{
                     },
                 },
             },
+            .{
+                .says = "Nothing in your own process can change an answer on its way to the " ++
+                    "server.",
+                .missing = .{
+                    .kind = .not_so,
+                    .happens = "A native library with a fault, which writes where it may not, " ++
+                        "can very rarely hit an answer in the microseconds before the server " ++
+                        "reads it. A wrong value is then saved, and nobody is told. " ++
+                        "JavaScript itself cannot.",
+                    .meanwhile = "Choose the native libraries your handlers load with care.",
+                    .waits = "nothing: the owner accepted it (2026-12-30), as the same library " ++
+                        "can damage a value before any check sees it",
+                    .today = &.{
+                        .{
+                            .file = "src/dte/shm_process.zig",
+                            .name = "not caught: a stray write into the answer's data after the " ++
+                                "copy is taken as the answer",
+                        },
+                    },
+                },
+            },
         },
     },
     .{

@@ -4,7 +4,7 @@
 //! It depends on std alone. Every number of the wire is the server's own,
 //! generated from its declarations (`protocol_generated`), and every
 //! primitive here is checked against the vectors the server writes
-//! (`packages/vectors/`): the CRC-32 of the shared memory's frames, the
+//! (`packages/vectors/`): the CRC-32 of the control socket's frames, the
 //! SHA-256 and HMAC the handlers' randomness is drawn with, the draws
 //! themselves, and the server's verdict on JSON in each place it goes
 //! (`json`).

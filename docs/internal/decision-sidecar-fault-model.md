@@ -71,10 +71,10 @@ closes that process's connection and has the process killed (see
 waiting on it get the failure page, nothing applied. The condition is that no client can cause a
 close: an answer the SDK lets through is never a violation, so a
 refusal the SDK does not make at the call fails its request and keeps
-the sidecar (the gaps are listed in `docs/plans/limits.md`, (b)). A
-frame that fails its CRC or names no request in flight is not read at
-all: its request waits out the response timeout, which closes the
-connection and kills the process too. A READY that is refused (malformed, another protocol
+the sidecar (the gaps are listed in `docs/plans/limits.md`, (b)). An
+answer that names another request, or none, or whose length is past its
+area, is a violation at once: the process said it had finished, so
+nothing else can come. A READY that is refused (malformed, another protocol
 version, another operation registry, a process id that is none or
 another's) is closed and not killed: that sidecar is healthy, and
 exits when its socket closes.

@@ -2347,7 +2347,6 @@ const DeadFilesDetector = struct {
             // Benchmark binaries — each is its own build.addExecutable root.
             "aegis_checksum_benchmark.zig",
             "bridge_benchmark.zig",
-            "crc_frame_benchmark.zig",
             "hmac_session_benchmark.zig",
             "pack_name_benchmark.zig",
             "route_match_benchmark.zig",

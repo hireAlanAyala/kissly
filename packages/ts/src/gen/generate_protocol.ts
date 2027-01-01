@@ -308,7 +308,8 @@ export function parseResultFrame(data: Uint8Array): ParsedResult | null {
 
 out += `// === CRC Convention ===\n`;
 out += `// CRC32-ISO-HDLC (IEEE polynomial 0xEDB88320).\n`;
-out += `// Computed over: u32le(payload_len) ++ payload_bytes.\n`;
+out += `// The control socket's frames alone (READY's): one in shared memory has no\n`;
+out += `// checksum. Computed over: u32le(payload_len) ++ payload_bytes.\n`;
 out += `// Use: import { crc32 } from "node:zlib";\n`;
 out += `//      const lenBuf = Buffer.alloc(4); lenBuf.writeUInt32LE(payload.length);\n`;
 out += `//      const crc = crc32(Buffer.concat([lenBuf, payload]));\n`;

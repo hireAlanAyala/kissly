@@ -453,7 +453,6 @@ test "sidecar: a RESULT written into a free slot does not stop the slot being us
         try std.testing.expectEqual(@as(u64, 0), shm_slot.header.assignment);
         const stale = @atomicLoad(u64, &shm_slot.header.done, .seq_cst);
         shm_slot.header.response_len = 20;
-        shm_slot.header.response_crc = 0x5C5C_5C5C;
         @atomicStore(u64, &shm_slot.header.done, stale, .seq_cst);
     }
     for (0..10) |_| h.tick_all();
@@ -682,10 +681,17 @@ test "sidecar: normal request completes before sidecar disconnect is possible" {
     try std.testing.expect(!h.server.sidecar_any_ready());
 }
 
-test "sidecar: bad CRC in SHM → response ignored, request times out" {
-    // Write a RESULT with bad CRC to SHM. The server detects the CRC
-    // mismatch in check_response and ignores the slot. The request
-    // stays pending until timeout.
+test "sidecar: a stray write into a finished answer's length fails its request" {
+    // The process stored a whole RESULT, and then a stray write of its
+    // own made the stored length one byte less, or one more. The length is inside
+    // the area and the request id is the CALL's: what refuses it is the
+    // parser, which accounts for every byte of an answer
+    // (`sidecar_answer.zig`), and the process is given up on.
+    try stray_length_refused(-1);
+    try stray_length_refused(1);
+}
+
+fn stray_length_refused(change: i32) !void {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -697,17 +703,16 @@ test "sidecar: bad CRC in SHM → response ignored, request times out" {
     // Tick until the sidecar has processed the CALL.
     h.run_until(TestHarness.call_done);
 
-    // Corrupt the CRC in the SHM slot that has the RESULT.
+    // The length of the RESULT, in the slot that has it.
     const region = h.server.shm_bus.region.?;
     for (&region.slots) |*shm_slot| {
         if (shm_slot.header.response_len > 0) {
-            shm_slot.header.response_crc = 0xDEADBEEF; // corrupt
+            const len: i32 = @intCast(shm_slot.header.response_len);
+            shm_slot.header.response_len = @intCast(len + change);
             break;
         }
-    }
+    } else return error.TestUnexpectedResult;
 
-    // Server polls SHM, finds CRC mismatch, ignores the response.
-    // Eventually the timeout fires and terminates the sidecar.
     h.run_server_until(TestHarness.sidecar_disconnected);
 
     // Next request: nothing applied.
@@ -858,9 +863,9 @@ test "sidecar: handle RESULT payload preserved through pipeline" {
     }
 }
 
-test "sidecar: a finished answer whose CRC does not match fails its request, no corruption" {
-    // A process stores a RESULT that is not whole (garbage after a
-    // valid tag, a CRC that does not match), and `done = g`. The server
+test "sidecar: a finished answer that is garbage after its request id fails its request" {
+    // A process stores a RESULT that is not one (garbage after a valid
+    // tag and the CALL's request id), and `done = g`. The server
     // must not deliver the corrupted data to the HTTP client; and since
     // the process said it had finished (rule H), there is nothing to
     // wait for: the request fails now, the failure page.
@@ -892,12 +897,10 @@ test "sidecar: a finished answer whose CRC does not match fails its request, no 
     try std.testing.expectEqual(@as(u8, 0), call.ticket.slot());
     var answer: [64]u8 = undefined;
     answer[0] = @intFromEnum(protocol.CallTag.result); // tag
-    std.mem.writeInt(u32, answer[1..5], 999, .big); // wrong request_id
-    answer[5] = 0xFF; // invalid flag
-    @memset(answer[6..], 0xDE); // garbage
+    std.mem.writeInt(u64, answer[1..9], call.request_id, .big);
+    answer[9] = 0xFF; // invalid flag
+    @memset(answer[10..], 0xDE); // garbage
     process_fault.answer(&h.sidecar.core, call.ticket, &answer);
-    const shm_slot = &h.server.shm_bus.region.?.slots[0];
-    shm_slot.header.response_crc = 0xDEADBEEF; // intentionally wrong
 
     const mark = marks.check("its answer is not one");
     for (0..10) |_| h.tick_server();
