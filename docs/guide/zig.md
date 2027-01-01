@@ -172,8 +172,8 @@ fn document_write(buffer: []u8, items: []const ItemRow) ![]const u8 {
 ```
 
 - The page's own code is in it as in any other: `<script type="kissly">`,
-  `{{name}}`, `onclick="vote(this)"`. Text given to `writeAll` is as
-  you wrote it, with no brace written twice.
+  `{{name}}`, `onclick="vote(this)"`. Text given to `writeAll` is
+  sent as you wrote it.
 - `print` is for the parts with values, and there a brace of the page's is written
   `{{` and `}}`.
 - `page.sig(.{ .message = "Saved." })` sets signals, and `page.html(list, .{})`
@@ -187,8 +187,8 @@ fn document_write(buffer: []u8, items: []const ItemRow) ![]const u8 {
 - **`assert`, an index past the end, `unreachable`**: the process ends, nothing of
   the action is saved, and a new process answers the next request. The stack is in
   `dev`'s output, and `kissly replay <reference>` shows it again.
-- **A value Kissly cannot take**, such as a parameter that is null where there is
-  none: that request fails, by name, and the process goes on.
+- **A value Kissly cannot take**, such as a signal that is null, or more rows than
+  a list may hold: that request fails, by name, and the process goes on.
 
 `kissly check` plays `tests/*.test` as [testing](testing.md) says. A plain
 function's own test is a `test` in its file, and `.framework` names the command:
