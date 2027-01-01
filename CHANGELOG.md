@@ -6,6 +6,26 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#265](https://github.com/hireAlanAyala/kissly/pull/265)
+
+  A project in Zig can take in a plugin: a whole feature, its actions, tables and tests,
+  copied into `plugins/<name>/` (`docs/guide/plugins.md`). There is nothing to register and
+  no new command. To take it out, delete the folder.
+
+  - `build`, `start`, `create` and `dev` read `plugins/` as they read `src/`. Workers, crons
+    and packed files of a plugin work as the project's own, and an error names the plugin's
+    file and line.
+  - `check` plays each plugin's tests after the project's, and plays one of them by its path.
+    A project's test can play a plugin's list of steps.
+  - Refused: an action, worker or cron that does not begin with its plugin's name; a folder's
+    name that cannot begin one; an action in `plugins/` outside a plugin's folder; an action
+    of a plugin in another language than Zig; any plugin in a project that is not in Zig; two
+    lists of steps of one name.
+  - A plugin asks for what is the project's in a file `yours.zig`. Until it is written, the
+    build stops and says which file to write.
+  - Work of a worker that was taken out is named at the next start only when it never ended.
+    The start used to name runs that were done too.
+
 - [#264](https://github.com/hireAlanAyala/kissly/pull/264)
 
   The build's errors speak the language of the file they are about, and a newcomer's commonest

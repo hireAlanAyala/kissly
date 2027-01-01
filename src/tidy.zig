@@ -2263,6 +2263,12 @@ const DeadFilesDetector = struct {
             if (!std.mem.startsWith(u8, file.path, folder)) continue;
             (try detector.file_state(file.path)).import_count += 1;
         }
+        // A plugin as it is handed out: a project's build finds its files,
+        // and it asks for one that whoever takes it in writes.
+        if (std.mem.startsWith(u8, file.path, "src/testdata/plugin_hello/")) {
+            (try detector.file_state(file.path)).import_count += 1;
+            return;
+        }
 
         var rest: []const u8 = file.text;
         for (0..1024) |_| {

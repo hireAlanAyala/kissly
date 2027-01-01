@@ -8,9 +8,8 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
+const check_folders = @import("check_folders.zig");
 const command_error = @import("command_error.zig");
-
-const tests_path = "tests";
 
 pub fn none_write(writer: anytype) !void {
     try command_error.write(writer, .tests_missing, "nothing was played: the project has no " ++
@@ -19,34 +18,28 @@ pub fn none_write(writer: anytype) !void {
         "/`, `    -> <the action's name> ok`\n", .{});
 }
 
-/// Whether tests/ holds no test, or is not there. False when it cannot be
-/// read: the program that plays them says why.
-pub fn none() bool {
-    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch |err| {
-        return switch (err) {
-            error.FileNotFound => true,
-            else => false,
-        };
-    };
-    defer dir.close();
-
-    var entries = dir.iterate();
-    while (entries.next() catch return false) |entry| {
-        if (entry.kind == .directory) continue;
-        if (std.mem.endsWith(u8, entry.name, ".test")) return false;
+/// Whether the project and its plugins have no test. False when that
+/// cannot be read: the program that plays them says why.
+pub fn none(arena: std.mem.Allocator) bool {
+    var paths: std.ArrayListUnmanaged([]const u8) = .empty;
+    const folders = check_folders.list(arena) catch return false;
+    for (folders) |folder| {
+        // One is enough to know.
+        check_folders.files_add(arena, &paths, folder, ".test", 1) catch return false;
+        if (paths.items.len > 0) return false;
     }
     return true;
 }
 
 /// The most files that are named as left out, and the most entries of
-/// `tests/` that are looked at for them.
+/// a folder of tests that are looked at for them.
 const left_out_said_max = 5;
 const left_out_entries_max = 10_000;
 
 /// The most that is read of a file to see whether it is a test.
 const left_out_read_max = 4096;
 
-/// What is under tests/ and looks like a test, and is not played: said on
+/// What is under tests/, or under a plugin's, and looks like a test, and is not played: said on
 /// standard error, as a person who wrote one thinks that it is. Returns
 /// how many are tests in all but their misspelt ending (`book.tset`),
 /// each said as an error: the caller counts them as refused, or a run
@@ -54,13 +47,23 @@ const left_out_read_max = 4096;
 ///
 /// Any other name may be meant, a test put aside, so it is a note.
 pub fn left_out_say(arena: std.mem.Allocator, stderr: anytype) !u32 {
-    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch return 0;
-    defer dir.close();
+    var misspelt: u32 = 0;
+    for (check_folders.list(arena) catch return 0) |folder| {
+        var dir = std.fs.cwd().openDir(folder, .{ .iterate = true }) catch continue;
+        defer dir.close();
 
-    return left_out_of(arena, dir, stderr);
+        misspelt += try left_out_of(arena, folder, dir, stderr);
+    }
+    return misspelt;
 }
 
-fn left_out_of(arena: std.mem.Allocator, dir: std.fs.Dir, stderr: anytype) !u32 {
+/// As `left_out_say`, of one folder of tests, `dir`, whose path is `folder`.
+fn left_out_of(
+    arena: std.mem.Allocator,
+    folder: []const u8,
+    dir: std.fs.Dir,
+    stderr: anytype,
+) !u32 {
     var walker = try dir.walk(arena);
     defer walker.deinit();
 
@@ -72,7 +75,7 @@ fn left_out_of(arena: std.mem.Allocator, dir: std.fs.Dir, stderr: anytype) !u32 
         // Of what cannot be read on, what was found so far is said.
         const entry = (walker.next() catch break) orelse break;
         if (entry.kind == .directory) continue;
-        const path = try std.fs.path.join(arena, &.{ tests_path, entry.path });
+        const path = try std.fs.path.join(arena, &.{ folder, entry.path });
         const in_folder = std.mem.indexOfScalar(u8, entry.path, '/') != null;
         if (std.mem.endsWith(u8, entry.basename, ".test")) {
             if (in_folder) try elsewhere.append(arena, path);
@@ -187,6 +190,8 @@ fn path_before(_: void, a: []const u8, b: []const u8) bool {
 // Tests
 // =====================================================================
 
+const tests_path = check_folders.tests_path;
+
 test "check none: a test whose ending is misspelt is refused, and another file is not" {
     const testing = std.testing;
     var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
@@ -238,7 +243,7 @@ test "check none: a test whose ending is misspelt is refused, and another file i
         try folder.dir.makeDir("later");
         try folder.dir.writeFile(.{ .sub_path = case.path, .data = case.data });
         var said: std.ArrayListUnmanaged(u8) = .empty;
-        const refused = try left_out_of(arena, folder.dir, said.writer(arena));
+        const refused = try left_out_of(arena, tests_path, folder.dir, said.writer(arena));
         try testing.expectEqual(@as(u32, @intFromBool(case.said == .refused)), refused);
         const begins = switch (case.said) {
             .nothing => {
@@ -276,7 +281,7 @@ test "check none: of many tests misspelt, the first are said and all are counted
         .data = "test: one of many\n",
     });
     var said: std.ArrayListUnmanaged(u8) = .empty;
-    const refused = try left_out_of(arena, folder.dir, said.writer(arena));
+    const refused = try left_out_of(arena, tests_path, folder.dir, said.writer(arena));
     try testing.expectEqual(@as(u32, left_out_said_max + 2), refused);
     try testing.expectEqual(left_out_said_max, std.mem.count(u8, said.items, "error["));
     try testing.expect(std.mem.endsWith(u8, said.items, "\nand 2 more whose names end so\n"));

@@ -53,7 +53,8 @@ going up, with a `.framework` file in it.
 
 | File | What it is |
 |---|---|
-| `src/*.ts` | Your actions: `route`, `prefetch`, `handle`, `render` each. The build looks for them here and nowhere else |
+| `src/*.ts` | Your actions: `route`, `prefetch`, `handle`, `render` each. The build looks for them here, and in `plugins/` |
+| `plugins/<name>/` | Not written by `new`. Whole features you copied in, each with its actions and tests ([Plugins](plugins.md)). In a project in Zig, the build reads them as it reads `src/` |
 | `schema.sql` | Your tables, as they are now. It makes a new database |
 | `migrations/0001_initial.sql` | How a database gets there: the same first tables. Every later change is a new file ([Change a table](changing-a-live-site.md#change-a-table)) |
 | `.framework` | Five settings, one `key = value` a line. `version` is the version of `kissly` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent: `dev` runs on it, `failures` and `replay` read it, and `reset` deletes what is in it. `failures_max` is how many failures a server keeps ([When something fails](failures.md#what-is-kept-and-how-much)); it is read at each start. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). `unit_tests` is the command that `kissly check` runs for the tests of your functions ([Where a test goes](testing.md#where-a-test-goes)); without the line, `check` says that none is named. A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
@@ -125,7 +126,7 @@ page on your phone, or to run `dev` in a container, give
 machine's address. Signing in works only at `localhost`, as a browser keeps
 no cookie from another address without https.
 
-Installs the project's packages if they are missing, builds the server, starts it, and watches `src/`, `assets/`,
+Installs the project's packages if they are missing, builds the server, starts it, and watches `src/`, `plugins/`, `assets/`,
 `schema.sql` and `migrations/`. The server makes the database's tables
 when it starts. The server is started as a deployed one is (below): it starts
 the process that runs your TypeScript (the sidecar) and, in a project with workers,

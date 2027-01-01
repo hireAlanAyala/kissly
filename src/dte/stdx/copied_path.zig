@@ -2,7 +2,7 @@
 //! `panic_test.zig`.
 //!
 //! A project's actions written in Zig are compiled from a copy of its
-//! `src/`, in the build's cache, so the compiler and a panic's stack name
+//! `src/` and `plugins/`, in the build's cache, so the compiler and a panic's stack name
 //! the copy, which nobody edits:
 //!
 //!     /home/ada/.cache/kissly/zig-cache/o/05aa96d273692aa3ee15e9b1b28100bd/src/add_vote.zig:37:7
@@ -16,6 +16,9 @@ const assert = std.debug.assert;
 /// The name of a folder in the compiler's cache: a hash in hex.
 const hash_len = 32;
 
+/// The project's folders a copy holds.
+const folders = [_][]const u8{ "src/", "plugins/" };
+
 /// Write `text`, with each path of a copy as the developer's own.
 pub fn write(writer: anytype, text: []const u8) !void {
     var written: usize = 0;
@@ -25,7 +28,10 @@ pub fn write(writer: anytype, text: []const u8) !void {
         const hash_start = found + "/o/".len;
         at = hash_start;
         const own = hash_start + hash_len + 1;
-        if (own > text.len or !std.mem.startsWith(u8, text[own..], "src/")) continue;
+        if (own > text.len) continue;
+        for (folders) |folder| {
+            if (std.mem.startsWith(u8, text[own..], folder)) break;
+        } else continue;
         if (text[own - 1] != '/') continue;
         for (text[hash_start..][0..hash_len]) |char| {
             if (!std.ascii.isHex(char)) break;

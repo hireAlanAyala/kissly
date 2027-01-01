@@ -53,6 +53,8 @@ comptime {
     _ = @import("annotation_body_checks.zig");
     _ = @import("annotation_handle_checks.zig");
     _ = @import("annotation_handle_checks_test.zig");
+    _ = @import("annotation_folders.zig");
+    _ = @import("annotation_plugins.zig");
     _ = @import("annotation_size_test.zig");
     _ = @import("annotation_render_checks.zig");
     _ = @import("annotation_render_checks_test.zig");
@@ -110,6 +112,7 @@ comptime {
     _ = @import("project_tools.zig");
     _ = @import("start_address.zig");
     _ = @import("check_none.zig");
+    _ = @import("check_folders.zig");
     _ = @import("compiler_said.zig");
     _ = @import("command_error.zig");
     _ = @import("error_texts_test.zig");
@@ -524,6 +527,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_zig_workers.zig",
     "src/project_tests_repl.zig",
     "src/project_tests_zig.zig",
+    "src/project_tests_plugins.zig",
     "src/project_tests_zig_mistakes.zig",
     "src/project_tests_files.zig",
     "src/project_tests_one_part.zig",

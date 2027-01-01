@@ -709,6 +709,9 @@ pub const Kind = enum(u16) {
     phase_repeated,
     action_in_two_languages,
     zig_beside_typescript,
+    plugin_action_name,
+    plugin_folder_name,
+    plugin_apart,
     prefetch_struct_unread,
     prefetch_field_unread,
     zig_handle_left_out,
@@ -1333,6 +1336,28 @@ const texts_annotation = .{
         "Zig actions run in a program of their own beside the server, and a project " ++
             "has one such program: two are not started yet",
         "write the project's actions in one language",
+    ),
+    .plugin_action_name = error_text(
+        "an action of a plugin does not begin with the plugin's name",
+        "does not begin with `{name}_`",
+        "the names of a plugin's actions begin with its folder's, so that a plugin copied in " ++
+            "takes no name of yours, or of another plugin",
+        "begin the name with `{name}_`, here and wherever the action is called; an action " ++
+            "that is no part of the plugin goes in src/",
+    ),
+    .plugin_folder_name = error_text(
+        "the folder of a plugin has a name that no action can begin with",
+        "in the folder `{name}`",
+        "the names of a plugin's actions begin with its folder's, and an action's name is " ++
+            "small letters, digits and `_`, with no digit first",
+        "rename the folder, as `sign_in` for `sign-in`",
+    ),
+    .plugin_apart = error_text(
+        "an action is in plugins/ itself, and in no plugin",
+        "of no plugin",
+        "each plugin is a folder in plugins/, which the names of its actions begin with",
+        "move the file into its plugin's folder, as plugins/login/ask.zig; an action of your " ++
+            "own goes in src/",
     ),
     .prefetch_struct_unread = error_text(
         "a Zig [prefetch] returns no struct that the build can read",
