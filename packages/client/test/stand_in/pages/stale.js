@@ -2,7 +2,7 @@
 // way a page may use such a signal, and a live part drawn by a call.
 import { engineElement } from './head.js'
 
-// As `value` writes one in a page: a JSON text no markup ends.
+// As the SDK's encoder writes one in a page: a JSON text no markup ends.
 const value = (v) => JSON.stringify(v).replace(/</g, '\\u003c')
 
 let renders = 0

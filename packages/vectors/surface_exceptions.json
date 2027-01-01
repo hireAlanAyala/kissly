@@ -144,11 +144,6 @@
       "reason": "The language has its own, `assert!`, and the crate reads its failure as the list's `assert`."
     },
     {
-      "kind": "missing",
-      "calls": ["value(given)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): a signal's first value in a script; `html!` is where it would be."
-    },
-    {
       "kind": "extra",
       "calls": ["html!()", "params!()"],
       "reason": "Macros: Rust's way to write markup with values in it, and a list whose values are of several types, `[...]` in TypeScript. What they take is not compared."

@@ -56,6 +56,16 @@ that something went wrong.
   build where the handle writes it out (`handle_answer_field_unknown`), by the
   SDK when the handle returns for a spread or a key in quotes
   (`answerFieldsCheck`, `packages/ts/src/answer.ts`).
-- [ ] A script's first value is written as it is, `sig name = ${product.name};`.
-  The build writes it for JavaScript, since it knows the place. `value(...)`
-  goes, in every language (owner).
+- [x] A script's first value is written as it is, `sig name = ${product.name};`.
+  The build writes the encoder round it, since it knows the place: in the copy
+  that runs it is `${__k_signal_value(product.name, "name")}`, the encoder
+  imported on the copy's first line from `kissly/build`, which no developer
+  imports. `value(...)` is gone from the TypeScript SDK, and the build refuses a
+  call of it there with the line to write (`client_sig_value_call`). The part
+  every language shares is in `src/client_build.zig` (`sig_arguments`,
+  `encode`); a language's reader says how its encoder is called and what brings
+  it into a file (`Literal.encoder`, `Literals.prelude`). What a value is, the
+  build sees only when it is written in place, `${null}`
+  (`client_sig_value_type`); of a name or a call the encoder refuses what is no
+  string, boolean or finite number when the page is rendered, in the signal's
+  name. Rust and Zig owe it.

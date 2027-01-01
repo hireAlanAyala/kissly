@@ -860,7 +860,7 @@ fn example_sdk_b(kind: Kind) ?Example {
         },
         .render_list_renamed => .{
             .path = ts,
-            .source = "import { value, signals } from \"kissly\";\n",
+            .source = "import { assert, signals } from \"kissly\";\n",
             .at = "signals",
             .name = "signals",
         },

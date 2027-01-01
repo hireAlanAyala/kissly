@@ -1970,10 +1970,10 @@ error[operation_renamed]: `operation` is now called `action`
 
 ```
 error[render_list_renamed]: `html`, `js` and `signals` are now methods of `page`
- --> src/orders.ts:1:17
+ --> src/orders.ts:1:18
   |
-1 | import { value, signals } from "kissly";
-  |                 ^^^^^^^ `signals` is no export now
+1 | import { assert, signals } from "kissly";
+  |                  ^^^^^^^ `signals` is no export now
   |
   = why: a render writes its answer on its second parameter, `page`, one piece per call, and the browser applies them in the order written; the SDK has no export `html`, `js` or `signals` now, and a render returns nothing
   = help: remove the import, and write `page.html(markup, {})` for `html(markup)`, `page.sig({ ... })` for `signals({ ... })`, `page.run(code, { ... })` for `js(code, { ... })`, in the order the list had them
@@ -2935,7 +2935,7 @@ error[client_hole_in_plain_script]: a server value in a script that is not a sig
   |                                                      ^^^^^^^^^^^ a server value here
   |
   = why: a script's text is code, or data its reader parses, and HTML escaping makes a value safe in neither: in a plain script the value runs as code, and in a data script (`application/json`) a quote in it ends the string
-  = help: send it as a signal's first value, `sig name = ${value(...)};` in a `<script type="kissly">`, or in a quoted `data-` attribute
+  = help: send it as a signal's first value, `sig name = ${...};` in a `<script type="kissly">`, or in a quoted `data-` attribute
 ```
 
 ## `client_hole_unquoted`
@@ -3204,10 +3204,10 @@ error[client_value_outside_sig]: `value(...)` in an attribute
   |
 1 | export function render(ctx, page) {
 2 |   page.html(`<p title="${value(title)}">x</p>`, {});
-  |                        ^^^^^^^^^^^^^^^ the encoder for a script
+  |                        ^^^^^^^^^^^^^^^ the SDK has no `value`
   |
-  = why: `value` writes JSON for a `sig`'s first value: a string's own `"` ends the attribute, and the rest of it is read as attributes
-  = help: write the server value itself in the attribute, `title="${x}"`; `value` is for `sig x = ${value(x)};`
+  = why: `value` was the SDK's encoder of a signal's first value, which the build now writes itself; what it returned was JSON, whose own `"` ends an attribute
+  = help: write the server value itself in the attribute, `title="${x}"`, and take `value` out of the file's import
 ```
 
 ## `client_srcdoc`
@@ -3410,7 +3410,7 @@ error[client_hole_in_handler]: a server value inside a handler
   |                                    ^^^^^ in `onclick`
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it. In TypeScript a `${` of the client code's own opens such a value in the string
-  = help: put it in a `sig` (`sig x = ${value(x)};`) or in a `data-` attribute and read `this.dataset`; for the client code's own `${` write `\${`, and use `onclick` with fixed text
+  = help: put it in a `sig` (`sig x = ${x};`) or in a `data-` attribute and read `this.dataset`; for the client code's own `${` write `\${`, and use `onclick` with fixed text
 ```
 
 ## `client_hole_in_binding`
@@ -3426,7 +3426,7 @@ error[client_hole_in_binding]: a server value inside `{{ }}`
   |                           ^^^^^^^ a server value here
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it
-  = help: put it in a `sig` (`sig x = ${value(x)};`) or in a `data-` attribute and read `this.dataset`
+  = help: put it in a `sig` (`sig x = ${x};`) or in a `data-` attribute and read `this.dataset`
 ```
 
 ## `client_hole_in_script`
@@ -3442,7 +3442,7 @@ error[client_hole_in_script]: a server value inside a signals script's code
   |                       ^^^^^^^^ a server value here
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it. In TypeScript a backtick or `${` of the client code's own ends the string or opens such a value
-  = help: put it in a `sig` (`sig x = ${value(x)};`) or in a `data-` attribute and read `this.dataset`; for the client code's own write \` and `\${`, or build that string with `+`
+  = help: put it in a `sig` (`sig x = ${x};`) or in a `data-` attribute and read `this.dataset`; for the client code's own write \` and `\${`, or build that string with `+`
 ```
 
 ## `client_hole_beside_binding`
@@ -3795,20 +3795,37 @@ error[client_sig_without_value]: a signal has no first value
   = help: write `sig n = value;`
 ```
 
-## `client_sig_encoder_required`
+## `client_sig_value_call`
 
-a signal's first value is a server value not written by the encoder.
+a signal's first value is written with `value(...)`.
 
 ```
-error[client_sig_encoder_required]: a signal's first value is a server value not written by the encoder
+error[client_sig_value_call]: a signal's first value is written with `value(...)`
  --> src/notes.ts:2:47
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig body = ${note.body};</script>`, {});
-  |                                               ^^^^^^^^^^^^ `body` is not `value(...)`
+2 |   page.html(`<script type="kissly">sig body = ${value(note.body)};</script>`, {});
+  |                                               ^^^^^^^^^^^^^^^^^^^ `body` is given a call of `value`, which the SDK no longer has
   |
-  = why: the server's first values travel in the page as a JSON list; only `value()` writes a value as JSON a script element can hold (a `</script>` or a quote in the data would end the element or the string)
-  = help: write `sig body = ${value(...)};`
+  = why: the build encodes a signal's first value itself: it writes the value as JSON a script element can hold, so nothing is called for it. `value` was the SDK's function for that, and a function of your own named `value` is taken for it here
+  = help: write the value itself, and take `value` out of the file's import:
+          sig body = ${note.body};
+```
+
+## `client_sig_value_type`
+
+a signal's first value is not a string, a boolean or a number.
+
+```
+error[client_sig_value_type]: a signal's first value is not a string, a boolean or a number
+ --> src/notes.ts:2:50
+  |
+1 | export function render(ctx, page) {
+2 |   page.html(`<script type="kissly">sig title = ${null};</script>`, {});
+  |                                                  ^^^^ `title` cannot hold this
+  |
+  = why: a signal holds a string, a boolean or a finite number, and its first value travels in the page as one of those
+  = help: give `title` one of those: `""` for no text, or a boolean for whether there is one
 ```
 
 ## `client_sig_not_a_value`
@@ -3824,7 +3841,7 @@ error[client_sig_not_a_value]: a signal's first value is neither a literal nor t
   |                                            ^^^^^^^^^^ `t` is worked out
   |
   = why: a first value travels in the page as data and no code is run to make it; a signal holds a boolean, a number or a string
-  = help: write a literal, or the server's value: `sig t = ${value(...)};`, and work the rest out in a function
+  = help: write a literal, or the server's value: `sig t = ${...};`, and work the rest out in a function
 ```
 
 ## `client_sig_not_json`

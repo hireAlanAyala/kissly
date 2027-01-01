@@ -56,8 +56,7 @@
     "functions": {
       "assert": ["condition"],
       "pack": ["bytes", "packed"],
-      "unpack": ["name", "options"],
-      "value": ["given"]
+      "unpack": ["name", "options"]
     }
   },
   "options": {

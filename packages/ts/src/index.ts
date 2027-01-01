@@ -2,7 +2,7 @@
 //
 // Handlers import types and utilities from "kissly":
 //   import type { RouteRequest, HandleContext, WriteDb } from "kissly";
-//   import { assert, value } from "kissly";
+//   import { assert } from "kissly";
 //   import { action, worker } from "kissly";
 
 export type {
@@ -31,9 +31,8 @@ export { assert } from "./assert.js";
 
 export { matchRoute } from "./routing.js";
 
-// What a render writes its answer on (its second parameter), and the
-// encoder of a signal's first value for a script.
-export { value, type Page, type Shown } from "./items.js";
+// What a render writes its answer on (its second parameter).
+export { type Page, type Shown } from "./items.js";
 
 // One specifier for each of these modules everywhere in the package: the
 // sidecar, the worker host and the handlers must load the same one.

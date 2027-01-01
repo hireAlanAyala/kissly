@@ -300,7 +300,7 @@ Otherwise the call rejects, and the error says one thing:
   not known, and read the page again to see.
 
 ```html
-<script type="kissly">sig shown = ${value(task.list)};
+<script type="kissly">sig shown = ${task.list};
 sig saving = false;
 sig said = "";
 async function move(list) {

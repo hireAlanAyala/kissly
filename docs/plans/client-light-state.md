@@ -101,8 +101,8 @@ export function render(ctx: RenderContext): string {
   const note = ctx.prefetched.note;
   return `<div id="note">
   <script type="kissly">
-    sig noteId = ${value(note.id)};
-    sig body = ${value(note.body)};
+    sig noteId = ${note.id};
+    sig body = ${note.body};
     sig message = "";
     sig sending = false;
     function left() { return 500 - body.length; }
@@ -605,7 +605,9 @@ In the build's format (`build_diagnostic.zig`).
     `<!...>` or `<?...>` that is neither a comment nor the doctype, and
     `<plaintext>` are refused outright. An svg is otherwise markup
     like any other, and may be glued from pieces.
-15. **`value(...)` outside a `sig`**, and **anything in `srcdoc`** (a
+15. **`value(...)`** (the SDK's encoder until 2026-12-31, when the
+    build took the encoding over: in an attribute, and as a signal's
+    first value, with the line to write), and **anything in `srcdoc`** (a
     server value or a `{{ }}`: its value is a document of its own).
 16. **A text `{{ }}` directly inside `table`, `tbody`, `thead`,
     `tfoot`, `tr`, `colgroup`, `select` or `head`**: a browser moves
@@ -799,8 +801,10 @@ owner's to change:
   `page.html`, `page.run` and `page.sig`, names chosen, the owner's to
   change.
 - **The signals script** is `<script type="kissly">`.
-- **The encoder for a script** is `value`: `sig body =
-  ${value(note.body)};`. Markup has no encoder in the alpha (`esc` was
+- **A script's first value from the server** is written as it is, `sig
+  body = ${note.body};` (owner, 2026-12-31). The build writes the SDK's
+  encoder round it in the copy that runs, and imports it there; until
+  then the developer called it, `value(note.body)`. Markup has no encoder in the alpha (`esc` was
   removed, 2026-12-24).
 - **`page.run(code, values)`** (then `js`): the keys of `values` are bare names in the
   code. The object is written in place with literal keys, so the

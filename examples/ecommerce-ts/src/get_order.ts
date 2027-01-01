@@ -1,5 +1,4 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "kissly";
-import { value } from "kissly";
 import { price } from "./money.js";
 
 // An order's page, live: a browser that has it open is sent it again
@@ -98,7 +97,7 @@ function orderPage(id: string | null, content: string): string {
 <title>Order</title>
 </head>
 <body>
-<script type="kissly">sig orderId = ${value(id)};
+<script type="kissly">sig orderId = ${id};
 sig retrying = false;
 sig retryMessage = "";
 async function retry() {

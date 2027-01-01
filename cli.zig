@@ -2753,6 +2753,7 @@ const package_files = .{
     .{ package_dir ++ "/src/pack.ts", @embedFile("packages/ts/src/pack.ts") },
     .{ package_dir ++ "/src/packs.ts", @embedFile("packages/ts/src/packs.ts") },
     .{ package_dir ++ "/src/items.ts", @embedFile("packages/ts/src/items.ts") },
+    .{ package_dir ++ "/src/build.ts", @embedFile("packages/ts/src/build.ts") },
     .{ package_dir ++ "/src/random.ts", @embedFile("packages/ts/src/random.ts") },
     .{ package_dir ++ "/src/ambient.ts", @embedFile("packages/ts/src/ambient.ts") },
     .{ package_dir ++ "/src/locale.ts", @embedFile("packages/ts/src/locale.ts") },

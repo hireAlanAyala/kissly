@@ -413,9 +413,8 @@ test "pages in parse5: a server value in a script that is not a signals script" 
     // holds.
     const result = try client_build.test_build(&.{.{
         .path = "handlers/page.ts",
-        .content = "import { value } from \"kissly\";\n" ++
-            "export const render = (v: string) =>\n" ++
-            "  `<script type=\"kissly\">sig a = ${value(v)};</script><p>{{a}}</p>`;\n",
+        .content = "export const render = (v: string) =>\n" ++
+            "  `<script type=\"kissly\">sig a = ${v};</script><p>{{a}}</p>`;\n",
     }}, &.{});
     defer build_done(result);
 

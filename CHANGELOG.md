@@ -47,6 +47,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     cannot), each with the line to write. The SDK refuses the same at the call, and an
     option it does not know: `{ row: 1 }` would have checked nothing. What is sent to the
     server is unchanged. A request pays one look at the options' words per write.
+  - Breaking: a signal's first value from the server is written as it is,
+    `sig title = ${note.title};`. Before, the developer called the SDK's encoder,
+    `${value(note.title)}`, and the build refused the line without it. Now the build writes
+    the encoder round the value in the copy that runs, and imports it there from
+    `kissly/build`, a file of the SDK no action imports. `value` is gone from the SDK. The
+    build refuses a call of it as a signal's first value (`client_sig_value_call`) and
+    shows the line to write; it refuses a value written as what no signal holds, `${null}`
+    (`client_sig_value_type`). A value the build cannot see the type of is refused when the
+    page is rendered, in the signal's name: `sig list: its first value is null`. Before,
+    the type of `value`'s parameter showed an object or an array in the editor; now only
+    the run says it. A request pays what it paid: one call of the encoder for each such
+    signal. The encoding is one path for every language (`src/client_build.zig`,
+    `encode`); a language's reader says how its encoder is called.
 
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 
