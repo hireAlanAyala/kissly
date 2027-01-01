@@ -78,9 +78,10 @@ part, and no other.
 
 The pages show TypeScript. In Rust the calls, their order and their words are
 the same, spelled as `src/list_items.rs` and `src/create_item.rs` spell them:
-read both after `start.md`. An action's types (its data, its rows, its
-prefetch struct, its statuses) are declared in its own file, and a prefetch
-ends with its struct written out, one read for each field.
+read both after `start.md`. An action's prefetch struct and its statuses are
+declared in its own file, and a prefetch ends with its struct written out, one
+read for each field. A row or the data may be a struct of another file, brought
+in by its own name: `use crate::list_items::ItemRow;`.
 
 Who may do what: `sessions.md`. Showing what changed: `after-a-write.md`. A
 build error says what to write. If that is not enough, search

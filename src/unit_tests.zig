@@ -66,6 +66,8 @@ comptime {
     _ = @import("annotation_zig_phases.zig");
     _ = @import("annotation_zig_plan.zig");
     _ = @import("annotation_rust.zig");
+    _ = @import("annotation_rust_glue.zig");
+    _ = @import("annotation_rust_project.zig");
     _ = @import("annotation_rust_reads.zig");
     _ = @import("annotation_rust_workers.zig");
     _ = @import("annotation_query_limit.zig");

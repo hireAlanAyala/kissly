@@ -2,29 +2,23 @@
 
 use kissly::prelude::*;
 
+use crate::price_item::Price;
+use crate::priced::Priced;
+
 /// What the server says of a run that failed.
 pub struct Failed {
     pub worker: String,
     pub ended: String,
     pub reason: String,
-    pub data: Asked,
+    /// What the worker was given.
+    pub data: Price,
     pub named: Option<Unsaved>,
-}
-
-pub struct Asked {
-    pub per_letter: i64,
-    pub length: i64,
 }
 
 pub struct Unsaved {
     pub operation: String,
     pub id: Id,
     pub data: Priced,
-}
-
-pub struct Priced {
-    pub cents: i64,
-    pub name: String,
 }
 
 pub struct Prefetched {}

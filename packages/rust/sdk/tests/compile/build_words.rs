@@ -16,6 +16,20 @@ pub mod uses {
     use crate::worker;
 }
 
+// A struct one file declares and another brings in.
+pub mod list_items {
+    use kissly::prelude::*;
+
+    pub struct ItemRow { pub id: Id, pub name: String }
+}
+
+pub mod brought {
+    #[allow(unused_imports)]
+    use crate::list_items::ItemRow;
+    #[allow(unused_imports)]
+    use crate::orders::NewOrder;
+}
+
 pub mod orders {
     use kissly::prelude::*;
 

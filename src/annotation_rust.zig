@@ -10,6 +10,8 @@
 //! What is read here:
 //! - the file's structs and enums (`file_read`), which the glue is written
 //!   from (`annotation_rust_glue.zig`);
+//! - what its `use`s bring in, by which a row or an action's data may be a
+//!   struct of another file (`annotation_rust_project.zig`);
 //! - a lifecycle's parameters and what it returns (`header_read`);
 //! - the names of a prefetch's reads, the fields of the struct it returns
 //!   (`place`);
@@ -26,6 +28,7 @@ const assert = std.debug.assert;
 const diagnostic = @import("build_diagnostic.zig");
 const native_sql = @import("annotation_native_sql.zig");
 const scanner = @import("annotation_scanner.zig");
+const rust_project = @import("annotation_rust_project.zig");
 const workers = @import("annotation_rust_workers.zig");
 
 const Annotation = scanner.Annotation;
@@ -322,6 +325,8 @@ pub const Struct = struct {
     /// Null: not `struct Name { field: Type, ... }` (a tuple, a unit, or
     /// one with parameters), whose fields the build does not read.
     fields: ?[]const Field,
+    /// `pub`, to the whole program or a part of it.
+    public: bool,
 };
 
 pub const Enum = struct {
@@ -335,6 +340,8 @@ pub const File = struct {
     tokens: []const Token,
     structs: []const Struct,
     enums: []const Enum,
+    /// What the file's `use`s bring in, those inside a block left out.
+    uses: []const rust_project.Use,
 
     pub fn struct_find(file: *const File, name: []const u8) ?*const Struct {
         for (file.structs) |*found| if (std.mem.eql(u8, found.name, name)) return found;
@@ -440,14 +447,13 @@ pub const File = struct {
         return list.items;
     }
 
-    /// `Outer<Name>` as exactly those four tokens: the name.
-    pub fn wrapped(file: *const File, range: Range, outer: []const u8) ?[]const u8 {
-        if (range.len() != 4) return null;
+    /// What `Outer<...>` holds, when `range` is that and no more.
+    pub fn inner_of(file: *const File, range: Range, outer: []const u8) ?Range {
+        if (range.len() < 4) return null;
         if (!file.is(range.start, outer) or !file.is(range.start + 1, "<")) return null;
-        if (file.tokens[range.start + 2].tag != .name or !file.is(range.start + 3, ">")) {
-            return null;
-        }
-        return file.word(range.start + 2);
+        if (file.close_of(range.start + 1, range) != range.end) return null;
+        if (!file.is(range.end - 1, ">")) return null;
+        return .{ .start = range.start + 2, .end = range.end - 1 };
     }
 
     /// A type that is one name: the name.
@@ -457,17 +463,20 @@ pub const File = struct {
     }
 };
 
-/// The structs and enums a file declares at its top, outside every block.
+/// The structs and enums a file declares at its top, outside every block,
+/// and what its `use`s there bring in.
 pub fn file_read(arena: std.mem.Allocator, source: []const u8) Error!File {
     var file: File = .{
         .source = source,
         .tokens = try tokens_read(arena, source),
         .structs = &.{},
         .enums = &.{},
+        .uses = &.{},
     };
     const whole: Range = .{ .start = 0, .end = @intCast(file.tokens.len) };
     var structs = std.ArrayList(Struct).init(arena);
     var enums = std.ArrayList(Enum).init(arena);
+    var uses = std.ArrayList(rust_project.Use).init(arena);
     var at: u32 = 0;
     while (at < whole.end) {
         const declares = file.is(at, "struct") or file.is(at, "enum");
@@ -480,6 +489,7 @@ pub fn file_read(arena: std.mem.Allocator, source: []const u8) Error!File {
                 try structs.append(.{
                     .name = name,
                     .fields = if (braced) try fields_read(arena, &file, inner) else null,
+                    .public = at > 0 and (file.is(at - 1, "pub") or file.is(at - 1, ")")),
                 });
             } else {
                 try enums.append(.{
@@ -490,11 +500,20 @@ pub fn file_read(arena: std.mem.Allocator, source: []const u8) Error!File {
             at = @max(close, at + 2);
             continue;
         }
+        // `use<'a>` is part of a function's type.
+        if (file.is(at, "use") and !file.is(at + 1, "<")) {
+            const start = at + 1;
+            at = start;
+            while (at < whole.end and !file.is(at, ";")) at += 1;
+            try rust_project.use_read(arena, &file, .{ .start = start, .end = at }, &uses);
+            continue;
+        }
         // A block's own declarations are not the file's.
         at = if (file.is(at, "{")) file.close_of(at, whole) else at + 1;
     }
     file.structs = structs.items;
     file.enums = enums.items;
+    file.uses = uses.items;
     return file;
 }
 
@@ -690,8 +709,8 @@ pub fn place(
         };
         const keys = try arena.alloc(PrefetchKey, fields.len);
         for (fields, keys) |field, *key| {
-            const one = file.wrapped(field.type, "Option") != null;
-            const many = file.wrapped(field.type, "Vec") != null;
+            const one = try row_named(arena, &file, file.inner_of(field.type, "Option"));
+            const many = try row_named(arena, &file, file.inner_of(field.type, "Vec"));
             if (!one and !many) {
                 const span = file.span_of(field.type);
                 diagnostics.add(diagnostic.make(.prefetch_field_unread, ann.file_index, span, .{
@@ -708,6 +727,15 @@ pub fn place(
         if (!rust_file(file.path)) continue;
         try workers.uses_check(arena, diagnostics, @intCast(index), file, annotations);
     }
+}
+
+/// Whether a field's `Option` or `Vec` holds what may name a row. A path
+/// to a struct of the project's own is refused as what it is, where rows
+/// are read (`annotation_rust_reads.zig`).
+fn row_named(arena: std.mem.Allocator, file: *const File, inner: ?Range) Error!bool {
+    const range = inner orelse return false;
+    if (file.named(range) != null) return true;
+    return rust_project.path_in_place(arena, file, range);
 }
 
 /// One program beside the server is started, not two: a project with Rust

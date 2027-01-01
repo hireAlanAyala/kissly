@@ -4,7 +4,7 @@
 
 use kissly::prelude::*;
 
-use crate::list_items::{item, item_list};
+use crate::list_items::{ItemRow, item, item_list};
 
 /// The longest name, in the units a browser counts text in. The schema
 /// holds the same number, in characters.
@@ -17,11 +17,6 @@ pub struct NewItem {
 struct ExistingRow {
     #[allow(dead_code)]
     id: Id,
-}
-
-struct ItemRow {
-    id: Id,
-    name: String,
 }
 
 pub struct Prefetched {

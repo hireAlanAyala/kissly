@@ -2,9 +2,10 @@
 
 use kissly::prelude::*;
 
-struct ItemRow {
-    id: Id,
-    name: String,
+/// A row of both lists: `create_item` reads the same.
+pub struct ItemRow {
+    pub id: Id,
+    pub name: String,
 }
 
 pub struct Prefetched {

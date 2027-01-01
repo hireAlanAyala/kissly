@@ -56,6 +56,8 @@ const code = struct {
     const body = "`Prefetched { order: db.query(\"SELECT ... WHERE id = ?1\", " ++
         "params![ctx.id]) }`";
     const statuses = "`pub enum Status { Ok, SoldOut }`";
+    const use_data = "`use crate::orders::NewOrder;`";
+    const use_row = "`use crate::list_items::ItemRow;`";
 };
 
 /// The types of a first parameter the build reads, as `rust_context_unread`
@@ -371,8 +373,8 @@ pub const texts_own = .{
         .title = "an action's lifecycles are in two files",
         .label = "not in the file of its [handle]",
         .related = "its [handle] is here",
-        .why = "the types an action's lifecycles hand on are of one file: the build reads them " ++
-            "there and nowhere else",
+        .why = "the build reads an action whole in one file: its lifecycles, its statuses and " ++
+            "the names of its reads; only its rows and its data may be another file's",
         .help = "move this lifecycle into the file of the action's [handle]",
     },
     .rust_context_unread = error_text(
@@ -385,11 +387,12 @@ pub const texts_own = .{
     ),
     .rust_data_unread = error_text(
         "an action's data is no struct that the build can read",
-        "not a struct of this file with named fields",
+        "no struct with named fields that this file declares or brings in",
         "the data crosses between the server and this program by its fields' names, which the " ++
-            "build reads in the action's file",
-        "declare it in this file, `pub struct NewOrder { name: String }`, and so each struct " ++
-            "its fields hold; an action with no data has `NoData`",
+            "build reads where the struct is declared",
+        "declare it in this file, `pub struct NewOrder { name: String }`, or bring in another " ++
+            "file's, " ++ code.use_data ++ ", and so each struct its fields hold; an action " ++
+            "with no data has `NoData`",
     ),
     .rust_cron_data = error_text(
         "a cron's context names data",
@@ -424,12 +427,12 @@ pub const texts_own = .{
     ),
     .rust_row_unread = error_text(
         "a read gives rows of no struct that the build can read",
-        "no struct of this file with named fields",
-        "a row is read into its struct by the names of its fields, which the build reads in " ++
-            "the action's file",
-        "declare the row in this file, with a field for each column of the SELECT: " ++
-            "`struct Row { id: Id, name: String }`; a worker names it in the call: " ++
-            code.worker_read,
+        "no struct with named fields that this file declares or brings in",
+        "a row is read into its struct by the names of its fields, which the build reads " ++
+            "where the struct is declared",
+        "declare the row in this file, with a field for each column of the SELECT, " ++
+            "`struct Row { id: Id, name: String }`, or bring in another file's, " ++
+            code.use_row ++ "; a worker names it in the call: " ++ code.worker_read,
     ),
     .rust_parameters_unread = error_text(
         "a read's parameters are not written out in its call",
@@ -437,6 +440,27 @@ pub const texts_own = .{
         "the build counts them, and the server gives the ones it has itself",
         "write them in the call: " ++ code.read_one,
     ),
+    // One fault in several forms: the label says which was written, and
+    // the same one form takes the place of each.
+    .rust_struct_use_form = Text{
+        .title = "a struct of another file is not named as the build reads it",
+        .label = "{name}",
+        .related = "the build reads this type here",
+        .why = "a row's struct and the data's are read in the file that declares them, which " ++
+            "the build finds by one written form: a `use` from `crate` that keeps the " ++
+            "struct's own name",
+        .help = "bring it in at the top of this file, alone or in braces, " ++ code.use_row ++
+            ", and write its name alone where the type is used",
+    },
+    .rust_struct_use_unread = Text{
+        .title = "a `use` brings in no struct that the build can read",
+        .label = "{name}",
+        .related = "the build reads this type here",
+        .why = "a row's struct and the data's are read by their fields' names, in the file " ++
+            "that declares them",
+        .help = "name the file that declares it, `src/list_items.rs` for " ++ code.use_row ++
+            ", where it has named fields: `pub struct ItemRow { pub id: Id, pub name: String }`",
+    },
 };
 
 /// The kinds a Rust file cannot come to. Most refuse a form only TypeScript

@@ -27,15 +27,19 @@ fn run(shell: *Shell, folder: []const u8, argv: []const []const u8) !std.process
     });
 }
 
-/// What a mistake in `src/priced.rs` is answered with: the build's own
-/// words, then the Rust compiler's, each at the file's own line, and nothing
-/// of what was compiled in its place.
+/// What a mistake in a file is answered with: the build's own words, then
+/// the Rust compiler's, each at the file's own line, and nothing of what was
+/// compiled in its place.
 fn mistakes_expect(shell: *Shell, project: []const u8) !void {
     const arena = shell.arena.allocator();
-    const path = try shell.fmt("{s}/src/priced.rs", .{project});
-    const source = try std.fs.cwd().readFileAlloc(arena, path, 1 << 20);
     const one_error = "error: the build stopped: 1 error, in the words of Rust's compiler\n";
-    for ([_]struct { from: []const u8, to: []const u8, place: []const u8, says: []const u8 }{
+    for ([_]struct {
+        file: []const u8 = "priced.rs",
+        from: []const u8,
+        to: []const u8,
+        place: []const u8,
+        says: []const u8,
+    }{
         .{
             .from = "ctx: &HandleCtx<Priced, Prefetched>",
             .to = "ctx: &HandleCtx<Priced, ExistingRow>",
@@ -56,7 +60,26 @@ fn mistakes_expect(shell: *Shell, project: []const u8) !void {
             .place = "cents_all: char",
             .says = one_error,
         },
+        // The same of a row that `create_item.rs` reads too: said once, in
+        // the file that declares it.
+        .{
+            .file = "list_items.rs",
+            .from = "pub struct ItemRow {\n",
+            .to = "pub struct ItemRow {\n    pub more: char,\n",
+            .place = "more: char",
+            .says = one_error,
+        },
+        // And what the build says of the `use` that brings one in.
+        .{
+            .file = "price_failed.rs",
+            .from = "use crate::priced::Priced;",
+            .to = "use crate::priced::Prices as Priced;",
+            .place = "crate::priced::Prices as Priced",
+            .says = "error[rust_struct_use_form]: ",
+        },
     }) |mistake| {
+        const path = try shell.fmt("{s}/src/{s}", .{ project, mistake.file });
+        const source = try std.fs.cwd().readFileAlloc(arena, path, 1 << 20);
         const at = std.mem.indexOf(u8, source, mistake.from).?;
         const wrong = try std.mem.concat(arena, u8, &.{
             source[0..at], mistake.to, source[at + mistake.from.len ..],
@@ -66,8 +89,8 @@ fn mistakes_expect(shell: *Shell, project: []const u8) !void {
         errdefer std.debug.print("{s}\n{s}\n", .{ built.stdout, built.stderr });
         try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, built.term);
         const before = wrong[0..std.mem.indexOf(u8, wrong, mistake.place).?];
-        const place = try shell.fmt("--> src/priced.rs:{d}", .{
-            std.mem.count(u8, before, "\n") + 1,
+        const place = try shell.fmt("--> src/{s}:{d}", .{
+            mistake.file, std.mem.count(u8, before, "\n") + 1,
         });
         for ([_][]const u8{ mistake.says, place }) |said| {
             try std.testing.expect(std.mem.indexOf(u8, built.stderr, said) != null);
@@ -75,8 +98,8 @@ fn mistakes_expect(shell: *Shell, project: []const u8) !void {
         for ([_][]const u8{ ".glue.rs", "__sdk", "cargo", "framework/rust", "sh -c" }) |ours| {
             try std.testing.expect(std.mem.indexOf(u8, built.stderr, ours) == null);
         }
+        try std.fs.cwd().writeFile(.{ .sub_path = path, .data = source });
     }
-    try std.fs.cwd().writeFile(.{ .sub_path = path, .data = source });
 }
 
 test "rust project: new, dev with a page, a worker, a failed run and a cron, replay, check" {

@@ -86,7 +86,7 @@ pub fn example(kind: diagnostic.Kind) ?Example {
         },
         .rust_row_unread => .{
             .path = path,
-            .source = "use crate::rows::Row;\n\n" ++
+            .source = "struct Row(Id);\n\n" ++
                 "pub struct Prefetched { order: Option<Row> }\n\n" ++ prefetch,
             .at = "Option<Row>",
             .in = "[prefetch] .place_order",
@@ -98,6 +98,24 @@ pub fn example(kind: diagnostic.Kind) ?Example {
                 "&given) }\n",
             .at = "&given",
             .in = "[prefetch] .place_order",
+        },
+        .rust_struct_use_form => .{
+            .path = path,
+            .source = "use crate::list_items::ItemRow as Row;\n\n" ++
+                "pub struct Prefetched { order: Option<Row> }\n\n" ++ prefetch,
+            .at = "crate::list_items::ItemRow as Row",
+            .in = "[prefetch] .place_order",
+            .name = "`as` gives it another name",
+            .related = .{ .at = "Row", .after = "Option<" },
+        },
+        .rust_struct_use_unread => .{
+            .path = path,
+            .source = "use crate::list_items::ItemRow;\n\n" ++
+                "pub struct Prefetched { order: Option<ItemRow> }\n\n" ++ prefetch,
+            .at = "crate::list_items::ItemRow",
+            .in = "[prefetch] .place_order",
+            .name = "there is no `src/list_items.rs`",
+            .related = .{ .at = "ItemRow", .after = "Option<" },
         },
         else => null,
     };

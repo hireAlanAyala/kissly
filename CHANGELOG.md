@@ -8,6 +8,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - [#0](https://github.com/hireAlanAyala/kissly/pull/0)
 
+  The rest of the Rust adapter, for us and not yet for others: workers, crons and the actions a
+  worker names, `kissly new --rust`, `kissly check`, and the build's errors in Rust's words.
+
+  - What the Rust compiler says of your code is shown at your line, without our build's steps.
+  - A row or an action's data may be a struct of another file, brought in by its own name:
+    `use crate::list_items::ItemRow;`. Another way of naming it is refused by what is written.
+  - `html!` takes a list of markup, a page's values are lent (`page.sig(&[("name", &name)])`),
+    and `usize`, `u64` and `isize` are parameters, checked when given.
+  - A worker may return `Result<Named, RunFailed>`: an error that leaves by `?` fails the run
+    and says its file and line.
+  - Two rules of the adapter kit are still not met, and the report says which
+    (`packages/kit/reports/rust.txt`). Not yet: packed files.
+
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
   **Breaking: a worker must name an action when it is done.** That action is where you tell the
   person that it worked or did not, and where you write in the database that it finished.
 

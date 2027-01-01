@@ -734,6 +734,8 @@ pub const Kind = enum(u16) {
     rust_prefetch_body,
     rust_row_unread,
     rust_parameters_unread,
+    rust_struct_use_form,
+    rust_struct_use_unread,
     // A route's directives.
     match_without_route,
     match_malformed,

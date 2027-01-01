@@ -324,7 +324,7 @@ error[rust_lifecycles_apart]: an action's lifecycles are in two files
   |    ^^^^^^^^^^^^^^^^^^^^^ its [handle] is here
   |
   = in: [render] .place_order
-  = why: the types an action's lifecycles hand on are of one file: the build reads them there and nowhere else
+  = why: the build reads an action whole in one file: its lifecycles, its statuses and the names of its reads; only its rows and its data may be another file's
   = help: move this lifecycle into the file of the action's [handle]
 
 error[rust_context_unread]: a function does not name its context's types as the build reads them
@@ -343,11 +343,11 @@ error[rust_data_unread]: an action's data is no struct that the build can read
   |
 1 | // [handle] .place_order
 2 | pub fn handle(ctx: &HandleCtx<(String, i64), Prefetched>, db: &mut WriteDb) -> Status {
-  |                               ^^^^^^^^^^^^^ not a struct of this file with named fields
+  |                               ^^^^^^^^^^^^^ no struct with named fields that this file declares or brings in
   |
   = in: [handle] .place_order
-  = why: the data crosses between the server and this program by its fields' names, which the build reads in the action's file
-  = help: declare it in this file, `pub struct NewOrder { name: String }`, and so each struct its fields hold; an action with no data has `NoData`
+  = why: the data crosses between the server and this program by its fields' names, which the build reads where the struct is declared
+  = help: declare it in this file, `pub struct NewOrder { name: String }`, or bring in another file's, `use crate::orders::NewOrder;`, and so each struct its fields hold; an action with no data has `NoData`
 
 error[rust_cron_data]: a cron's context names data
  --> src/orders.rs:5:31
@@ -402,11 +402,11 @@ error[rust_row_unread]: a read gives rows of no struct that the build can read
   |
 2 |
 3 | pub struct Prefetched { order: Option<Row> }
-  |                                ^^^^^^^^^^^ no struct of this file with named fields
+  |                                ^^^^^^^^^^^ no struct with named fields that this file declares or brings in
   |
   = in: [prefetch] .place_order
-  = why: a row is read into its struct by the names of its fields, which the build reads in the action's file
-  = help: declare the row in this file, with a field for each column of the SELECT: `struct Row { id: Id, name: String }`; a worker names it in the call: `db.query::<Row>("SELECT ... WHERE id = ?1", params![ctx.id])`
+  = why: a row is read into its struct by the names of its fields, which the build reads where the struct is declared
+  = help: declare the row in this file, with a field for each column of the SELECT, `struct Row { id: Id, name: String }`, or bring in another file's, `use crate::list_items::ItemRow;`; a worker names it in the call: `db.query::<Row>("SELECT ... WHERE id = ?1", params![ctx.id])`
 
 error[rust_parameters_unread]: a read's parameters are not written out in its call
  --> src/orders.rs:3:73
@@ -418,6 +418,36 @@ error[rust_parameters_unread]: a read's parameters are not written out in its ca
   = in: [prefetch] .place_order
   = why: the build counts them, and the server gives the ones it has itself
   = help: write them in the call: `db.query("SELECT ... WHERE id = ?1", params![ctx.id])`
+
+error[rust_struct_use_form]: a struct of another file is not named as the build reads it
+ --> src/orders.rs:1:5
+  |
+1 | use crate::list_items::ItemRow as Row;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `as` gives it another name
+ --> src/orders.rs:3:39
+  |
+2 |
+3 | pub struct Prefetched { order: Option<Row> }
+  |                                       ^^^ the build reads this type here
+  |
+  = in: [prefetch] .place_order
+  = why: a row's struct and the data's are read in the file that declares them, which the build finds by one written form: a `use` from `crate` that keeps the struct's own name
+  = help: bring it in at the top of this file, alone or in braces, `use crate::list_items::ItemRow;`, and write its name alone where the type is used
+
+error[rust_struct_use_unread]: a `use` brings in no struct that the build can read
+ --> src/orders.rs:1:5
+  |
+1 | use crate::list_items::ItemRow;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^ there is no `src/list_items.rs`
+ --> src/orders.rs:3:39
+  |
+2 |
+3 | pub struct Prefetched { order: Option<ItemRow> }
+  |                                       ^^^^^^^ the build reads this type here
+  |
+  = in: [prefetch] .place_order
+  = why: a row's struct and the data's are read by their fields' names, in the file that declares them
+  = help: name the file that declares it, `src/list_items.rs` for `use crate::list_items::ItemRow;`, where it has named fields: `pub struct ItemRow { pub id: Id, pub name: String }`
 
 error[match_without_route]: a `// match` is not under a [route]
  --> src/orders.ts:3:1

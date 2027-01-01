@@ -90,6 +90,7 @@ pub fn read(arena: std.mem.Allocator, content: []const u8) error{OutOfMemory}!Li
             .tokens = try rust.tokens_read(arena, content),
             .structs = &.{},
             .enums = &.{},
+            .uses = &.{},
         },
     };
     return reader.file_read() catch |err| switch (err) {

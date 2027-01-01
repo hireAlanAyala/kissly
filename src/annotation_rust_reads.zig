@@ -1,5 +1,6 @@
 //! An action or a worker in Rust as the glue is written from it: the types
-//! its lifecycles name, and the reads of its prefetch.
+//! its lifecycles name, and the reads of its prefetch. A row or the data
+//! may be a struct of another file (`annotation_rust_project.zig`).
 //!
 //! The glue (`annotation_rust_glue.zig`) is code the developer never sees,
 //! so nothing may be wrong in it that they have to mend. What the build
@@ -17,6 +18,7 @@ const binding = @import("annotation_binding.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const product = @import("product.zig");
 const rust = @import("annotation_rust.zig");
+const rust_project = @import("annotation_rust_project.zig");
 const scanner = @import("annotation_scanner.zig");
 const words = @import("build_diagnostic_rust.zig");
 const workers = @import("annotation_rust_workers.zig");
@@ -24,8 +26,10 @@ const workers = @import("annotation_rust_workers.zig");
 const Annotation = scanner.Annotation;
 const File = rust.File;
 const Kind = diagnostic.Kind;
+const Project = rust_project.Project;
 const Range = rust.Range;
 const Span = diagnostic.Span;
+const Type = rust_project.Type;
 const Error = error{OutOfMemory};
 
 /// An action the glue is written for.
@@ -36,11 +40,13 @@ pub const Action = struct {
     handle: *const Annotation,
     render: ?*const Annotation,
     /// The struct of its data; null for `NoData`.
-    data: ?[]const u8,
+    data: ?Type,
     /// The struct its prefetch returns, and its reads in its fields' order,
     /// each with its SQL and its parameters.
     prefetched: []const u8,
     reads: []const rust.Read,
+    /// The structs of its rows, one for each read.
+    rows: []const Type,
     /// The enum of its statuses, whose variants are names alone.
     status: *const rust.Enum,
 };
@@ -48,9 +54,9 @@ pub const Action = struct {
 pub const Worker = struct {
     worker: *const Annotation,
     /// The struct of its data; null for `NoData`.
-    data: ?[]const u8,
+    data: ?Type,
     /// The structs of the rows its reads give.
-    rows: []const []const u8,
+    rows: []const Type,
 };
 
 pub fn FoundType(comptime Read: type) type {
@@ -84,6 +90,20 @@ fn related(
     });
 }
 
+/// What the developer is told of a struct named as the build does not
+/// follow: at the place that is written, which for a field of a struct of
+/// another file is in that one.
+fn named_wrong(ann: *const Annotation, wrong: rust_project.Refused) diagnostic.Diagnostic {
+    return diagnostic.make(wrong.kind, wrong.file_index, wrong.span, .{
+        .annotation = if (wrong.file_index == ann.file_index) ann.span else null,
+        .name = wrong.name,
+        .related = if (wrong.read_at) |span|
+            .{ .file = wrong.file_index, .span = span }
+        else
+            null,
+    });
+}
+
 fn lifecycle(scan: Scan, operation: []const u8, phase: scanner.Phase) ?*const Annotation {
     for (scan.annotations) |*ann| {
         if (ann.phase == phase and std.mem.eql(u8, ann.operation, operation)) return ann;
@@ -91,59 +111,94 @@ fn lifecycle(scan: Scan, operation: []const u8, phase: scanner.Phase) ?*const An
     return null;
 }
 
-/// The data a context names: the struct, null for `NoData`, or what in its
-/// place is none the build reads.
-const Data = union(enum) { named: ?[]const u8, unread: Range };
-
-fn data_read(arena: std.mem.Allocator, file: *const File, context: Range) Error!Data {
-    const name = file.named(context) orelse return .{ .unread = context };
-    if (std.mem.eql(u8, name, "NoData") and file.struct_find(name) == null) {
-        return .{ .named = null };
-    }
-    var seen = std.ArrayList([]const u8).init(arena);
-    if (file.struct_find(name) == null) return .{ .unread = context };
-    if (file.struct_find(name).?.fields == null) return .{ .unread = context };
-    try seen.append(name);
+/// The data a context names: the struct, or null for `NoData`.
+fn data_read(
+    arena: std.mem.Allocator,
+    project: *const Project,
+    ann: *const Annotation,
+    context: Range,
+) Error!FoundType(?Type) {
+    const found: Type = switch (try project.find(ann.file_index, context)) {
+        .type => |found| found,
+        .refused => |wrong| return .{ .refused = named_wrong(ann, wrong) },
+        .none, .unread => {
+            const file = project.file_at(ann.file_index);
+            const name = file.named(context) orelse "";
+            if (std.mem.eql(u8, name, "NoData") and file.struct_find(name) == null) {
+                return .{ .read = null };
+            }
+            return .{
+                .refused = refusal(.rust_data_unread, ann, file.span_of(context), ""),
+            };
+        },
+    };
+    var seen = std.ArrayList(Type).init(arena);
+    try seen.append(found);
     var at: usize = 0;
     // Each struct once: one may hold a list of itself.
     while (at < seen.items.len) : (at += 1) {
-        for (file.struct_find(seen.items[at]).?.fields.?) |field| {
-            const inner = nested(file, field.type) orelse continue;
-            for (seen.items) |known| {
-                if (std.mem.eql(u8, known, inner.name)) break;
-            } else {
-                if (file.struct_find(inner.name).?.fields == null) {
-                    return .{ .unread = field.type };
-                }
-                try seen.append(inner.name);
-            }
-        }
+        const holder = seen.items[at];
+        for (holder.fields) |field| switch (try nested(project, holder.file_index, field.type)) {
+            .none => {},
+            .refused => |wrong| return .{ .refused = named_wrong(ann, wrong) },
+            .unread => {
+                const span = project.file_at(holder.file_index).span_of(field.type);
+                return .{ .refused = diagnostic.make(.rust_data_unread, holder.file_index, span, .{
+                    .annotation = if (holder.file_index == ann.file_index) ann.span else null,
+                }) };
+            },
+            .type => |inner| for (seen.items) |known| {
+                if (known.same(inner.type)) break;
+            } else try seen.append(inner.type),
+        };
     }
-    return .{ .named = name };
+    return .{ .read = found };
 }
 
 /// How a field of a struct of data is read and written: as the SDK reads
-/// its type, or, for a struct of the file (alone, in an `Option` or in a
-/// `Vec`), by that struct's own reader.
-pub const Nested = struct { wrap: enum { none, option, vec }, name: []const u8 };
+/// its type (`none`), or, for a struct of the project's (alone, in an
+/// `Option` or in a `Vec`), by that struct's own reader.
+pub const Nested = union(enum) {
+    none,
+    type: struct { wrap: enum { none, option, vec }, type: Type },
+    unread,
+    refused: rust_project.Refused,
+};
 
-pub fn nested(file: *const File, field_type: Range) ?Nested {
-    if (file.named(field_type)) |name| {
-        if (file.struct_find(name) != null) return .{ .wrap = .none, .name = name };
-    }
-    if (file.wrapped(field_type, "Option")) |name| {
-        if (file.struct_find(name) != null) return .{ .wrap = .option, .name = name };
-    }
-    if (file.wrapped(field_type, "Vec")) |name| {
-        if (file.struct_find(name) != null) return .{ .wrap = .vec, .name = name };
-    }
-    return null;
+/// Of a field's type as it is written in the file `file_index`.
+pub fn nested(project: *const Project, file_index: u16, field_type: Range) Error!Nested {
+    const file = project.file_at(file_index);
+    const option = file.inner_of(field_type, "Option");
+    const vec = file.inner_of(field_type, "Vec");
+    return switch (try project.find(file_index, option orelse vec orelse field_type)) {
+        .none => .none,
+        .unread => .unread,
+        .refused => |wrong| .{ .refused = wrong },
+        .type => |found| .{ .type = .{
+            .wrap = if (option != null) .option else if (vec != null) .vec else .none,
+            .type = found,
+        } },
+    };
 }
 
-/// Whether rows are read into the struct `name` of the file.
-fn row_struct(file: *const File, name: []const u8) bool {
-    const found = file.struct_find(name) orelse return false;
-    return found.fields != null;
+/// The struct rows are read into, named at `name`; what is wrong with one
+/// that is none is said at `whole`.
+fn row_read(
+    project: *const Project,
+    ann: *const Annotation,
+    name: Range,
+    whole: Range,
+) Error!FoundType(Type) {
+    return switch (try project.find(ann.file_index, name)) {
+        .type => |found| .{ .read = found },
+        .refused => |wrong| .{ .refused = named_wrong(ann, wrong) },
+        .none, .unread => .{ .refused = refusal(
+            .rust_row_unread,
+            ann,
+            project.file_at(ann.file_index).span_of(whole),
+            "",
+        ) },
+    };
 }
 
 /// Where a function's first parameter is, or its declaration for none.
@@ -156,11 +211,12 @@ fn parameter_span(file: *const File, ann: *const Annotation, header: ?rust.Heade
 
 pub fn worker_read(
     arena: std.mem.Allocator,
-    file: *const File,
+    project: *const Project,
     worker: *const Annotation,
 ) Error!FoundType(Worker) {
     assert(worker.phase == .worker);
     if (worker.binding != .function) return .said;
+    const file = project.file_at(worker.file_index);
     const header = try rust.header_read(arena, file, worker.binding.function.header);
     const types = if (header != null and header.?.parameters.len == 2)
         try rust.type_arguments(arena, file, header.?.parameters[0].type)
@@ -172,33 +228,30 @@ pub fn worker_read(
         parameter_span(file, worker, header),
         words.context_worker,
     ) };
-    const data = switch (try data_read(arena, file, types[0])) {
-        .named => |name| name,
-        .unread => |range| return .{
-            .refused = refusal(.rust_data_unread, worker, file.span_of(range), ""),
-        },
+    const data = switch (try data_read(arena, project, worker, types[0])) {
+        .read => |data| data,
+        .refused => |refused| return .{ .refused = refused },
+        .said => unreachable,
     };
-    var rows = std.ArrayList([]const u8).init(arena);
+    var rows = std.ArrayList(Type).init(arena);
     for (try workers.reads_of(arena, file, worker)) |read| {
-        const call: Range = .{ .start = read.call, .end = read.call + 1 };
-        const row = read.row orelse call;
-        const name = if (row.len() > 0) file.named(row) else null;
-        if (read.row == null or name == null or !row_struct(file, name.?)) return .{
-            .refused = refusal(
-                .rust_row_unread,
-                worker,
-                file.span_of(if (row.len() > 0) row else call),
-                "",
-            ),
-        };
-        try rows.append(name.?);
+        const row = if (read.row) |row| (if (row.len() > 0) row else null) else null;
+        if (row == null) {
+            const call = file.span_of(.{ .start = read.call, .end = read.call + 1 });
+            return .{ .refused = refusal(.rust_row_unread, worker, call, "") };
+        }
+        switch (try row_read(project, worker, row.?, row.?)) {
+            .read => |found| try rows.append(found),
+            .refused => |refused| return .{ .refused = refused },
+            .said => unreachable,
+        }
     }
     return .{ .read = .{ .worker = worker, .data = data, .rows = rows.items } };
 }
 
 pub fn action_read(
     arena: std.mem.Allocator,
-    file: *const File,
+    project: *const Project,
     scan: Scan,
     handle: *const Annotation,
 ) Error!FoundType(Action) {
@@ -219,6 +272,7 @@ pub fn action_read(
         return .{ .refused = related(.rust_lifecycles_apart, ann, ann.span, handle) };
     }
 
+    const file = project.file_at(handle.file_index);
     const header = try rust.header_read(arena, file, handle.binding.function.header);
     const types = if (header != null and header.?.parameters.len > 0)
         try rust.type_arguments(arena, file, header.?.parameters[0].type)
@@ -236,17 +290,16 @@ pub fn action_read(
             words.context_handle,
     ) };
 
-    const data = switch (try data_read(arena, file, types[0])) {
-        .named => |name| name,
-        .unread => |range| return .{
-            .refused = refusal(.rust_data_unread, handle, file.span_of(range), ""),
-        },
+    const data = switch (try data_read(arena, project, handle, types[0])) {
+        .read => |data| data,
+        .refused => |refused| return .{ .refused = refused },
+        .said => unreachable,
     };
     if (kind == .cron and data != null) return .{
         .refused = refusal(.rust_cron_data, handle, file.span_of(types[0]), ""),
     };
 
-    const prefetched = switch (try prefetched_read(arena, file, prefetch)) {
+    const prefetched = switch (try prefetched_read(arena, project, prefetch)) {
         .read => |read| read,
         .refused => |refused| return .{ .refused = refused },
         .said => return .said,
@@ -277,20 +330,26 @@ pub fn action_read(
         .data = data,
         .prefetched = prefetched.name,
         .reads = prefetched.reads,
+        .rows = prefetched.rows,
         .status = status.?,
     } };
 }
 
-const Prefetched = struct { name: []const u8, reads: []const rust.Read };
+const Prefetched = struct {
+    name: []const u8,
+    reads: []const rust.Read,
+    rows: []const Type,
+};
 
 /// The struct a prefetch returns and its reads. `annotation_rust.place`
 /// has read its fields as the names of its reads, and refused those that
 /// are none.
 fn prefetched_read(
     arena: std.mem.Allocator,
-    file: *const File,
+    project: *const Project,
     prefetch: *const Annotation,
 ) Error!FoundType(Prefetched) {
+    const file = project.file_at(prefetch.file_index);
     const function = prefetch.binding.function;
     const header = try rust.header_read(arena, file, function.header) orelse return .said;
     const name = file.named(header.returned) orelse return .said;
@@ -302,10 +361,13 @@ fn prefetched_read(
         .refused = refusal(.rust_prefetch_body, prefetch, body_last(file, prefetch), ""),
     };
     assert(reads.len == fields.len);
-    for (fields, reads) |field, read| {
-        const row = file.wrapped(field.type, "Option") orelse file.wrapped(field.type, "Vec").?;
-        if (!row_struct(file, row)) return .{
-            .refused = refusal(.rust_row_unread, prefetch, file.span_of(field.type), ""),
+    const rows = try arena.alloc(Type, fields.len);
+    for (fields, reads, rows) |field, read, *row| {
+        const named = file.inner_of(field.type, "Option") orelse file.inner_of(field.type, "Vec").?;
+        row.* = switch (try row_read(project, prefetch, named, field.type)) {
+            .read => |read_into| read_into,
+            .refused => |refused| return .{ .refused = refused },
+            .said => unreachable,
         };
         if (read.sql == null) return .{
             .refused = refusal(.sql_not_literal, prefetch, file.span_of(read.arguments[0]), ""),
@@ -317,7 +379,7 @@ fn prefetched_read(
             "",
         ) };
     }
-    return .{ .read = .{ .name = name, .reads = reads } };
+    return .{ .read = .{ .name = name, .reads = reads, .rows = rows } };
 }
 
 /// What a prefetch's body ends with, which is to be its struct: from after
@@ -410,12 +472,13 @@ fn names_check(
 ) Error!void {
     var modules = std.ArrayList([]const u8).init(arena);
     for (files) |file| {
-        if (rust.rust_file(file.path)) try modules.append(module_of(scan_dir, file.path));
+        if (!rust.rust_file(file.path)) continue;
+        try modules.append(rust_project.module_of(scan_dir, file.path));
     }
     for (files, 0..) |file, index| {
         if (!rust.rust_file(file.path)) continue;
-        const wrong = module_wrong(scan, module_of(scan_dir, file.path), modules.items) orelse
-            continue;
+        const module = rust_project.module_of(scan_dir, file.path);
+        const wrong = module_wrong(scan, module, modules.items) orelse continue;
         const line = std.mem.indexOfScalar(u8, file.code, '\n') orelse file.code.len;
         diagnostics.add(diagnostic.make(.rust_file_name, @intCast(index), .{
             .start = 0,
@@ -428,21 +491,6 @@ fn names_check(
             scanner.annotation_diagnostic(.action_name_reserved, ann, ann.operation),
         );
     }
-}
-
-/// A file's path from the folder of actions, and that without its ending:
-/// the module it is.
-pub fn relative_path(scan_dir: []const u8, path: []const u8) []const u8 {
-    const folder = std.mem.trimRight(u8, scan_dir, "/");
-    if (std.mem.startsWith(u8, path, folder) and path.len > folder.len and
-        path[folder.len] == '/') return path[folder.len + 1 ..];
-    return path;
-}
-
-pub fn module_of(scan_dir: []const u8, path: []const u8) []const u8 {
-    assert(rust.rust_file(path));
-    const relative = relative_path(scan_dir, path);
-    return relative[0 .. relative.len - ".rs".len];
 }
 
 // =====================================================================
@@ -461,18 +509,28 @@ pub fn check(
 ) Error!void {
     const scan: Scan = .{ .annotations = annotations, .targets = targets };
     try names_check(arena, diagnostics, scan, scan_dir, files);
+    const project = try Project.read(arena, scan_dir, files);
     for (annotations) |*ann| {
         if (!rust.rust_file(ann.file)) continue;
         if (ann.phase != .worker and ann.phase != .execute) continue;
-        const file = try rust.file_read(arena, files[ann.file_index].code);
-        if (ann.phase == .worker) switch (try worker_read(arena, &file, ann)) {
-            .refused => |refused| diagnostics.add(refused),
+        if (ann.phase == .worker) switch (try worker_read(arena, &project, ann)) {
+            .refused => |refused| add_once(diagnostics, refused),
             .read, .said => {},
-        } else switch (try action_read(arena, &file, scan, ann)) {
-            .refused => |refused| diagnostics.add(refused),
+        } else switch (try action_read(arena, &project, scan, ann)) {
+            .refused => |refused| add_once(diagnostics, refused),
             .read, .said => {},
         }
     }
+}
+
+/// One `use`, or one struct of data, serves many actions: what is wrong
+/// with it is said once.
+fn add_once(diagnostics: *diagnostic.List, refused: diagnostic.Diagnostic) void {
+    for (diagnostics.errors_slice()) |known| {
+        if (known.kind == refused.kind and known.file == refused.file and
+            known.span.start == refused.span.start) return;
+    }
+    diagnostics.add(refused);
 }
 
 // =====================================================================
@@ -593,6 +651,10 @@ test "reads: each thing the glue cannot be written from is said at its own text"
         .{ .parts = .{
             .types = "pub struct NewOrder { name: String }\nuse crate::rows::Row;\n" ++
                 good.types["pub struct NewOrder { name: String }\nstruct Row { id: Id }\n".len..],
+        }, .said = "rust_struct_use_unread: crate::rows::Row" },
+        .{ .parts = .{
+            .types = "pub struct NewOrder { name: String }\nstruct Row(Id);\n" ++
+                good.types["pub struct NewOrder { name: String }\nstruct Row { id: Id }\n".len..],
         }, .said = "rust_row_unread: Option<Row>" },
         .{ .parts = .{
             .prefetch = "pub fn prefetch(ctx: &PrefetchCtx<NewOrder>, db: &mut PrefetchDb) " ++
@@ -635,6 +697,12 @@ test "reads: a worker, a cron, and lifecycles in two files" {
                 "    db.query(\"SELECT 1\", params![])\n}\n",
             .said = "rust_row_unread: query",
         },
+        // No type is named: nothing is looked for by the call's own name.
+        .{
+            .worker = "pub fn charge(ctx: &WorkerCtx<NoData>, db: &mut WorkerDb) -> Named {\n" ++
+                "    db.query::<>(\"SELECT 1\", params![])\n}\nuse crate::db::query;\n",
+            .said = "rust_row_unread: query",
+        },
         .{
             .worker = "pub fn charge(ctx: &WorkerCtx<NoData>, db: &mut WorkerDb) -> Named {\n" ++
                 "    db.query_all::<(i64, i64)>(\"SELECT 1\", params![])\n}\n",
@@ -664,6 +732,208 @@ test "reads: a worker, a cron, and lifecycles in two files" {
     );
     try testing.expectEqual(1, said_apart.len);
     try testing.expectEqualStrings("rust_lifecycles_apart: [render] .order", said_apart[0]);
+}
+
+/// A file whose structs others use, and what is in none of them.
+const test_shared =
+    \\use crate::list::deep::Deep;
+    \\pub struct Row { id: Id }
+    \\pub struct NewOrder { name: String, deep: Option<Deep>, more: Vec<NewOrder> }
+    \\pub struct Prefetched { order: Option<Row>, all: Vec<Row> }
+    \\pub enum Status { Ok, SoldOut }
+    \\
+;
+const test_deep = "pub struct Deep { pub at: i64 }\n";
+
+/// What is said of `a.rs`, of these types and then an action or a worker,
+/// beside the two files above.
+fn test_shared_said(
+    arena: std.mem.Allocator,
+    types: []const u8,
+    rest: []const u8,
+) ![]const []const u8 {
+    return test_said(
+        arena,
+        &.{ "src/a.rs", "src/shared.rs", "src/list/deep.rs" },
+        &.{ try std.mem.concat(arena, u8, &.{ types, rest }), test_shared, test_deep },
+    );
+}
+
+test "reads: an action's rows and data of another file, and what stays its own" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const whole = try (test_parts{ .types = "" }).text(arena);
+    const data = "pub struct NewOrder { name: String }\n";
+    const row = "struct Row { id: Id }\n";
+    const prefetched = "pub struct Prefetched { order: Option<Row>, all: Vec<Row> }\n";
+    const status = "pub enum Status { Ok, SoldOut }\n";
+    const held = "pub struct NewOrder { item: Vec<Deep> }\n";
+    const form = "rust_struct_use_form: ";
+    for ([_]struct { types: []const u8, said: ?[]const u8 }{
+        // The one form, alone and in braces; the data holds another's.
+        .{ .types = "use crate::shared::{help, NewOrder, Row};\n" ++ prefetched ++
+            status, .said = null },
+        .{ .types = "use crate::shared::Row;\nuse crate::list::deep::Deep;\n" ++
+            held ++ prefetched ++ status, .said = null },
+        // The others, where the `use` or the path is written.
+        .{
+            .types = "use crate::shared::NewOrder as Order;\nuse crate::shared::Row as R;\n" ++
+                data ++ "pub struct Prefetched { order: Option<R>, all: Vec<R> }\n" ++ status,
+            .said = form ++ "crate::shared::Row as R",
+        },
+        .{
+            .types = "use crate::shared::*;\n" ++ data ++ prefetched ++ status,
+            .said = form ++ "crate::shared::*",
+        },
+        .{
+            .types = "use super::shared::NewOrder;\n" ++ row ++ prefetched ++ status,
+            .said = form ++ "super::shared::NewOrder",
+        },
+        .{
+            .types = data ++ row ++ "pub struct Prefetched { order: Option<Row>, " ++
+                "all: Vec<crate::shared::Row> }\n" ++ status,
+            .said = form ++ "crate::shared::Row",
+        },
+        .{
+            .types = "pub struct NewOrder { item: Option<crate::list::deep::Deep> }\n" ++ row ++
+                prefetched ++ status,
+            .said = form ++ "crate::list::deep::Deep",
+        },
+        .{
+            .types = "use crate::gone::Deep;\n" ++ held ++ row ++ prefetched ++ status,
+            .said = "rust_struct_use_unread: crate::gone::Deep",
+        },
+        // A `use` the build has no type to read by is none of its business.
+        .{
+            .types = "use crate::shared::*;\nuse super::shared::Row as Other;\n" ++
+                "use crate::gone::Help;\n" ++ data ++ row ++ prefetched ++ status,
+            .said = null,
+        },
+        // A field of a type that is no struct of the project's is the SDK's.
+        .{
+            .types = "use crate::shared::*;\npub struct NewOrder { id: Id, at: std::time::T }\n" ++
+                row ++ prefetched ++ status,
+            .said = null,
+        },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case.types});
+        const said = try test_shared_said(arena, case.types, whole);
+        try testing.expectEqual(@intFromBool(case.said != null), said.len);
+        if (case.said) |expected| try testing.expectEqualStrings(expected, said[0]);
+    }
+
+    // The statuses and the struct of the reads are of the action's file.
+    const of_reads = try test_shared_said(
+        arena,
+        "use crate::shared::Prefetched;\n" ++ data ++ status,
+        whole,
+    );
+    try testing.expectEqual(1, of_reads.len);
+    try testing.expectEqualStrings("prefetch_struct_unread: [prefetch] .order", of_reads[0]);
+    const of_statuses = try test_shared_said(
+        arena,
+        "use crate::shared::Status;\n" ++ data ++ row ++ prefetched,
+        whole,
+    );
+    try testing.expectEqual(1, of_statuses.len);
+    try testing.expectEqualStrings("rust_status_unread: Status", of_statuses[0]);
+}
+
+test "reads: a worker's row and data of another file, and each other way to name them" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    for ([_]struct { use: []const u8, data: []const u8, row: []const u8, said: ?[]const u8 }{
+        .{
+            .use = "use crate::shared::{NewOrder, Row};",
+            .data = "NewOrder",
+            .row = "Row",
+            .said = null,
+        },
+        .{
+            .use = "use crate::shared::NewOrder as Order;",
+            .data = "Order",
+            .row = "Row",
+            .said = "rust_struct_use_form: crate::shared::NewOrder as Order",
+        },
+        .{
+            .use = "use crate::shared::NewOrder;",
+            .data = "NewOrder",
+            .row = "crate::shared::Row",
+            .said = "rust_struct_use_form: crate::shared::Row",
+        },
+        .{
+            .use = "",
+            .data = "crate::shared::NewOrder",
+            .row = "Row",
+            .said = "rust_struct_use_form: crate::shared::NewOrder",
+        },
+        .{
+            .use = "use crate::shared::{NewOrder, Status};",
+            .data = "NewOrder",
+            .row = "Status",
+            .said = "rust_struct_use_unread: Status",
+        },
+        // Of another crate, by `as`: no struct of the project's.
+        .{
+            .use = "use other::rows::Line as Row;",
+            .data = "NoData",
+            .row = "Row",
+            .said = "rust_row_unread: Row",
+        },
+        // One inside the function is not at the file's top, and is not read.
+        .{
+            .use = "fn help() { use crate::shared::Row; }",
+            .data = "NoData",
+            .row = "Row",
+            .said = "rust_row_unread: Row",
+        },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case.use});
+        const worker = try std.fmt.allocPrint(
+            arena,
+            "\n// [worker] .charge\n// timeout 30s\n// failed .lost\n" ++
+                "pub fn charge(ctx: &WorkerCtx<{s}>, db: &mut WorkerDb) -> Named {{\n" ++
+                "    db.query::<{s}>(\"SELECT 1\", params![])\n}}\n",
+            .{ case.data, case.row },
+        );
+        const said = try test_shared_said(arena, case.use, worker);
+        try testing.expectEqual(@intFromBool(case.said != null), said.len);
+        if (case.said) |expected| try testing.expectEqualStrings(expected, said[0]);
+    }
+}
+
+test "reads: what is wrong in another file's struct is said there, once" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const good = (test_parts{}).types["pub struct NewOrder { name: String }\n".len..];
+    const first = try (test_parts{
+        .types = try std.mem.concat(arena, u8, &.{ "use crate::shared::NewOrder;\n", good }),
+    }).text(arena);
+    const second = try std.mem.replaceOwned(u8, arena, first, ".order", ".other");
+    for ([_]struct { shared: []const u8, said: []const u8 }{
+        .{
+            .shared = "use crate::list::Deep as D;\npub struct NewOrder { deep: D }\n",
+            .said = "rust_struct_use_form: crate::list::Deep as D",
+        },
+        .{
+            .shared = "pub struct Cents(i64);\npub struct NewOrder { total: Vec<Cents> }\n",
+            .said = "rust_data_unread: Vec<Cents>",
+        },
+    }) |case| {
+        const said = try test_said(
+            arena,
+            &.{ "src/a.rs", "src/b.rs", "src/shared.rs" },
+            &.{ first, second, case.shared },
+        );
+        try testing.expectEqual(1, said.len);
+        try testing.expectEqualStrings(case.said, said[0]);
+    }
 }
 
 test "reads: Rust beside another language is refused, once" {
