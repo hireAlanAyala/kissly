@@ -504,6 +504,13 @@ test "engine: in development, a request its route turns away is told which actio
     try std.testing.expect(std.mem.indexOf(u8, none.body, one) != null);
     h.prepare_next_request();
 
+    // One of the framework's own, which no action can have: no more than
+    // in production.
+    h.io.inject_get(TestHarness.http_slot, "/engine-nothing");
+    const engine = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("invalid request\n", engine.body);
+    h.prepare_next_request();
+
     // An address taken by another method: which, and no others.
     h.io.inject_post(TestHarness.http_slot, path, "{}");
     const method = h.wait_response() orelse return error.TestUnexpectedResult;

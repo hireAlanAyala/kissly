@@ -402,7 +402,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// is no action's is answered with those that are
         /// (`address_unknown_respond`). False, and nothing done, in
         /// production, for the engine's call of such an address, and for a
-        /// file's.
+        /// file's or the framework's own.
         pub fn declined_respond(
             server: *Server,
             conn: *Connection,
@@ -423,6 +423,10 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                     // A file, which no action serves: its own line says why
                     // it is not there (`server_files.zig`).
                     if (std.mem.startsWith(u8, request.path, files.assets_prefix)) return false;
+                    // The framework's own addresses, which no action can
+                    // have: one that is not served is told as little as in
+                    // production, and a packed file's link is not said again.
+                    if (std.mem.startsWith(u8, request.path, files.engine_prefix)) return false;
                     address_unknown_respond(server, conn);
                     return true;
                 };
