@@ -1,4 +1,5 @@
-// `pack` and `unpack`: a worker's files, too large for a request.
+// `pack` and `unpack`: a worker's files, too large for a request. And
+// `packDelete`, a handle's: the file goes with the handle's save.
 //
 //   import { action, pack, unpack } from "kissly";
 //
@@ -79,26 +80,20 @@ export async function unpack(name: string, options: Record<string, never>): Prom
   });
 }
 
-/** `pack`, the function a worker calls, and `pack.delete`, a handle's. */
-export interface Pack {
-  (bytes: Uint8Array, packed: Packed): Promise<string>;
-  /** In a handle: the file of `name` is deleted with this action's
-   *  save, or not at all. `name` is the whole of a column of a row that
-   *  the action's prefetch read. It is shown no more from the commit on;
-   *  its bytes are erased after the days the site's owner gave
-   *  (`--pack-delete-days`). A name that was deleted before changes
-   *  nothing. Returns nothing. */
-  delete(name: string, options: Record<string, never>): void;
-}
-
 /** A name's shape, as a row holds it (`src/dte/pack_name.zig`).
  *  Whether it is a name of this server only the server can tell. */
 const nameShape =
   /^\/engine-pack\/[pv][0-9a-f]{12}-[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{32}\.[a-z0-9]{3,4}$/;
 
-function packDelete(name: string, options: Record<string, never>): void {
-  const what = "pack.delete(name, options)";
-  const refusal = argumentsRefusal("pack.delete(name, {})", arguments.length, options);
+/** In a handle: the file of `name` is deleted with this action's save, or
+ *  not at all. `name` is the whole of a column of a row that the
+ *  action's prefetch read. It is shown no more from the commit on; its
+ *  bytes are erased after the days the site's owner gave
+ *  (`--pack-delete-days`). A name that was deleted before changes
+ *  nothing. Returns nothing. */
+export function packDelete(name: string, options: Record<string, never>): void {
+  const what = "packDelete(name, options)";
+  const refusal = argumentsRefusal("packDelete(name, {})", arguments.length, options);
   if (refusal !== null) throw new Error(`${what}: ${refusal}`);
   optionsCheck(what, options, [], "it is {}");
   const scope = handleScope();
@@ -118,7 +113,7 @@ function packDelete(name: string, options: Record<string, never>): void {
     throw new Error(
       `${what}: name is ${said}; it is a file's name as a row holds it (/engine-pack/...), ` +
       `read by this action's prefetch. For a row with no file, ask first: ` +
-      `if (row.photo) pack.delete(row.photo, {})`);
+      `if (row.photo) packDelete(row.photo, {})`);
   }
   if (scope.deletes.includes(name)) return;
   if (scope.deletes.length >= pack_deletes_max) {
@@ -129,7 +124,8 @@ function packDelete(name: string, options: Record<string, never>): void {
   scope.deletes.push(name);
 }
 
-async function packBytes(bytes: Uint8Array, packed: Packed): Promise<string> {
+/** Keep `bytes` in the store, and give the name to save in a row. */
+export async function pack(bytes: Uint8Array, packed: Packed): Promise<string> {
   const what = "pack(bytes, options)";
   const example = `pack(bytes, { type: "image/jpeg", public: false })`;
   const refusal = argumentsRefusal(example, arguments.length, packed);
@@ -175,11 +171,6 @@ async function packBytes(bytes: Uint8Array, packed: Packed): Promise<string> {
   runPacked(name);
   return name;
 }
-
-/** Keep `bytes` in the store, and give the name to save in a row. Below
- *  the function it is made of: tsx names a function where it is declared,
- *  which a frozen one refuses. */
-export const pack: Pack = Object.freeze(Object.assign(packBytes, { delete: packDelete }));
 
 type Try<T> = { done: T } | { again: string } | { over: string };
 

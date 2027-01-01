@@ -298,6 +298,7 @@ fn typescript_only(kind: Kind) bool {
         .sql_parameters_not_list,
         .worker_pack_access_missing,
         .pack_delete_outside_handle,
+        .pack_delete_renamed,
         .write_rows_after_call,
         .worker_db_not_named,
         .worker_db_not_called,

@@ -31,7 +31,7 @@ Both look at shared memory without a rest: the fastest way known on two processo
 | 16 or 32 in flight (31 Dec) | 16: among nine pages to a save, 26,258 pages against 25,768 with 8, and a save waits 15 ms, not 2. A prototype earlier, pages alone: 31,233 and 35,291 | No | Saves no longer stand behind pages | [decision-runtime-topology](decision-runtime-topology.md); private notes, `cores` |
 | Interrupts put off 0.2 ms, a Linux setting (31 Dec) | Pages +10% on top of answers together. A lone visitor waits 0.22 ms, not 0.15 | Open: the owner's choice | The owner takes the trade | private notes, `cores` |
 | Other options of the ring (31 Dec) | Fewer empty calls, deferred or cooperative work: nothing. A kernel polling thread: 70,950, not 83,873, in a bare program | No | A newer Linux: 6.8 refused a receive that stays armed | private notes, `cores` |
-| Many requests in one call to Node (May and 31 Dec) | 2.6 times the speed was projected, never built. Node finds just one call ready in 96% of its looks: nothing to group | No | Several calls wait for Node at once | [sidecar-batching](../plans/sidecar-batching.md); private notes, `cores` |
+| Many requests in one call to Node (May and 31 Dec) | 2.6 times the speed was projected, never built. Node finds just one call ready in 96% of its looks: nothing to group | No | Several calls wait for Node at once | [decision-runtime-topology](decision-runtime-topology.md); private notes, `cores` |
 | A crowd behind a proxy (29 Dec) | As it is, 5,881. Our limit of 128 connections raised to 1,024: 17,032. The proxy held to 100: 26,738 | Hold the proxy to 100; 128 stays | A site where that is not enough | private notes, `network-load` |
 | Beside Fastify and Express, two processors (28 and 29 Dec) | Nine pages to a save: 31,500, theirs 32,800 and 25,200. Saves: 17,600, theirs 13,500 and 10,900. With a proxy on the same processors: 4,530, Fastify 6,820 | Level with Fastify, not faster | After any large change in speed | [mvp-2](../plans/mvp-2.md); [one-core](../plans/one-core.md) |
 
@@ -44,8 +44,8 @@ Both look at shared memory without a rest: the fastest way known on two processo
 | Waste in each request (Mar to Dec) | Prepared SQL kept: reads +43% (rough), accepted orders 5,054 to 11,082. 400 KB written for nothing: two fifths of throughput (rough). A slow search of each page: 16 KB pages 47% faster | Built; a comparison guards it | - | [request-cost-findings](request-cost-findings.md); [decision-slot-buffers](decision-slot-buffers.md); [measuring](../plans/measuring.md) |
 | The checksum on the bridge between server and Node (30 Dec) | Page of 15 products: 21,500 as it is, 24,200 with a faster checksum, 25,600 with none | Gone (protocol 32) | A wrong value saved that a native library's stray write explains | [sidecar-core](../plans/sidecar-core.md); private notes, `bridge-cost` |
 | TypeScript on the shared core (30 and 31 Dec) | First try: a small answer handed over 2.7 times slower. Mended: pages 35,467, before 35,613, inside the noise | Built | - | [sidecar-core](../plans/sidecar-core.md); private notes, `sidecar-core` |
-| Uploads through the server (26 Dec) | Eight at 1 Gbit/s with SHA-256 cost 53% of pages. With Aegis and a limit per tick, 3 to 9% | No: real sites use a bucket | Files kept on the server's own disk are wanted | [pack-measure](../plans/pack-measure.md) |
-| Files sent straight to a bucket (26 Dec) | Every signed limit held. But in 8 of 56 cut uploads it said "not there", and the file was there 1.5 s later | Built: "cannot tell" is an answer | Another provider | [bucket trial](../plans/pack-r2.md) |
+| Uploads through the server (26 Dec) | Eight at 1 Gbit/s with SHA-256 cost 53% of pages. With Aegis and a limit per tick, 3 to 9% | No: real sites use a bucket | Files kept on the server's own disk are wanted | [decision-pack](decision-pack.md) |
+| Files sent straight to a bucket (26 Dec) | Every signed limit held. But in 8 of 56 cut uploads it said "not there", and the file was there 1.5 s later | Built: "cannot tell" is an answer | Another provider | [bucket trial](decision-pack.md) |
 | 1,000 watchers of one live page (29 Dec) | The last one waits 10 s. Two faults mended: 0.1 to 0.2 s. Drawn once for all: 0.01 s (all rough) | Open: nothing built | The first outside person has been, or somebody meets the limit of 64 | [live-1000](../plans/live-1000.md) |
 | A faster compile for a new action (29 Dec) | About 10 s. Flags, linker, fewer copies: nothing. The compiler's own code generator: 2.6 s, and a server that answers wrongly. A slow scan mended: 5.9 to 1.2 s at 902 actions (all rough) | Scan built, the rest no | The newer Zig, or a server that takes the project as tables | [decision-project-compile](decision-project-compile.md); private notes, `compile` |
 
@@ -65,13 +65,13 @@ Both look at shared memory without a rest: the fastest way known on two processo
 | Tried | Result | Verdict | Try again when | Write-up |
 |---|---|---|---|---|
 | Random requests that act more like people (28 Dec) | Of 16 planted mistakes 5 found, today 4, but by most seeds and not by luck | Accepted | Listed below | [random-requests](../plans/random-requests.md) |
-| A crawl that presses buttons (29 Dec) | 0 of 16 planted mistakes, random requests 4. A press costs about five requests | No | Faults lie in the pages, or a press costs what a request does | [crawl](../plans/crawl.md) |
+| A crawl that presses buttons (29 Dec) | 0 of 16 planted mistakes, random requests 4. A press costs about five requests | No | Faults lie in the pages, or a press costs what a request does | [decision-rejected-checks](decision-rejected-checks.md) |
 | `kissly repl`, for an agent (29 Dec) | Faults proved with it 12 and 18, without it 15 and 21. Both mended seven of seven | Paused after its first part | The owner has used it and wants more | [decision-repl-paused](decision-repl-paused.md); [repl-trial](../plans/repl-trial.md) |
-| `kissly touches`: what uses a column; and marked copies (29 to 31 Dec) | `grep` alone found 8 of 8 mistakes. Marking text that must stay alike would have caught 0 of 11 | No; `reads` lines in `audit.txt` instead | An application too large for `grep` | [copies-that-must-agree](../plans/copies-that-must-agree.md) |
-| Name every place that lacks a new state (29 Dec) | 38 places named for 1 mistake | No; a rule in the guide | The narrow form, 5 places for 1, meets a second case | [state-values](../plans/state-values.md) |
+| `kissly touches`: what uses a column; and marked copies (29 to 31 Dec) | `grep` alone found 8 of 8 mistakes. Marking text that must stay alike would have caught 0 of 11 | No; `reads` lines in `audit.txt` instead | An application too large for `grep` | [decision-rejected-checks](decision-rejected-checks.md) |
+| Name every place that lacks a new state (29 Dec) | 38 places named for 1 mistake | No; a rule in the guide | The narrow form, 5 places for 1, meets a second case | [decision-rejected-checks](decision-rejected-checks.md) |
 | A list of where actions meet, for readers (28 Dec) | With it 4, 4 and 2 of 8 faults; without 1, 2 and 3 | No: not shown to help | Before a change, not after | [mvp-2](../plans/mvp-2.md) |
 | Fail `check` for a status no test reached (31 Dec) | Could have named 1 of 22 mistakes at most | No | Real mistakes found behind such a status | [decision-rejected-checks](decision-rejected-checks.md) |
-| Leave each condition out and see if a test notices (28 Dec) | Would name 12 of 36 faults, 6 testable today, in 139 lines | Open: the cheapest part only | Its turn comes, after the gaps | [mvp-map](../plans/mvp-map.md) |
+| Leave each condition out and see if a test notices (28 Dec) | Would name 12 of 36 faults, 6 testable today, in 139 lines | Open: the cheapest part only | Its turn comes, after the gaps | [roadmap](../plans/roadmap.md) |
 | Test pages without a browser (26 Dec) | 0 of 96 requests differed from Chromium's; 6 to 11 ms a page (rough) | Built | A page passes there and fails in a browser | [page-tests](../plans/page-tests.md) |
 | Run a worker's own code in `check` (29 Dec) | Of seven planted mistakes 2 fail and 5 show as a changed line | Partly built | The owner settles the words for the rest | [worker-code-tests](../plans/worker-code-tests.md) |
 
@@ -80,15 +80,15 @@ Both look at shared memory without a rest: the fastest way known on two processo
 | Tried | Result | Verdict | Try again when | Write-up |
 |---|---|---|---|---|
 | Three hard pages: table, board, drawing (27 Dec) | No new primitive needed; 4 to 17 ms from hand to screen (rough). Hard was only work whose save is on its way | Kept as it is | A newcomer finds a page awkward | [client-heavy-pages](client-heavy-pages.md) |
-| The browser sends a page's saves one at a time (27 Dec) | Six quick moves took 3.7 s, not 0.6 (rough). Without it, 0 of 72 runs showed unsaved work as saved | No | Not written down | [saves-in-order](../plans/saves-in-order.md) |
+| The browser sends a page's saves one at a time (27 Dec) | Six quick moves took 3.7 s, not 0.6 (rough). Without it, 0 of 72 runs showed unsaved work as saved | No | Not written down | [decision-order-and-repeats](decision-order-and-repeats.md) |
 
 ## How we work
 
 | Tried | Result | Verdict | Try again when | Write-up |
 |---|---|---|---|---|
-| The booking application, built twice (28 Dec) | Effort spent on Kissly 23.2% and 20.9% (two readers), then 16.3% and 14.7%; the aim is under 10%. All 76 planted faults that broke a tested rule were noticed | Go on | Experiment 2, below | [mvp-map](../plans/mvp-map.md); [gap-loop](gap-loop.md) |
-| Attack, mend, attack again (28 Dec) | 10, 10, 9, then 6 faults found. Mending made 3 of the second ten and 6 of the nine | When mending makes the faults, write that part again whole | Each new application | [mvp-map](../plans/mvp-map.md) |
-| A year of changes to it (28 Dec) | Four requests passed every hidden test; no old booking lost | Parked at request 5 | The owner takes it up | [mvp-map](../plans/mvp-map.md) |
+| The booking application, built twice (28 Dec) | Effort spent on Kissly 23.2% and 20.9% (two readers), then 16.3% and 14.7%; the aim is under 10%. All 76 planted faults that broke a tested rule were noticed | Go on | Experiment 2, below | [decision-grading-tools](decision-grading-tools.md); [gap-loop](gap-loop.md) |
+| Attack, mend, attack again (28 Dec) | 10, 10, 9, then 6 faults found. Mending made 3 of the second ten and 6 of the nine | When mending makes the faults, write that part again whole | Each new application | [decision-grading-tools](decision-grading-tools.md) |
+| A year of changes to it (28 Dec) | Four requests passed every hidden test; no old booking lost | Parked at request 5 | The owner takes it up | [decision-grading-tools](decision-grading-tools.md) |
 | A second agent only for tests (28 Dec) | A changed rule: one gap closed, 38% more tokens. A large feature: 4 faults, 3 without it | Not standard | Two or three more runs of both ways | [specialist-agents](../plans/specialist-agents.md) |
 | Four readers, one for each part (28 Dec) | Under four minutes. Six rules they called untested were broken, and all 127 tests passed. They named 2 of the next attack's 8 finds | A step of the level Serious | - | [mvp-2](../plans/mvp-2.md) |
 
@@ -99,7 +99,7 @@ First what the first outside person needs, then speed, then the rest.
 1. **One processor: look once, then sleep only when another program wants it**: one round, from 4 January. Built if at most 2% slower alone and nearly as fast as sleeping beside a busy program. Otherwise: sleep, and stop there ([one-core](../plans/one-core.md)).
 2. **The speed without the bridge's checksum, measured again on the shared core**: 19% more on a page of 15 products was measured before it ([sidecar-core](../plans/sidecar-core.md)).
 3. **New machines, round 2**: no finding may stop, lose or mislead ([fresh-machines](../plans/fresh-machines.md)).
-4. **Experiment 2, a new application from the guide alone**: the rehearsal for the first person. Is Kissly under 10% of the effort? ([mvp-map](../plans/mvp-map.md)).
+4. **Experiment 2, a new application from the guide alone**: the rehearsal for the first person. Is Kissly under 10% of the effort? ([roadmap](../plans/roadmap.md)).
 5. **A save's call before the pages waiting at Node**: among pages a save holds its turn 194 µs, among saves 59. A design first; it decides whether 16 or 32 in flight can be used (private notes, `cores`).
 6. **What Node costs a page**: at most 30 µs, and the next limit. A new profile decides between less work and a second process (private notes, `cores`).
 7. **Four processors**: nothing known. One build on two and on four (private notes, `cores`).
@@ -115,8 +115,8 @@ First what the first outside person needs, then speed, then the rest.
 - SQLite locked for the server alone: no backup beside a running server ([decision-reads-hold](decision-reads-hold.md)).
 - Live updates by row, not by table: little to gain, and a mistake shows old data ([live-1000](../plans/live-1000.md)).
 - A limit by address in the server: behind a proxy everybody has one address ([send-stall-findings](send-stall-findings.md)).
-- Input limits in comments: a language inside comments, and it finds few real mistakes ([input-limits](../plans/input-limits.md)).
-- An action that runs because a row is ready: the hard part, the query, stays ([when-row](../plans/when-row.md)).
+- Input limits in comments: a language inside comments, and it finds few real mistakes ([decision-new-primitives](decision-new-primitives.md)).
+- An action that runs because a row is ready: the hard part, the query, stays ([decision-new-primitives](decision-new-primitives.md)).
 - Refusing or marking a second press: whether it is wrong is the application's to say ([decision-order-and-repeats](decision-order-and-repeats.md)).
 - Test steps written as code: `check` cannot send, shorten or read them ([decision-new-primitives](decision-new-primitives.md)).
 - Objects in place of SQL, `.tiger` files, rules copied to the browser, React as a renderer: they hide what happens, or keep a second copy of the truth ([ideas-kept-and-dropped](../plans/ideas-kept-and-dropped.md)).

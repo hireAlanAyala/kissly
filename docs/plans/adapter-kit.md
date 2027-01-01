@@ -1,6 +1,7 @@
 # One standard for every language adapter
 
-2026-12-30. On paper; nothing is built. Read at main `6f21ac6d` and
+2026-12-30. **Part built since**: what is, and what was ruled after, is the next section.
+Read at main `6f21ac6d` and
 TigerBeetle `5d934474e`. No duration here was measured. What an adapter is made
 of is decided in `../internal/decision-adapter-core.md`; this is how each is
 developed and tested.

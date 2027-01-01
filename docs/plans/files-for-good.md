@@ -24,7 +24,7 @@ The guide advises a row of its own for the old name before a deletion, and
 
 ## What is built, in order
 
-The design, with three features written out: `files-for-good-design.md`.
+The choices and what was turned down: `../internal/decision-pack.md`.
 
 - [x] **1. A saved name is saved again only from a row the action read.** Today a
   visitor can save the address of another person's public photo as their own.
@@ -34,15 +34,27 @@ The design, with three features written out: `files-for-good-design.md`.
   that came with this call, `{ name, size, kind, public }`, by its field. No
   lists: several are numbered fields (`photo_0`), 8 in a call at most. A pile
   of things (an album) is a call for each.
-- [x] **3. `pack.delete(name, {})`**, in the handle alone, with the save or not at
+- [x] **3. `packDelete(name, {})`**, in the handle alone, with the save or not at
   all; the days the bytes are kept, said by the site's owner at the start. And
   what only a worker was given ends with the worker.
 - [ ] **4. `kissly pack verify`**, and what `restore` says of files that are gone.
+  It reads a copy of the database (every text cell), what waiting workers were
+  given, and the bucket's list. It reports rows whose file is gone or deleted,
+  files that are kept and no row names, files no saved name has, and the totals.
+  It only reports, and cannot see inside a blob. Files whose rows were deleted
+  before there was `packDelete` show up here and nowhere else; whether the operator
+  gets a command to erase them is the owner's to say.
 - [x] **5. How much may be added.** The hour's limits (256 MiB a visitor, 1 GiB a
   site) can be set by the site's owner. Today ten guests of a wedding fill the
   site's hour, and one stranger with new cookies can take it from everybody:
   people who are signed in get a share of their own that strangers cannot use up.
 - [ ] **6. Recipes:** replacing a file, forgetting a person.
+  For the second, as designed: the action writes the person's id in a table
+  `forgotten` and ends their sessions; a cron deletes eight of their files a
+  minute until none is left. The table is kept, since a restored backup brings the
+  person back: its rows are copied from the replaced database, and the cron
+  forgets them again. For the first: the old file gets a row of its own, unless
+  somebody asked for it to go.
 - [ ] **7. Files over 16 MiB**, video first. Only when an application asks for it.
 
 ## Attacked before it landed
@@ -57,7 +69,7 @@ the database it replaced, still named.
   2026-12-29). A trial never erases a file older than its restore; the site
   erases on its days from the first start, and keeps only the files of its
   unfinished workers the owner's days. The 7 days are gone
-  (`files-for-good-design.md`, "A database that was put back"). The word
+  (`../internal/decision-pack.md`, "A database that was put back"). The word
   changes what is erased and nothing else: whether a trial runs its crons and
   workers is a question of its own, not asked yet.
   An attack on it (2026-12-29) was mended the same day: the restore's time

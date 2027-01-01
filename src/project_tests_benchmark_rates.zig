@@ -7,7 +7,7 @@
 //! the code the shop made for it (`request_login_code.ts` draws it from
 //! `random`; the program reads it from `DATABASE` and sends it back),
 //! makes a product, and orders it over and over, looking at its orders
-//! at every fourth. Played on a fresh copy of the rows, the sign-in is
+//! at every eighth. Played on a fresh copy of the rows, the sign-in is
 //! right only when the server drew the code it drew before, which it does
 //! because the benchmark gives each request its reference
 //! (`dte/reference_given.zig`): a rate for the writes says so.
@@ -20,10 +20,11 @@
 //!
 //! How many requests: a rate needs a pass of a second
 //! (`benchmark_rates.zig`, `pass_ns_min`), and a write is played once.
-//! An order is two trips to the handlers' process, which answers under
-//! 6,000 of them a second on any machine these tests run on (3,000 on
-//! the one they were written on): 6,000 orders. Reads are played again
-//! until the second is full, but in whole passes, so each one more is
+//! An order is two trips to the handlers' process. 6,000 orders took 0.9
+//! seconds on the fastest machine these tests have run on, one of
+//! GitHub's, and the writes then have no rate: 12,000 orders, so that a
+//! machine nearly twice as fast still fills the second. Reads are played
+//! again until the second is full, but in whole passes, so each one more is
 //! paid at every number of connections: 1,500, and a rate takes 1,000
 //! (`pass_requests_min`). With 8,000 the reads alone took two minutes on
 //! GitHub's machines.
@@ -76,12 +77,12 @@ const program =
     \\    await send("POST", "/orders", {
     \\      id: hex("b", number, turn), items: [{ product_id: ordered, quantity: 1 }],
     \\    });
-    \\    if (turn % 4 === 0) await send("GET", "/orders");
+    \\    if (turn % 8 === 0) await send("GET", "/orders");
     \\  }
     \\}
     \\const all = [];
-    \\if (shared) await visitor(0, 750);
-    \\for (let number = shared ? 1 : 0; number < 8; number++) all.push(visitor(number, 750));
+    \\if (shared) await visitor(0, 1500);
+    \\for (let number = shared ? 1 : 0; number < 8; number++) all.push(visitor(number, 1500));
     \\await Promise.all(all);
     \\
 ;
@@ -131,7 +132,7 @@ pub fn check_own(shell: *Shell, project: []const u8) !void {
 
     const said = try benchmark_run(shell, project, false);
     errdefer std.debug.print("\nbenchmark said:\n{s}\n", .{said});
-    try std.testing.expect(std.mem.indexOf(u8, said, "\nthe program: 7,528 requests a " ++
+    try std.testing.expect(std.mem.indexOf(u8, said, "\nthe program: 13,528 requests a " ++
         "round from 8 visitors, ") != null);
     for ([_][]const u8{ "reads     ", "writes    ", "the mix   " }) |kind| {
         const line = try line_of(said, kind);

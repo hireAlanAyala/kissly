@@ -88,7 +88,7 @@ const Site = struct {
             .port = 0,
         };
         for (0..1200) |_| {
-            const text = site.dir.readFileAlloc(arena, "port.txt", 64) catch "";
+            const text = site.dir.readFileAlloc(arena, "port.txt", 64 * 1024) catch "";
             if (std.mem.indexOfScalar(u8, text, '\n')) |end| {
                 server.port = try std.fmt.parseInt(u16, text[0..end], 10);
                 assert(port == 0 or port == server.port);

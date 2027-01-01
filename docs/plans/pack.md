@@ -27,8 +27,8 @@ There is no default, in a page, a worker or a test:
 The reason: no hidden defaults. A choice with consequences is said, and
 the recommendation is documented. Where the text below has `pack(file, {})` in a page, this holds.
 
-**Changed by the owner, later on 2026-12-26** (from the review in
-`pack-text-review.md`; where the design below says otherwise, this holds):
+**Changed by the owner, later on 2026-12-26** (why:
+`../internal/decision-pack.md`; where the design below says otherwise, this holds):
 
 1. **The mac decides what is a file's name.** Text whose mac does not
    hold is text: stored as written, nothing refused, one log line under
@@ -62,7 +62,7 @@ the recommendation is documented. Where the text below has `pack(file, {})` in a
    (Cloudflare R2; AWS later), asking what MinIO has answered; the
    contract and the faulty memory store; one picture through a real
    bucket; the development folder; then workers, private files, expiry, the
-   tools and the rest of the cloud. Why: `pack-order-review.md`.
+   tools and the rest of the cloud. Why: `../internal/decision-pack.md`.
 
 7. **A real site keeps its files in a bucket; the folder is for `dev` and
    tests only.** Why: nearly every hard part found by measuring belonged
@@ -78,11 +78,11 @@ the recommendation is documented. Where the text below has `pack(file, {})` in a
    - A server not started by `dev` or a test refuses to start when its
      application uses `pack` and no bucket is set, and says what to set.
    - Someone who wants no cloud can probably run MinIO: it held the signed
-     uploads (`pack-measure.md`), but was not tried as a whole store.
+     uploads (`../internal/decision-pack.md`), but was not tried as a whole store.
    - A folder for production can be added later and changes no
-     application's code. `pack-measure.md` keeps what was learned.
+     application's code. `../internal/decision-pack.md` keeps what was learned.
 
-**What the trial on Cloudflare R2 changed** (2026-12-26, `pack-r2.md`; it
+**What the trial on Cloudflare R2 changed** (2026-12-26, `../internal/decision-pack.md`; it
 carries the design, and where the design below says otherwise this
 holds):
 
@@ -104,7 +104,7 @@ holds):
   secret, and `SECRET_KEY`, to disk.
 
 4 to 6 were put to the owner, who agreed by going on to set up the cloud
-account; 7 is the owner's own doubt, agreed the same evening. From the measurements (`pack-measure.md`): the checksum is
+account; 7 is the owner's own doubt, agreed the same evening. From the measurements (`../internal/decision-pack.md`): the checksum is
 Aegis-128L; in development the server's own loop takes in and serves the folder's
 files; an upload also signs `content-encoding: identity`; Backblaze B2 is
 not offered.
@@ -126,7 +126,7 @@ is not seen.
 - [x] Three stores: memory, slow and unsure by default (`pack_memory.zig`);
   the folder (`pack_folder.zig`); the cloud (`pack_cloud.zig`, `pack_call.zig`,
   `pack_sign.zig`), tried against a server of ours that misbehaves in every
-  way of the table in `pack-r2.md`.
+  way of the table in `../internal/decision-pack.md`.
 - [x] The cloud store against a real bucket, on Cloudflare R2, 2026-12-27:
   66 calls in 16 s, every case held, among them a list from a given name
   on. The one refusal was the upload that begins too late, refused as it
@@ -430,7 +430,7 @@ logs the name it redirected, never the address.
   ever deleted; no commit names an upload that did not finish.
 - **Written tests**: one step, `ann packs $photo jpg 48213 private` (or `public`, always said), makes a finished upload in the memory store; `$photo` is then its
   name in a body or a worker's end. A name written out by hand never finished, so its commit is refused: that case needs no word.
-  The format "does not grow" (read: `action-tests.md`), so this word was the owner's to approve, and was (2026-12-28).
+  The format "does not grow" (read: `../internal/decision-test-format.md`), so this word was the owner's to approve, and was (2026-12-28).
 - **`check`**: where a recorded body holds a name, it sometimes packs one first and sometimes does not. Workers are still not run.
 - **Replay**: unchanged. The claim is the server's act after the handle answered; a CALL and its answer hold strings.
 

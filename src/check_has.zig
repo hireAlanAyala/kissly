@@ -1,5 +1,5 @@
 //! A `shows` or a `hides` that looks for an element of the page
-//! (`docs/plans/page-content-tests.md`): how its line is read, and when
+//! (`docs/internal/decision-test-format.md`): how its line is read, and when
 //! two tests name the same element.
 //!
 //!     shows button:disabled "Pay"

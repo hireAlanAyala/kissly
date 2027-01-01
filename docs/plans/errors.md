@@ -68,7 +68,7 @@ is worked on, not in one sweep.
   - Left: the count itself, which falls as the code is worked on.
 - [ ] 5. **Outside failures**: the list, then the loop that fails the first
   operation, the second, and so on, for storage and for the handlers'
-  processes. With the disk's part of `keep-the-data.md`, step 5.
+  processes. With the disk: `../internal/decision-database.md`, "A server that takes no saves".
 - [ ] 6. **Somebody with the guide alone runs a site** and breaks it.
 
 Needing no test of their own words: assertions and panics (ours, and they

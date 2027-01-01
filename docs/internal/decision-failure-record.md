@@ -145,7 +145,7 @@ that a full disk shows at start (`fs_allocate` in
   without a record. Before, `fallocate` kept what it could get: a disk
   with too little room was filled by the record at every start, and the
   database could not be written (find 2 of the trial in
-  `docs/plans/keep-the-data.md`).
+  `docs/internal/decision-database.md`).
 - **A file system without `fallocate`** (or not Linux) is said in one
   warning, that records may be lost when the disk fills, and the server
   runs with the file as it is. Any other error (an I/O error, a file the server may not change)
@@ -230,8 +230,8 @@ gives up names a cause; `kind_of` maps each to its kind.
 | `pack_expired` | application | a handle saved, or gave a worker, the name of a packed file added over an hour before that no save had named, which may be deleted any moment; its text says which write and which file, by its key in the store, which opens nothing (added 2026-12-27, `server_packs.zig`) |
 | `pack_not_read` | application | the same of a file, public or private and of any age, that a save before it did name, when no row this handle was given holds its name: whoever sent it may have it from another person's page. A public name inside a longer text is not refused (added 2026-12-27 as `pack_private`, for private files over an hour old; for every file, and renamed, 2026-12-28) |
 | `pack_not_shown` | application | a render answered with a file (`page.pack`) whose name is none of this server's, or to the page's script, which can be given no file; none of the answer applied; its text says which (added 2026-12-27, `server_packs.zig`) |
-| `pack_deleted` | application | a handle saved, or gave a worker, the name of a packed file that was deleted (`pack.delete`), or that only a worker was given, which has ended: a deleted file is never kept again; rolled back, as `pack_expired` (added 2026-12-28) |
-| `pack_not_deleted` | application | a handle deleted a packed file (`pack.delete`) that it may not: what it gave is no name of this server's, no row it read has the name as the whole of a column, it saves the name too, or it writes nothing; rolled back; its text says which delete, and why (added 2026-12-28) |
+| `pack_deleted` | application | a handle saved, or gave a worker, the name of a packed file that was deleted (`packDelete`), or that only a worker was given, which has ended: a deleted file is never kept again; rolled back, as `pack_expired` (added 2026-12-28) |
+| `pack_not_deleted` | application | a handle deleted a packed file (`packDelete`) that it may not: what it gave is no name of this server's, no row it read has the name as the whole of a column, it saves the name too, or it writes nothing; rolled back; its text says which delete, and why (added 2026-12-28) |
 | `answer_over_limit` | limit | an answer over a server limit a correct sidecar can reach |
 | `handle_refused` | limit | a Zig handle's writes or dispatches over a limit |
 | `page_too_large` | limit | a Zig render's page over a response |

@@ -1928,7 +1928,7 @@ fn expect_not_deleted(
         @intFromEnum(failure_record.Cause.pack_not_deleted),
         record.cause,
     );
-    const begins = "pack.delete 1 cannot delete its file: ";
+    const begins = "packDelete 1 cannot delete its file: ";
     try std.testing.expect(std.mem.startsWith(u8, record.text(), begins));
     try std.testing.expect(std.mem.indexOf(u8, record.text(), why) != null);
 }

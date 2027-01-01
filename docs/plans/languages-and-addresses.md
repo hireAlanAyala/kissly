@@ -2,7 +2,8 @@
 
 Owner, 2026-12-31: Kissly launches with one language. A second comes after a
 few months, and many by the end of the year. Every language has its own home
-page and its own docs, under its own address. Nothing here is built.
+page and its own docs, under its own address. The addresses are built
+(2027-01-01), with TypeScript alone; the adapter is not.
 
 ## The addresses
 
@@ -25,13 +26,24 @@ page and its own docs, under its own address. Nothing here is built.
 
 Steps:
 
-- [ ] `site/build.py` builds a home page and docs for a language from one set of
+- [x] `site/build.py` builds a home page and docs for a language from one set of
   chapters, and takes the examples from `site/docs/snippets/`.
-- [ ] The redirects, in the host's redirect file, with a test that each old
-  address still answers.
-- [ ] The language `/` sends to is one value in one place.
+- [x] The redirects, in the host's redirect file, with a test that each old
+  address still answers (`site/build_test.py`).
+- [x] The language `/` sends to is one value in one place:
+  `LANGUAGE_OPENING` in `site/build.py`.
+- [ ] `/` opens on Rust once the Rust adapter is done (owner, 2027-01-01). First
+  its snippets and recipes are written for that adapter, and proved by it.
 
-## An adapter for Blood or Rattle
+## An adapter for Blood
+
+**Owner, 2027-01-01: Blood, after Rust and the foundation for plugins**
+(`roadmap.md`). The day before it was one of two, both to be tried and one chosen;
+that is the text below. Blood was tried the same
+day, 0.0.30, and can do it: its program links the real core, and a handle that reads
+the clock by `std.sys.Clock.now()` is refused by its compiler. What stands against it:
+it is pre-alpha, needs Clang on the machine, has no 128-bit number and no formatter,
+and `std.perf.now_ns()` reads the clock unseen.
 
 Owner, 2026-12-31: one of the two, with a home page of its own that `/` can send
 to. It comes after Zig in the sidecar, whose adapter kit it has to pass
@@ -60,5 +72,6 @@ More on Blood: `../internal/ideas-from-blood.md`.
 - [ ] The adapter, until the kit passes.
 - [ ] Its home page and docs, at its own address.
 
-Open, for the owner: which language `/` sends to on the first day. Until one of
-these passes the kit, it can only be TypeScript or Zig.
+Ruled by the owner, 2027-01-01: `/` sends to Rust once the Rust adapter is done.
+Until then it sends to TypeScript. Docs in each language: `todo.md`, "Docs for each
+language, with code that is right".

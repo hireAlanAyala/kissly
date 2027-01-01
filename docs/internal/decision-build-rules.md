@@ -45,7 +45,8 @@ on 2026-12-25), so a new one has to earn its place.
 2. **Can it be made impossible?** An API in which the mistake cannot be
    written is better than an error about it.
 3. **Is it certain?** Every rule is an error, and there are no
-   warnings (owner, 2026-12-22, `docs/plans/audit-build-1.md`). So a
+   warnings (owner, 2026-12-22: "Yes to all", of turning each of the two
+   there were into an error). So a
    rule that would refuse correct code is not added. What the build
    cannot know is checked at run time, where the value is.
 4. **Would a better error do?** A wish for a command, a flag or a
@@ -78,6 +79,58 @@ words, the server or the SDK refuses it whatever the build missed. Both
 use one function or one table where they can (`dte/migrations.zig`
 runs a migration in both, and the statuses are in the project file). Neither is an excuse to drop the
 other.
+
+**The form, and what was not taken for it** (2026-12-22). An error is
+named by its rule (`status_not_literal`), not by a number: a name needs no
+table, and TigerBeetle names its results the same way. Its words, reason
+and help are in one table, and a rule that cannot say what to write
+instead is not ready. At most 64 are shown, with the number left out said.
+No colours: a terminal, a log and a test read the same. No form for
+machines: tools and AIs read `error[...]` and `-->` already, and a flag
+for it would be the owner's to ask for.
+
+### Rules on a handler, and the choices behind them
+
+Ruled by the owner, 2026-12-22, each put to the two advisers first. Where
+they differed: "Do what tiger beetle wants for these."
+
+- **A status is written out at each `return`**, and a handle ends by
+  returning on every branch. Stricter than "some path returns nothing", on
+  purpose. Before, `return "sold-out"` was read as `sold`.
+- **No refusal after a write.** A status that is not `ok` after a write is
+  refused, unless that `return` says `keep: true`. TigerBeetle gives every
+  error before it changes anything; none of the example's 22 writing
+  handles did otherwise. Not taken: that a status is a label and the
+  writes stay. The spelling of `keep` was the session's.
+- **Every write that can miss says how many rows it changes.** Required,
+  where the earlier verdict had it optional: of the example's 22 such
+  writes, 21 expect one. Since 2026-12-31 it is an option of the write,
+  `{ rows: n }`.
+- **`REPLACE` is refused.** SQLite counts the row it wrote and not the rows
+  it deleted: two deleted, and it says one.
+- **A list has a limit, a number in the SQL.** A limit in a parameter is
+  not read, so it does not count. A list that reaches its limit is no
+  failure.
+- **SQL is written at the call, in one literal.** Not joined, and no value
+  put into the text. Which quotes does not matter: one reader reads all.
+- **A route passes on its id and its data, and nothing else.** It could
+  return `params` too, which was a second way in, different on one trip and
+  on two. Nothing used it.
+- **Two actions may not answer one method and address.** Before, it was a
+  warning, and a check while running.
+- **A render covers a status by comparing `ctx.status` with it.** Whether
+  that branch draws anything is the application's: an adviser would have
+  checked it, and it was not taken.
+
+### How a page is found in the source (2026-12-23)
+
+The build rewrites the literals that hold a page, in a copy. Which
+literals those are is read from the files that a render imports, and a
+literal is markup when it holds a tag. Not taken: a mark the developer
+writes, `html(`...`)`, which is one more thing to learn; it is the next step
+if ordinary strings are refused too often. A model of the browser's own
+tree was patched four times and given up: the check is now true whichever
+way the browser reads the text.
 
 ## Where a rule goes
 

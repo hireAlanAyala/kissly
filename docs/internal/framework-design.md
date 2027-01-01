@@ -308,7 +308,7 @@ The sidecar is a separate process. It can crash, hang, or return garbage.
   a known variant, writes reference valid entities). An invalid response
   fails its request, and its process is killed and restarted as on a timeout
   (but for the refusals an SDK cannot make at the call:
-  `docs/plans/limits.md`, (b)).
+  `decision-sidecar-fault-model.md`).
 
 The framework is the supervisor. The sidecar is the worker.
 

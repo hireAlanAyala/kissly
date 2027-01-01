@@ -15,7 +15,7 @@ With two conditions that came out of the trial:
    was built, reviewed and taken out. "What waits", at the end of this
    file, says why and what brings it back.
 
-Built after the written tests of actions (`action-tests.md`), which it
+Built after the written tests of actions (`../internal/decision-test-format.md`), which it
 extends. Where the design below says otherwise, the lines above hold.
 
 **Built, 2026-12-28** (`src/check_pages.zig`, `packages/pages/`; for a

@@ -298,7 +298,7 @@ whole reasoning is written beside it.
   try of the whole call, with files of the full size, still fits the 256 MiB
   recommended for one person's hour; more are several calls.
   `pack_fields.fields_max`
-- **Files one handle deletes (`pack.delete`):** 16. Fewer than a handle's
+- **Files one handle deletes (`packDelete`):** 16. Fewer than a handle's
   writes, so one that deletes the files of its rows still writes the rows;
   more are several actions. `pack_fields.deletes_max`
 - **Days the bytes of a deleted file may be kept (`--pack-delete-days`):**

@@ -471,18 +471,18 @@ test "call shape: a pack beside a regular expression, and with one in it" {
     });
 }
 
-test "call shape: a handle's pack.delete, by the name the file imports" {
+test "call shape: a handle's packDelete, by the name the file imports" {
     try test_check(
-        \\import { pack as files } from "kissly";
+        \\import { packDelete as forget } from "kissly";
         \\// [handle] .t
         \\export function handle(ctx, db) {
-        \\  files.delete(ctx.prefetched.row.file, {});
-        \\  files.delete(ctx.prefetched.row.file);
-        \\  files.delete();
-        \\  files.delete(row.file, {}, 3);
-        \\  files.delete(...given);
-        \\  [1].forEach(() => files?.delete(row.file));
-        \\  pack.delete(row.file);
+        \\  forget(ctx.prefetched.row.file, {});
+        \\  forget(ctx.prefetched.row.file);
+        \\  forget();
+        \\  forget(row.file, {}, 3);
+        \\  forget(...given);
+        \\  [1].forEach(() => forget?.(row.file));
+        \\  packDelete(row.file);
         \\  rows.delete(row.file);
         \\  return "ok";
         \\}
@@ -490,19 +490,103 @@ test "call shape: a handle's pack.delete, by the name the file imports" {
     , &.{
         .{
             .kind = .call_argument_left_out,
-            .at = "files.delete",
-            .write = "files.delete(ctx.prefetched.row.file, {})",
+            .at = "forget",
+            .write = "forget(ctx.prefetched.row.file, {})",
         },
         .{
             .kind = .call_argument_left_out,
-            .at = "files.delete",
-            .write = "files.delete(name, {})",
+            .at = "forget",
+            .write = "forget(name, {})",
         },
-        .{ .kind = .call_argument_extra, .at = "3", .write = "files.delete(name, options)" },
+        .{ .kind = .call_argument_extra, .at = "3", .write = "forget(name, options)" },
         .{
             .kind = .call_argument_left_out,
+            .at = "forget",
+            .write = "forget(row.file, {})",
+        },
+    });
+    // A `pack` of the project's own.
+    try test_check(
+        \\import { packDelete } from "./archive.ts";
+        \\packDelete("x");
+    , &.{});
+}
+
+test "call shape: packDelete is a handle's, and a helper's that a handle calls" {
+    const outside: Refusal = .{
+        .kind = .pack_delete_outside_handle,
+        .at = "packDelete",
+        .write = "packDelete(row.file, {})",
+    };
+    // Each phase that is not a handle, once; its shape is not said too.
+    try test_check(
+        \\import { packDelete } from "kissly";
+        \\// [route] .t
+        \\// match GET /t/:id
+        \\export function route(req) { packDelete(req.params.id, {}); return { id: req.params.id }; }
+        \\// [prefetch] .t
+        \\export function prefetch(ctx, db) {
+        \\  packDelete(ctx.data.file);
+        \\  return { a: db.query("SELECT 1", []) };
+        \\}
+        \\// [handle] .t
+        \\export function handle(ctx, db) { packDelete(ctx.prefetched.a.file, {}); return "ok"; }
+        \\// [render] .t
+        \\export function render(ctx, page) { page.html("a", {}); packDelete(ctx.id, {}); }
+        \\// [worker] .w
+        \\// timeout 30s
+        \\// failed .w_failed
+        \\export async function w(ctx, db) { rows.map((row) => packDelete(row.file, {})); }
+        \\
+    , &.{ outside, outside, outside, outside });
+    try test_check(
+        \\import { packDelete } from "kissly";
+        \\// A helper: which phase calls it is known when it runs. Its shape is not.
+        \\function forget(row) { packDelete(row.file, {}); packDelete(row.small); }
+        \\
+    , &.{.{
+        .kind = .call_argument_left_out,
+        .at = "packDelete",
+        .write = "packDelete(row.small, {})",
+    }});
+}
+
+test "call shape: pack.delete, as it was before packDelete" {
+    // By the name the file gives `pack`, in any phase and in a helper, and
+    // nothing else is said of the call.
+    try test_check(
+        \\import { pack as files, unpack } from "kissly";
+        \\function forget(row) { files.delete(row.file); }
+        \\// [handle] .t
+        \\export function handle(ctx, db) {
+        \\  files.delete(ctx.prefetched.row.file, {});
+        \\  files?.delete();
+        \\  rows.delete(row.file); pack.delete(row.file); unpack.delete(row.file);
+        \\  return "ok";
+        \\}
+        \\// [render] .t
+        \\export function render(ctx, page) { page.html("a", {}); files.delete(ctx.id, {}); }
+        \\
+    , &.{
+        .{
+            .kind = .pack_delete_renamed,
+            .at = "files.delete",
+            .write = "packDelete(row.file, {})",
+        },
+        .{
+            .kind = .pack_delete_renamed,
+            .at = "files.delete",
+            .write = "packDelete(ctx.prefetched.row.file, {})",
+        },
+        .{
+            .kind = .pack_delete_renamed,
             .at = "files?.delete",
-            .write = "files?.delete(row.file, {})",
+            .write = "packDelete(name, {})",
+        },
+        .{
+            .kind = .pack_delete_renamed,
+            .at = "files.delete",
+            .write = "packDelete(ctx.id, {})",
         },
     });
     // A `pack` of the project's own.
@@ -510,45 +594,6 @@ test "call shape: a handle's pack.delete, by the name the file imports" {
         \\import { pack } from "./archive.ts";
         \\pack.delete("x");
     , &.{});
-}
-
-test "call shape: pack.delete is a handle's, and a helper's that a handle calls" {
-    const outside: Refusal = .{
-        .kind = .pack_delete_outside_handle,
-        .at = "pack.delete",
-        .write = "pack.delete(row.file, {})",
-    };
-    // Each phase that is not a handle, once; its shape is not said too.
-    try test_check(
-        \\import { pack } from "kissly";
-        \\// [route] .t
-        \\// match GET /t/:id
-        \\export function route(req) { pack.delete(req.params.id, {}); return { id: req.params.id }; }
-        \\// [prefetch] .t
-        \\export function prefetch(ctx, db) {
-        \\  pack.delete(ctx.data.file);
-        \\  return { a: db.query("SELECT 1", []) };
-        \\}
-        \\// [handle] .t
-        \\export function handle(ctx, db) { pack.delete(ctx.prefetched.a.file, {}); return "ok"; }
-        \\// [render] .t
-        \\export function render(ctx, page) { page.html("a", {}); pack.delete(ctx.id, {}); }
-        \\// [worker] .w
-        \\// timeout 30s
-        \\// failed .w_failed
-        \\export async function w(ctx, db) { rows.map((row) => pack.delete(row.file, {})); }
-        \\
-    , &.{ outside, outside, outside, outside });
-    try test_check(
-        \\import { pack } from "kissly";
-        \\// A helper: which phase calls it is known when it runs. Its shape is not.
-        \\function forget(row) { pack.delete(row.file, {}); pack.delete(row.small); }
-        \\
-    , &.{.{
-        .kind = .call_argument_left_out,
-        .at = "pack.delete",
-        .write = "pack.delete(row.small, {})",
-    }});
 }
 
 fn uses(content: []const u8) !call_shape.Uses {
@@ -572,7 +617,7 @@ test "call shape: which projects have files" {
     }
     for ([_][]const u8{
         "import { action, value } from \"kissly\";",
-        "import { pack } from \"msgpack\"; pack({}); msgpack.pack({}); pack.delete(a, {});",
+        "import { pack } from \"msgpack\"; pack({}); msgpack.pack({}); packDelete(a, {});",
         "import type { Packed } from \"kissly\"; // page.pack(name, {})",
         "import \"kissly\";",
     }) |content| {
@@ -584,15 +629,15 @@ test "call shape: which projects have files" {
 
 test "call shape: which projects delete files" {
     const deletes = try uses(
-        "import { pack as files } from \"kissly\"; function f(row) " ++
-            "{ files.delete(row.file, {}); }",
+        "import { packDelete as forget } from \"kissly\"; function f(row) " ++
+            "{ forget(row.file, {}); }",
     );
     try std.testing.expect(deletes.pack);
     try std.testing.expect(deletes.deletes.len == 1);
     for ([_][]const u8{
-        "import { unpack } from \"kissly\"; unpack.delete(a, {}); pack.delete(a, {});",
-        "import { pack } from \"kissly\"; rows.delete(a, {}); // pack.delete(a, {})",
-        "import { pack } from \"kissly\"; const said = \"pack.delete(a, {})\";",
+        "import { unpack } from \"kissly\"; packDelete(a, {});",
+        "import { packDelete } from \"kissly\"; rows.delete(a, {}); // packDelete(a, {})",
+        "import { packDelete } from \"kissly\"; const said = \"packDelete(a, {})\";",
     }) |content| {
         const files = try uses(content);
         try std.testing.expect(files.pack);

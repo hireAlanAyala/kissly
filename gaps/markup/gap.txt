@@ -1,7 +1,7 @@
 open
 What a person typed is written into a page as markup.
 Seen in: the second building of the booking application, fault 86 (a room's name), and the first, fault 87 (quotes).
-Sorted as ours by the edge, though a test of the developer's can catch it: it is true for every application, and no business decides it. Put off by the owner (escaping, in docs/plans/mvp-map.md).
+Sorted as ours by the edge, though a test of the developer's can catch it: it is true for every application, and no business decides it. Put off by the owner (escaping, in docs/plans/roadmap.md).
 Right: the page escapes a name before it writes it.
 Wrong: the page writes the name as it was typed, so a name with a tag in it is markup on everybody's page.
 Found when: the wrong one fails, or is refused, with nobody having written a test that types a tag.

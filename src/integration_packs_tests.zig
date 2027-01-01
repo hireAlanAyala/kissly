@@ -60,7 +60,7 @@ const Server = struct {
         server.child = try server.shell.spawn(.{}, "sh -c {script}", .{ .script = script });
         for (0..1500) |_| {
             const arena = server.shell.arena.allocator();
-            const text = std.fs.cwd().readFileAlloc(arena, port_path, 16) catch "";
+            const text = std.fs.cwd().readFileAlloc(arena, port_path, 64 * 1024) catch "";
             if (std.mem.indexOfScalar(u8, text, '\n')) |end| {
                 server.port = try std.fmt.parseInt(u16, text[0..end], 10);
                 return;
@@ -368,7 +368,7 @@ test "packs: a start without a bucket is refused, and says what to set" {
     for ([_][]const u8{
         "error[pack_missing]: this application keeps files that people add, and no bucket is set",
         "--pack=https://<endpoint>/<bucket>",
-        "error[pack_delete_days_missing]: this application deletes files (pack.delete), and " ++
+        "error[pack_delete_days_missing]: this application deletes files (packDelete), and " ++
             "nothing says how long",
         "--pack-delete-days=<days>",
         "error[pack_hour_missing]: this application keeps files, and nothing says how much may " ++

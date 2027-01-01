@@ -75,7 +75,7 @@ const note_deleted = "delete the row, or change its column, in the handle that d
 const note_let_go = "it was given to a worker, and let go when the worker ended, for no action " ++
     "had saved it:\nsave its name in the handle that asks for the worker";
 const note_unnamed = "name it in a row to keep it (a row of its own for an old photo), or " ++
-    "delete it:\n`pack.delete(name, {})`, in the handle that removes the row";
+    "delete it:\n`packDelete(name, {})`, in the handle that removes the row";
 
 /// The first that is wrong in `db`, the database of the run at rest: null
 /// when nothing is.

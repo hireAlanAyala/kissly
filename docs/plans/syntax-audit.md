@@ -313,8 +313,7 @@ stays the request's own). The id is not repeated inside it.
 A route may today return `{ params }`, spread into a two-trip
 prefetch only; no handler of the example does. Deleted, by the
 owner's "Do what tiger beetle wants for these": a route passes on
-`{ id?, data }` and nothing else (`audit-build-1.md`, "Ruled by the
-owner").
+`{ id?, data }` and nothing else (`../internal/decision-build-rules.md`).
 
 ### Carried, with the review's recommendation, not ruled on
 
@@ -366,8 +365,8 @@ owner").
 - `body` to `data` ("The record a route passes on"): every phase still
   reads `ctx.body` (and `msg.body`). A worker's own `ctx` came first: it
   has `ctx.data` since the worker change of 2026-12-17, built as
-  recommended and not ruled (`worker-operations.md`, "Decided in
-  building, not ruled"), while the operations a worker names and its
+  recommended and not ruled (`../internal/decision-worker-api.md`, "What was weighed
+  and not taken"), while the operations a worker names and its
   failure operation read `ctx.body` until this rename.
 
 ## 3. Prefetch
@@ -672,7 +671,7 @@ export function handle(ctx, db) {
   own state, where a person or a cron can find it.
 - Several workers may name the same failure operation (the owner,
   2026-12-13: "I like this"); the alternatives weighed and left are in
-  `worker-operations.md`, rule 4.
+  `../internal/decision-worker-api.md`.
 - A run that returns having named no operation runs nothing: a worker
   may be ephemeral.
 - A decline is the worker's own answer (`payment_declined`), not a
@@ -698,7 +697,7 @@ answer" (a field such as `ctx.outcome` exists on no other ordinary
 operation); whether an operation named by a worker may also have an
 address.
 
-**Built 2026-12-17** (`worker-operations.md`, "What was built"): the
+**Built 2026-12-17** (`../internal/lifecycles.md`, "A worker"): the
 worker is one function that names an ordinary operation with
 `operation.x(id, data)`; `// failed .operation` is required; the named
 operation enters at its prefetch with no route, no visitor, no user and
@@ -836,7 +835,7 @@ for these"): a write's row expectation is **required** on every
 `UPDATE`, `DELETE` and upsert, spelled `.expectRows(n)`, which
 reverses "optional" above; and the build refuses a status that is not
 `ok` after a write unless that return is marked. The exact rules:
-`audit-build-1.md`, "Ruled by the owner".
+`../internal/decision-build-rules.md`.
 
 As it stood before that ruling: **writes recorded before a refusing status.** A status
 is not a rollback: `db.execute(...)` followed by `return "invalid"`
@@ -1513,7 +1512,7 @@ Owed:
 ## 10. Workers
 
 Most of the worker surface was ruled on 2026-12-13 (piece 3, "Workers
-and crons", and `docs/plans/worker-operations.md`): a worker hands its
+and crons", and `docs/internal/decision-worker-api.md`): a worker hands its
 result to an ordinary operation by calling `operation.x(...)`, each
 worker declares `// failed .op`, and there are no automatic retries.
 This review looked only at what those rulings leave open.
@@ -1599,7 +1598,7 @@ consistency as medium. It proposed no new syntax beyond the five.
   `no_answer` (`expire_past_deadline`, `worker_dispatch.zig`), and an
   answer that comes later finds nothing waiting.
 - **A restart, and a failure operation that does not commit**, were
-  ruled on 2026-12-13 (`worker-operations.md`, decisions 1 and 2) and
+  ruled on 2026-12-13 (`../internal/decision-worker-api.md`, 7) and
   are not built: a restart still runs the worker again, up to
   `worker_runs_max` (3) times in one server process, and a completion
   is still delivered up to three times.
@@ -1614,7 +1613,7 @@ consistency as medium. It proposed no new syntax beyond the five.
 ### Owed
 
 All eight were built by the worker change of 2026-12-17 (sidecar
-protocol 16), with `worker-operations.md`'s decisions 1 to 6. Where
+protocol 16), with `../internal/decision-worker-api.md`. Where
 each is:
 
 - ~~The build refuses a `// [worker]` with no `// timeout`;
@@ -1623,14 +1622,14 @@ each is:
   `worker_timeout_ms` returns the annotation's own, and
   `worker_timeout_default_ms` is deleted from `protocol.zig`.
 - ~~The failure operation's data as `{ worker, ended, data }`, in the
-  SDK's types, the guide and `worker-operations.md` (rule 4).~~ **Done.**
+  SDK's types, the guide and `../internal/decision-worker-api.md`.~~ **Done.**
   `pending_dispatch.failure_body_build`; `WorkerFailure` and
   `WorkerEnded` in `types.ts`; the guide's "The failure operation";
   rule 4. `ended` has a third value, `"operation_failed"`, for a worker
   that returned and whose named operation did not commit: built as
-  recommended, waiting on the owner's word (`worker-operations.md`,
-  "Decided in building, not ruled").
-- ~~Rule 6 of `worker-operations.md` confirmed, with a throw after the
+  recommended, waiting on the owner's word (`../internal/decision-worker-api.md`,
+  "What was weighed and not taken").
+- ~~One named action a run (`../internal/decision-worker-api.md`, 6) confirmed, with a throw after the
   call ending the run as a failure.~~ **Done.** `operation.ts`
   (`RunScope.refused`, `runWorker`); rule 6 says it is confirmed.
 - ~~`ctx.signal` in the worker's `ctx` (`sidecar.ts`), aborted at the
@@ -1656,7 +1655,7 @@ each is:
   same key after `unknown`, a new one after `declined`); the guide's
   "Naming what the worker does" says the key belongs to the attempt,
   not the dispatch.
-- ~~`worker-operations.md` decisions 1 and 2 built: `worker_runs_max`
+- ~~No second run and no second delivery, built: `worker_runs_max`
   and its code go, one delivery of a completion.~~ **Done.** A restart
   ends an unresolved dispatch `no_answer` (`recovered_end`); a process
   that ends under a run ends it `no_answer`; `worker_runs_max`,

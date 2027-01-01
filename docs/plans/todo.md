@@ -1,4 +1,7 @@
-# Active plans
+# Backlog, in detail
+
+**What is open and in which order: `roadmap.md`.** This page is the detail behind
+many of its lines, and a store of small things found on the way.
 
 **2026-12-25: Datastar was deleted from the framework; the project's own
 browser engine replaced it.** An item below about its requests or events
@@ -164,7 +167,7 @@ before anyone outside is handed the framework.
 the operation that takes its result; a run that fails runs the
 worker's failure operation; nothing is run again. For users:
 `docs/guide/workers.md`; as built and what differs from the plan:
-`docs/plans/worker-operations.md`. Owner, 2026-12-13: "a major problem
+`docs/internal/decision-worker-api.md`. Owner, 2026-12-13: "a major problem
 and a miss. If we do anything we should fix this next. But not yet."
 Before it, a worker owned a `[handle]` of its own name that was given
 the outcome and could not prefetch. The shape the owner approved: a worker is one function, and it names the ordinary
@@ -199,8 +202,8 @@ signals it").
 1. **Simulation testing** — Phase 1 DONE, Phase 2-3 pending
    Phase 1 (done): sim.zig 220 tests, SimIO fault injection, PRNG-seeded
    deterministic replay. sim_sidecar.zig: 11 sidecar + 4 concurrent tests.
-   Phase 2 (pending): scanner `[sim:*]` annotations — `docs/plans/simulation-testing.md`
-   Phase 3 (pending): TS sidecar sim — same plan file.
+   Phase 2 (`[sim:*]` annotations): not built, `kissly check` took its place — `docs/internal/decision-correctness-tools.md`
+   Phase 3 (the same in TypeScript): as phase 2.
 
 2. **Worker system** — DONE (2026-12-05)
    A worker runs end to end through the SDK, the real sidecar and a
@@ -426,10 +429,9 @@ signals it").
    Defer until a second adapter is added (Rust: owner, 2026-12-05;
    the Python adapter was dropped).
 
-10. **E2e test handler failures** — 8 handler logic bugs
-   update/search/dashboard rendering failures in sidecar mode.
-   Not transport issues — handler TS code needs fixes.
-   See: `examples/ecommerce-ts/test.ts` (67/75 pass).
+10. **E2e test handler failures**: gone. The test it named
+   (`examples/ecommerce-ts/test.ts`) is not there any more, and the shop's own
+   tests took its place.
 
 11. **Supervisor integration test** — real spawn/waitpid/restart cycle
    The supervisor state machine (backoff, restart) is unit tested, but
@@ -450,19 +452,8 @@ signals it").
    Bounded, auto-named, size limit enforced, RunState struct (no globals).
    Budget assertions in benchmark (smoke mode, ~10x actual values).
 
-13. **Delete legacy storage methods** — cleanup, prerequisite for query cache
-   All native handlers use query()/query_all()/execute(). Legacy methods
-   (get/put/update/delete/list/search + per-entity variants) have zero
-   external callers — only storage.zig's own tests use them. Delete:
-   - 24 prepared statement fields + init + finalize (~170 lines)
-   - 20 legacy methods (~500 lines)
-   - 5 legacy helpers (bind_uuid, bind_ok, read_product, read_collection,
-     read_order_item) (~90 lines)
-   - 3 dead tests (roundtrip max u32, list filters, order insertion order)
-   - 10 ReadView delegation methods (~40 lines)
-   Total: ~800 lines deleted. Compiler-driven — remove fields, fix errors.
-   After: storage has 3 read methods (query, query_all, query_raw) and
-   1 write method (execute, execute_raw). Cache wraps these uniformly.
+13. **Delete legacy storage methods**: done. None of them is in
+   `src/dte/storage.zig`.
 
 14. **Event-driven resume_suspended** — optimization
    resume_suspended is called unconditionally every tick. TB calls
@@ -617,6 +608,64 @@ with a mailed code, needs it too, and asks the person for that code in a file.
   is, a mail is sent once, a failed one is seen, and a test shows what was sent.
 - [ ] Any new name or syntax is the owner's.
 
+## A worker that runs during a test (owner, 2027-01-01)
+
+The owner asks for new syntax that either marks a worker as one that may really
+run during a test, or adds a worker that exists only for tests.
+
+Today no worker runs in a test. The test says how it ended
+(`charge_payment $order ends payment_charged {...}`), which is right for one
+that charges a card. `check` runs its code apart, against a service that fails
+(`workers.txt`), so no test goes from the button, through the worker's own code,
+to what it saved. A worker that calls nobody, such as one that makes a small
+picture or a PDF, could do that safely, and its author must make up its answer.
+
+- [ ] Bring the owner both forms, each written out in an action and in a test:
+  **a mark on the worker**, which says it is safe to run, and **a worker only for
+  tests**, which takes the place of the real one and never runs on a server.
+- [ ] Settle for each: what it may reach (today there is no network and files are
+  read-only), whose clock it has, that a test still gives the same result every
+  time, that a test can still end it in a failure, and what `kissly benchmark`
+  and a trial copy do with it, since neither runs a worker today.
+- [ ] The mark must not let a worker that charges or mails run by mistake.
+- [ ] The words are the owner's, and the same in every language.
+
+## Many languages in one project (owner, 2027-01-01)
+
+A project may hold actions in many languages. Each language is configured with a
+sidecar of its own, and each action is pointed at its own. All parts of one
+action are in one language. The site says it already
+(`site/docs/04-any-language.md`), a worker in another language included.
+
+Not built: a project has one sidecar program, and the build refuses Zig beside
+TypeScript (`zig_beside_typescript`).
+
+**Designed and ruled, and not to be started yet** (the owner, 2027-01-01):
+[many-languages.md](many-languages.md), with its steps.
+
+- [ ] Found while designing it: any `.zig` file in `src/`, a helper with no action
+  included, makes the build take a TypeScript project for a Zig one.
+- [ ] On hold (the owner, later the same day): the foundation for plugins comes
+  first, for applications in Zig only. A Zig plugin beside a TypeScript
+  application needs this, and is then nothing special.
+
+## Docs for each language, with code that is right (owner, 2027-01-01)
+
+Each language's docs show every code block in that language, and the code is
+accurate. The site has an address for each language (`languages-and-addresses.md`);
+this is the writing and the proof.
+
+- [ ] Every code block of the guide and the site's chapters in each language that
+  Kissly has an adapter for: TypeScript, Zig, Rust, then the next.
+- [ ] Written as that language is written, not TypeScript's lines translated. Where
+  an action looks different there, the words around it say so.
+- [ ] **Each block is checked by the build, not by a reader**: it comes from a file
+  of a real project in that language, which our checks build and play. A block
+  that no longer builds fails the checks.
+- [ ] Adding a language says which blocks are missing, by name.
+- [ ] **The site opens on Rust once its adapter is done** (owner, 2027-01-01). Until
+  then `/` sends to TypeScript. Rust's blocks come first for that reason.
+
 ## Lifecycle, not phase (owner, 2026-12-31)
 
 - [ ] **One change renames it everywhere**: documents, build errors, code. It is
@@ -646,7 +695,7 @@ framework, and what it does on each is compared and written up.
   what differs in how it thinks: what it takes as given, what it has to read,
   where it cannot see? Somebody else judges.
 - [ ] Later on the same pair: a change asked of both, and what the
-  repair application is for in `mvp-map.md`, "Experiment 3".
+  repair application is for in `roadmap.md`, "Experiments and trials".
 - [ ] A fixed shape for all of them: the question, what counts as success
   written before the first run, what it cannot show, the numbers, and where
   Kissly is the worse of the two.
@@ -705,24 +754,24 @@ refused to judge, as it should; the failures themselves are not explained.
 a bit too deep for my liking still. Let's recalibrate." So the Zig sidecar
 and the kit are stopped where they are, and one small thing comes next.
 
-**Next, Zig, and nothing more:** `kissly dev` on the first app in Zig, with a
-page, a form and a button that work in a browser. The branch is `zig-sidecar`:
-it gives the answers TypeScript gives to 378 recorded CALLs, and the server
-cannot start it yet. Left: the loop that serves live, main taken in, the three
-commands (`build`, `dev`, `start`), and the try in a browser.
+**Zig is in** (#256, 2027-01-01): a whole project, with requests, sessions, live
+pages, workers, crons, packed files, `new`, `dev`, `check`, `repl` and `replay`
+(`../guide/zig.md`). It works and is not official.
 
-**Later, each when somebody needs it:**
+**Later, each when somebody needs it** (not checked again after #256, but where
+said):
 
-- [ ] Zig: live pages, workers, crons, packed files, revoking a user, an
-  action that runs another, the line of a failure, `kissly new` and `check`.
+- [ ] Zig: a stand-in clock for a worker under `check`, and a packed file there
+  (the changelog says both are missing).
 - [ ] Zig: compiler messages and stacks that name the developer's own file;
   `.zon` imports, `@embedFile` outside `src/`, and a print whose text is in
   another file.
-- [ ] The kit: `everything`, an app that uses each thing once.
+- [ ] The kit: `everything`, an app that uses each thing once, and its `benchmark`
+  rule for Zig.
 - [ ] TypeScript: a route parameter that is not in the match line is refused
   by the build, as in Zig.
 
-**After Zig's first page, and before another language: smaller adapters**
+**Smaller adapters**
 (the owner, 2026-12-31: worried that each one is 10,000 more lines).
 TypeScript's is 10,500 lines and Rust's 12,100, without their tests. Each
 writes again what is the same in all: reading a CALL, writing an answer, JSON,
@@ -1290,7 +1339,8 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   handle** (owner, 2026-12-11: a missing feature, to be built after the
   MVP; not a design that was dropped). A handle declares the columns it
   alone may write, or the columns it writes with others, and the build
-  refuses any other writer. Designed in
+  refuses any other writer. When it comes is not ruled since (`roadmap.md`).
+  Designed in
   `docs/plans/draft_handle-write-ownership.md` (2026-04-30); nothing of
   it is in the scanner, and no other list named it until now.
 - [ ] **Live updates: a live operation with a Zig handler** (2026-12-11,
@@ -1396,9 +1446,9 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   transaction that ordered it. Decide what is promised and say it in
   the guide. The restore of a log beside a newer database is modelled
   and its fix designed, not built.
-- [ ] **A way to stop a server for a deploy** (the chat): the server
-  is killed today. With live connections a deploy cuts every stream.
-  Decide what a stop does (no new work, finish what is in flight).
+- [x] **A way to stop a server for a deploy** (the chat). Built: SIGTERM lets
+  the server answer the requests it holds, and then it ends
+  (`../internal/decision-stop.md`).
 - [x] **A sidecar's answer read leniently**: an unknown status became
   `storage_error` with a warning (`sidecar_answer.zig`). Built
   2026-12-25: it fails the operation, nothing saved, the cause
@@ -1922,7 +1972,7 @@ An item ticked off was fixed after; how is said at its end.
   "2-RT: a declared parameter that runs past the RESULT fails the
   request", and a unit test of `skip_writes_section`; each fails
   without its fix. The limit itself, left to the owner then, was
-  decided with the others (`docs/plans/limits.md`) and put in on
+  decided with the others (`docs/internal/decision-bounded-work.md`) and put in on
   2026-12-09 (425a837): declarations have a buffer of their own of
   128 KiB, and a prefetch declares at most 16 queries on every side;
   the slots moved to the heap first. The 4,000-character search is
@@ -2068,7 +2118,7 @@ An item ticked off was fixed after; how is said at its end.
   a second run, say the gates beside another test run, fails a worker
   test with a lineage mismatch.
 
-Found 2026-12-09, putting the limits in (`docs/plans/limits.md`):
+Found 2026-12-09, putting the limits in (`docs/internal/decision-bounded-work.md`):
 
 - [ ] **A read operation's Zig handle writes outside a transaction**
   (read). A handle that is not a mutation gets a write view with no
@@ -2183,7 +2233,7 @@ Reference points to `docs/plans/benchmark-tracking.md`, which does
 not exist.
 
 Found 2026-12-10, with the failure page (da17a4c,
-`src/dte/failure_page.zig`, `docs/plans/limits.md`):
+`src/dte/failure_page.zig`, `docs/internal/decision-bounded-work.md`):
 
 - [ ] **A project gives its own failure page.** Owner, 2026-12-10:
   wanted later, not allowed yet. The page is generic and plain, fixed
@@ -2197,7 +2247,7 @@ Found 2026-12-10, with the failure page (da17a4c,
 - [x] **A sidecar's failure flag is answered "try again"** (read).
   Done: it is answered `failed`. Every flag comes from a sidecar that
   ran the request and refused it, and the same request fails the same
-  way; no protocol change was needed (`docs/plans/limits.md`, (a)).
+  way; no protocol change was needed (`docs/internal/decision-sidecar-fault-model.md`).
 - [ ] **A Zig handler's query that fails returns null, the same as not
   found, so it never reaches the failure page** (read).
   `Storage.query` (`src/dte/storage.zig`) returns null for any
@@ -2207,10 +2257,10 @@ Found 2026-12-10, with the failure page (da17a4c,
   failed read from an empty one, and answers as for missing data.
 - [x] **A protocol violation did not restart the sidecar** (read). Done:
   the server closes the connection of the process that sent it
-  (`docs/plans/limits.md`, (b)).
+  (`docs/internal/decision-sidecar-fault-model.md`).
 - [x] **A worker completion whose answer is refused was delivered three
   times** (read). Done: it is dead at once, not delivered again, to the
-  same process or to one replacing it (`docs/plans/limits.md`, (c)).
+  same process or to one replacing it (`docs/internal/decision-sidecar-fault-model.md`).
   Since 2026-12-17 there are no completions: a named operation that
   does not commit is followed by the failure operation, and a failure
   operation that does not commit ends the dispatch dead.
@@ -2829,13 +2879,6 @@ Generalize when a second auth strategy is needed.
   implicitly.
 - **Per-endpoint load shapes.** Default `--ops` mix in the SLA bench
   will need tuning as domain grows.
-- **`parse_seed` for commit-hash seeds.** Port TB's
-  `testing/fuzz.zig:90` shape — accept 40-char hex (git commit
-  hash) and truncate u160→u64. Lets CI pass `$(git rev-parse HEAD)`
-  as the fuzzer seed so failures reproduce from the commit alone.
-  ~10 lines in `src/fuzz_lib.zig`. Trigger: when a CI fuzz failure
-  ships and the seed-from-commit shape would have made the repro
-  one-line. Reference: `docs/plans/snaptest-ci.md` Phase 2.
 - **Sidecar-mode SLA bench.** `kissly benchmark` exercises the
   HTTP → native → SQLite path only; the 1-RT SHM sidecar dispatch
   isn't covered at SLA tier. Two shapes: `--sidecar=<cmd>` flag, or
@@ -2941,7 +2984,7 @@ passes can review them alongside TB's existing skips.
 ## TigerBeetle: their larger new pieces, and what else to borrow (owner, 2026-12-30)
 
 Later, not before the first person. The faults they mended are apart from
-this: `mvp-map.md`, "The order now", item 4. Neither part is begun.
+this: `roadmap.md`, "TigerBeetle's faults". Neither part is begun.
 
 **Bring in the larger pieces they made since we copied their code**
 (their commit 5d934474e of 2026-02-21). Each is decided on its own:
@@ -3031,23 +3074,6 @@ reading it cannot miss one. `#own` and `#other-handler` have the same
 broken address, so Firefox may have told only one of the two: not proved.
 If it is seen again, give each image an address of its own and count the
 error events with a listener of the test's.
-
-## A button that calls a function of another file's page (2026-12-28)
-
-Found while the guide's first page was written. A render in one file writes a
-button whose `onclick` calls a function that the page's `<script type="kissly">`
-defines in another file. The build accepts it, and pressing the button fails.
-The build knows both sides, so it should refuse it, naming the function and the
-file that has it. Until then `your-first-app.md` says to keep the two together.
-
-## A save in a project of many actions
-
-What a save costs before any compile grows faster than the number of actions:
-0.6 s at 102, 1.2 s at 402, 6.2 s at 902 (`../internal/decision-project-compile.md`).
-The cause is found: `request_said` in `src/annotation_binding.zig` compares the
-name of every action with every annotation's, also for actions that lack
-nothing. Returning early there, five lines, takes 902 actions from 5.9 s to
-1.2 s, and the generated file stays the same. To land with the next change.
 
 ## A notice stays after a live part follows again (2026-12-30)
 

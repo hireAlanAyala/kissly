@@ -1,6 +1,6 @@
 //! A cloud provider for tests: one bucket behind S3's interface, on this
 //! machine, over TLS, that can misbehave as the real one was seen to
-//! (`docs/plans/pack-r2.md`) and in the ways that nobody could make it.
+//! (`docs/internal/decision-pack.md`) and in the ways that nobody could make it.
 //!
 //! What it holds a caller to, as the real one does: the signature over
 //! everything signed, a time that is not over nor a quarter of an hour

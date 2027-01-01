@@ -6,6 +6,34 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  The build's errors speak the language of the file they are about, and a newcomer's commonest
+  mistakes say what was meant.
+
+  - In a Zig project, help shows Zig and not TypeScript. What Zig's compiler says of your code
+    comes without the steps and commands of our build.
+  - New refusals, each of something that did nothing or failed at the first visit: client code
+    that puts a value into a name nothing declares and nothing reads; an action's name with a
+    space in it; one row used as a list after it is taken out of `ctx.prefetched`.
+  - A misspelt signal or status says "did you mean".
+  - Under `kissly dev`, an address that no action takes is answered with the action that takes
+    it by another method, or the addresses there are. A server users reach says no more than
+    before.
+  - `kissly check` keeps what a worker's own code prints, in a file that the run names.
+
+- [#259](https://github.com/hireAlanAyala/kissly/pull/259)
+
+  Breaking for TypeScript projects: `pack.delete` is now `packDelete(name, options)`, a
+  function of its own, imported from `kissly`.
+
+  - What it does and its arguments are as they were: `packDelete(contract.file, {})` in the
+    handle that deletes the row. `pack` is a function and nothing else.
+  - There is no alias. The build names the change (`pack_delete_renamed`) and shows the import
+    and the call to write.
+  - Zig's `t.pack_delete` is unchanged. The list every SDK is held to
+    (`packages/vectors/surface.json`) has one name for both, `pack_delete`.
+
 - [#256](https://github.com/hireAlanAyala/kissly/pull/256)
 
   A whole project can be written in Zig (`docs/guide/zig.md`): `kissly new --zig`. Its actions

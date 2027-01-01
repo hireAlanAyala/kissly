@@ -275,7 +275,7 @@ sentence is about the action, the worker or the cron it names.
 | `pack_expired` | it saved a file that was added over an hour before and never saved | have the file added again, and saved within the hour |
 | `pack_not_read` | it saved the name of a file that was saved before and that none of its rows holds | read the row that holds the file in the prefetch: that shows who may use it |
 | `pack_deleted` | it saved the name of a file that was deleted | have the file added again: a deleted file is not kept a second time |
-| `pack_not_deleted` | it tried to delete a file that it may not delete | give `pack.delete` the name as a row of the prefetch holds it, and delete or change that row in the same handle |
+| `pack_not_deleted` | it tried to delete a file that it may not delete | give `packDelete` the name as a row of the prefetch holds it, and delete or change that row in the same handle |
 | `pack_not_shown` | its render answered with a file that cannot be shown | give `page.pack` the name a row holds, and link to it: the page's script can be given no file |
 
 ### A request that is too large

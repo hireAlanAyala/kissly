@@ -5981,7 +5981,7 @@ const uses_pack_text =
 /// Its start is then told how long a deleted file's bytes stay.
 const uses_pack_delete_text =
     \\
-    \\/// A handle of the project deletes files (`pack.delete`): its start is
+    \\/// A handle of the project deletes files (`packDelete`): its start is
     \\/// told how long their bytes are kept (`--pack-delete-days`).
     \\pub const uses_pack_delete = true;
     \\

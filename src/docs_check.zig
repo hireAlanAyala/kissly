@@ -270,11 +270,6 @@ const excused = [_]Excused{
         .why = "what `check` says of its list (`check_audit_list.zig`), not the build",
     },
     .{ .path = "site/docs/recipes/keep-old-promises.md", .text = "72 hours", .why = example },
-    .{
-        .path = "site/docs/13-dev-tools-and-the-cli.md",
-        .text = "error[K012]",
-        .why = "the website's picture of an error, drawn before the build's errors had names",
-    },
 };
 
 /// Files `zig build test-project` builds and runs: the scaffold and the

@@ -66,7 +66,7 @@ What was tried, and what it said: [experiments](experiments.md).
     still says the rule and stops a wrong save.
     [grading tools](decision-grading-tools.md)
 21. **Everything has a limit, and the reason stands beside the number.**
-    [limits](../plans/limits.md)
+    [bounded work](decision-bounded-work.md)
 22. **Start from TigerBeetle's code, and justify each difference.** Take
     their habits only where they do not rely on a person who read every
     line. [differences](decision-divergences.md)

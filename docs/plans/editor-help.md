@@ -2,7 +2,7 @@
 
 Meant to be done some day, and not soon (owner, 2026-12-30): it makes
 writing code by hand easier, and writing code by hand is rare. Nothing is
-built, and it has no place in the order (`mvp-map.md`).
+built, and it has no place in the order (`roadmap.md`).
 
 ## Today
 

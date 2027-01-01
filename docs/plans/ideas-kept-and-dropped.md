@@ -9,18 +9,18 @@ dropped idea comes back only with a new reason; the reason it went is here.
 
 | Idea | From | What it does | Where it stands |
 |---|---|---|---|
-| Copies that must agree | the report on mistakes, below | Names a repeated rule that differs from its copies | looked into on 2026-12-29 and dropped: it would have caught 1 of 16. A state's values, looked into in its place, was not built either (`copies-that-must-agree.md`, `state-values.md`) |
-| A worker's own code in a test | the chat; ours, put off | Checks what is sent to a service, and what happens when it is slow, fails or never answers | stage 3 (`worker-code-tests.md`) |
-| REPL, and "stop at any request by its id" | the owner's notes | Shows the values between the phases of an action, run by hand or from a record | stage 3 (`repl-and-status.md`) |
-| Input limits | the owner, December | An action states what data it takes | designed, reviewed, and dropped by the owner on 2026-12-29: a language in comments, and little gained (`input-limits.md`) |
-| `// writes:` | the owner, April | Which action owns a column | stage 3 (`draft_handle-write-ownership.md`) |
-| Break each rule on purpose | the owner's notes, "mutation testing" | Names the rules no test would miss | stage 3, "Rule breaker" |
-| Crawl every page | the owner's notes | Finds dead links and broken pages | stage 3, "Links and pages". A crawl that acts like a person was tried on 2026-12-29 and is not to be built: it found 0 of 16 planted mistakes, where random requests found 4 (`crawl.md`) |
-| Compare files with rows | the chat | Finds files that are gone, and files no row names | stage 4 |
+| Copies that must agree | the report on mistakes, below | Names a repeated rule that differs from its copies | looked into on 2026-12-29 and dropped: it would have caught 1 of 16. A state's values, looked into in its place, was not built either (`../internal/decision-rejected-checks.md`) |
+| A worker's own code in a test | the chat; ours, put off | Checks what is sent to a service, and what happens when it is slow, fails or never answers | part built (`worker-code-tests.md`) |
+| REPL, and "stop at any request by its id" | the owner's notes | Shows the values between the phases of an action, run by hand or from a record | its first part is built, the rest paused by the owner (`../internal/decision-repl-paused.md`) |
+| Input limits | the owner, December | An action states what data it takes | designed, reviewed, and dropped by the owner on 2026-12-29: a language in comments, and little gained (`../internal/decision-new-primitives.md`) |
+| `// writes:` | the owner, April | Which action owns a column | not built, and when is not ruled (`draft_handle-write-ownership.md`) |
+| Break each rule on purpose | the owner's notes, "mutation testing" | Names the rules no test would miss | open, its cheapest part only (`roadmap.md`) |
+| Crawl every page | the owner's notes | Finds dead links and broken pages | open (`page-tests.md`, part 5). A crawl that acts like a person was tried on 2026-12-29 and is not to be built: it found 0 of 16 planted mistakes, where random requests found 4 (`../internal/decision-rejected-checks.md`) |
+| Compare files with rows | the chat | Finds files that are gone, and files no row names | open (`files-for-good.md`, step 4) |
 | `pack.info` | the chat | A stored file's size and kind | when an application needs it |
 | "Don't touch this" | the owner's notes | Marks a part of a page that an update leaves alone | when a page shows the need |
-| Teams own tables | the owner's notes | `// writes:` for a team | after the MVP |
-| Plugins, copied into the project | the owner's notes | Pinned, and read like one's own code | after the MVP |
+| Teams own tables | the owner's notes | `// writes:` for a team | after `// writes:` itself |
+| Plugins, copied into the project | the owner's notes | Pinned, and read like one's own code | next after Rust (`plugins.md`) |
 | The code map, for any project | the owner, 2026-12-31 | Draws an application's actions, tables and pages, and a run moving through them | a one-off page today; a plugin once that system is done (`code-map.md`) |
 
 ## Dropped
@@ -34,9 +34,9 @@ dropped idea comes back only with a new reason; the reason it went is here.
 | Middleware, and "proxy" actions that pass a request on | the owner's notes | Control flow that no line shows |
 | A copy of the rules in the browser (WASM) that shows a save early | the owner's notes | A second copy of the truth |
 | React, Vue and Svelte as renderers | the owner's notes | They bring back what Kissly was a reaction to |
-| An action that runs because a row is ready | ours, 2026-12-29 | Tried on paper: the hard part of a cron is its query, and that stays (`when-row.md`) |
+| An action that runs because a row is ready | ours, 2026-12-29 | Tried on paper: the hard part of a cron is its query, and that stays (`../internal/decision-new-primitives.md`) |
 | Tests written as code, `await play(...)` | the chat | The `.test` language stays (owner, 2026-12-28) |
-| `kissly touches`: what changes, reads and asks for a thing, on the command line | ours, 2026-12-29 | An agent with `grep` found as much (owner, 2026-12-31). `reads` lines in `audit.txt` in its place (`copies-that-must-agree.md`) |
+| `kissly touches`: what changes, reads and asks for a thing, on the command line | ours, 2026-12-29 | An agent with `grep` found as much (owner, 2026-12-31). `reads` lines in `audit.txt` in its place (`../internal/decision-rejected-checks.md`) |
 | `create` renamed `init-data` | the chat | The commands' names are settled |
 
 ## Built already
