@@ -632,6 +632,54 @@ how often it is met, times how long it is.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
+## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
+
+The test for each: would an application that is no compiler meet it? Then it is the
+framework's, and mended there, never by an exception for the compiler.
+
+**The framework's: any application meets it**
+
+- [ ] **A large input cannot become rows.** A body holds 64 KiB, and a worker that reads an
+  uploaded file may hand its action 4,096 bytes. So a list of 10,000 customers to import
+  has no good way in, as a source file of 50 KB had none. Found as two limits; it is one
+  gap. Mend that, and do not raise either number.
+- [ ] **Work that waits for no write still waits its turn.** A project has one process of
+  actions, which runs one at a time. With four, and the reading in `route`, the trial went
+  from 776 ms to 320. The server can have up to 32 (`sidecar_count`); a project has no
+  way to say it. First why four once made orders slower
+  (`../internal/concurrency-findings.md`), then whether it is a setting or simply the
+  machine's number.
+- [ ] **Each write makes a trip of its own**: about 60 of 951 ms in trips. The batching
+  below ("Writes: several in one trip").
+- [ ] **The log of writes only grows**: 3.3 MB beside 3.0 MB of data after one build.
+  `one-durable-thing.md` ends it.
+
+**The Zig adapter's**
+
+- [ ] A project stops building at about 36 to 80 actions (being mended, `zig-many-actions`).
+- [ ] All actions are one program, so each save compiles all of them: 97 s at 892.
+- [ ] An action cannot use a Zig package or a C library: the trial had to patch the build
+  to give its actions the scanner's own functions.
+
+**The compiler's: the scan**
+
+- [ ] It remembers nothing between two builds.
+- [ ] It reads files one after another; four at a time took a third of the time.
+- [ ] It throws away what it learned, so nobody can ask it anything, and rules are mixed
+  with the reading, so each language writes them again ("Written again for each
+  language", below).
+
+**The tools' beside it: `dev` and `check`**: "How long a developer waits", above, rows 1, 3, 4 and 6.
+
+**Nobody's flaw: how an application is written.** A recipe, if a second one needs it.
+
+- Work that takes many saves is prepared in them and made real by one last save. The
+  trial's second build was refused because it used the number of one that was cut short:
+  each takes a new number.
+
+**Looked like flaws, and are decisions that stay**: 21 writes an action (the trial just fitted),
+a page of 128 KB, the 135 MB kept free for failures (an option lowers it), one write at a time.
+
 ## A worker that runs during a test (owner, 2027-01-01)
 
 The owner asks for new syntax that either marks a worker as one that may really
