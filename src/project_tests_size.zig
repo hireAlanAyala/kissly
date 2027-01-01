@@ -31,7 +31,8 @@
 //!
 //! In a file of its own (`project_tests.zig` is near the size past which
 //! a file is split), imported by that file: it uses its helpers, and so
-//! is in its binary.
+//! is in its binary. A project of Zig, whose actions the compiler
+//! goes over too: `project_tests_zig_size.zig`.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -167,29 +168,29 @@ const Writer = struct {
 };
 
 /// `word` and `index`, made as long as the name may be.
-fn name_of(arena: std.mem.Allocator, word: []const u8, index: usize, size: u32) ![]const u8 {
+pub fn name_of(arena: std.mem.Allocator, word: []const u8, index: usize, size: u32) ![]const u8 {
     const name = try arena.alloc(u8, size);
     @memset(name, 'x');
     _ = std.fmt.bufPrint(name, "{s}_{d}_", .{ word, index }) catch unreachable;
     return name;
 }
 
-fn request_name(arena: std.mem.Allocator, index: u32) ![]const u8 {
+pub fn request_name(arena: std.mem.Allocator, index: u32) ![]const u8 {
     return name_of(arena, "request", index, protocol.operation_name_max);
 }
 
-fn submitted_name(arena: std.mem.Allocator, index: u32) ![]const u8 {
+pub fn submitted_name(arena: std.mem.Allocator, index: u32) ![]const u8 {
     return name_of(arena, "submitted", index, protocol.operation_name_max);
 }
 
-fn worker_name(arena: std.mem.Allocator, index: u32) ![]const u8 {
+pub fn worker_name(arena: std.mem.Allocator, index: u32) ![]const u8 {
     return name_of(arena, "worker", index, protocol.worker_name_max);
 }
 
 /// The refusals, round and round: as many as a project may have beside
 /// `ok`. The first of them are as long as a name may be; all of them
 /// would be 20 MB of handlers.
-fn status_of(arena: std.mem.Allocator, count: u32) ![]const u8 {
+pub fn status_of(arena: std.mem.Allocator, count: u32) ![]const u8 {
     const index = count % (protocol.statuses_max - 1);
     const size: u32 = if (index < 64) protocol.operation_name_max else 24;
     return name_of(arena, "refused", index, size);
@@ -197,7 +198,7 @@ fn status_of(arena: std.mem.Allocator, count: u32) ![]const u8 {
 
 /// The path of request `index`, as its `// match` writes it, or as a
 /// client asks for it with `id`: four parameters, 256 bytes as written.
-fn path_of(arena: std.mem.Allocator, index: u32, id: ?[]const u8) ![]const u8 {
+pub fn path_of(arena: std.mem.Allocator, index: u32, id: ?[]const u8) ![]const u8 {
     comptime assert(parse.max_route_params == 4);
     const pattern = try std.fmt.allocPrint(arena, "/{d}/:id/:a/:b/:c/", .{index});
     const last = try arena.alloc(u8, protocol.route_pattern_max - pattern.len);

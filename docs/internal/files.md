@@ -58,6 +58,7 @@ what no document said. `zig build test-zig-adapter` runs its tests.
 | `packages/zig/src/call.zig` | A request's two CALLs taken apart, in the order of their bytes; what they are refused for is `adapter.zig`'s |
 | `packages/zig/src/adapter.zig` | `answer`: one CALL to one RESULT with a project's actions, for either trip count. What a CALL holds is refused with a failure's answer, never asserted on |
 | `packages/zig/src/action_check.zig` | An action's four functions held to their shapes when it is compiled, in words that name the action |
+| `packages/zig/src/branches.zig` | The compiler's allowance for what the adapter works out of a project: the most an action takes, and as many of them as the project has |
 | `packages/zig/src/context.zig`, `storage.zig`, `page.zig`, `random.zig` | What an action is given: the context and message, a prefetch's reads and a handle's writes, the page a render writes on, randomness by name |
 | `packages/zig/src/rows.zig`, `query.zig`, `json.zig` | Read into an action's types: the rows of a CALL, a request's text and its query, and JSON both ways, written as `JSON.stringify` does |
 | `packages/zig/src/statement.zig`, `encode.zig` | What crosses the wire back, in code of its own: a statement with its values, READY and RESULT |
@@ -575,6 +576,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/project_tests_sql_effects.zig` | End to end, in `test-project`'s binary: a TypeScript handler that gives a request's text to SQLite's `date` and `unixepoch`; the text `now` fails the action in its query and in its write, nothing changed, and the failure page says what to write |
 | `src/project_tests_query_param.zig` | End to end, in `test-project`'s binary: a `// query` parameter `route` passes on (as it is, `??`, `||`) takes one trip (one CALL a request, in the call records), and its page is byte for byte the one a copy taking two trips gives, for `+`, escapes, a bare `%`, a repeated name, a value not UTF-8; the example's `list_products` the same; a query not ASCII or too long takes two |
 | `src/project_tests_size.zig` | End to end, in `test-project`'s binary: a project at every limit of its size at once is built, started and asked, and its tests run. The longest compile of the suite |
+| `src/project_tests_zig_size.zig` | End to end, in `test-project`'s binary: a project of Zig of 40 actions, past what the compiler allows when nothing is said, with one action at an action's limits. What it does not cover of 1,000 is at its top |
 | `src/project_tests_two_tabs.zig` | End to end, in `test-project`'s binary: two tabs of one browser do not disturb each other, in Chromium and Firefox (`packages/client/test/two_tabs_page.js`); and that run fails where a save goes to what its visitor opened last |
 | `src/integration_tests.zig` | TB-shape binary smoke — spawns `./kissly`, asserts boots/listens/serves. Wired as `zig build test-integration` |
 | `src/integration_tests_errors.zig` | What the server's commands refuse with, whole: one list of command lines and the golden `src/testdata/command_errors.txt`. `SNAP_UPDATE=1` writes it again |

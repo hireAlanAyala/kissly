@@ -7,6 +7,7 @@ const project = @import("project");
 const protocol = @import("protocol");
 const stdx = @import("stdx");
 
+const branches = @import("branches.zig");
 const json = @import("json.zig");
 const memory = @import("memory.zig");
 const packs = @import("packs.zig");
@@ -220,7 +221,7 @@ pub const CallOrder = struct {
 /// can name into the table of actions (`unasked`), and a context is one
 /// of them by being the same type.
 fn unasked(comptime Context: type) bool {
-    @setEvalBranchQuota(200 * protocol.wire.operations_max);
+    @setEvalBranchQuota(branches.project_max);
     for (std.meta.declarations(actions)) |action| {
         const Action = @field(actions, action.name);
         if (!@hasDecl(Action, "unasked")) continue;

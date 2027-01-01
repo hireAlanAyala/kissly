@@ -22,6 +22,7 @@ const project = @import("project");
 const protocol = @import("protocol");
 
 const action_check = @import("action_check.zig");
+const branches = @import("branches.zig");
 const call_args = @import("call.zig");
 const context = @import("context.zig");
 const encode = @import("encode.zig");
@@ -39,14 +40,10 @@ const Taker = call_args.Taker;
 
 const routes = project.routes(protocol.RouteType(project.Operation));
 
-/// The compile-time steps of a table walked by an operation's name: a
-/// project's most operations, each looked at a few times.
-const branches_max = 200 * wire.operations_max;
-
 /// `actions` is the table the build writes for Zig in a process
 /// (`actions.generated.zig`): for each operation, its phases.
 pub fn AdapterType(comptime actions: type) type {
-    @setEvalBranchQuota(branches_max);
+    @setEvalBranchQuota(branches.project_max);
     const names = std.meta.declarations(actions);
     return struct {
         /// How a request's query is read, for the vectors that say it.
@@ -56,6 +53,8 @@ pub fn AdapterType(comptime actions: type) type {
         const Running = struct { phase: []const u8, operation: []const u8 };
 
         comptime {
+            // Counted apart from the function this struct is returned by.
+            @setEvalBranchQuota(branches.project_max);
             // Every action's shape, whether or not a CALL reaches it.
             for (names) |name| {
                 const Phases = @field(actions, name.name);
@@ -184,6 +183,7 @@ pub fn AdapterType(comptime actions: type) type {
             if (!taker.finished("submitted_prefetch")) return;
             const operation, const id, const body = .{ given.operation, given.id, given.body };
             const call: Routed = .{ .request_id = request_id, .asked = asked, .id = id };
+            @setEvalBranchQuota(branches.project_max);
             inline for (names) |name| {
                 const Phases = @field(actions, name.name);
                 if (!@hasDecl(Phases, "worker") and
@@ -291,7 +291,7 @@ pub fn AdapterType(comptime actions: type) type {
 
             const target = query_reader.target_split(whole_target);
             const path, const query = .{ target.path, target.query };
-            @setEvalBranchQuota(branches_max);
+            @setEvalBranchQuota(branches.project_max);
             const found = protocol.route_table.find(routes, method, path) orelse {
                 // The server found the action by the address: a table that
                 // gives none, or another, is not the server's.
@@ -406,6 +406,7 @@ pub fn AdapterType(comptime actions: type) type {
             reads: *const storage.Storage,
             frame: *Frame,
         ) void {
+            @setEvalBranchQuota(branches.action_max);
             const start = frame.used;
             const fields = @typeInfo(storage.QueriesType(Action.Prefetch)).@"struct".fields;
             frame.byte(fields.len);
@@ -507,6 +508,7 @@ pub fn AdapterType(comptime actions: type) type {
                 .asked = asked,
                 .id = id,
             };
+            @setEvalBranchQuota(branches.project_max);
             inline for (names) |name| {
                 const Phases = @field(actions, name.name);
                 if (!@hasDecl(Phases, "worker") and
@@ -539,6 +541,7 @@ pub fn AdapterType(comptime actions: type) type {
         }
 
         fn action_has(operation: u16) bool {
+            @setEvalBranchQuota(branches.project_max);
             inline for (names) |name| {
                 if (!@hasDecl(@field(actions, name.name), "worker") and
                     operation == @intFromEnum(@field(project.Operation, name.name))) return true;
@@ -777,7 +780,7 @@ fn param_set(params: *protocol.parse.RouteParams, name: []const u8, value: []con
 }
 
 comptime {
-    @setEvalBranchQuota(branches_max);
+    @setEvalBranchQuota(branches.project_max);
     for (routes) |route| {
         const count = protocol.parse.count_params(route.pattern) + route.query_params.len;
         if (count > protocol.parse.max_route_params) {

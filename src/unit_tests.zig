@@ -539,6 +539,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_recipe_keep_old_promises.zig",
     "src/project_tests_load_failure.zig",
     "src/project_tests_size.zig",
+    "src/project_tests_zig_size.zig",
     "src/project_tests_assert.zig",
     "src/project_tests_shop.zig",
     // project-tests binary too: a whole number JavaScript would round.

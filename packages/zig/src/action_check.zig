@@ -7,6 +7,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const project = @import("project");
 
+const branches = @import("branches.zig");
 const context = @import("context.zig");
 const Page = @import("page.zig").Page;
 const protocol = @import("protocol");
@@ -36,11 +37,15 @@ pub fn ActionType(comptime name: []const u8, comptime Phases: type) type {
         pub const unasked = @FieldType(Context, "visitor") == ?u128;
         pub const cron = project.cron_intervals_ms[@intFromEnum(operation)] != null;
         /// Whether it is the action some worker's failed run ends in.
-        pub const failure = for (project.worker_failures) |failed| {
-            if (failed == operation) break true;
-        } else false;
+        pub const failure = failure: {
+            @setEvalBranchQuota(branches.project_max);
+            break :failure for (project.worker_failures) |failed| {
+                if (failed == operation) break true;
+            } else false;
+        };
 
         comptime {
+            @setEvalBranchQuota(branches.action_max);
             // What the last lifecycle says of the action, before the others
             // are held to it.
             keys_check(name, Prefetch);
@@ -276,7 +281,7 @@ fn handle_check(
 /// The names of the reads as the build read them out of the source, which
 /// the server holds the first trip's answer to, are the struct's fields.
 fn keys_check(comptime name: []const u8, comptime Prefetch: type) void {
-    @setEvalBranchQuota(10_000);
+    @setEvalBranchQuota(branches.action_max);
     const keys = project.prefetch_keys[@intFromEnum(@field(project.Operation, name))];
     const fields = storage.prefetch_fields(Prefetch);
     const same = keys.len == fields.len and for (keys, fields) |key, field| {
@@ -289,7 +294,7 @@ fn keys_check(comptime name: []const u8, comptime Prefetch: type) void {
 /// Every status the build read in the handle is one the render can be
 /// given.
 fn status_check(comptime name: []const u8, comptime Status: type) void {
-    @setEvalBranchQuota(100_000);
+    @setEvalBranchQuota(branches.action_max);
     if (@typeInfo(Status) != .@"enum") @compileError("[handle] ." ++ name ++ ": its Status is " ++
         "an enum, `pub const Status = enum { ok, not_found };`; this is " ++ @typeName(Status));
     for (project.operation_statuses[@intFromEnum(@field(project.Operation, name))]) |status| {

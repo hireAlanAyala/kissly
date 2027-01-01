@@ -6,6 +6,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  A Zig project of more than about 35 actions builds. It stopped in the compiler, with an
+  error from inside Kissly (`evaluation exceeded 1000 backwards branches`), though a project
+  may have 1,000. What a build of that size takes is in the guide to Zig.
+
 - [#268](https://github.com/hireAlanAyala/kissly/pull/268)
 
   The build refuses in a Zig project what it refuses in TypeScript, and a failure's words are
