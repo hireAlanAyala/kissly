@@ -167,8 +167,8 @@ impl Literal for &'static str {
 /// What may be put in an `html!` that is not a literal.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be put in html!",
-    note = "html! takes text (a str or String, escaped), a number, a char, an Id, or Html \
-            (markup); a String is markup only through Html::trusted"
+    note = "html! takes text (a str or String, escaped), a number, a char, an Id, Html \
+            (markup) or a list of Html; a String is markup only through Html::trusted"
 )]
 pub trait Interpolate {
     #[track_caller]
@@ -178,6 +178,21 @@ pub trait Interpolate {
 impl Interpolate for Html {
     fn put(&self, builder: &mut Builder) {
         builder.markup(&self.0);
+    }
+}
+
+/// Markup after markup: the items of a list, each made by `html!`.
+impl Interpolate for [Html] {
+    fn put(&self, builder: &mut Builder) {
+        for markup in self {
+            builder.markup(&markup.0);
+        }
+    }
+}
+
+impl Interpolate for Vec<Html> {
+    fn put(&self, builder: &mut Builder) {
+        self.as_slice().put(builder);
     }
 }
 

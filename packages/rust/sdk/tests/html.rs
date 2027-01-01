@@ -42,6 +42,23 @@ fn literals_are_markup_and_the_rest_is_escaped() {
     assert!(trailing.as_str() == "<p></p>");
 }
 
+/// A list of markup is its items one after another, each as it was made:
+/// what an item escaped stays escaped, and nothing is escaped twice.
+#[test]
+fn a_list_of_markup_is_its_items_in_order() {
+    let names = ["a<b", "c&d"];
+    let items: Vec<Html> = names
+        .iter()
+        .map(|name| html!["<li>", name, "</li>"])
+        .collect();
+    let wanted = "<ul><li>a&lt;b</li><li>c&amp;d</li></ul>";
+    assert!(html!["<ul>", items, "</ul>"].as_str() == wanted);
+    let lent: &[Html] = &items;
+    assert!(html!["<ul>", lent, "</ul>"].as_str() == wanted);
+    let none: Vec<Html> = Vec::new();
+    assert!(html!["<ul>", none, "</ul>"].as_str() == "<ul></ul>");
+}
+
 /// An `html!` around one interpolation.
 type Build = fn(&str) -> Html;
 

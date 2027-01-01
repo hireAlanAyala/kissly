@@ -43,16 +43,12 @@ pub fn item(id: &Id, name: &str) -> Html {
 
 /// The list around its items. Without one it says so.
 pub fn item_list(items: &[Html]) -> Html {
-    let mut list = String::from("<ul id=\"items\">");
-    if items.is_empty() {
-        list.push_str("<li id=\"empty\">No items yet.</li>");
-    }
-    for item in items {
-        list.push_str(item.as_str());
-    }
-    list.push_str("</ul>");
-    // Markup from markup: every part was made by `html!`.
-    Html::trusted(list)
+    let empty = if items.is_empty() {
+        html!["<li id=\"empty\">No items yet.</li>"]
+    } else {
+        html![]
+    };
+    html!["<ul id=\"items\">", empty, items, "</ul>"]
 }
 
 // [render] .list_items
