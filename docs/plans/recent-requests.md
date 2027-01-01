@@ -48,8 +48,9 @@ answer.
 
 After TigerBeetle's adviser (2027-01-01); its claims about both sources were looked up.
 
-- **Off, until the developer turns it on**, and the start says which: `requests kept:
-  none`, or for how long.
+- **Off, until the developer turns it on** (the owner, 2027-01-01: most of our users are
+  "not that serious and can tune up the seriousness"; the adviser says off too), and the
+  start says which: `requests kept: none`, or for how long.
 - **Saves and refusals, not pages.** Kept: what the action was given, its status, what it
   wrote, the request's reference and the fingerprint of the code that answered. Not the
   page it sent, which is most of the size.
