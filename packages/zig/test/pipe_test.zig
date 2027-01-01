@@ -267,8 +267,9 @@ test "the program ends when its input is no CALL, and says so" {
 }
 
 test "the program started without its command or its descriptor" {
-    const usage = "usage: <this program> serve | replay\n" ++
-        "serve answers the server that started it, replay the CALLs of a pipe.\n";
+    const usage = "usage: <this program> serve | replay | worker-run\n" ++
+        "serve answers the server that started it, replay the CALLs of a pipe,\n" ++
+        "worker-run the runs `kissly check` asks for.\n";
     const descriptor = "FRAMEWORK_REPLAY_FD";
     for ([_]struct { []const []const u8, ?[2][]const u8, []const u8 }{
         .{ &.{program}, null, usage },

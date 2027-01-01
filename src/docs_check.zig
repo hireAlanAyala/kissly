@@ -290,6 +290,7 @@ const code_files = [_][]const u8{
     "templates/zig/src/list_items.zig",
     "templates/zig/src/create_item.zig",
     "examples/first-app-zig/src/add_vote.zig",
+    "src/testdata/zig_workers/src/jobs.zig",
     "examples/first-feature/schema.sql",
     "examples/first-feature/src/show_item.ts",
     "examples/first-feature/src/add_vote.ts",

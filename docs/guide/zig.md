@@ -194,13 +194,59 @@ fn document_write(buffer: []u8, items: []const ItemRow) ![]const u8 {
 function's own test is a `test` in its file, and `.framework` names the command:
 `unit_tests = zig test src/price.zig`.
 
-## Not there yet
+## Workers, crons and packed files
 
-<!-- Workers, crons and packed files in Zig: their section goes here. -->
+What each is for is in [workers](workers.md), [cron](cron.md) and
+[files](files.md). This is how they are written in Zig.
+
+```zig
+// [worker] .count_words
+// timeout 10s
+// failed .job_failed
+pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
+    const job = db.query(JobRow, "SELECT text, state FROM jobs WHERE id = ?1", .{ctx.id}) orelse
+        return error.JobMissing;
+    if (!std.mem.eql(u8, job.text, ctx.data.text)) return error.TextChanged;
+    if (std.mem.eql(u8, job.text, "refuse this")) return error.TextRefused;
+
+    var words: u32 = 0;
+    var each = std.mem.tokenizeScalar(u8, job.text, ' ');
+    while (each.next() != null) words += 1;
+    t.action.job_counted(ctx.id, .{ .words = words });
+}
+```
+
+| You write | It is |
+|---|---|
+| `t.worker.<name>(ctx.id, data)` in a handle | Starts the worker when the handle's writes are saved |
+| `db.query(Row, sql, .{})`, `db.query_all(Row, 50, sql, .{})` in a worker | A read, as a prefetch's. A worker writes nothing |
+| `t.action.<name>(ctx.id, data)` in a worker | The one action its run ends in. None is fine: nothing more runs |
+| `return error.JobMissing` | A failed run: its `// failed` action runs, and is told why |
+| `// [cron] .<name>` and `// every 5m`, over a prefetch and a handle | Work that is owed, on a clock |
+
+- **A worker may return an error, and may allocate.** It is the one place that
+  talks to the outside, with Zig's own `std.http`. A request's four functions
+  still do neither.
+- **Nobody asks for the action a worker names, or for a cron's run.** Their
+  `ctx.visitor` is `?u128`, and null. Give such an action's context a public
+  name, `pub const Context = t.HandlerContext(Prefetch, Data, Status);`.
+- **A cron's id is null and its data has no fields**: `pub const Data = struct {};`.
+- **`kissly check` runs each worker's own code** against a service that fails,
+  and writes what it sent to [`workers.txt`](testing-check.md#workerstxt). A
+  Zig worker has no clock of Kissly's: a request it sends with no limit of its
+  own is waited for ten seconds there, once for each change of the project.
+
+| You write | It is |
+|---|---|
+| `ctx.packs.photo` | The file a text of the action's data names, or null when the server does not know it as one |
+| `page.pack(name, .{})`, `.{ .download = "contract.pdf" }` | The file as the answer |
+| `t.pack_delete(name, .{})` in a handle | Deletes the file with the handle's writes |
+| `t.pack(bytes, .{ .type = "image/jpeg", .public = false })` in a worker | Keeps the bytes, and gives the name to save in a row |
+| `t.unpack(name, .{})` in a worker | A file's bytes |
+
+## Not there yet
 
 | Missing | Until then |
 |---|---|
-| Workers and crons | A project that needs one is written in TypeScript |
-| Packed files | The same |
 | In `audit.txt`, the asserts, and SQL that a helper makes | A test for each rule |
 | A package of somebody else's | Its source, in your `src/` |

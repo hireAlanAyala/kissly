@@ -1,0 +1,7 @@
+test: a job's words are counted
+
+ann POST /jobs/$job {"text": "one two"}
+    -> create_job ok
+count_words $job ends job_counted {"words": 2}
+    given {"text": "one two"}
+    -> ok

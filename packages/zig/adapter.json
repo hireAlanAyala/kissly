@@ -14,7 +14,7 @@
   "commands": {
     "serve": "framework/bin/actions serve",
     "replay": "framework/bin/actions replay",
-    "worker": "",
+    "worker": "framework/bin/actions worker-run",
     "benchmark": ""
   },
   "app": {
@@ -24,7 +24,6 @@
     "serve": "exec \"$KIT_BUILD/bin/actions\" serve"
   },
   "absent": {
-    "worker": "not built yet: it runs no worker",
     "benchmark": "not written yet",
     "leave_behind": "not run, because a Zig struct takes no field at run time, and nothing a lifecycle is given can be written through: the text could only go in the file's own variable (test/leave_test.zig)"
   },

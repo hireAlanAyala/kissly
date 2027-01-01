@@ -15,4 +15,5 @@ test {
     _ = @import("pipe_test.zig");
     _ = @import("packs_test.zig");
     _ = @import("worker_test.zig");
+    _ = @import("worker_run_test.zig");
 }

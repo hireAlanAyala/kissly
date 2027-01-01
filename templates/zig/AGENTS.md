@@ -77,8 +77,7 @@ part, and no other.
 | From Growing: what the rules do, which of them a test reached, and who writes and reads each column (generated) | `audit.txt` | `testing.md` |
 
 The pages show TypeScript. `zig.md` shows the same in Zig: read it after
-`start.md`. A worker or a cron cannot be written in Zig yet: when the work
-needs one, tell the person before you build around it.
+`start.md`.
 
 Who may do what: `sessions.md`. Showing what changed: `after-a-write.md`. A
 build error says what to write. If that is not enough, search
