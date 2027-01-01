@@ -904,6 +904,19 @@ server at any size.
   1,000. Let the number grow with the actions, and say what it costs in time.
 - [ ] Not measured: Rust, Zig's `dev` and `check` at 1,000, the rate of writes.
 
+## Refusals held against the adapter rule (owner, 2027-01-01)
+
+`packages/kit/ADAPTER.md`, "whose code it is": a way of writing is refused only when it
+would break a promise.
+
+- [ ] Ask the rule's three questions of every refusal Rust, Zig and TypeScript give for how
+  a handler is written. Before Blood, so that it starts with only the needed ones.
+- [ ] Take out, or narrow, those that protect nothing.
+- [ ] Rust: a row's type from another file, signals lent with `&`, a list in `html!`, any
+  whole number as a query's value (checked when given), and `?` in a worker with
+  `RunFailed`, which says the line. Later, with the change those calls are already owed:
+  data handed over the same way in both of a worker's calls.
+
 ## Small ones, found while building (2027-01-01)
 
 - [ ] **Kissly's cache on a user's computer never shrinks**: 42 GB in `~/.cache/kissly`
