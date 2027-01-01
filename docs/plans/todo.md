@@ -640,7 +640,8 @@ how often it is met, times how long it is.
   server and not the handlers' process is the limit. In order:
 
   - [ ] The tables compile without the server's whole binding: that is 3.9 of the 7.9 s, and
-    why it is not yet the stand-in's second. The aim is a save under 1 s at 50 actions.
+    why it is not yet the stand-in's second. The aim (owner, 2027-01-01: "Lets aim for
+    that"): every save on its page in under 1 s at 50 actions, and under 2 s at 900.
   - [ ] Writes and reads in two trips, measured the same way.
   - [ ] A load where the server is the limit, before anything is said in public.
   - [ ] The rest: workers, crons, live pages, packs, Zig's actions, the other commands, the
