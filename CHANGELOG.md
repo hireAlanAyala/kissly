@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#276](https://github.com/hireAlanAyala/kissly/pull/276)
 
   `kissly check` and `kissly repl` make a project's database once, and begin each test with a
   copy of it. Each test made it anew before, and once more for `audit.txt`, and a schema of twice
