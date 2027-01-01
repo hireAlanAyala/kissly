@@ -88,6 +88,12 @@ fn worker(comptime call: []const u8) []const u8 {
         "export async function send(ctx, db) {\n  await " ++ call ++ ";\n}\n";
 }
 
+fn worker_zig(comptime sql: []const u8) []const u8 {
+    return "// [worker] .send\n// timeout 5s\n// failed .send_failed\n" ++
+        "pub fn send(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {\n" ++
+        "    _ = db.query(Row, \"" ++ sql ++ "\", .{ctx.id});\n}\n";
+}
+
 const Case = struct {
     project: Project,
     kind: Kind,
@@ -435,6 +441,8 @@ test "queries: SQL the server runs is not refused" {
         worker("db.queryAll(\"SELECT id, CURRENT_DATE FROM orders ORDER BY random()\", [])"),
         // No table in it.
         prefetch("db.query(\"SELECT ?1 AS asked\", [ctx.id])"),
+        // Zig: a worker's read, which is not run again either.
+        worker_zig("SELECT id, CURRENT_DATE FROM orders WHERE id = ?1"),
         // Zig: a constant, and a string that is no SQL of a call.
         "// [render] .get_order\npub fn render(ctx: Context) []const u8 {\n" ++
             "    ctx.text(\"Select an order\");\n    db.execute(sql.orders.gone, .{});\n}\n",
@@ -449,6 +457,22 @@ test "queries: SQL the server runs is not refused" {
         errdefer std.debug.print("case {d}:\n{s}", .{ index, built.text(arena) catch "" });
         try testing.expectEqual(@as(u32, 0), built.diagnostics.errors_total);
     }
+}
+
+test "queries: a Zig worker's read is held to the tables, as a handle's SQL is" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var built = try build(arena, .{
+        .path = "src/send.zig",
+        .source = worker_zig("SELECT id FROM ordrs WHERE id = ?1"),
+    });
+    const text = try built.text(arena);
+    errdefer std.debug.print("{s}", .{text});
+    try testing.expectEqual(@as(u32, 1), built.diagnostics.errors_total);
+    try testing.expect(std.mem.indexOf(u8, text, " --> src/send.zig:5:") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "orders") != null);
 }
 
 test "queries: what another check refuses is said once" {

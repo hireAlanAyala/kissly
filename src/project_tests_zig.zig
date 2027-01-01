@@ -125,7 +125,7 @@ fn replayed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
 
     try dir.makeDir("calls");
     const text = "--export-text=calls/page.json";
-    const exported = try run(shell, project, &.{ "failures", "--call=2", text, reference });
+    const exported = try run(shell, project, &.{ "failures", text, reference });
     try std.testing.expectEqual(exited, exported.term);
     const folder = try run(shell, project, &.{ "replay", "calls" });
     try project_tests.replay_expect(folder, 1, &changed, &.{});
@@ -147,6 +147,106 @@ fn replayed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         page_path ++ ":",
         "the handlers' process ended without answering",
     }, &.{});
+}
+
+/// A read by a field of the request's body.
+const find_source =
+    \\//! An item by its name, and how many trips it takes.
+    \\
+    \\const std = @import("std");
+    \\const t = @import("kissly");
+    \\
+    \\pub const Status = enum { ok, not_found };
+    \\
+    \\const ItemRow = struct { name: []const u8 };
+    \\pub const Prefetch = struct { item: ?ItemRow };
+    \\pub const Data = struct { name: []const u8 };
+    \\
+    \\pub const Request = t.RequestContext(Data);
+    \\pub const Context = t.HandlerContext(Prefetch, Data, Status);
+    \\
+    \\// [route] .find_item
+    \\// match POST /find
+    \\pub fn route(_: t.RouteParams, body: []const u8) ?t.Message {
+    \\    var buffer: [1024]u8 = undefined;
+    \\    var memory = std.heap.FixedBufferAllocator.init(&buffer);
+    \\    const sent = std.json.parseFromSliceLeaky(Data, memory.allocator(), body, .{
+    \\        .duplicate_field_behavior = .use_last,
+    \\    }) catch return null;
+    \\    return t.Message.init(.find_item, null, sent);
+    \\}
+    \\
+    \\// [prefetch] .find_item
+    \\pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
+    \\    return .{ .item = storage.query(
+    \\        ItemRow,
+    \\        "SELECT name FROM (SELECT 'Milk' AS name UNION SELECT 'Tea') WHERE name = ?1",
+    \\        .{ctx.data.name},
+    \\    ) };
+    \\}
+    \\
+    \\// [handle] .find_item
+    \\pub fn handle(ctx: Context, _: *t.Db) t.HandleResult {
+    \\    if (ctx.prefetched.item == null) return .{ .status = .not_found };
+    \\    return .{ .status = .ok };
+    \\}
+    \\
+    \\// [render] .find_item
+    \\pub fn render(ctx: Context, page: *t.Page) void {
+    \\    switch (ctx.status) {
+    \\        .not_found => page.html("<p>None.</p>", .{}),
+    \\        .ok => {
+    \\            const milk = std.mem.eql(u8, ctx.prefetched.item.?.name, "Milk");
+    \\            page.html(if (milk) "<p>Found Milk.</p>" else "<p>Found Tea.</p>", .{});
+    \\        },
+    \\    }
+    \\}
+    \\
+;
+
+/// What `dev` answered, and in how many calls of the program.
+const Found = struct { body: []const u8, said: []const u8, calls: usize };
+
+// The server reads the first `name` of a body and the route its last, so of
+// a body with two the rows the server read are for another name: they are
+// refused, and the right ones are read on a second trip.
+test "zig project: a read takes one trip, and a second when the server read for another name" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const project = try project_make(shell, &tmp);
+    try tmp.dir.writeFile(.{ .sub_path = "src/find_item.zig", .data = find_source });
+    var dev = try ProjectServer.start(shell, project);
+    defer dev.stop();
+
+    var calls: usize = 0;
+    for ([_]Found{
+        .{ .body = "{\"name\": \"Milk\"}", .said = "<p>Found Milk.</p>", .calls = 1 },
+        .{ .body = "{\"name\": \"None\"}", .said = "<p>None.</p>", .calls = 1 },
+        .{
+            .body = "{\"name\": \"Milk\", \"name\": \"Tea\"}",
+            .said = "<p>Found Tea.</p>",
+            .calls = 2,
+        },
+    }) |found| {
+        errdefer std.debug.print("of: {s}\n", .{found.body});
+        const answer = try dev.request(.POST, "/find", found.body);
+        try answer.expect_ok();
+        errdefer std.debug.print("answered: {s}\n", .{answer.body});
+        try std.testing.expect(std.mem.indexOf(u8, answer.body, found.said) != null);
+
+        calls += found.calls;
+        const listed = try run(shell, project, &.{ "failures", "--calls" });
+        try std.testing.expectEqual(calls, std.mem.count(u8, listed.stdout, ".find_item("));
+    }
+    // The program as it is answers each of them the same.
+    const again = try run(shell, project, &.{ "replay", "--all" });
+    try project_tests.replay_expect(again, 0, &.{" 0 different; skipped 0\n"}, &.{});
 }
 
 const vote_path = "src/add_vote.zig";

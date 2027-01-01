@@ -18,6 +18,18 @@ pub const Session = adapter.context.Session;
 pub const RequestContext = adapter.context.RequestContextType;
 pub const HandlerContext = adapter.context.HandlerContextType;
 
+pub const WorkerContext = adapter.context.WorkerContextType;
+/// What a worker reads the database by.
+pub const ReadDb = adapter.worker.ReadDb;
+/// `t.worker.<name>(id, data)`: a handle dispatches a worker.
+pub const worker = adapter.worker.workers;
+/// `t.action.<name>(id, data)`: a worker names the action its run ends in.
+pub const action = adapter.worker.named;
+// The three names of packed files, in this one place.
+pub const pack = adapter.packs.pack_bytes;
+pub const unpack = adapter.packs.unpack;
+pub const pack_delete = adapter.packs.pack_delete;
+
 pub const Storage = adapter.storage.Storage;
 pub const Db = adapter.storage.Db;
 pub const Page = adapter.Page;

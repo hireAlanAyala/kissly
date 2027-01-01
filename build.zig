@@ -2221,6 +2221,7 @@ fn build_unit_tests(
         "src/annotation_get_writes.zig",
         "src/annotation_placement.zig",
         "src/annotation_zig_phases.zig",
+        "src/annotation_zig_plan.zig",
         "src/annotation_query_limit.zig",
         "src/annotation_sql.zig",
         "src/annotation_binding.zig",
@@ -2818,10 +2819,11 @@ fn adapter_tests_add(
     });
     app.imports_add(tests.root_module, options.stdx_module);
     for ([_][]const u8{
-        "frames.json",              "param_vectors.json",       "json_vectors.json",
-        "answer_vectors.json",      "random_vectors.json",      "query_param_vectors.json",
-        "primitives.json",          "row_sets.bin",             "registry_checksum.json",
-        "route_match_vectors.json", "route_table_vectors.json", "method_vectors.json",
+        "frames.json",              "param_vectors.json",         "json_vectors.json",
+        "answer_vectors.json",      "random_vectors.json",        "query_param_vectors.json",
+        "primitives.json",          "row_sets.bin",               "registry_checksum.json",
+        "route_match_vectors.json", "route_table_vectors.json",   "method_vectors.json",
+        "pack_name_vectors.json",   "worker_result_vectors.json",
     }) |name| {
         tests.root_module.addAnonymousImport(name, .{
             .root_source_file = b.path(b.fmt("packages/vectors/{s}", .{name})),
@@ -2953,7 +2955,23 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
             "`fn (context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*page.Page) error{Bad}!void`",
     },
+    .{
+        "worker_returns",
+        "error: [worker] .count_words: it returns `!void`: nothing, or an error, which is a " ++
+            "failed run. What it did is the action it names, `t.action.<name>(ctx.id, data);`. " ++
+            "It is `pub fn <name>(ctx: t.WorkerContext(Data), db: *t.ReadDb) !void`; this one " ++
+            "is `fn (context.WorkerContextType(items.Data), *worker.ReadDb) u32`",
+    },
     // The compiler's own words.
+    .{
+        "handle_worker_name",
+        "error: no field or member function named 'count_wrods' in " ++
+            "'worker.CallsType(.worker)'",
+    },
+    .{
+        "handle_worker_data",
+        "error: no field named 'words' in struct 'jobs.Work'",
+    },
     .{
         "handle_try",
         "error: expected type 'context.HandleResult', found " ++

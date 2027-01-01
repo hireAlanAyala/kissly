@@ -36,6 +36,8 @@ const Twice = adapter.AdapterType(struct {
     pub const add_note = app.add_note;
     pub const list_notes = app.list_notes;
     pub const leap = app.leap;
+    pub const start_job = app.start_job;
+    pub const keep_file = app.keep_file;
     pub const sign_in = struct {
         const Context = t.HandlerContext(Prefetch, Data, Status);
 

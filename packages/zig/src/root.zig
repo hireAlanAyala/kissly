@@ -11,6 +11,7 @@ pub const context = @import("context.zig");
 pub const encode = @import("encode.zig");
 pub const json = @import("json.zig");
 pub const memory = @import("memory.zig");
+pub const packs = @import("packs.zig");
 pub const Page = @import("page.zig").Page;
 pub const query = @import("query.zig");
 pub const replay_pipe = @import("replay_pipe.zig");
@@ -18,6 +19,9 @@ pub const Rows = @import("rows.zig").Rows;
 pub const signal = @import("signal.zig");
 pub const statement = @import("statement.zig");
 pub const storage = @import("storage.zig");
+pub const store = @import("store.zig");
+pub const worker = @import("worker.zig");
+pub const worker_run = @import("worker_run.zig");
 
 /// Which code the actions are, as the build hashed it
 /// (`packages/zig/fingerprint.zig`): what both READYs say.

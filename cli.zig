@@ -376,6 +376,11 @@ const check_copy_export = "export " ++ build_lock.copy_variable ++ "=" ++
 const check_workers_typescript =
     "exec node --import tsx " ++ package_dir ++ "/src/bin/framework-worker-run.ts";
 
+/// The same of a project of Zig: the program of its actions, as `replay`
+/// runs it (`packages/zig/src/worker_run.zig`).
+const check_workers_zig =
+    "exec \"$" ++ build_lock.copy_variable ++ "/" ++ build_lock.actions_name ++ "\" worker-run";
+
 comptime {
     @setEvalBranchQuota(100_000);
     // The node the SDK says it needs is the one that is asked for.
@@ -1395,7 +1400,10 @@ fn cmd_check(
         "--runs=" ++ check_runs_path,
         "--facts=" ++ check_facts_path,
     });
-    if (!zig) try argv.append(gpa, "--workers=" ++ check_copy_export ++ check_workers_typescript);
+    try argv.append(gpa, if (zig)
+        "--workers=" ++ check_copy_export ++ check_workers_zig
+    else
+        "--workers=" ++ check_copy_export ++ check_workers_typescript);
     if (pages) try argv.append(gpa, "--pages=" ++ check_pages_install.command);
     if (keep) |flag| try argv.append(gpa, flag);
     try argv.append(gpa, "--");

@@ -31,6 +31,8 @@ const vectors_built = .{
     .{ "route_match_vectors.json", @embedFile("route_match_vectors.json") },
     .{ "route_table_vectors.json", @embedFile("route_table_vectors.json") },
     .{ "method_vectors.json", @embedFile("method_vectors.json") },
+    .{ "pack_name_vectors.json", @embedFile("pack_name_vectors.json") },
+    .{ "worker_result_vectors.json", @embedFile("worker_result_vectors.json") },
 };
 
 /// The most bytes of one file of vectors.
@@ -94,25 +96,6 @@ pub fn content_of(arena: std.mem.Allocator, comptime file: []const u8) ![]const 
     } else comptime unreachable;
 }
 
-/// The frames no test here holds, because the adapter has no code that
-/// reads or writes them: workers, the actions they submit, packed files.
-/// Each comes off the list with the code. Until it is empty no command of
-/// adapter.json names frames.json: a command that left a frame out would
-/// be taken for one that reads the file whenever the kit damaged another.
-const frames_not_built = [_][]const u8{
-    "handle_render: two fields of its data are packed files",
-    "submitted_prefetch",
-    "a worker's CALL",
-    "QUERY_RESULT: a worker's query answered",
-    "QUERY_RESULT: a worker's query that did not run",
-    "handle_render's answer: every part",
-    "handle_render's answer: a file, saved under a name",
-    "handle_render's answer: a file, shown",
-    "handle_render's answer: a write, and two packed files deleted",
-    "a worker's RESULT",
-    "QUERY: a worker's db.query",
-};
-
 /// The frames the tests below hold, each by the name it is looked up by.
 const frames_held = [_][]const u8{
     "route_prefetch: a request of two trips, its first",
@@ -134,31 +117,49 @@ const frames_held = [_][]const u8{
     "failure, call_unreadable:",
     "READY: a request process",
     "READY: a worker process",
+    "handle_render: two fields of its data are packed files",
+    "submitted_prefetch",
+    "submitted_prefetch's answer",
+    "a worker's CALL",
+    "QUERY: a worker's db.query",
+    "QUERY_RESULT: a worker's query answered",
+    "QUERY_RESULT: a worker's query that did not run",
+    "handle_render's answer: every part",
+    "handle_render's answer: a file, saved under a name",
+    "handle_render's answer: a file, shown",
+    "handle_render's answer: a write, and two packed files deleted",
+    "a worker's RESULT: it named no action",
+    "a worker's RESULT: it named an action",
+    "a worker's RESULT: it threw",
+    "a worker's RESULT: an assertion failed",
 };
 
-test "frames.json: every frame is held by a test here, or has no code yet" {
+test "frames.json: every frame is held by a test here" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
     const all = try document(arena_state.allocator(), "frames.json");
-    var not_built: u32 = 0;
-    for (all.get("frames").?.array.items) |each| {
+    const frames = all.get("frames").?.array.items;
+    for (frames) |each| {
         const name = each.object.get("name").?.string;
         errdefer std.debug.print("the frame: {s}\n", .{name});
-        const held = named_by(&frames_held, name);
-        const waits = named_by(&frames_not_built, name);
-        try testing.expect(held <= 1);
-        try testing.expectEqual(held == 0, waits > 0);
-        not_built += @intFromBool(waits > 0);
+        var held: u32 = 0;
+        for (frames_held) |beginning| held += @intFromBool(named(name, beginning));
+        try testing.expectEqual(1, held);
     }
-    const total = all.get("frames").?.array.items.len;
-    try testing.expectEqual(frames_held.len, total - not_built);
+    try testing.expectEqual(frames_held.len, frames.len);
 }
 
-fn named_by(list: []const []const u8, name: []const u8) u32 {
-    var count: u32 = 0;
-    for (list) |beginning| count += @intFromBool(std.mem.startsWith(u8, name, beginning));
-    return count;
+/// Whether a frame's name is `beginning`, or goes on after it with more
+/// about the same frame: a comma, a colon or a bracket, and not the `'s`
+/// of another frame.
+fn named(name: []const u8, beginning: []const u8) bool {
+    if (!std.mem.startsWith(u8, name, beginning)) return false;
+    if (name.len == beginning.len) return true;
+    return switch (name[beginning.len]) {
+        ',', ':', ' ' => true,
+        else => false,
+    };
 }
 
 /// The frame whose name begins so.
@@ -171,7 +172,7 @@ fn vector_find(arena: std.mem.Allocator, name: []const u8) !Vector {
     try testing.expectEqual(wire.protocol_version, all.get("protocol_version").?.integer);
     for (all.get("frames").?.array.items) |each| {
         const frame = each.object;
-        if (!std.mem.startsWith(u8, frame.get("name").?.string, name)) continue;
+        if (!named(frame.get("name").?.string, name)) continue;
         const bytes = hex_bytes(arena, frame.get("hex").?.string);
         try testing.expectEqual(bytes.len, @as(usize, @intCast(frame.get("length").?.integer)));
         return .{ .fields = frame.get("fields").?.array.items, .bytes = bytes };
@@ -211,17 +212,43 @@ fn route_result_expect(name: []const u8, flag: wire.ResultFlag) !void {
         vector.id("route_result.id"),
         vector.field_bytes(arena, "route_result.body"),
     );
-    // What a developer would write for the two reads.
+    try declarations_write(arena, &vector, "route_result.declarations", &frame);
+    try frame_expect(&vector, &frame);
+}
+
+test "frames.json: what a submitted action's first trip declares" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    defer adapter.memory.clear();
+
+    const arena = arena_state.allocator();
+    const vector = try vector_find(arena, "submitted_prefetch's answer");
+    var frame: Frame = .{ .buffer = &frame_buffer };
+    adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
+    try declarations_write(arena, &vector, "declarations", &frame);
+    try frame_expect(&vector, &frame);
+}
+
+/// The two reads a developer would write for the vector's declarations,
+/// and their names, into the frame.
+fn declarations_write(
+    arena: std.mem.Allocator,
+    vector: *const Vector,
+    comptime prefix: []const u8,
+    frame: *Frame,
+) !void {
     var storage: t.Storage = .{};
     const counts = [_]u32{
-        vector.int(u32, "route_result.declarations.query_count"),
-        vector.int(u32, "route_result.declarations.key_count"),
+        vector.int(u32, prefix ++ ".query_count"),
+        vector.int(u32, prefix ++ ".key_count"),
     };
     try testing.expectEqual([_]u32{ 2, 2 }, counts);
     frame.byte(2);
     for (0..2) |index| {
-        const sql = try declared(arena, &vector, "queries", index, "sql");
-        const parameter = try declared(arena, &vector, "queries", index, "parameters[0].text");
+        const sql = try declared(arena, vector, prefix ++ ".queries", index, "sql");
+        const parameter =
+            try declared(arena, vector, prefix ++ ".queries", index, "parameters[0].text");
         if (index == 0) {
             const parsed: ?u128 = stdx.parse_uuid(parameter);
             const read = storage.query(Row, sql, .{parsed.?});
@@ -230,15 +257,14 @@ fn route_result_expect(name: []const u8, flag: wire.ResultFlag) !void {
             const read = storage.query_all(Row, 10, sql, .{parameter});
             try testing.expectEqual(1, read.number);
         }
-        const mode = try declared_mode(&vector, "queries", index);
-        adapter.encode.declaration(&frame, mode, storage.asked[index].bytes());
+        const mode = try declared_mode(vector, prefix ++ ".queries", index);
+        adapter.encode.declaration(frame, mode, storage.asked[index].bytes());
     }
     frame.byte(2);
     for (0..2) |index| {
-        const key = try declared(arena, &vector, "keys", index, "key");
-        adapter.encode.key(&frame, key, try declared_mode(&vector, "keys", index));
+        const key = try declared(arena, vector, prefix ++ ".keys", index, "key");
+        adapter.encode.key(frame, key, try declared_mode(vector, prefix ++ ".keys", index));
     }
-    try frame_expect(&vector, &frame);
 }
 
 fn declared(
@@ -248,14 +274,13 @@ fn declared(
     index: usize,
     field: []const u8,
 ) ![]const u8 {
-    const name = "route_result.declarations.{s}[{d}].{s}";
+    const name = "{s}[{d}].{s}";
     return vector.field_bytes(arena, try std.fmt.allocPrint(arena, name, .{ list, index, field }));
 }
 
 fn declared_mode(vector: *const Vector, list: []const u8, index: usize) !wire.QueryMode {
     var name: [80]u8 = undefined;
-    const format = "route_result.declarations.{s}[{d}].mode";
-    const mode = vector.int(u8, try std.fmt.bufPrint(&name, format, .{ list, index }));
+    const mode = vector.int(u8, try std.fmt.bufPrint(&name, "{s}[{d}].mode", .{ list, index }));
     return std.meta.intToEnum(wire.QueryMode, mode);
 }
 
@@ -956,4 +981,454 @@ test "a query's value that does not fit the CALL's memory is refused" {
             adapter.memory.clear();
         }
     }
+}
+
+// ---------------------------------------------------------------------
+// Workers, the actions they submit, packed files
+// ---------------------------------------------------------------------
+
+test "frames.json: a request whose data names two packed files" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    defer adapter.memory.clear();
+
+    const arena = arena_state.allocator();
+    const name = "handle_render: two fields of its data are packed files";
+    const vector = try vector_find(arena, name);
+    var taker = try call_expect(&vector, "handle_render");
+    const args = adapter.call.HandleRender.read(&taker);
+    try testing.expect(!taker.short);
+    try testing.expectEqual(vector.int(u16, "handle_render.operation"), args.operation);
+    try testing.expectEqual(vector.id("handle_render.id"), args.id);
+    try testing.expectEqualStrings(vector.field_bytes(arena, "handle_render.body"), args.body);
+    try testing.expectEqual(vector.int(u16, "handle_render.packs_length"), args.packs.len);
+    try testing.expect(adapter.packs.section_check(args.packs));
+    // No rows after them.
+    try testing.expectEqual(0, taker.take(1)[0]);
+    try testing.expect(taker.finished("handle_render"));
+
+    // The data as an action would declare it. A file is a field whose
+    // whole text is a name the server vouched for: not one inside a text,
+    // not one in a list, and not a name the server did not list.
+    const Data = struct {
+        title: []const u8,
+        photo: []const u8,
+        others: []const []const u8,
+        scan: []const u8,
+        forged: []const u8,
+    };
+    const data = try std.json.parseFromSliceLeaky(Data, arena, args.body, .{});
+    const packs = adapter.packs.of(Data, data, args.packs);
+    try testing.expectEqual(null, packs.title);
+    try testing.expectEqual(null, packs.forged);
+    try testing.expect(!@hasField(@TypeOf(packs), "others"));
+    const photo = vector.field_bytes(arena, "handle_render.packs[0].name");
+    try testing.expectEqualStrings(photo, packs.photo.?.name);
+    try testing.expect(packs.photo.?.public);
+    try testing.expectEqual(0xbc55, packs.photo.?.size);
+    try testing.expectEqualStrings("jpg", packs.photo.?.kind);
+    const scan = vector.field_bytes(arena, "handle_render.packs[1].name");
+    try testing.expectEqualStrings(scan, packs.scan.?.name);
+    try testing.expect(!packs.scan.?.public);
+    try testing.expectEqual(0x0100_0000, packs.scan.?.size);
+    try testing.expectEqualStrings("pdf", packs.scan.?.kind);
+    try testing.expectEqual(null, adapter.memory.refused());
+}
+
+test "frames.json: the first trip of an action the server submits" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const vector = try vector_find(arena, "submitted_prefetch");
+    var taker = try call_expect(&vector, "submitted_prefetch");
+    const args = adapter.call.SubmittedPrefetch.read(&taker);
+    try testing.expect(taker.finished("submitted_prefetch"));
+    try testing.expectEqual(vector.int(u16, "submitted_prefetch.operation"), args.operation);
+    try testing.expectEqual(vector.id("submitted_prefetch.id"), args.id);
+    const body = vector.field_bytes(arena, "submitted_prefetch.body");
+    try testing.expectEqualStrings(body, args.body);
+}
+
+test "frames.json: a worker's CALL" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const vector = try vector_find(arena, "a worker's CALL");
+    const call = adapter.replay_pipe.call_read(vector.bytes) orelse return error.TestNoCall;
+    try testing.expectEqualStrings(vector.field_bytes(arena, "name"), call.name);
+    try testing.expectEqual(vector.int(u64, "request_id"), call.request_id);
+    const args = adapter.worker.args_read(call.args).?;
+    try testing.expectEqual(vector.id("worker.id"), args.id);
+    try testing.expectEqualStrings(vector.field_bytes(arena, "worker.body"), args.data);
+    try testing.expectEqual(null, adapter.worker.args_read(call.args[0..17]));
+}
+
+test "frames.json: a worker's read, its rows, and a read that did not run" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    defer adapter.memory.clear();
+
+    const arena = arena_state.allocator();
+    const vector = try vector_find(arena, "QUERY: a worker's db.query");
+    var db: t.Db = .{};
+    db.execute(vector.field_bytes(arena, "query.sql"), .{
+        vector.field_bytes(arena, "query.parameters[0].text"),
+        @as(f64, @bitCast(try std.fmt.parseInt(
+            u64,
+            vector.field("query.parameters[1].float").string,
+            16,
+        ))),
+    }, .{});
+    try testing.expectEqual(1, db.count);
+    const query = adapter.worker.query_write(
+        &frame_buffer,
+        vector.int(u64, "request_id"),
+        vector.int(u16, "query.query_id"),
+        try std.meta.intToEnum(wire.WorkerQueryMode, vector.int(u8, "query.mode")),
+        db.writes[0].statement,
+    ).?;
+    try testing.expectEqualSlices(u8, vector.bytes, query);
+    try testing.expectEqual(null, adapter.worker.query_write(
+        frame_buffer[0 .. query.len - 1],
+        1,
+        0,
+        .query,
+        db.writes[0].statement,
+    ));
+
+    const answered = try vector_find(arena, "QUERY_RESULT: a worker's query answered");
+    const Product = struct { id: []const u8, inventory: i64 };
+    var rows: adapter.Rows = .{
+        .bytes = adapter.worker.reply_read(answered.bytes, vector.bytes).rows,
+        .pos = 0,
+    };
+    const product = rows.one(Product, "product").?;
+    rows.end("product");
+    try testing.expectEqual(null, adapter.memory.refused());
+    const id = "query_result.rows[0].cells[0].text";
+    try testing.expectEqualStrings(answered.field_bytes(arena, id), product.id);
+    const inventory = answered.int(i64, "query_result.rows[0].cells[1].integer");
+    try testing.expectEqual(inventory, product.inventory);
+
+    const refused = try vector_find(arena, "QUERY_RESULT: a worker's query that did not run");
+    try testing.expectEqualStrings(
+        refused.field_bytes(arena, "query_result.text"),
+        adapter.worker.reply_read(refused.bytes, vector.bytes).failed,
+    );
+
+    // The answer to another query is not this one's.
+    const other = try arena.dupe(u8, vector.bytes);
+    other[10] += 1;
+    try testing.expect(adapter.worker.reply_read(answered.bytes, other) == .unreadable);
+    try testing.expect(adapter.worker.reply_read(vector.bytes, vector.bytes) == .unreadable);
+}
+
+test "frames.json: a worker's RESULT, with an action, with none, and failed" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var frame: Frame = .{ .buffer = &frame_buffer };
+    const none = try vector_find(arena, "a worker's RESULT: it named no action");
+    adapter.worker.result_write(&frame, none.int(u64, "request_id"), null);
+    try frame_expect(&none, &frame);
+
+    frame = .{ .buffer = &frame_buffer };
+    const action = try vector_find(arena, "a worker's RESULT: it named an action");
+    adapter.worker.result_write(&frame, action.int(u64, "request_id"), .{
+        .operation = action.int(u16, "worker_result.operation"),
+        .id = action.id("worker_result.id"),
+        .data = action.field_bytes(arena, "worker_result.data"),
+    });
+    try frame_expect(&action, &frame);
+
+    for ([_]struct { []const u8, wire.FailureClass }{
+        .{ "a worker's RESULT: it threw", .threw },
+        .{ "a worker's RESULT: an assertion failed", .assertion },
+    }) |case| {
+        const name, const class = case;
+        const vector = try vector_find(arena, name);
+        frame = .{ .buffer = &frame_buffer };
+        adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .failure);
+        adapter.encode.failure(
+            &frame,
+            class,
+            vector.field_bytes(arena, "failure.place"),
+            vector.field_bytes(arena, "failure.text"),
+        );
+        try frame_expect(&vector, &frame);
+    }
+}
+
+test "worker_result_vectors.json: every result a run can end with" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const text = try content_of(arena, "worker_result_vectors.json");
+    const all = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
+    var written: u32 = 0;
+    var refused: u32 = 0;
+    for (all.array.items) |each| {
+        const row = each.object;
+        errdefer std.debug.print("the vector: {s}\n", .{row.get("name").?.string});
+        // The vector begins at the flag, after the tag and the request.
+        const payload = hex_bytes(arena, row.get("hex").?.string);
+        // The reader is the one `kissly check` reads a run's end by
+        // (`worker_run.zig`).
+        const read = wire.parse_worker_result(payload);
+        const result = (row.get("result") orelse {
+            try testing.expect(row.get("refused").?.bool);
+            try testing.expectEqual(null, read);
+            refused += 1;
+            continue;
+        }).object;
+        try testing.expectEqual(null, row.get("refused"));
+        var frame: Frame = .{ .buffer = &frame_buffer };
+        const Kind = enum { none, named, failed };
+        switch (std.meta.stringToEnum(Kind, result.get("kind").?.string).?) {
+            .none => {
+                try testing.expect(read.? == .none);
+                try testing.expectEqual(0, result.get("operation").?.integer);
+                adapter.worker.result_write(&frame, 1, null);
+            },
+            .named => {
+                const action = read.?.named;
+                const id = try std.fmt.parseInt(u128, result.get("id").?.string, 16);
+                try testing.expectEqual(result.get("operation").?.integer, action.operation);
+                try testing.expectEqual(id, action.id);
+                try testing.expectEqualStrings(result.get("data").?.string, action.data);
+                adapter.worker.result_write(&frame, 1, .{
+                    .operation = action.operation,
+                    .id = id,
+                    .data = result.get("data").?.string,
+                });
+            },
+            .failed => {
+                const failed = read.?.failed;
+                const class = result.get("class").?.string;
+                try testing.expectEqualStrings(class, @tagName(failed.class));
+                try testing.expectEqualStrings(result.get("place").?.string, failed.place);
+                try testing.expectEqualStrings(result.get("data").?.string, failed.text);
+                // A failure of this adapter always says why: it has no
+                // way to write one with no text.
+                if (failed.text.len == 0) continue;
+                adapter.encode.result_begin(&frame, 1, .failure);
+                adapter.encode.failure(
+                    &frame,
+                    std.meta.stringToEnum(wire.FailureClass, class).?,
+                    result.get("place").?.string,
+                    result.get("data").?.string,
+                );
+            },
+        }
+        try testing.expectEqualSlices(u8, payload, frame.buffer[1 + 8 .. frame.used]);
+        written += 1;
+    }
+    try testing.expect(written >= 8);
+    try testing.expect(refused >= 20);
+}
+
+test "pack_name_vectors.json: what a name says of its file, and what is no name" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const all = try document(arena_state.allocator(), "pack_name_vectors.json");
+    const names = all.get("names").?.array.items;
+    try testing.expect(names.len >= 4);
+    for (names) |each| {
+        const row = each.object;
+        const name = row.get("name").?.string;
+        const pack = adapter.packs.shape(name, true).?;
+        try testing.expectEqualStrings(name, pack.name);
+        try testing.expectEqual(row.get("public").?.bool, pack.public);
+        try testing.expectEqual(row.get("size").?.integer, pack.size);
+        try testing.expectEqualStrings(row.get("extension").?.string, pack.kind);
+    }
+    // The adapter finds no name inside a text, as the server does: a text
+    // is a file's name when it is one whole, and nothing else is.
+    var whole: u32 = 0;
+    const texts = all.get("texts").?.array.items;
+    for (texts) |each| {
+        const row = each.object;
+        const text = row.get("text").?.string;
+        errdefer std.debug.print("the text: {s}\n", .{text});
+        const found = row.get("names").?.array.items;
+        const one = found.len == 1 and std.mem.eql(
+            u8,
+            text,
+            names[@intCast(found[0].integer)].object.get("name").?.string,
+        );
+        try testing.expectEqual(one, adapter.packs.shape(text, true) != null);
+        whole += @intFromBool(one);
+    }
+    try testing.expect(whole >= 1);
+    try testing.expect(texts.len > whole);
+}
+
+test "frames.json: a handle's answer with every part" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    defer adapter.memory.clear();
+
+    const arena = arena_state.allocator();
+    const vector = try vector_find(arena, "handle_render's answer: every part");
+    var db: t.Db = .{};
+    db.execute(vector.field_bytes(arena, "handle.writes[0].sql"), .{
+        vector.field_bytes(arena, "handle.writes[0].parameters[0].text"),
+        vector.int(i64, "handle.writes[0].parameters[1].integer"),
+        @as(f64, @bitCast(try std.fmt.parseInt(
+            u64,
+            vector.field("handle.writes[0].parameters[2].float").string,
+            16,
+        ))),
+        null,
+        t.Blob{ .bytes = vector.field_bytes(arena, "handle.writes[0].parameters[4].blob") },
+    }, .{ .rows = 1 });
+    db.execute(vector.field_bytes(arena, "handle.writes[1].sql"), .{
+        vector.int(i64, "handle.writes[1].parameters[0].integer"),
+        vector.field_bytes(arena, "handle.writes[1].parameters[1].text"),
+    }, .{ .rows = .any });
+    db.execute(vector.field_bytes(arena, "handle.writes[2].sql"), .{
+        vector.field_bytes(arena, "handle.writes[2].parameters[0].text"),
+    }, .{});
+    try testing.expectEqual(3, db.count);
+
+    adapter.memory.dispatching = .handle;
+    const Charge = struct { order: []const u8, amount: u32 };
+    const charge = try std.json.parseFromSliceLeaky(
+        Charge,
+        arena,
+        vector.field_bytes(arena, "handle.dispatches[0].body"),
+        .{},
+    );
+    try testing.expectEqualStrings(
+        "charge_payment",
+        vector.field_bytes(arena, "handle.dispatches[0].name"),
+    );
+    adapter.worker.dispatch("charge_payment", vector.id("handle.dispatches[0].id"), charge);
+
+    var page: t.Page = .{};
+    page.html(vector.field_bytes(arena, "handle.items[0].bytes"), .{});
+    page.run("f(n)", .{ .n = 1, .s = "</b>" });
+    page.sig(.{ .count = 3, .ok = true, .label = "x" });
+    for ([_]wire.ItemKind{ .append, .prepend, .before, .after, .remove }, 3..) |kind, index| {
+        try testing.expectEqual(@intFromEnum(kind), vector.int(u8, try std.fmt.allocPrint(
+            arena,
+            "handle.items[{d}].kind",
+            .{index},
+        )));
+        const bytes = try std.fmt.allocPrint(arena, "handle.items[{d}].bytes", .{index});
+        page_write(&page, kind, vector.field_bytes(arena, bytes));
+    }
+    try testing.expectEqual(null, adapter.memory.refused());
+
+    var writes: [3]adapter.encode.Write = undefined;
+    for (&writes, db.writes[0..3]) |*write, made| {
+        write.* = .{ .statement = made.statement.bytes(), .rows = made.rows };
+    }
+    var frame: Frame = .{ .buffer = &frame_buffer };
+    adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
+    adapter.encode.handle_answer(&frame, .{
+        .status = vector.field_bytes(arena, "handle.status"),
+        .session = .sign_in,
+        .user = vector.id("handle.session_user"),
+        .writes = &writes,
+        .pieces_count = page.count,
+        .pieces = adapter.memory.page[0..adapter.memory.page_used],
+        .dispatches_count = adapter.memory.dispatches_count,
+        .dispatches = adapter.memory.dispatches[0..adapter.memory.dispatches_used],
+    });
+
+    // The vector's code piece was written by a test's own hand, with an
+    // escape of `>` that no adapter writes: the same value, in the text
+    // `page.run` gives it, five bytes shorter.
+    const code = vector.field_bytes(arena, "handle.items[1].bytes");
+    try testing.expectEqual(1, std.mem.count(u8, code, "\\u003e"));
+    const expected = try arena.alloc(u8, vector.bytes.len - 5);
+    try testing.expectEqual(1, std.mem.replace(u8, vector.bytes, "\\u003e", ">", expected));
+    const code_at = std.mem.indexOf(u8, expected, "{\"code\"").?;
+    const size = expected[code_at - 4 ..][0..4];
+    try testing.expectEqual(code.len, std.mem.readInt(u32, size, .big));
+    std.mem.writeInt(u32, size, @intCast(code.len - 5), .big);
+    try testing.expectEqual(null, adapter.memory.refused());
+    try testing.expectEqualSlices(u8, expected, frame.buffer[0..frame.used]);
+}
+
+test "frames.json: a file as the whole answer, shown and saved under a name" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    for ([_][]const u8{
+        "handle_render's answer: a file, shown",
+        "handle_render's answer: a file, saved under a name",
+    }, 0..) |name, index| {
+        defer adapter.memory.clear();
+
+        const vector = try vector_find(arena, name);
+        const piece = vector.field_bytes(arena, "handle.items[0].bytes");
+        const end = std.mem.indexOfScalar(u8, piece, '\n').?;
+        var page: t.Page = .{};
+        if (index == 0) {
+            try testing.expectEqual(piece.len, end + 1);
+            page.pack(piece[0..end], .{});
+        } else {
+            page.pack(piece[0..end], .{ .download = piece[end + 1 ..] });
+        }
+        try testing.expectEqual(null, adapter.memory.refused());
+        try testing.expect(page.file);
+        var frame: Frame = .{ .buffer = &frame_buffer };
+        adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
+        adapter.encode.handle_answer(&frame, .{
+            .status = vector.field_bytes(arena, "handle.status"),
+            .pieces_count = page.count,
+            .pieces = adapter.memory.page[0..adapter.memory.page_used],
+        });
+        try frame_expect(&vector, &frame);
+    }
+}
+
+test "frames.json: a handle that deletes two packed files with its write" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    defer adapter.memory.clear();
+
+    const arena = arena_state.allocator();
+    const name = "handle_render's answer: a write, and two packed files deleted";
+    const vector = try vector_find(arena, name);
+    var db: t.Db = .{};
+    db.execute(
+        vector.field_bytes(arena, "handle.writes[0].sql"),
+        .{vector.field_bytes(arena, "handle.writes[0].parameters[0].text")},
+        .{},
+    );
+    adapter.memory.dispatching = .handle;
+    t.pack_delete(vector.field_bytes(arena, "handle.deletes[0].name"), .{});
+    t.pack_delete(vector.field_bytes(arena, "handle.deletes[1].name"), .{});
+    // A file named twice is deleted once.
+    t.pack_delete(vector.field_bytes(arena, "handle.deletes[0].name"), .{});
+    var page: t.Page = .{};
+    page.html(vector.field_bytes(arena, "handle.items[0].bytes"), .{});
+    try testing.expectEqual(null, adapter.memory.refused());
+    var frame: Frame = .{ .buffer = &frame_buffer };
+    adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
+    adapter.encode.handle_answer(&frame, .{
+        .status = vector.field_bytes(arena, "handle.status"),
+        .writes = &.{.{
+            .statement = db.writes[0].statement.bytes(),
+            .rows = db.writes[0].rows,
+        }},
+        .pieces_count = page.count,
+        .pieces = adapter.memory.page[0..adapter.memory.page_used],
+        .deletes_count = adapter.memory.deletes_count,
+        .deletes = adapter.memory.deletes[0..adapter.memory.deletes_used],
+    });
+    try frame_expect(&vector, &frame);
 }

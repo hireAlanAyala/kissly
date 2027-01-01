@@ -48,14 +48,13 @@ pub const Statement = struct {
 /// little beside `failure_text_max`.
 const sql_shown_max = 200;
 
-fn sql_shown(sql: []const u8) []const u8 {
+pub fn sql_shown(sql: []const u8) []const u8 {
     return wire.text_cut(sql, sql_shown_max);
 }
 
 /// Encode a statement. Null when it was refused, now or before.
 /// `call` is what the action called, for a refusal: `storage.query`.
 pub fn encode(call: []const u8, sql: []const u8, parameters: anytype) ?Statement {
-    const fields = comptime parameter_fields(@TypeOf(parameters));
     if (memory.refused() != null) return null;
     if (sql.len == 0 or sql.len > wire.sql_max) {
         memory.refuse(.limit, "{s}: the SQL is {d} bytes; it is 1 to {d} (sql_max)", .{
@@ -63,6 +62,20 @@ pub fn encode(call: []const u8, sql: []const u8, parameters: anytype) ?Statement
         });
         return null;
     }
+    return write(call, sql, parameters);
+}
+
+/// What a worker asks the server that is no SQL (`worker.zig`, its files):
+/// the parameters alone, in a statement's form.
+pub fn question(call: []const u8, parameters: anytype) ?Statement {
+    if (memory.refused() != null) return null;
+    return write(call, "", parameters);
+}
+
+fn write(call: []const u8, sql: []const u8, parameters: anytype) ?Statement {
+    const fields = comptime parameter_fields(@TypeOf(parameters));
+    assert(memory.refused() == null);
+    assert(sql.len <= wire.sql_max);
     const start = memory.statements_used;
     var encoder: Encoder = .{ .call = call, .sql = sql };
     encoder.byte(@intCast(sql.len >> 8));

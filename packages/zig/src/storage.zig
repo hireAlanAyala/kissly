@@ -113,7 +113,7 @@ pub fn prefetch_fields(comptime Prefetch: type) []const std.builtin.Type.StructF
 }
 
 /// Refuse a row whose fields no column can fill.
-fn row_check(comptime Row: type) void {
+pub fn row_check(comptime Row: type) void {
     if (@typeInfo(Row) != .@"struct" or @typeInfo(Row).@"struct".is_tuple) {
         @compileError("a row is a struct, a field for each column; this is " ++ @typeName(Row));
     }

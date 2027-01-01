@@ -31,6 +31,7 @@ const PrefetchQuery = scanner.PrefetchQuery;
 const find_adapter = scanner.find_adapter;
 const diagnostic = @import("build_diagnostic.zig");
 const sql = @import("annotation_sql.zig");
+const zig_phases = @import("annotation_zig_phases.zig");
 const Diagnostics = diagnostic.List;
 const Span = diagnostic.Span;
 
@@ -701,6 +702,8 @@ pub fn worker_uses_check(
     annotations: []const Annotation,
 ) void {
     const adapter = find_adapter(file.path) orelse return;
+    // Zig beside the server: read already (`annotation_zig_phases.uses_check`).
+    if (adapter.runtime == .native and zig_in_process(annotations)) return;
     const content = file.code;
     const sidecar = adapter.sdk_specifier.len > 0;
     const imported = !sidecar or sdk_name_imported(content, adapter, primitive_worker);
@@ -743,6 +746,13 @@ pub fn worker_uses_check(
             },
         }));
     }
+}
+
+/// Whether the project's Zig runs in a program beside the server: all of
+/// it does, or none (`annotation_placement.place`).
+fn zig_in_process(annotations: []const Annotation) bool {
+    for (annotations) |ann| if (ann.zig_in_process) return true;
+    return false;
 }
 
 fn worker_use(
@@ -812,8 +822,8 @@ fn import_names_use(
 /// `ctx.operation`, is something else's (`sdk_imports_check`); a string
 /// is not code. Any other bare `action`, a variable or a parameter
 /// of that name included, is refused: the name is taken in these files,
-/// as `worker` is. A Zig file is not read: workers are written in
-/// TypeScript (`phases_check`).
+/// as `worker` is. A Zig file is not read here: workers in Zig run beside
+/// the server, and are read by `annotation_zig_phases.uses_check`.
 ///
 /// What this cannot see is held at run time, as "The SDK's one door"
 /// says: the SDK refuses an operation the worker's body does not name
@@ -2036,7 +2046,8 @@ pub const WorkerReadError = error{
 /// followed by `,` or `)`: not a template, a name, a call or a
 /// concatenation; and its SQL a SELECT. The `${...}` parts of a
 /// template are code, and read. One error per departure, at it, under
-/// the worker's annotation, each added to `diagnostics`.
+/// the worker's annotation, each added to `diagnostics`. A Zig worker's
+/// reads were read already (`annotation_zig_phases.check`).
 pub fn worker_reads_check(
     diagnostics: *Diagnostics,
     worker: Annotation,
@@ -2045,6 +2056,7 @@ pub fn worker_reads_check(
 ) void {
     assert(worker.phase == .worker);
     assert(line_comment.len > 0);
+    if (worker.zig_in_process) return;
     // A [worker] binds its function, or was refused (`file_scan`).
     const function = worker.binding.function;
     const header = function.header.text(content);
@@ -2373,6 +2385,17 @@ pub fn worker_targets(
             if (std.mem.eql(u8, file.path, ann.file)) break file.code;
         } else unreachable; // Every annotation is from a file of the scan.
         const adapter = find_adapter(ann.file) orelse unreachable;
+        if (ann.zig_in_process) {
+            for (try zig_phases.actions_named(arena, content, &ann)) |site| {
+                try targets.append(.{
+                    .worker = ann.operation,
+                    .operation = site.text(content),
+                    .failure = false,
+                    .site = site,
+                });
+            }
+            continue;
+        }
         const named_start = targets.items.len;
         var calls = PrimitiveCallIterator{
             .tokens = .{

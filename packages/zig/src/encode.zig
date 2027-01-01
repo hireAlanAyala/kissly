@@ -125,13 +125,20 @@ pub const Answer = struct {
     writes: []const Write = &.{},
     pieces_count: u8 = 0,
     pieces: []const u8 = "",
+    /// The workers it dispatched, each encoded (`worker.zig`).
+    dispatches_count: u8 = 0,
+    dispatches: []const u8 = "",
+    /// The files it deletes, `[name_len: u8][name]` each (`packs.zig`).
+    deletes_count: u8 = 0,
+    deletes: []const u8 = "",
 };
 
 /// A handle's answer whole:
 ///
 ///     [status_len: u16 BE][status][session: u8][user: 16 LE, a sign-in's]
 ///     [keep: u8][write_count: u8][rows: write_count x (kind: u8, count: u32 BE)]
-///     [writes][dispatch_count: u8][delete_count: u8][item_count: u8][items]
+///     [writes][dispatch_count: u8][dispatches][delete_count: u8][deletes]
+///     [item_count: u8][items]
 pub fn handle_answer(frame: *Frame, answer: Answer) void {
     assert(answer.status.len > 0);
     assert(answer.writes.len <= wire.writes_max);
@@ -149,9 +156,13 @@ pub fn handle_answer(frame: *Frame, answer: Answer) void {
         frame.int(u32, write.rows.count);
     }
     for (answer.writes) |write| frame.raw(write.statement);
-    // No worker is dispatched and no file deleted: not built.
-    frame.byte(0);
-    frame.byte(0);
+    assert(answer.dispatches_count <= wire.dispatches_per_handle_max);
+    assert((answer.dispatches_count == 0) == (answer.dispatches.len == 0));
+    frame.byte(answer.dispatches_count);
+    frame.raw(answer.dispatches);
+    assert((answer.deletes_count == 0) == (answer.deletes.len == 0));
+    frame.byte(answer.deletes_count);
+    frame.raw(answer.deletes);
     frame.byte(answer.pieces_count);
     frame.raw(answer.pieces);
 }

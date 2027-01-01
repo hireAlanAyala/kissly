@@ -60,6 +60,7 @@ comptime {
     _ = @import("annotation_get_writes.zig");
     _ = @import("annotation_placement.zig");
     _ = @import("annotation_zig_phases.zig");
+    _ = @import("annotation_zig_plan.zig");
     _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_row_as_list.zig");
     _ = @import("annotation_statuses.zig");
@@ -513,6 +514,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_write_places.zig",
     "src/project_tests_one_processor.zig",
     "src/project_tests_first_app.zig",
+    "src/project_tests_zig_workers.zig",
     "src/project_tests_repl.zig",
     "src/project_tests_zig.zig",
     "src/project_tests_files.zig",

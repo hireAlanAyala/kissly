@@ -1,6 +1,5 @@
-//! What the build holds the route and the handle of a Zig action to when it
-//! runs in a program beside the server (`annotation_placement.zig`), before
-//! that program is compiled.
+//! What the build holds a project's Zig to when it runs in a program beside
+//! the server (`annotation_placement.zig`), before that program is compiled.
 //!
 //! - A handle's write that can miss says its rows, as a TypeScript one does
 //!   (`annotation_handle_checks.write_rows_check`), `.{ .rows = 1 }` or
@@ -8,6 +7,13 @@
 //! - A status that is not `ok` after a write says `.keep = true`, or the
 //!   write is lost (`annotation_handle_checks.refusal_after_write_check`).
 //! - A name a route gives `params.get` is one its match line has.
+//! - A worker reads with SQL written out, and each is a SELECT.
+//! - A [handle] alone starts a worker, `t.worker.<name>(...)`, one the scan
+//!   has; a [worker] alone names an action, `t.action.<name>(...)`. `t` is
+//!   the file's name for the SDK, `const t = @import(...)` at its top.
+//!
+//! It also reads, for the tables the build writes, the actions a worker
+//! names and the type of a function's first parameter.
 //!
 //! The calls read are those the function makes on its own parameter. One a
 //! helper makes is not seen, and neither is one on another name for it.
@@ -24,7 +30,10 @@ const assert = std.debug.assert;
 const Ast = std.zig.Ast;
 const Node = Ast.Node;
 
+const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
+const mistakes = @import("annotation_mistakes.zig");
+const product = @import("product.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql = @import("annotation_sql.zig");
 
@@ -32,15 +41,19 @@ const Annotation = scanner.Annotation;
 const Diagnostics = diagnostic.List;
 const Span = diagnostic.Span;
 
-/// Hold one phase of a Zig action, whose file is `source`, to the above:
-/// there is nothing to hold a prefetch or a render to.
+/// Hold one function of a Zig action, whose file is `source`, to the above,
+/// but for its uses of the SDK (`uses_check`): there is nothing to hold a
+/// prefetch or a render to.
 pub fn check(
     arena: std.mem.Allocator,
     diagnostics: *Diagnostics,
     phase: *const Annotation,
     source: []const u8,
 ) error{OutOfMemory}!void {
-    if (phase.phase != .execute and phase.phase != .translate) return;
+    switch (phase.phase) {
+        .translate, .execute, .worker => {},
+        .prefetch, .render, .cron => return,
+    }
     const function = switch (phase.binding) {
         .function => |function| function,
         // Refused where it is bound, or no code of the action's.
@@ -62,14 +75,199 @@ pub fn check(
         .execute => {
             try reader.writes_check();
             reader.refusals_check();
+            try reader.statuses_check();
         },
         .translate => try reader.params_check(),
-        else => unreachable,
+        .worker => try reader.reads_check(),
+        .prefetch, .render, .cron => unreachable,
     }
 }
 
+/// Every use of the SDK's `worker` and `action` in a file: a call of a name
+/// written out, `t.worker.<name>(...)` in the own code of a [handle] and
+/// `t.action.<name>(...)` in that of a [worker], so that the build sees
+/// each worker a handle starts and each action a worker names. What is
+/// started is a [worker] of the scan; what a worker names is held to
+/// `annotation_binding.worker_targets_check`.
+pub fn uses_check(
+    arena: std.mem.Allocator,
+    diagnostics: *Diagnostics,
+    file_index: u16,
+    file: scanner.CodeRecord,
+    annotations: []const Annotation,
+) error{OutOfMemory}!void {
+    // Most files have neither word: they are not parsed again.
+    if (std.mem.indexOf(u8, file.code, body_checks.primitive_worker) == null and
+        std.mem.indexOf(u8, file.code, body_checks.primitive_operation) == null) return;
+    var tree = try Ast.parse(arena, try arena.dupeZ(u8, file.code), .zig);
+    defer tree.deinit(arena);
+
+    if (tree.errors.len > 0) return;
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        if (tag != .field_access) continue;
+        const node: Node.Index = @intCast(index);
+        const starts = sdk_member_is(&tree, node, body_checks.primitive_worker);
+        if (!starts and !sdk_member_is(&tree, node, body_checks.primitive_operation)) continue;
+
+        const inside = function_own_phase(
+            &tree,
+            annotations,
+            file_index,
+            if (starts) .execute else .worker,
+            node,
+        );
+        const named = member_called(&tree, node);
+        const kind: diagnostic.Kind = if (!inside)
+            if (starts) .worker_used_outside_handle else .action_used_outside_worker
+        else if (named == null)
+            if (starts) .worker_not_called else .action_not_called
+        else if (starts and !scanner.worker_declared(annotations, named.?.text(file.code)))
+            .worker_not_declared
+        else
+            continue;
+        const at = if (kind == .worker_not_declared) named.? else node_span(&tree, node);
+        const name = if (kind == .worker_not_declared) at.text(file.code) else "";
+        diagnostics.add(diagnostic.make(kind, file_index, at, .{
+            .annotation = body_checks.annotation_around(file.path, annotations, at.start),
+            .name = name,
+            .related = if (kind == .worker_not_declared) scanner.annotation_place(
+                mistakes.annotation_near(annotations, name, .worker),
+            ) else null,
+        }));
+    }
+}
+
+/// What a Zig file does with packed files, as the build needs it to know:
+/// a project that takes or shows them has a server with a store, and one
+/// that deletes them is started with the days they are kept.
+pub const PacksUse = struct {
+    /// `ctx.packs`, `page.pack`, or the SDK's `pack`, `unpack` or
+    /// `pack_delete`: written anywhere.
+    used: bool = false,
+    /// `t.pack_delete(...)`, each with the action whose handle it is in,
+    /// null in a helper.
+    deletes: []const ?[]const u8 = &.{},
+};
+
+const packs_word = "packs";
+const pack_word = "pack";
+const unpack_word = "unpack";
+const pack_delete_word = "pack_delete";
+
+pub fn packs_use(
+    arena: std.mem.Allocator,
+    file_index: u16,
+    source: []const u8,
+    annotations: []const Annotation,
+) error{OutOfMemory}!PacksUse {
+    // Most files have no such word: they are not parsed again.
+    if (std.mem.indexOf(u8, source, pack_word) == null) return .{};
+    var tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
+    defer tree.deinit(arena);
+
+    if (tree.errors.len > 0) return .{};
+    var use: PacksUse = .{};
+    var deletes = std.ArrayList(?[]const u8).init(arena);
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        if (tag != .field_access) continue;
+        const node: Node.Index = @intCast(index);
+        const member = tree.tokenSlice(tree.nodes.items(.data)[node].rhs);
+        if (std.mem.eql(u8, member, packs_word)) use.used = true;
+        if (std.mem.eql(u8, member, pack_word)) use.used = true;
+        if (sdk_member_is(&tree, node, unpack_word)) use.used = true;
+        if (!sdk_member_is(&tree, node, pack_delete_word)) continue;
+        use.used = true;
+        try deletes.append(for (annotations) |*ann| {
+            if (ann.phase != .execute or ann.file_index != file_index) continue;
+            if (ann.binding != .function) continue;
+            const body_start = ann.binding.function.body.start;
+            const declaration = function_find(&tree, body_start) orelse continue;
+            if (own_code(&tree, declaration, node)) break ann.operation;
+        } else null);
+    }
+    use.deletes = deletes.items;
+    return use;
+}
+
+test "packs_use: what a Zig file does with packed files" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const sdk = "const t = @" ++ "import(\"" ++ product.package ++ "\");\n";
+    const none = sdk ++ comptime handle_source("    _ = db;");
+    const taken = sdk ++ comptime handle_source("    _ = ctx.packs.photo;");
+    const shown = sdk ++ comptime handle_source("    page.pack(name, .{});");
+    // In no handle of the scan: a helper's.
+    const deleted = sdk ++ comptime handle_source("    t.pack_delete(name, .{});");
+    // Another thing's `pack_delete` is not the SDK's.
+    const other = sdk ++ comptime handle_source("    ctx.pack.pack_delete(name, .{});");
+    inline for (.{ none, taken, shown, deleted, other }, 0..) |source, index| {
+        const use = try packs_use(arena, 0, source, &.{});
+        try std.testing.expectEqual(index > 0, use.used);
+        try std.testing.expectEqual(@intFromBool(index == 3), use.deletes.len);
+        if (index == 3) try std.testing.expectEqual(null, use.deletes[0]);
+    }
+}
+
+/// The actions a worker's own code names, `t.action.<name>(...)`, in the
+/// order it names them, once each: where each name is in `source`, the
+/// worker's file. None when the file does not parse.
+pub fn actions_named(
+    arena: std.mem.Allocator,
+    source: []const u8,
+    worker: *const Annotation,
+) error{OutOfMemory}![]const Span {
+    assert(worker.phase == .worker);
+    var tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
+    defer tree.deinit(arena);
+
+    if (tree.errors.len > 0) return &.{};
+    const body_start = worker.binding.function.body.start;
+    const declaration = function_find(&tree, body_start) orelse return &.{};
+    var names = std.ArrayList(Span).init(arena);
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        if (tag != .field_access) continue;
+        const node: Node.Index = @intCast(index);
+        if (!sdk_member_is(&tree, node, body_checks.primitive_operation)) continue;
+        if (!own_code(&tree, declaration, node)) continue;
+        const name = member_called(&tree, node) orelse continue;
+        for (names.items) |known| {
+            if (std.mem.eql(u8, known.text(source), name.text(source))) break;
+        } else try names.append(name);
+    }
+    return names.items;
+}
+
+/// The name of the type of a function's first parameter, when it is one
+/// identifier that names a `pub const` at the top of the function's file,
+/// `source`. Null for any other, which no other file can name.
+pub fn context_type(
+    arena: std.mem.Allocator,
+    source: []const u8,
+    phase: *const Annotation,
+) error{OutOfMemory}!?[]const u8 {
+    // The name given back is of this copy.
+    const text = try arena.dupeZ(u8, source);
+    var tree = try Ast.parse(arena, text, .zig);
+    defer tree.deinit(arena);
+
+    if (tree.errors.len > 0) return null;
+    const declaration = function_find(&tree, phase.binding.function.body.start) orelse return null;
+    var buffer: [1]Node.Index = undefined;
+    const prototype = tree.fullFnProto(&buffer, declaration) orelse return null;
+    var parameters = prototype.iterate(&tree);
+    const parameter = parameters.next() orelse return null;
+    // `anytype` has none.
+    if (parameter.type_expr == 0) return null;
+    if (tree.nodes.items(.tag)[parameter.type_expr] != .identifier) return null;
+    const name = tree.getNodeSource(parameter.type_expr);
+    const variable = constant_find(&tree, name) orelse return null;
+    return if (variable.visib_token == null) null else name;
+}
+
 /// The function whose body's first byte, past its `{`, is at `body_start`.
-fn function_find(tree: *const Ast, body_start: usize) ?Node.Index {
+pub fn function_find(tree: *const Ast, body_start: usize) ?Node.Index {
     for (tree.nodes.items(.tag), 0..) |tag, index| {
         if (tag != .fn_decl) continue;
         const body = tree.nodes.items(.data)[index].rhs;
@@ -89,17 +287,7 @@ const Reader = struct {
     /// Whether the node is the phase's own code: in its body, and not in
     /// a function declared there.
     fn own(reader: *const Reader, node: Node.Index) bool {
-        const tree = reader.tree;
-        const token = tree.nodes.items(.main_token)[node];
-        const body = tree.nodes.items(.data)[reader.declaration].rhs;
-        if (!token_within(tree, token, body)) return false;
-        for (tree.nodes.items(.tag), 0..) |tag, index| {
-            if (tag != .fn_decl or index == reader.declaration) continue;
-            const inner: Node.Index = @intCast(index);
-            if (!token_within(tree, tree.firstToken(inner), body)) continue;
-            if (token_within(tree, token, inner)) return false;
-        }
-        return true;
+        return own_code(reader.tree, reader.declaration, node);
     }
 
     fn writes_check(reader: *const Reader) error{OutOfMemory}!void {
@@ -219,12 +407,57 @@ const Reader = struct {
         }
     }
 
+    /// Every read a worker makes, `db.query(Row, sql, ...)` and
+    /// `db.query_all(Row, max, sql, ...)`, has SQL the build reads, and it
+    /// is a SELECT.
+    fn reads_check(reader: *const Reader) error{OutOfMemory}!void {
+        const tree = reader.tree;
+        const db = parameter_named(tree, reader.declaration, 1) orelse return;
+        for (tree.nodes.items(.tag), 0..) |tag, index| {
+            switch (tag) {
+                .call, .call_comma, .call_one, .call_one_comma => {},
+                else => continue,
+            }
+            const node: Node.Index = @intCast(index);
+            var buffer: [1]Node.Index = undefined;
+            const call = tree.fullCall(&buffer, node).?;
+            const place: u8 = if (method_is(tree, call.ast.fn_expr, db, "query"))
+                1
+            else if (method_is(tree, call.ast.fn_expr, db, "query_all"))
+                2
+            else
+                continue;
+            if (!reader.own(node)) continue;
+            // Of another shape: the compiler says so.
+            if (call.ast.params.len <= place) continue;
+            const argument = call.ast.params[place];
+            const text = try text_read(reader.arena, tree, argument, 0) orelse {
+                reader.refuse(.worker_sql_not_literal, tree.nodeToSpan(argument), "");
+                continue;
+            };
+            if (sql.statement_read(text).verb == .select) continue;
+            reader.refuse(.worker_sql_not_select, tree.nodeToSpan(argument), "");
+        }
+    }
+
     /// The statement's form when it can miss, for the words. Null for an
     /// INSERT of one row, and for what is no write, which the server says.
     fn rows_form(reader: *const Reader, node: Node.Index) error{OutOfMemory}!?[]const u8 {
         const text = try text_read(reader.arena, reader.tree, node, 0) orelse
             return "a write whose SQL is not written out here";
         return sql.rows_form(sql.statement_read(text));
+    }
+
+    /// A status that no answer writes out, nor chooses between statuses
+    /// written out, is one the build cannot read: the render is not held
+    /// to it, and the server would refuse it when it is answered.
+    fn statuses_check(reader: *const Reader) error{OutOfMemory}!void {
+        const tree = reader.tree;
+        var names = std.ArrayList([]const u8).init(reader.arena);
+        for (try status_values(reader.arena, tree, reader.declaration)) |value| {
+            if (status_branches(tree, value, &names) catch return error.OutOfMemory) continue;
+            reader.refuse(.status_not_literal, tree.nodeToSpan(value), "");
+        }
     }
 
     fn refuse(
@@ -241,7 +474,186 @@ const Reader = struct {
     }
 };
 
-fn token_within(tree: *const Ast, token: Ast.TokenIndex, node: Node.Index) bool {
+/// The statuses a [handle]'s answers choose by an expression, each branch
+/// of it a status written out: `.status = if (full) .sold_out else .ok`,
+/// or a `switch` of such. A status alone, `.status = .ok`, is read as text
+/// (`scanner.extract_statuses_from_handle`), and is among these too.
+pub fn statuses_chosen(
+    arena: std.mem.Allocator,
+    source: []const u8,
+    handle: *const Annotation,
+) error{OutOfMemory}![]const []const u8 {
+    assert(handle.phase == .execute);
+    const function = switch (handle.binding) {
+        .function => |function| function,
+        .none, .skipped, .refused => return &.{},
+    };
+    var tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
+    defer tree.deinit(arena);
+
+    if (tree.errors.len > 0) return &.{};
+    const declaration = function_find(&tree, function.body.start) orelse return &.{};
+    var names = std.ArrayList([]const u8).init(arena);
+    for (try status_values(arena, &tree, declaration)) |value| {
+        const before = names.items.len;
+        // One that is not read is refused (`Reader.statuses_check`).
+        if (!try status_branches(&tree, value, &names)) names.shrinkRetainingCapacity(before);
+    }
+    // The tree goes; the names stay.
+    for (names.items) |*name| name.* = try arena.dupe(u8, name.*);
+    return names.items;
+}
+
+/// The value of each `.status = <value>` of a struct written in the
+/// function's own code.
+fn status_values(
+    arena: std.mem.Allocator,
+    tree: *const Ast,
+    declaration: Node.Index,
+) error{OutOfMemory}![]const Node.Index {
+    var values = std.ArrayList(Node.Index).init(arena);
+    for (0..tree.nodes.len) |index| {
+        const node: Node.Index = @intCast(index);
+        var buffer: [2]Node.Index = undefined;
+        const fields = tree.fullStructInit(&buffer, node) orelse continue;
+        if (!own_code(tree, declaration, node)) continue;
+        for (fields.ast.fields) |value| {
+            const name = tree.tokenSlice(tree.firstToken(value) - 2);
+            if (std.mem.eql(u8, name, "status")) try values.append(value);
+        }
+    }
+    return values.items;
+}
+
+/// Whether `value` is a status written out, or chooses between such by an
+/// `if` with an `else` or by a `switch`: each is added to `names`.
+fn status_branches(
+    tree: *const Ast,
+    value: Node.Index,
+    names: *std.ArrayList([]const u8),
+) error{OutOfMemory}!bool {
+    switch (tree.nodes.items(.tag)[value]) {
+        .enum_literal => {
+            const text = tree.tokenSlice(tree.nodes.items(.main_token)[value]);
+            const quoted = std.mem.startsWith(u8, text, "@\"");
+            const name = if (quoted) text[2 .. text.len - 1] else text;
+            // `.@""` is no status, and the compiler says so.
+            if (name.len > 0) try names.append(name);
+            return true;
+        },
+        .grouped_expression => {
+            return status_branches(tree, tree.nodes.items(.data)[value].lhs, names);
+        },
+        .if_simple, .@"if" => {
+            const chosen = tree.fullIf(value).?;
+            if (chosen.ast.else_expr == 0) return false;
+            return try status_branches(tree, chosen.ast.then_expr, names) and
+                try status_branches(tree, chosen.ast.else_expr, names);
+        },
+        .@"switch", .switch_comma => {
+            const chosen = tree.fullSwitch(value).?;
+            for (chosen.ast.cases) |case| {
+                const prong = tree.fullSwitchCase(case).?;
+                if (!try status_branches(tree, prong.ast.target_expr, names)) return false;
+            }
+            return chosen.ast.cases.len > 0;
+        },
+        else => return false,
+    }
+}
+
+/// Whether the node is in the function's body, and not in a function
+/// declared there.
+fn own_code(tree: *const Ast, declaration: Node.Index, node: Node.Index) bool {
+    const token = tree.nodes.items(.main_token)[node];
+    const body = tree.nodes.items(.data)[declaration].rhs;
+    if (!token_within(tree, token, body)) return false;
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        if (tag != .fn_decl or index == declaration) continue;
+        const inner: Node.Index = @intCast(index);
+        if (!token_within(tree, tree.firstToken(inner), body)) continue;
+        if (token_within(tree, token, inner)) return false;
+    }
+    return true;
+}
+
+/// Whether the node is the own code of a function of the file under an
+/// annotation of `phase`.
+fn function_own_phase(
+    tree: *const Ast,
+    annotations: []const Annotation,
+    file_index: u16,
+    phase: scanner.Phase,
+    node: Node.Index,
+) bool {
+    for (annotations) |*ann| {
+        if (ann.phase != phase or ann.file_index != file_index) continue;
+        if (ann.binding != .function) continue;
+        const body_start = ann.binding.function.body.start;
+        const declaration = function_find(tree, body_start) orelse continue;
+        if (own_code(tree, declaration, node)) return true;
+    }
+    return false;
+}
+
+/// Whether `node` is `<sdk>.<member>`: of the file's name for the SDK's
+/// module, or of the import written there.
+fn sdk_member_is(tree: *const Ast, node: Node.Index, member: []const u8) bool {
+    assert(tree.nodes.items(.tag)[node] == .field_access);
+    const data = tree.nodes.items(.data)[node];
+    if (!std.mem.eql(u8, tree.tokenSlice(data.rhs), member)) return false;
+    if (sdk_import_is(tree, data.lhs)) return true;
+    if (tree.nodes.items(.tag)[data.lhs] != .identifier) return false;
+    const variable = constant_find(tree, tree.getNodeSource(data.lhs)) orelse return false;
+    return sdk_import_is(tree, variable.ast.init_node);
+}
+
+fn sdk_import_is(tree: *const Ast, node: Node.Index) bool {
+    const import = "@" ++ "import(\"" ++ product.package ++ "\")";
+    return std.mem.eql(u8, tree.getNodeSource(node), import);
+}
+
+/// The `name` of `<node>.name(...)`, where it is written. Null when `node`
+/// stands there in any other way.
+fn member_called(tree: *const Ast, node: Node.Index) ?Span {
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        switch (tag) {
+            .call, .call_comma, .call_one, .call_one_comma => {},
+            else => continue,
+        }
+        // What is called is the first part of each.
+        const callee = tree.nodes.items(.data)[index].lhs;
+        if (tree.nodes.items(.tag)[callee] != .field_access) continue;
+        const data = tree.nodes.items(.data)[callee];
+        if (data.lhs != node) continue;
+        const start = tree.tokens.items(.start)[data.rhs];
+        const text = tree.tokenSlice(data.rhs);
+        const end: u32 = @intCast(start + text.len);
+        // A word of the language is written `@"error"`.
+        if (std.mem.startsWith(u8, text, "@\"")) return .{ .start = start + 2, .end = end - 1 };
+        return .{ .start = start, .end = end };
+    }
+    return null;
+}
+
+/// The file's `const <name> = ...;`, at its top.
+fn constant_find(tree: *const Ast, name: []const u8) ?Ast.full.VarDecl {
+    for (tree.rootDecls()) |declaration| {
+        const variable = tree.fullVarDecl(declaration) orelse continue;
+        if (tree.tokens.items(.tag)[variable.ast.mut_token] != .keyword_const) continue;
+        if (!std.mem.eql(u8, tree.tokenSlice(variable.ast.mut_token + 1), name)) continue;
+        assert(variable.ast.init_node != 0);
+        return variable;
+    }
+    return null;
+}
+
+fn node_span(tree: *const Ast, node: Node.Index) Span {
+    const span = tree.nodeToSpan(node);
+    return .{ .start = span.start, .end = span.end };
+}
+
+pub fn token_within(tree: *const Ast, token: Ast.TokenIndex, node: Node.Index) bool {
     return token >= tree.firstToken(node) and token <= tree.lastToken(node);
 }
 
@@ -309,8 +721,8 @@ fn match_names(match: *const scanner.RouteMatch, name: []const u8) bool {
 }
 
 /// The name of a function's parameter, by its place: a route's `params` is
-/// the first, a handle's `db` the second.
-fn parameter_named(tree: *const Ast, declaration: Node.Index, place: u8) ?[]const u8 {
+/// the first, a handle's and a worker's `db` the second.
+pub fn parameter_named(tree: *const Ast, declaration: Node.Index, place: u8) ?[]const u8 {
     var buffer: [1]Node.Index = undefined;
     const prototype = tree.fullFnProto(&buffer, declaration) orelse return null;
     var parameters = prototype.iterate(tree);
@@ -320,7 +732,7 @@ fn parameter_named(tree: *const Ast, declaration: Node.Index, place: u8) ?[]cons
 }
 
 /// Whether `node` is `<object>.<method>`.
-fn method_is(
+pub fn method_is(
     tree: *const Ast,
     node: Node.Index,
     object: []const u8,
@@ -370,7 +782,7 @@ const text_depth_max = 16;
 /// The text of an expression the build reads whole: a string, one of
 /// several lines, some joined by `++`, or a constant of the file that is
 /// one. Null for any other.
-fn text_read(
+pub fn text_read(
     arena: std.mem.Allocator,
     tree: *const Ast,
     node: Node.Index,
@@ -404,14 +816,8 @@ fn text_read(
         .grouped_expression => return text_read(arena, tree, data.lhs, depth + 1),
         .identifier => {
             const name = tree.getNodeSource(node);
-            for (tree.rootDecls()) |declaration| {
-                const variable = tree.fullVarDecl(declaration) orelse continue;
-                if (tree.tokens.items(.tag)[variable.ast.mut_token] != .keyword_const) continue;
-                if (!std.mem.eql(u8, tree.tokenSlice(variable.ast.mut_token + 1), name)) continue;
-                assert(variable.ast.init_node != 0);
-                return text_read(arena, tree, variable.ast.init_node, depth + 1);
-            }
-            return null;
+            const variable = constant_find(tree, name) orelse return null;
+            return text_read(arena, tree, variable.ast.init_node, depth + 1);
         },
         else => return null,
     }
@@ -535,6 +941,8 @@ fn refusals_expect(source: []const u8, expected: []const Refused) !void {
     try testing.expectEqual(0, errors);
     errdefer std.debug.print("in:\n{s}\n", .{source});
     for (annotations.items) |*phase| try check(arena, &diagnostics, phase, source);
+    const file: scanner.CodeRecord = .{ .path = "src/a.zig", .code = source };
+    try uses_check(arena, &diagnostics, 0, file, annotations.items);
     try testing.expectEqual(expected.len, diagnostics.errors_total);
     for (expected, diagnostics.errors[0..expected.len]) |wanted, found| {
         const kind, const at, const name = wanted;
@@ -548,6 +956,41 @@ fn refusals_expect(source: []const u8, expected: []const Refused) !void {
 fn handle_source(comptime body: []const u8) []const u8 {
     return "// [handle] .get_a\npub fn handle(ctx: C, db: *t.Db) t.HandleResult {\n" ++
         body ++ "\n}\n\n";
+}
+
+test "statuses: one chosen by an expression is read when each branch is written out" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const source = comptime handle_source(
+        "    if (a) return .{ .status = .gone };\n" ++
+            "    if (b) return .{ .status = if (c) .full else\n" ++
+            "        (if (d) .late else .@\"error\") };\n" ++
+            "    return .{ .keep = true, .status = switch (e) {\n" ++
+            "        .x => .one,\n        else => .two,\n    } };",
+    );
+    var diagnostics: Diagnostics = .{};
+    var annotations = std.ArrayList(Annotation).init(arena);
+    _ = try scanner.file_scan(arena, &diagnostics, 0, source, "src/a.zig", &annotations);
+    const names = try statuses_chosen(arena, source, &annotations.items[0]);
+    try testing.expectEqual(6, names.len);
+    for (names, [_][]const u8{ "gone", "full", "late", "error", "one", "two" }) |name, expected| {
+        try testing.expectEqualStrings(expected, name);
+    }
+    try refusals_expect(source, &.{});
+
+    // A name of nothing is no status: the compiler refuses it.
+    const nameless = comptime handle_source("    return .{ .status = .@\"\", .keep = true };");
+    _ = try scanner.file_scan(arena, &diagnostics, 0, nameless, "src/a.zig", &annotations);
+    try testing.expectEqual(0, (try statuses_chosen(arena, nameless, &annotations.items[1])).len);
+    try refusals_expect(nameless, &.{});
+
+    // What is not written out, whole or in a branch, is refused where it is.
+    inline for (.{ "chosen", "if (c) .full else other", "if (c) .full", "pick(c)" }) |value| {
+        const refused = comptime handle_source("    return .{ .status = " ++ value ++ " };");
+        try refusals_expect(refused, &.{.{ .status_not_literal, value, "" }});
+    }
 }
 
 test "write rows: a write that can miss says them, in the third argument" {
@@ -657,6 +1100,73 @@ test "route parameters: a name that is not in the match line is refused where it
             "const unknown = \"other\";\n";
         try refusals_expect(source, &.{.{ .route_parameter_unknown, text, name }});
     }
+}
+
+/// A file that has the SDK as `t`, a worker `.charge` whose body is `body`,
+/// and its handle, whose body is `started`.
+fn worker_source(comptime started: []const u8, comptime body: []const u8) []const u8 {
+    return "const t = @" ++ "import(\"" ++ product.package ++ "\");\n" ++ handle_source(started) ++
+        "// [worker] .charge\n// timeout 30s\n// failed .unpaid\n" ++
+        "pub fn charge(ctx: t.WorkerContext(D), db: *t.ReadDb) !void {\n" ++ body ++ "\n}\n\n";
+}
+
+test "worker reads: SQL the build reads, and a SELECT" {
+    inline for (.{
+        "    _ = db.query(Row, \"SELECT a FROM b\", .{});",
+        "    _ = db.query_all(Row, 9, \"SELECT a \" ++ \"FROM b\", .{});",
+        "    _ = db.query(Row, read, .{}) orelse return error.Gone;",
+        // Another thing's.
+        "    _ = other.query(Row, made(1), .{});",
+    }) |body| {
+        const source = comptime worker_source("", body) ++ "const read = \"SELECT a FROM b\";\n";
+        try refusals_expect(source, &.{});
+    }
+    inline for (.{
+        .{ "query(Row, ", "made(1)", diagnostic.Kind.worker_sql_not_literal },
+        .{ "query_all(Row, 9, ", "Other.text", diagnostic.Kind.worker_sql_not_literal },
+        .{ "query(Row, ", "\"DELETE FROM b\"", diagnostic.Kind.worker_sql_not_select },
+        .{ "query_all(Row, 9, ", "\"VALUES (1)\"", diagnostic.Kind.worker_sql_not_select },
+    }) |case| {
+        const call, const text, const kind = case;
+        const body = "    _ = db." ++ call ++ text ++ ", .{});";
+        try refusals_expect(comptime worker_source("", body), &.{.{ kind, text, "" }});
+    }
+}
+
+test "SDK uses: a handle starts a worker and a worker names an action, each by a call" {
+    const start = "    t.worker.charge(ctx.id, .{ .worker = 1 });";
+    const end = "    if (a) t.action.paid(ctx.id, .{}) else t.action.unpaid(ctx.id, .{});";
+    // A member of another thing is none of the SDK's.
+    const other = "fn f(x: X) void {\n    x.worker.charge(x.action);\n}\n" ++
+        "pub const Failed = struct { worker: []const u8, action: u8 };\n";
+    try refusals_expect(comptime worker_source(start, end) ++ other, &.{});
+
+    inline for (.{
+        .{ "    t.worker.charged(1, .{});", "", .worker_not_declared, "charged", "charged" },
+        .{ "    t.worker.@\"error\"(1, .{});", "", .worker_not_declared, "error", "error" },
+        .{ "    const w = t.worker;", "", .worker_not_called, "t.worker", "" },
+        .{ "    f(t.worker.charge);", "", .worker_not_called, "t.worker", "" },
+        .{ "    t.action.paid(1, .{});", "", .action_used_outside_worker, "t.action", "" },
+        .{
+            "    const S = struct { fn f() void { t.worker.charge(1, .{}); } };",
+            "",
+            .worker_used_outside_handle,
+            "t.worker",
+            "",
+        },
+        .{ "", "    t.worker.charge(1, .{});", .worker_used_outside_handle, "t.worker", "" },
+        .{ "", "    const a = t.action;", .action_not_called, "t.action", "" },
+        .{ "", "    t.action(1);", .action_not_called, "t.action", "" },
+    }) |case| {
+        const started, const body, const kind, const at, const name = case;
+        const source = comptime worker_source(started, body);
+        try refusals_expect(source, &.{.{ kind, at, name }});
+    }
+    // At the top of the file, by the import itself too.
+    const sdk = "@" ++ "import(\"" ++ product.package ++ "\")";
+    const top = comptime worker_source("", "") ++ "const w = " ++ sdk ++ ".worker;\n";
+    const refused: Refused = .{ .worker_used_outside_handle, sdk ++ ".worker", "" };
+    try refusals_expect(top, &.{refused});
 }
 
 test "statements: a lifecycle's SQL in order, its names, and what is not read" {

@@ -6,6 +6,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#256](https://github.com/hireAlanAyala/kissly/pull/256)
+
+  A whole project can be written in Zig (`docs/guide/zig.md`): `kissly new --zig`. Its actions
+  run in a process beside the server, as TypeScript's do. The adapter works and is not official.
+
+  - Requests, sessions, signals, live pages, workers, crons and packed files.
+  - `build`, `dev`, `check`, `repl` and `replay` take a Zig project.
+  - A read takes one trip when the build can read what its prefetch asks; the build says why
+    when it cannot.
+  - Under `check` a Zig worker has no stand-in clock and is given no packed file.
+  - The adapter kit's `benchmark` rule is not met yet: that comparison is not written for Zig.
+
 - [#255](https://github.com/hireAlanAyala/kissly/pull/255)
 
   `kissly check` no longer misses a mistake in a project where a handler ends its own

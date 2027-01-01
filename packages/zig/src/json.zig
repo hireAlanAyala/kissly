@@ -311,9 +311,21 @@ pub fn read(comptime Value: type, text: []const u8, what: []const u8) Refused!Va
     return value;
 }
 
+/// The same, and a field `Value` has no place for is passed over: for
+/// what the server writes, and may come to write more of.
+pub fn read_lenient(comptime Value: type, text: []const u8, what: []const u8) Refused!Value {
+    comptime assert(@typeInfo(Value) == .@"struct");
+    var scanner = std.json.Scanner.initCompleteInput(memory.allocator(), text);
+    var reader: Reader = .{ .scanner = &scanner, .what = what, .lenient = true };
+    const value = try reader.value(Value, "", 0);
+    if (try reader.next() != .end_of_document) return reader.malformed();
+    return value;
+}
+
 const Reader = struct {
     scanner: *std.json.Scanner,
     what: []const u8,
+    lenient: bool = false,
 
     fn value(reader: *Reader, comptime Value: type, name: []const u8, depth: u8) Refused!Value {
         if (Value == u128) return reader.id(name);
@@ -378,10 +390,13 @@ const Reader = struct {
                     break;
                 }
             } else {
-                memory.refuse(.threw, "{s} has `{s}`, and {s} has no such field", .{
-                    reader.what, key, short_name(Value),
-                });
-                return error.Refused;
+                if (!reader.lenient) {
+                    memory.refuse(.threw, "{s} has `{s}`, and {s} has no such field", .{
+                        reader.what, key, short_name(Value),
+                    });
+                    return error.Refused;
+                }
+                reader.scanner.skipValue() catch return reader.malformed();
             }
         }
         inline for (fields, 0..) |field, index| {

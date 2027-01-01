@@ -57,6 +57,10 @@ const actions = struct {
                 mistakes.handle_random
             else if (chosen("handle", "note"))
                 mistakes.handle_note
+            else if (chosen("handle", "worker_name"))
+                mistakes.handle_worker_name
+            else if (chosen("handle", "worker_data"))
+                mistakes.handle_worker_data
             else if (chosen("handle", "context_data"))
                 mistakes.handle_context_data
             else if (chosen("handle", "context_row"))
@@ -108,6 +112,14 @@ const actions = struct {
     pub const sign_in = app.sign_in;
     pub const list_notes = app.list_notes;
     pub const leap = app.leap;
+    pub const start_job = app.start_job;
+    pub const keep_file = app.keep_file;
+    pub const count_words = if (chosen("worker", "returns"))
+        struct {
+            pub const worker = mistakes.worker_returns;
+        }
+    else
+        app.count_words;
 };
 
 const mistakes = struct {
@@ -214,6 +226,27 @@ const mistakes = struct {
         _ = db;
         _ = ctx.random.uuid("item");
         return .{ .status = .ok };
+    }
+
+    /// A worker the project has not: a name misspelt.
+    fn handle_worker_name(ctx: Handled, db: *t.Db) t.HandleResult {
+        _ = db;
+        t.worker.count_wrods(ctx.id, .{ .text = "a" });
+        return .{ .status = .ok };
+    }
+
+    /// Data that is not the worker's.
+    fn handle_worker_data(ctx: Handled, db: *t.Db) t.HandleResult {
+        _ = db;
+        t.worker.count_words(ctx.id, .{ .words = 3 });
+        return .{ .status = .ok };
+    }
+
+    /// A worker that returns what it found: it names an action.
+    fn worker_returns(ctx: t.WorkerContext(Data), db: *t.ReadDb) u32 {
+        _ = ctx;
+        _ = db;
+        return 3;
     }
 
     /// A field of its own in what the handle returns.

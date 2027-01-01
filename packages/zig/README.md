@@ -20,11 +20,69 @@ types:
 - in `audit.txt`, the list `kissly check` writes: the asserts of an action, and whether a test
   ran them. They are the language's own, and nobody is told when one runs. SQL that is in a
   helper, or made of more than texts of the file, is not in it either, which it says;
-- workers, crons, and the actions a worker submits (`submitted_prefetch`);
-- packed files;
-- the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and
-  stays `u128` for a request;
+- for a worker: `db` given on to a helper is not refused as TypeScript's is. `kissly
+  check` runs its own code
+  (`src/worker_run.zig`), on the machine's clock: a Zig worker is given no clock and no
+  signal, so a request it sends with no limit of its own is waited for until `check`
+  stops the run, ten seconds, and a worker that does not stop at its timeout is not found;
 - the place of a failure, the line to open: it is always empty.
+
+## Workers
+
+A handle starts a worker with `t.worker.<name>(ctx.id, data)`, and a worker is a function
+under `// [worker] .<name>`, `pub fn <name>(ctx: t.WorkerContext(Data), db: *t.ReadDb) !void`.
+It reads with `db.query(Row, sql, parameters)`, which gives `?Row`, and
+`db.query_all(Row, max, sql, parameters)`, and ends by naming one action,
+`t.action.<name>(ctx.id, data)`. `t.worker` and `t.action` have a function for each worker
+and each action of the project, so a name that is none and data of another type do not
+compile. An error the worker returns is a failed run, and its `// failed` action runs.
+
+- The server starts the same program again for workers, and a worker runs there, one at a
+  time in a process: it blocks while the server answers a query.
+- A worker may allocate, with Zig's own allocators. The rows of its queries are in memory
+  the adapter takes for the run and gives back when it ends, 128 MiB at most
+  (`run_size_max`). A request's lifecycles still allocate nothing.
+- What a worker calls returns no error to it. A query the server refused, a second action
+  named and an action the worker's body does not name are kept, what follows does nothing,
+  and the run has failed when the function returns.
+- A run that names no action has ended and nothing more runs, as in TypeScript.
+- The action a worker names, and its failed action, have a prefetch and a handle. No
+  visitor asks for them, so their `ctx.visitor` is `?u128`; a request's stays `u128`. The
+  build finds such a context by a public name in the action's file, `pub const Context =
+  t.HandlerContext(Prefetch, Data, Status);`, and the project does not compile without it.
+  Two actions that share one such type share its visitor's type.
+- The data of a failed action is what the server says of the run (`worker`, `ended`,
+  `reason`, `data`, and `named` when the run had named an action). Fields its struct does
+  not have are passed over.
+
+A cron is `// [cron] .<name>` with `// every`, and a prefetch and a handle under their own
+annotations, as in TypeScript. Its `ctx.visitor` is `?u128` too, and null; its id is null
+and its data a struct of no fields. Its handle dispatches as a request's does.
+
+## Packed files
+
+The three names after `t.` are in one place, `src/sdk.zig`.
+
+- `ctx.packs` has a field for each text of the action's data, `?[]const u8` too: the file
+  it names, with `name`, `size`, `kind` and `public`, or null when the server does not
+  know the text as a file of its own. `const photo = ctx.packs.photo orelse return .{
+  .status = .not_a_photo };`. A field the data does not have does not compile.
+- `page.pack(name, .{})` answers with the file, and `page.pack(name, .{ .download =
+  "contract.pdf" })` has it saved under that name. It is the whole answer: a piece before
+  it or after it fails the render.
+- `t.pack_delete(name, .{})` in a handle deletes the file with the handle's save.
+- In a worker, `t.pack(bytes, .{ .type = "image/jpeg", .public = false })` keeps the bytes
+  in the store and gives the name to save in a row, and `t.unpack(name, .{})` gives a
+  file's bytes, in the run's memory. Who may see the file is always said: without
+  `.public` the worker does not compile. Each asks the server for an address, as one of
+  the run's queries, and sends or fetches the bytes itself (`src/store.zig`); a store that
+  could not answer is asked twice more. Refused, each gives an empty text, what follows
+  does nothing, and the run has failed when the function returns.
+- The build reads each use in a Zig file, as it reads TypeScript's, so the server of a
+  project that takes, shows, packs or deletes files has its store.
+- Not as TypeScript yet: a request to the store has no time limit of its own (the
+  worker's `// timeout` ends a run that hangs there), and a packed file's name inside a
+  list of the action's data is not refused by the adapter.
 
 A route is given at most four parameters, its path's and its query's together. That is
 the framework's limit and not this adapter's (`max_route_params` in
@@ -117,7 +175,7 @@ It reads where the server is from its environment (`SHM`, `SOCK`, `FRAMEWORK_ROL
 `FRAMEWORK_PROCESS`), as the TypeScript adapter does, and everything about the shared
 memory and the socket is the core's (`packages/core/sidecar_core.h`). It is one process and
 answers one CALL at a time. With nothing to do it sleeps, as long as the core says. It ends
-with 1 when the server closes its socket; a worker's process is refused. A CALL cut inside
+with 1 when the server closes its socket. A CALL cut inside
 its header gets no answer and the process goes on, as in TypeScript: that one request fails.
 A failure's reason goes to the server, which logs it, and is not printed here.
 

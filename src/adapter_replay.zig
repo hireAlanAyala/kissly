@@ -30,6 +30,16 @@
 //! list of what one does not have yet: a CALL it does not answer
 //! differs, and fails.
 //!
+//! A worker's own run is not compared: it asks the server its queries
+//! while it runs, which a pipe does not answer. What it leaves is: the
+//! dispatch in its handle's answer, and the prefetch and handle of the
+//! action it named or failed into, which nobody asked for, as a cron's.
+//!
+//! A packed file is put in the server's store as a page puts one there
+//! (`photos_send`), so that the CALLs name it as a file the server
+//! vouches for: what a handle is told of it, the file as a render's
+//! answer, and its deletion are compared like any other answer.
+//!
 //! It fails when nothing was compared, when a CALL of any kind differs,
 //! and when an action, or a status one can answer with, was never
 //! recorded: what was not tried is not known to agree.
@@ -54,6 +64,7 @@ const adapter_app: []const u8 = @import("test_options").adapter_app;
 
 const first_app = "examples/first-app";
 const actions_more = "src/testdata/adapter_replay";
+const photos_migration = "migrations/0004_add_photos.sql";
 
 /// The random requests: some forty of each kind, a few seconds on a
 /// server.
@@ -93,8 +104,11 @@ const Kind = enum {
     one_trip,
     /// The first of two: route and prefetch.
     first_trip,
-    /// The second of two: handle and render.
+    /// The second of two: handle and render. Also the handle nobody
+    /// asked for: a cron's, and that of an action a worker named.
     second_trip,
+    /// What such a handle is to be given: its prefetch.
+    submitted,
 };
 
 const Recorded = struct {
@@ -137,6 +151,10 @@ test "adapter replay: every CALL the TypeScript application answered, answered t
         try app_tests_play(&people);
         try requests_known_send(&people);
         try requests_random_send(&people);
+        // The runs of the workers and of the cron, which no request
+        // waits for. What did not end by now is not recorded, and fails
+        // below as an action never recorded.
+        std.time.sleep(2 * std.time.ns_per_s);
     }
 
     const names = try names_read(shell, project);
@@ -167,7 +185,8 @@ fn project_make(shell: *Shell) ![]const u8 {
         try target.makeDir(folder);
     }
     for ([_][2][]const u8{
-        .{ first_app, "src" }, .{ first_app, "migrations" }, .{ actions_more, "src" },
+        .{ first_app, "src" },    .{ first_app, "migrations" },
+        .{ actions_more, "src" }, .{ actions_more, "migrations" },
     }) |from| {
         const path = try shell.fmt("{s}/{s}", .{ from[0], from[1] });
         var source = try std.fs.cwd().openDir(path, .{ .iterate = true });
@@ -181,7 +200,13 @@ fn project_make(shell: *Shell) ![]const u8 {
         }
     }
     const cwd = std.fs.cwd();
-    try cwd.copyFile(first_app ++ "/schema.sql", target, "schema.sql", .{});
+    // The first app's tables, and the one the actions here add.
+    const arena = shell.arena.allocator();
+    const tables = try cwd.readFileAlloc(arena, first_app ++ "/schema.sql", file_size_max);
+    const added_path = actions_more ++ "/" ++ photos_migration;
+    const added = try cwd.readFileAlloc(arena, added_path, file_size_max);
+    const schema = try std.mem.concat(arena, u8, &.{ tables, "\n", added });
+    try target.writeFile(.{ .sub_path = "schema.sql", .data = schema });
     // The actions' numbers, which both applications are built with.
     try cwd.copyFile(actions_more ++ "/operations.json", target, "operations.json", .{});
     return project;
@@ -421,6 +446,64 @@ fn requests_known_send(people: *const People) !void {
     }
     const nothing = "/items/0000000000000000000000000000dead/votes";
     try people.send(.engine, .POST, nothing, "", &cookie);
+    // Nobody has voted yet, so each count fails, its failed action
+    // starts it again, and that one names its action.
+    for ([_]u32{ 1, 2, 3, 0xdead }) |item| {
+        const target = try shell.fmt("/items/{x:0>32}/tally", .{item});
+        try people.send(.engine, .POST, target, "", &cookie);
+    }
+    try photos_send(people, &cookie);
+}
+
+/// A file in the store, as a page's `pack` puts it there, and each
+/// answer of the actions that keep its name, show it and remove it.
+fn photos_send(people: *const People, cookie: *?[]const u8) !void {
+    const shell = people.server.shell;
+    const bytes = "a photo of the test\n";
+    const visitor: std.http.Header = .{
+        .name = "Cookie",
+        .value = try shell.fmt(People.cookie_name ++ "{s}", .{cookie.*.?}),
+    };
+    const json: std.http.Header = .{ .name = "Content-Type", .value = "application/json" };
+    const asked = try people.server.request_headers(.POST, "/engine-pack", try shell.fmt(
+        "{{\"size\":{d},\"type\":\"text/plain\",\"public\":false}}",
+        .{bytes.len},
+    ), &.{ visitor, json });
+    try asked.expect_ok();
+    const put = try people.server.request_headers(.PUT, try field(asked.body, "put"), bytes, &.{
+        .{ .name = "Content-Type", .value = "text/plain" },
+        .{ .name = "Content-Encoding", .value = "identity" },
+        .{ .name = "If-None-Match", .value = "*" },
+    });
+    try put.expect_ok();
+    const done = try people.server.request_headers(.POST, "/engine-pack/done", try shell.fmt(
+        "{{\"pass\":\"{s}\"}}",
+        .{try field(asked.body, "pass")},
+    ), &.{ visitor, json });
+    try done.expect_ok();
+    const named = try shell.fmt("{{\"photo\":\"{s}\"}}", .{try field(done.body, "name")});
+
+    const photo = "/items/" ++ id_milk ++ "/photo";
+    // Kept, kept already, and a text that is no file.
+    try people.send(.engine, .POST, photo, named, cookie);
+    try people.send(.engine, .POST, photo, named, cookie);
+    try people.send(.engine, .POST, photo, "{\"photo\":\"/photos/x.txt\"}", cookie);
+    const none = "/items/0000000000000000000000000000dead/photo";
+    for ([_][]const u8{ photo, none }) |target| {
+        try people.send(.navigation, .GET, target, null, cookie);
+    }
+    // Removed, and removed already.
+    for (0..2) |_| try people.send(.engine, .POST, photo ++ "/drop", "", cookie);
+}
+
+/// A field of a small JSON answer, which holds no escape.
+fn field(answer: []const u8, comptime name: []const u8) ![]const u8 {
+    const before = "\"" ++ name ++ "\":\"";
+    const start = (std.mem.indexOf(u8, answer, before) orelse return error.AnswerHasNoField) +
+        before.len;
+    const end = std.mem.indexOfScalarPos(u8, answer, start, '"') orelse
+        return error.AnswerHasNoField;
+    return answer[start..end];
 }
 
 fn create_body(shell: *Shell, name: []const u8) ![]const u8 {
@@ -517,6 +600,9 @@ fn records_read(
         if (read != .valid) continue;
         // Each has a CALL and its answer: nothing here ends a process, or
         // is too slow for one.
+        // But a worker's run that failed: no CALL of it is kept, and what
+        // it ended in was recorded as its failed action's CALLs.
+        if (header.dispatch_op != 0 and header.call_len == 0) continue;
         if (header.call_len == 0 or header.answer_len == 0) {
             std.debug.print("a record with no answer: {s}\n", .{header.text()});
             return error.RecordHasNoAnswer;
@@ -575,6 +661,12 @@ fn recorded_of(
         if (result.flag == .success) {
             recorded.outcome = result.data[2..][0..std.mem.readInt(u16, result.data[0..2], .big)];
         }
+        return recorded;
+    }
+    if (std.mem.eql(u8, function, "submitted_prefetch")) {
+        const number = std.mem.readInt(u16, args[0..2], .big);
+        recorded.action = names.get(number) orelse return error.ActionUnknown;
+        recorded.kind = .submitted;
         return recorded;
     }
     if (!std.mem.eql(u8, function, "route_prefetch")) return error.CallOfNoRequest;

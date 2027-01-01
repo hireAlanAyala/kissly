@@ -16,6 +16,7 @@ const protocol = @import("protocol");
 
 const json = @import("json.zig");
 const memory = @import("memory.zig");
+const packs = @import("packs.zig");
 
 const wire = protocol.wire;
 const ItemKind = wire.ItemKind;
@@ -26,6 +27,8 @@ pub const Page = struct {
     markup_size: u32 = 0,
     markup_any: bool = false,
     document: bool = false,
+    /// It answers with a file, which is the whole answer.
+    file: bool = false,
 
     /// Markup. `.{}` puts it where its own elements' ids say; a whole
     /// document is the only markup of its page. With one of `.append`,
@@ -101,6 +104,29 @@ pub const Page = struct {
         page.json_piece("page.run", .js, .{ .code = code, .values = values });
     }
 
+    /// A packed file, as the row holds its name: the browser is sent to
+    /// it, and nothing else is on the page. `.{}` shows it; `.{ .download
+    /// = "payslip.pdf" }` has it saved under that name.
+    pub fn pack(page: *Page, name: []const u8, shown: anytype) void {
+        if (memory.refused() != null) return;
+        const download = download_read(shown) orelse return;
+        if (packs.shape(name, false) == null) {
+            return memory.refuse(.threw, "page.pack: name is no file's name; it is what a " ++
+                "row holds of a packed file (/engine-pack/...). Where a row may have no " ++
+                "file, ask that first and write something else on the page", .{});
+        }
+        if (page.count > 0) {
+            return memory.refuse(.threw, "page.pack: a file is the whole answer, and this " ++
+                "page has other pieces", .{});
+        }
+        const start = page.piece_begin("page.pack", .pack) orelse return;
+        append(name);
+        append("\n");
+        append(download);
+        page.piece_end(start);
+        page.file = true;
+    }
+
     fn json_piece(
         page: *Page,
         comptime call: []const u8,
@@ -124,6 +150,11 @@ pub const Page = struct {
     fn piece_begin(page: *const Page, call: []const u8, kind: ItemKind) ?u32 {
         assert(page.count <= wire.items_max);
         if (memory.refused() != null) return null;
+        if (page.file) {
+            memory.refuse(.threw, "{s}: this page answers with a file (page.pack), which is " ++
+                "the whole answer", .{call});
+            return null;
+        }
         if (page.count == wire.items_max) {
             memory.refuse(.limit, "{s}: a render writes at most {d} pieces (items_max)", .{
                 call, wire.items_max,
@@ -154,6 +185,44 @@ fn append(bytes: []const u8) void {
     }
     stdx.copy_disjoint(.exact, u8, memory.page[memory.page_used..][0..bytes.len], bytes);
     memory.page_used += @intCast(bytes.len);
+}
+
+const shown_words = "`.{}`, or `.{ .download = \"payslip.pdf\" }`";
+
+/// The name to save a file under, or empty: a file's name and not a path,
+/// as the server holds it to (`pack_store.download_check`). Null when it
+/// was refused.
+fn download_read(shown: anytype) ?[]const u8 {
+    comptime {
+        const info = @typeInfo(@TypeOf(shown));
+        if (info != .@"struct") @compileError("page.pack(name, shown): shown is " ++ shown_words);
+        const fields = info.@"struct".fields;
+        if (fields.len > 1 or
+            (fields.len == 1 and !std.mem.eql(u8, fields[0].name, "download")) or
+            (fields.len == 1 and !text_is(fields[0].type)))
+        {
+            @compileError("page.pack(name, shown): shown is " ++ shown_words);
+        }
+    }
+    if (@typeInfo(@TypeOf(shown)).@"struct".fields.len == 0) return "";
+    const download: []const u8 = shown.download;
+    if (download.len == 0) {
+        memory.refuse(.threw, "page.pack: download is empty; it is the name the file is " ++
+            "saved under, or left out for a file that is shown", .{});
+    } else if (download.len > protocol.pack_limits.download_max) {
+        memory.refuse(.limit, "page.pack: download is {d} bytes; the most is {d} " ++
+            "(pack_download_max)", .{ download.len, protocol.pack_limits.download_max });
+    } else if (!std.unicode.utf8ValidateSlice(download)) {
+        memory.refuse(.threw, "page.pack: download is not UTF-8", .{});
+    } else for (download) |byte| switch (byte) {
+        0...31, 127, '/', '\\' => {
+            memory.refuse(.threw, "page.pack: download is \"{s}\"; a file's name holds no " ++
+                "slash and no control character", .{download});
+            break;
+        },
+        else => {},
+    };
+    return if (memory.refused() == null) download else null;
 }
 
 const place_words = "`.{}`, or one of `.{ .append = selector }`, `.{ .prepend = selector }`, " ++
