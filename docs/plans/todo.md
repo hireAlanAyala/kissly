@@ -909,9 +909,26 @@ server at any size.
 `packages/kit/ADAPTER.md`, "whose code it is": a way of writing is refused only when it
 would break a promise.
 
-- [ ] Ask the rule's three questions of every refusal Rust, Zig and TypeScript give for how
-  a handler is written. Before Blood, so that it starts with only the needed ones.
-- [ ] Take out, or narrow, those that protect nothing.
+- [x] Ask the rule's three questions of every refusal the three languages give for how a
+  handler is written. Found: 38 that are too wide, nearly always because the build reads
+  only one way of writing. TypeScript is refused most.
+- **What should be refused and is not comes first:**
+  - [ ] **Zig: a handle can build SQL from what a visitor typed, and the build passes it.**
+    Being mended: SQL is text the compiler knows.
+  - [ ] Zig and Rust: SQL in a helper is not checked against the tables.
+  - [ ] Rust: a handler may read the clock or a file, or sleep, so a request replayed may
+    answer something else. Nothing refuses it and no page says so.
+- [ ] The small ones that protect nothing: a plain comment between an annotation and its
+  function; a parameter only called `worker`; a call written over two lines; `while (true)`
+  that returns; the order of a prefetch's names; a number of rows from a variable; type
+  parameters; `import type * as`; the file's own function called `fetch`.
+- [ ] The middle ones: `db` by its place and not its name, a list of values in a constant,
+  Rust's file layout, `render` in a file of its own, markup that is joined.
+- [ ] The messages that stay each say which promise is at stake.
+- [ ] OWNER: SQL in a constant of the same file, or joined from written-out pieces. Refused
+  in TypeScript since 2026-12-22, taken in Zig. It is still known to the build.
+- [ ] To settle with the advisers: whether a catch-all in `render` answers a status (Rust
+  says yes, the others no), and whether `db` may be handed to a helper in every language.
 - [ ] Rust: a row's type from another file, signals lent with `&`, a list in `html!`, any
   whole number as a query's value (checked when given), and `?` in a worker with
   `RunFailed`, which says the line. Later, with the change those calls are already owed:
