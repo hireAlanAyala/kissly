@@ -39,7 +39,7 @@ For the developer. This server was started with --development
 (kissly dev starts it so): its failure pages show their record.
 Without it, a page ends above.
 
-error[sidecar_failed]: .create_order: it threw
+error[sidecar_failed]: .create_order: it stopped with an error
   --> src/pay.ts:31:11
   = saved: nothing
   = cause: [handle] .create_order: card number missing
@@ -89,7 +89,7 @@ Every line the server writes about a failed action begins with its
 reference. Each failure has one summary line:
 
 ```
-ref=3f9a0c51d27e4b8890a1c6d2e5f70b13: error[sidecar_failed]: request .create_order (application, handle_pending): it threw, at src/pay.ts:31:11; saved: nothing; cause: [handle] .create_order: card number missing; help: correct your code there
+ref=3f9a0c51d27e4b8890a1c6d2e5f70b13: error[sidecar_failed]: request .create_order (application, handle_pending): it stopped with an error, at src/pay.ts:31:11; saved: nothing; cause: [handle] .create_order: card number missing; help: correct your code there
 ```
 
 It holds what every error of Kissly does, in the order they all have
@@ -100,7 +100,7 @@ A worker's run that failed has a line of its own, with its dispatch
 and why:
 
 ```
-ref=8c04...: error[worker_failed]: worker .charge_order (dispatch op=412 index=0): it threw, at src/charge_order.ts:18:9; saved: nothing; cause: [worker] .charge_order: card declined; help: correct your code there. The run is not made again. Its failure action .charge_failed is submitted
+ref=8c04...: error[worker_failed]: worker .charge_order (dispatch op=412 index=0): it stopped with an error, at src/charge_order.ts:18:9; saved: nothing; cause: [worker] .charge_order: card declined; help: correct your code there. The run is not made again. Its failure action .charge_failed is submitted
 ```
 
 The first word in brackets says whose problem it is:
@@ -230,7 +230,7 @@ sentence is about the action, the worker or the cron it names.
 
 | Cause | What happened | What to do |
 |---|---|---|
-| `sidecar_failed` | it threw | correct your code there |
+| `sidecar_failed` | it stopped with an error | correct your code there |
 | `answer_over_limit` | its answer is over a limit | show less at once: a part of the rows, with a link to the next |
 | `answer_violation` | the server cannot read what its handlers answered | build the project again, and start it. If it comes again, it is a fault of Kissly, not of your project: report it, with these lines |
 | `query_failed` | a query of its prefetch failed | compare the names in it with your migrations |
@@ -241,20 +241,20 @@ sentence is about the action, the worker or the cron it names.
 | `no_room` | there was no room for what it asked for | wait until the work before it is done: a worker that takes long holds its place |
 | `no_log` | it dispatches a worker, and the server keeps no log now | look in the server's log for why it stopped, then start the server again |
 | `send_failed` | it could not be given to its handlers | wait until they run again: the server's log says what stopped them |
-| `sidecar_closed` | the process that runs its handlers ended before it answered | the server's log has what the process said last: a callback that threw, `process.exit`, a panic in Zig, or no memory left |
+| `sidecar_closed` | the process that runs its handlers ended before it answered | the server's log has what the process said last: a callback that threw, an exit, a panic, or no memory left |
 | `time_limit` | it gave no answer in 5 s | look for a loop that does not end, or work for a worker. One process runs one action at a time, so it may have been another's |
-| `worker_failed` | it threw | correct your code there. The run is not made again |
+| `worker_failed` | it stopped with an error | correct your code there. The run is not made again |
 | `worker_result_too_large` | its result was larger than a worker's may be | name less in it, and save the rest |
-| `worker_queries_too_many` | it asked more queries than a worker may | ask for several rows in one query, with `queryAll` |
+| `worker_queries_too_many` | it asked more queries than a worker may | ask for several rows in one query |
 | `worker_deadline` | it was not done in the time it has | give what it calls a time limit of its own, or the worker longer, with `// timeout` |
-| `worker_process_ended` | the process that runs it ended before it was done | the server's log has what the process said last: a callback that threw, `process.exit`, a panic in Zig, or no memory left |
+| `worker_process_ended` | the process that runs it ended before it was done | the server's log has what the process said last: a callback that threw, an exit, a panic, or no memory left |
 | `worker_server_restarted` | the server was started again before it was done | look at what it does outside, as a payment, before it is asked for again: it may have been done |
-| `refusal_unkept` | it wrote, and then refused without `keep: true` | refuse before the first write, or give `keep: true` to save what it wrote |
-| `items_undeliverable` | its answer is for the page's script, and no script asked | answer with the whole page, `page.html(markup, {})`, when `ctx.call` is null: no call of the page's script asked |
+| `refusal_unkept` | it wrote, and then refused without `keep` | refuse before the first write, or say `keep` to save what it wrote |
+| `items_undeliverable` | its answer is for the page's script, and no script asked | answer with the whole page, `page.html` with no place named, when `ctx.call` holds nothing: no call of the page's script asked |
 | `request_deadline` | it waited too long for its turn, and was not run | look for the actions that take long: `kissly trace` shows them |
-| `items_unplaceable` | its answer puts an element into a page, or takes one out, and the whole page was asked for | answer with the whole page, `page.html(markup, {})`, when `ctx.call` is null: no call of the page's script asked |
-| `query_several_rows` | a `db.query` of its prefetch found more than one row | read a list with `db.queryAll`, or have the WHERE name one row |
-| `status_unknown` | its status is not one the build read in it | write each status as a text where it is returned, `return "not_found"` |
+| `items_unplaceable` | its answer puts an element into a page, or takes one out, and the whole page was asked for | answer with the whole page, `page.html` with no place named, when `ctx.call` holds nothing: no call of the page's script asked |
+| `query_several_rows` | a `db.query` of its prefetch found more than one row | read a list with the query for all rows, or have the WHERE name one row |
+| `status_unknown` | its status is not one the build read in it | name each status where it is returned, as it is written in `render`: the build reads it there |
 | `get_writes` | a GET wrote | read in it, and write in an action that a POST asks for |
 | `sidecar_assertion` | an `assert` in it did not hold | look at what it is given there: either the rows or the assertion are wrong |
 | `sidecar_limit` | it went over a limit | framework/guide/reference-limits.md has each limit, and what to do instead |
@@ -267,7 +267,7 @@ sentence is about the action, the worker or the cron it names.
 | `database_fault` | the database's disk failed | look at the disk (`dmesg`): your code is not at fault |
 | `route_null` | its route returned null | return the action's id and data in every path that is meant for it; one that is refused on purpose is no mistake |
 | `route_nothing` | its route returned nothing | a path through it has no `return`: add one, of the id and data or of null |
-| `route_id_malformed` | its route returned an id that is none | an id is 32 hex digits in small letters: give the one in the address, or `null` for a new one |
+| `route_id_malformed` | its route returned an id that is none | an id is 32 hex digits in small letters: give the one in the address, or none for a new one |
 | `database_not_writable` | the server may not write the database | `ls -la` in its folder says whose the files are: run the server as that user. Or its disk is mounted to be read only |
 | `database_damaged` | the database's file is damaged | put your last backup in its place, with `kissly restore` |
 | `not_a_database` | the database's file is not a database any more | put your last backup in its place, with `kissly restore` |
@@ -275,7 +275,7 @@ sentence is about the action, the worker or the cron it names.
 | `pack_expired` | it saved a file that was added over an hour before and never saved | have the file added again, and saved within the hour |
 | `pack_not_read` | it saved the name of a file that was saved before and that none of its rows holds | read the row that holds the file in the prefetch: that shows who may use it |
 | `pack_deleted` | it saved the name of a file that was deleted | have the file added again: a deleted file is not kept a second time |
-| `pack_not_deleted` | it tried to delete a file that it may not delete | give `packDelete` the name as a row of the prefetch holds it, and delete or change that row in the same handle |
+| `pack_not_deleted` | it tried to delete a file that it may not delete | give the deletion the name as a row of the prefetch holds it, and delete or change that row in the same handle |
 | `pack_not_shown` | its render answered with a file that cannot be shown | give `page.pack` the name a row holds, and link to it: the page's script can be given no file |
 
 ### A request that is too large

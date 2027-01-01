@@ -14,13 +14,15 @@
 //! SQLite's other way to write an offset, the second is the length. The
 //! offset may be anything.
 //!
-//! A Zig handler's `query_all` is not read here: its SQL is its
-//! project's constants, and `storage.zig` asks at compile time that the
-//! word is in them.
+//! The `query_all` of Zig and Rust beside the server is read by its own
+//! reader, and held to the same (`annotation_native_sql.zig`). Zig that
+//! runs in the server is not read: its SQL is its project's constants, and
+//! `storage.zig` asks at compile time that the word is in them.
 
 const std = @import("std");
 const assert = std.debug.assert;
 
+const annotation_native_sql = @import("annotation_native_sql.zig");
 const annotation_row_as_list = @import("annotation_row_as_list.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const scanner = @import("annotation_scanner.zig");
@@ -43,10 +45,11 @@ pub const Limit = union(enum) {
 /// Each `db.queryAll` of a [prefetch] or a [worker], held to the rule. A
 /// call whose SQL is refused for something else is passed over.
 pub fn check(
+    arena: std.mem.Allocator,
     diagnostics: *diagnostic.List,
     annotations: []const Annotation,
     files: []const scanner.CodeRecord,
-) void {
+) error{OutOfMemory}!void {
     for (annotations) |ann| {
         if (ann.phase != .prefetch and ann.phase != .worker) continue;
         // Every annotation's file is one an adapter reads.
@@ -64,6 +67,7 @@ pub fn check(
             call_check(diagnostics, ann, content, prefix, call);
         }
     }
+    try annotation_native_sql.check(arena, diagnostics, annotations, files);
     // The other half of the choice between one row and a list.
     annotation_row_as_list.check(diagnostics, annotations, files);
 }
@@ -237,7 +241,7 @@ fn test_check(path: []const u8, content: []const u8, expected: []const TestRefus
     var diagnostics: diagnostic.List = .{};
     _ = try scanner.scan_file_content(arena, &diagnostics, 0, content, "//", path, &annotations);
     try std.testing.expectEqual(@as(u32, 0), diagnostics.errors_total);
-    check(&diagnostics, annotations.items, &.{.{ .path = path, .code = content }});
+    try check(arena, &diagnostics, annotations.items, &.{.{ .path = path, .code = content }});
     try std.testing.expectEqual(expected.len, diagnostics.errors_total);
     for (expected, diagnostics.errors_slice()) |refusal, *said| {
         try std.testing.expectEqual(refusal.kind, said.kind);

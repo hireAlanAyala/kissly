@@ -1424,8 +1424,9 @@ test "failures: the development page shows the record, both forms, its error tex
         try header.duration().?.write(duration_stream.writer());
         var line_buffer: [256]u8 = undefined;
         const body = response.body;
-        try expect_contains(body, "error[sidecar_failed]: .create_product: it threw&#10;" ++
-            "  = saved: nothing&#10;  = cause: " ++ hostile_escaped ++ "&#10;  = help: ");
+        try expect_contains(body, "error[sidecar_failed]: .create_product: it stopped with " ++
+            "an error&#10;  = saved: nothing&#10;  = cause: " ++ hostile_escaped ++
+            "&#10;  = help: ");
         try expect_contains(body, "&#10;&#10;stage      handle_pending&#10;");
         try expect_contains(body, try std.fmt.bufPrint(&line_buffer, "call took  {s}</pre>", .{
             duration_stream.getWritten(),

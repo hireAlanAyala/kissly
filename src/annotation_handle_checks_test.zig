@@ -34,6 +34,8 @@ const TestHandle = struct {
     /// The file as the build's text checks have it.
     code: []const u8,
     statuses: StatusSet,
+    /// The lines of code the errors show.
+    help: std.heap.ArenaAllocator,
 
     fn init(content: []const u8) !TestHandle {
         return init_checked(content, .{});
@@ -56,6 +58,7 @@ const TestHandle = struct {
             .diagnostics = .{},
             .files = .{.{ .path = test_path, .content = source }},
             .statuses = .{},
+            .help = std.heap.ArenaAllocator.init(allocator),
         };
         errdefer handle.deinit();
         _ = try scanner.scan_file_content(
@@ -89,7 +92,14 @@ const TestHandle = struct {
             }
             handle_checks.refusal_after_write_check(&handle.diagnostics, ann, content, &code);
             if (checks.rows) {
-                handle_checks.write_rows_check(&handle.diagnostics, ann, content, &code, "//");
+                try handle_checks.write_rows_check(
+                    &handle.diagnostics,
+                    handle.help.allocator(),
+                    ann,
+                    content,
+                    &code,
+                    "//",
+                );
             }
             handle.statuses = handle_checks.handle_statuses(
                 &handle.diagnostics,
@@ -103,6 +113,7 @@ const TestHandle = struct {
     }
 
     fn deinit(handle: *TestHandle) void {
+        handle.help.deinit();
         for (handle.annotations.items) |ann| {
             std.testing.allocator.free(ann.operation);
             std.testing.allocator.free(ann.file);

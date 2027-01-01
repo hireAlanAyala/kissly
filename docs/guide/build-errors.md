@@ -1581,9 +1581,9 @@ error[write_rows_unstated]: a write that can miss does not say how many rows it 
   |
   = in: [handle] .pay_order
   = why: only an INSERT of one row with no conflict clause makes exactly one row or fails; any other write can change no row, or more than one; the server compares the rows the write says with the rows SQLite changed (not those a trigger or a foreign key's action changed), and fails the action, nothing saved, when they differ; the count is a whole number written out, or "any"
-  = help: an UPDATE says its rows in its options: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 });`, or `{ rows: "any" }` for a write that may rightly change any number
+  = help: end the call with `{ rows: 1 }`, or with `{ rows: "any" }` when it may rightly change any number:
           db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 })
-In a Zig file the help is: an UPDATE says its rows in its last argument: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", .{ctx.id}, .{ .rows = 1 });`, or `.{ .rows = .any }` for a write that may rightly change any number
+In a Zig file the help is: end the call with `.{ .rows = 1 }`, or with `.{ .rows = .any }` when it may rightly change any number
 ```
 
 ## `write_rows_after_call`
@@ -2175,6 +2175,7 @@ error[pack_delete_outside_handle]: `packDelete` is called outside a [handle]
   = why: a file is deleted in one commit with the write that takes its name out of a row, or not at all, and only a [handle] writes
   = help: delete it in the [handle] that deletes the row, beside its `db.execute(...)`; a worker names an action whose [handle] does:
           packDelete(row.file, {})
+In a Zig file the help is: delete it in the [handle] that deletes the row, beside its `db.execute(...)`; a worker names an action whose [handle] does
 ```
 
 ## `pack_delete_renamed`
@@ -2415,6 +2416,7 @@ error[clock_read]: a handler reads the machine's clock
   = in: [render] .get_order
   = why: a handler run again on the same action (a live page, a replay, a test) must give the same answer
   = help: use the action's time: `req.now` in a [route], `ctx.now` in a [prefetch], [handle] or [render]
+In a Zig file the help is: use the action's time, `ctx.now`, in milliseconds: a [prefetch], a [handle] and a [render] have it
 ```
 
 ## `randomness_unseeded`
@@ -2432,6 +2434,7 @@ error[randomness_unseeded]: a handler draws randomness that is not the action's
   = in: [handle] .place_order
   = why: a handler run again on the same action (a live page, a replay, a test) must give the same answer
   = help: use the action's randomness: `req.random` in a [route], `ctx.random` in a [prefetch], [handle] or [render]
+In a Zig file the help is: use the action's randomness, `ctx.random`: `ctx.random.int("code", 1000000)`; a [prefetch], a [handle] and a [render] have it
 ```
 
 ## `outside_reached`
@@ -2449,6 +2452,7 @@ error[outside_reached]: a handler reaches outside the server
   = in: [handle] .place_order
   = why: a handler run again on the same action must give the same answer, and the outside may answer differently
   = help: do it in a [worker], dispatched from the [handle] with `worker.<name>(id, data)`
+In a Zig file the help is: do it in a [worker], dispatched from the [handle] with `t.worker.<name>(id, data)`
 ```
 
 ## `handler_waits`
@@ -2763,6 +2767,7 @@ error[sql_too_long]: SQL is longer than the server runs
   = in: [prefetch] .get_order
   = why: the server runs a statement of at most 4096 bytes, and refuses a longer one when it is run
   = help: write a shorter statement: a list of values is given as one parameter, its JSON text (`JSON.stringify(list)`), and read with `WHERE id IN (SELECT value FROM json_each(?1))`
+In a Zig file the help is: write a shorter statement: a list of values is given as one parameter, its JSON text, and read with `WHERE id IN (SELECT value FROM json_each(?1))`
 ```
 
 ## `write_replace`
@@ -2780,6 +2785,7 @@ error[write_replace]: a write replaces rows (REPLACE)
   = in: [handle] .place_order
   = why: REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one collides with, and SQLite counts none of the rows they delete, so neither `{ rows }` nor the server can see them
   = help: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", [ctx.id, n], { rows: 1 });`
+In a Zig file the help is: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", .{ ctx.id, n }, .{ .rows = 1 });`
 ```
 
 ## `query_all_without_limit`
@@ -2797,6 +2803,7 @@ error[query_all_without_limit]: a `db.queryAll` has no `LIMIT`
   = in: [prefetch] .get_order
   = why: a table grows, and a list with no fixed length grows with it until its rows are more than an action may read: it works for a year, and then fails for everybody
   = help: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. Rows past it are not read, so where they are to be seen the page asks for the next ones: `framework/guide/pagination.md`. An action that acts on every row asks for one more than it takes, and refuses when it comes. One row, a COUNT among them, is `db.query`
+In a Zig file the help is: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`, the number `query_all` is given before it. Rows past it are not read, so where they are to be seen the page asks for the next ones: `framework/guide/pagination.md`. One row, a COUNT among them, is `query`
 ```
 
 ## `query_all_limit_not_number`

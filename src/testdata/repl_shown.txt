@@ -64,13 +64,13 @@ failed: the steps
 00:01:00 > ann POST /says/$lamp {"mode": "render"}
     (`say` gave no status)
     prefetch  said  1 row  name said
-    render    it threw
+    render    it stopped with an error
     page      This could not be done Nothing was changed. Trying again will not help. Reference: 45f965b9487781970a53eb08063a44df
 failed: the steps
   --> standard input:13:1
    |
 13 | ann POST /says/$lamp {"mode": "render"}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `say` gave no status: it threw
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `say` gave no status: it stopped with an error
    |
    = say: [render] .say: no page (at src/say.ts:26:41)
 

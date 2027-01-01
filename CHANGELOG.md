@@ -6,6 +6,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  The build refuses in a Zig project what it refuses in TypeScript, and a failure's words are
+  for both.
+
+  - May stop a build that passed, in Zig: a list with no `LIMIT`, or one that is not a number;
+    `INSERT OR REPLACE`; SQL that is too long; fewer or more values than the SQL has parameters;
+    the clock, randomness, a wait, the disk or the network in a handler's own code; a packed
+    file deleted outside a handle. The rules on SQL hold for Rust too, but the count of values.
+  - May stop a build that passed, in every language: `unixepoch()`, `date('now')` and the like
+    in an action's SQL. The server refused them already, each time they ran. A worker's query
+    may ask the time.
+  - A failure at run time is said in words for any language: "it stopped with an error", not
+    "it threw".
+  - A write that does not say its rows is shown again as you wrote it, with the option added.
+  - A misspelt status is one error, at the word in the handle, with the place of the render's.
+
 - [#264](https://github.com/hireAlanAyala/kissly/pull/264)
 
   The build's errors speak the language of the file they are about, and a newcomer's commonest

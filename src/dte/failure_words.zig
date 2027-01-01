@@ -5,9 +5,13 @@
 //! `kissly failures`, `check` (`src/check_failure.zig`) and the guide
 //! (docs/guide/failures.md, whose list is held to it by `docs_check.zig`).
 //!
-//! `what` is of an action, a worker or a cron, said before it: "it threw".
-//! It is a fact. `help` alone may guess
+//! `what` is of an action, a worker or a cron, said before it: "it stopped
+//! with an error". It is a fact. `help` alone may guess
 //! (`docs/internal/decision-error-messages.md`).
+//!
+//! The words are for a project of any language: they name a thing of
+//! Kissly's (`page.html`, `ctx.call`, `keep`) and never how one language
+//! writes it. A test below holds them to that.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -24,11 +28,10 @@ const help_fault = "build the project again, and start it. If it comes again, it
     "Kissly, not of your project: report it, with these lines";
 const help_backup = "put your last backup in its place, with `kissly restore`";
 const help_page = "show less at once: a part of the rows, with a link to the next";
-const help_whole_page = "answer with the whole page, `page.html(markup, {})`, when `ctx.call` " ++
-    "is " ++
-    "null: no call of the page's script asked";
-const help_process = "the server's log has what the process said last: a callback that threw, " ++
-    "`process.exit`, a panic in Zig, or no memory left";
+const help_whole_page = "answer with the whole page, `page.html` with no place named, when " ++
+    "`ctx.call` holds nothing: no call of the page's script asked";
+const help_process = "the server's log has what the process said last: a callback that " ++
+    "threw, an exit, a panic, or no memory left";
 const help_route = "return the action's id and data in every path that is meant for it; one " ++
     "that " ++
     "is refused on purpose is no mistake";
@@ -36,7 +39,7 @@ const help_route = "return the action's id and data in every path that is meant 
 pub fn of(cause: Cause) Words {
     return switch (cause) {
         .sidecar_failed => .{
-            .what = "it threw",
+            .what = "it stopped with an error",
             .help = "correct your code there",
         },
         .answer_over_limit => .{ .what = "its answer is over a limit", .help = help_page },
@@ -87,7 +90,7 @@ pub fn of(cause: Cause) Words {
                 "one action at a time, so it may have been another's",
         },
         .worker_failed => .{
-            .what = "it threw",
+            .what = "it stopped with an error",
             .help = "correct your code there. The run is not made again",
         },
         .worker_result_too_large => .{
@@ -96,7 +99,7 @@ pub fn of(cause: Cause) Words {
         },
         .worker_queries_too_many => .{
             .what = "it asked more queries than a worker may",
-            .help = "ask for several rows in one query, with `queryAll`",
+            .help = "ask for several rows in one query",
         },
         .worker_deadline => .{
             .what = "it was not done in the time it has",
@@ -113,8 +116,8 @@ pub fn of(cause: Cause) Words {
                 "it may have been done",
         },
         .refusal_unkept => .{
-            .what = "it wrote, and then refused without `keep: true`",
-            .help = "refuse before the first write, or give `keep: true` to save what it wrote",
+            .what = "it wrote, and then refused without `keep`",
+            .help = "refuse before the first write, or say `keep` to save what it wrote",
         },
         .items_undeliverable => .{
             .what = "its answer is for the page's script, and no script asked",
@@ -131,11 +134,12 @@ pub fn of(cause: Cause) Words {
         },
         .query_several_rows => .{
             .what = "a `db.query` of its prefetch found more than one row",
-            .help = "read a list with `db.queryAll`, or have the WHERE name one row",
+            .help = "read a list with the query for all rows, or have the WHERE name one row",
         },
         .status_unknown => .{
             .what = "its status is not one the build read in it",
-            .help = "write each status as a text where it is returned, `return \"not_found\"`",
+            .help = "name each status where it is returned, as it is written in `render`: the " ++
+                "build reads it there",
         },
         .get_writes => .{
             .what = "a GET wrote",
@@ -187,7 +191,7 @@ pub fn of(cause: Cause) Words {
         .route_id_malformed => .{
             .what = "its route returned an id that is none",
             .help = "an id is 32 hex digits in small letters: give the one in the address, or " ++
-                "`null` for a new one",
+                "none for a new one",
         },
         .database_not_writable => .{
             .what = "the server may not write the database",
@@ -221,7 +225,7 @@ pub fn of(cause: Cause) Words {
         },
         .pack_not_deleted => .{
             .what = "it tried to delete a file that it may not delete",
-            .help = "give `packDelete` the name as a row of the prefetch holds it, and delete " ++
+            .help = "give the deletion the name as a row of the prefetch holds it, and delete " ++
                 "or change that row in the same handle",
         },
         .pack_not_shown => .{
@@ -318,6 +322,39 @@ test "failure words: every cause says what happened and what to do, on one line"
     }
 }
 
+/// Where a text writes something as one language writes it, which a
+/// project in another has not: an option's braces, a value of an option, a
+/// returned text, "nothing" by one language's word, a name with a capital
+/// inside it (`db.queryAll` is `db.query_all` in Zig). Null: nowhere. Of
+/// help alone: what happened may be told in the protocol's words, whose
+/// "returned null" is one.
+pub fn spelling_find(help: []const u8) ?[]const u8 {
+    const spellings = [_][]const u8{
+        "{}", "({", ", {", ": true", "return \"", "null", "None", "undefined", "process.exit",
+    };
+    for (spellings) |spelling| {
+        if (std.mem.indexOf(u8, help, spelling)) |start| return help[start..][0..spelling.len];
+    }
+    if (help.len < 2) return null;
+    for (help[0 .. help.len - 1], help[1..], 0..) |left, right, index| {
+        if (!std.ascii.isLower(left) or !std.ascii.isUpper(right)) continue;
+        return help[index..][0..2];
+    }
+    return null;
+}
+
+test "failure words: what to do is written for a project of any language" {
+    for (std.enums.values(Cause)) |cause| {
+        // A route that returns nothing beside null: of TypeScript alone.
+        if (cause == .route_nothing) continue;
+        const help = of(cause).help;
+        errdefer std.debug.print("{s}: {s}\n", .{ @tagName(cause), help });
+        try std.testing.expectEqual(null, spelling_find(help));
+    }
+    try std.testing.expectEqualStrings("{}", spelling_find("`page.html(markup, {})`").?);
+    try std.testing.expectEqualStrings("yA", spelling_find("with `db.queryAll`").?);
+}
+
 /// The most bytes of a cause's `what`, and of its `help`: what a page has
 /// room for (`failure_page.section_words_max`), and two lines of a
 /// terminal.
@@ -333,7 +370,8 @@ comptime {
 
 test "failure words: a line of the log has the facts in the order every error has" {
     try std.testing.expectFmt(
-        "it threw, at src/pay.ts:31:11; saved: nothing; cause: [handle] .pay: no\\ncard; help: " ++
+        "it stopped with an error, at src/pay.ts:31:11; saved: nothing; " ++
+            "cause: [handle] .pay: no\\ncard; help: " ++
             comptime of(.sidecar_failed).help,
         "{}",
         .{Line{

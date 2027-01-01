@@ -59,6 +59,8 @@ comptime {
     _ = @import("annotation_handle_end.zig");
     _ = @import("annotation_get_writes.zig");
     _ = @import("annotation_placement.zig");
+    _ = @import("annotation_native_sql.zig");
+    _ = @import("annotation_zig_outside.zig");
     _ = @import("annotation_zig_phases.zig");
     _ = @import("annotation_zig_plan.zig");
     _ = @import("annotation_rust.zig");

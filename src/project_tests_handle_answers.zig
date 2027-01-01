@@ -276,11 +276,7 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
     // `ok` of a handle that decides nothing.
     try project_tests.build_refused(shell, project, "src/look.ts", look_missing_source, .{
         .kind = "render_status_missing",
-        .place = "src/look.ts:17:4",
-    });
-    try project_tests.build_refused(shell, project, "src/look.ts", look_missing_source, .{
-        .kind = "render_status_unreturned",
-        .place = "src/look.ts:20:22",
+        .place = "src/look.ts:15:69",
     });
     try project_tests.build_refused(shell, project, "src/look.ts", look_unreturned_source, .{
         .kind = "render_status_unreturned",
@@ -311,7 +307,7 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
     try expect_refused(
         try dev.request(.POST, "/answer", answer_body("3", "{\"status\":null}")),
         &.{
-            "error[sidecar_failed]: .answer: it threw",
+            "error[sidecar_failed]: .answer: it stopped with an error",
             "&#10;  = saved: " ++
                 "nothing&#10;",
             "[handle] .answer: handle returned an object with no status",
@@ -321,7 +317,7 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
     try expect_refused(
         try dev.request(.POST, "/answer", answer_body("4", "{\"order\":7}")),
         &.{
-            "error[sidecar_failed]: .answer: it threw",
+            "error[sidecar_failed]: .answer: it stopped with an error",
             "&#10;  = saved: " ++
                 "nothing&#10;",
             "[handle] .answer: its answer has a field `order`, which Kissly does not read",
