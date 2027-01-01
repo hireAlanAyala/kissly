@@ -157,14 +157,14 @@ const cases = [_]Case{
     .{
         .kind = .sql_column_unknown,
         .project = .{ .source = handle(
-            "db.execute(\"UPDATE orders SET stat = 'x' WHERE id = ?1\", [ctx.id]).expectRows(1)",
+            "db.execute(\"UPDATE orders SET stat = 'x' WHERE id = ?1\", [ctx.id], { rows: 1 })",
         ) },
         .says = &.{ ":3:33\n", "^^^^ no column `stat`; there is `orders.state`" },
     },
     .{
         .kind = .sql_column_unknown,
         .project = .{ .source = handle(
-            "db.execute(\"INSERT INTO orders (id, totl) VALUES (?1, 1)\", [ctx.id])",
+            "db.execute(\"INSERT INTO orders (id, totl) VALUES (?1, 1)\", [ctx.id], {})",
         ) },
         .says = &.{ ":3:39\n", "no column `totl`; there is `orders.total`" },
     },
@@ -269,7 +269,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_not_prepared,
         .project = .{
-            .source = handle("db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id])"),
+            .source = handle("db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id], {})"),
             .schema = "CREATE TABLE orders (id); CREATE TRIGGER counted AFTER INSERT ON orders " ++
                 "BEGIN UPDATE counts SET n = n + 1; END;",
         },
@@ -295,7 +295,9 @@ const cases = [_]Case{
     },
     .{
         .kind = .sql_not_prepared,
-        .project = .{ .source = handle("db.execute(\"INSERT INTO stock VALUES (?1)\", [ctx.id])") },
+        .project = .{
+            .source = handle("db.execute(\"INSERT INTO stock VALUES (?1)\", [ctx.id], {})"),
+        },
         .says = &.{"table stock has 2 columns but 1 values were supplied"},
     },
     // The clock and randomness: each function, by a handler in
@@ -313,7 +315,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_randomness_drawn,
         .project = .{ .source = handle("db.execute(\"INSERT INTO orders (id) " ++
-            "VALUES (lower(hex(randomblob(16))))\", [])") },
+            "VALUES (lower(hex(randomblob(16))))\", [], {})") },
         .says = &.{ ":3:57\n", " ^^^^^^^^^^ `randomblob` draws randomness\n" },
     },
     // In a view, and in a trigger a write runs: the statement is shown.
@@ -328,7 +330,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_randomness_drawn,
         .project = .{
-            .source = handle("db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id])"),
+            .source = handle("db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id], {})"),
             .schema = orders ++ "CREATE TABLE seen (n); CREATE TRIGGER told AFTER INSERT " ++
                 "ON orders BEGIN INSERT INTO seen VALUES (random()); END;",
         },
@@ -345,7 +347,7 @@ const cases = [_]Case{
     .{
         .kind = .sql_values_count,
         .project = .{ .source = handle(
-            "db.execute(\"DELETE FROM orders WHERE id = ?1\", [ctx.id, ctx.now]).expectRows(1)",
+            "db.execute(\"DELETE FROM orders WHERE id = ?1\", [ctx.id, ctx.now], { rows: 1 })",
         ) },
         .says = &.{"its SQL has 1 parameter and it gives 2 values"},
     },
@@ -425,10 +427,9 @@ test "queries: SQL the server runs is not refused" {
         // A `;` at the end, and a comment after it, is one statement.
         prefetch("db.query(\"SELECT id FROM orders; -- newest\", [])"),
         handle("db.execute(\"INSERT INTO orders (id, total) VALUES (?1, 1) ON CONFLICT (id) " ++
-            "DO UPDATE SET total = excluded.total\", [ctx.id]).expectRows(1)"),
+            "DO UPDATE SET total = excluded.total\", [ctx.id], { rows: 1 })"),
         handle("db.execute(\"UPDATE lines SET n = n + 1 FROM orders " ++
-            "WHERE orders.id = order_id\", [])" ++
-            ".expectRows(\"any\")"),
+            "WHERE orders.id = order_id\", [], { rows: \"any\" })"),
         worker("db.queryAll(\"SELECT id FROM orders WHERE id = ?1\", [ctx.id])"),
         // A worker's run is not run again.
         worker("db.queryAll(\"SELECT id, CURRENT_DATE FROM orders ORDER BY random()\", [])"),
@@ -460,9 +461,9 @@ test "queries: what another check refuses is said once" {
         prefetch("db.query(\"SELECT * FROM framework_log\", [])"),
         prefetch("db.query(gone, [])"),
         prefetch("db.query(`SELECT ${gone}`, [])"),
-        handle("db.execute(\"SELECT gone\", [])"),
-        handle("db.execute(\"REPLACE INTO gone VALUES (1)\", [])"),
-        handle("db.execute(\"DROP TABLE orders\", [])"),
+        handle("db.execute(\"SELECT gone\", [], {})"),
+        handle("db.execute(\"REPLACE INTO gone VALUES (1)\", [], {})"),
+        handle("db.execute(\"DROP TABLE orders\", [], {})"),
     };
     for (said) |source| {
         const built = try build(arena, .{ .source = source });
@@ -470,7 +471,7 @@ test "queries: what another check refuses is said once" {
     }
     // Every write to the table would be refused for its schema's mistake.
     const orphan = try build(arena, .{
-        .source = handle("db.execute(\"INSERT INTO lines (id) VALUES (1)\", [])"),
+        .source = handle("db.execute(\"INSERT INTO lines (id) VALUES (1)\", [], {})"),
         .schema = "CREATE TABLE lines (id REFERENCES gone (id));",
     });
     try testing.expectEqual(@as(u32, 1), orphan.diagnostics.errors_total);
@@ -485,7 +486,7 @@ test "queries: every mistake of a build is said, those of its tables too" {
     var built = try build(arena, .{
         .source = comptime prefetch("db.query(\"SELECT totl FROM orders\", []), b: " ++
             "db.query(\"SELECT id FROM stok WHERE id = ?1\", [ctx.id])") ++
-            handle("db.execute(\"DELETE FROM orders WHERE id = ?1\", [])"),
+            handle("db.execute(\"DELETE FROM orders WHERE id = ?1\", [], { rows: 1 })"),
         .migrations = &.{.{
             .name = "0001_initial.sql",
             .bytes = orders,

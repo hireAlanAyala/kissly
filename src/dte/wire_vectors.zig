@@ -1404,9 +1404,9 @@ fn json_write(arena: std.mem.Allocator, frames: []const Frame) ![]const u8 {
         "by its own readers. A field's at and size are bytes of the frame. Encodings: u8; " ++
         "u16, u32, u64 BE as numbers (64 bits as a decimal string); u128 LE and BE as 32 hex " ++
         "digits of the number; i64 LE as a decimal string; f64 LE as the 16 hex digits of " ++
-        "its bits; bytes as hex, with text when UTF-8. crc is the shared memory's CRC32 of " ++
-        "the frame's length (u32 LE) and then its bytes; socket_header, the control " ++
-        "socket's header before a frame sent on it (the length u32 BE, then that CRC u32 LE). " ++
+        "its bits; bytes as hex, with text when UTF-8. socket_header is the control " ++
+        "socket's header before a frame sent on it: the length u32 BE, then the CRC32 of " ++
+        "that length as u32 LE and the frame's bytes, u32 LE. " ++
         "byte_order: every field's " ++
         "encoding, by its name without indices.\",\n" ++
         "  \"protocol_version\": {d},\n  \"frames\": [", .{protocol.protocol_version});
@@ -1419,13 +1419,13 @@ fn json_write(arena: std.mem.Allocator, frames: []const Frame) ![]const u8 {
             try writer.print("\"answers\": \"{s}\", ", .{@tagName(answers)});
         }
         const len: u32 = @intCast(frame.bytes.len);
-        const crc = shm_layout.crc_frame(len, frame.bytes);
-        try writer.print("\"length\": {d}, \"crc\": {d}, ", .{ len, crc });
+        try writer.print("\"length\": {d}, ", .{len});
         if (std.mem.eql(u8, frame.over, "socket")) {
             // The control socket's framing (`message_bus.zig`, its send):
-            // the length big-endian, then the same CRC little-endian.
+            // the length big-endian, then the CRC little-endian.
             var header: [8]u8 = undefined;
             std.mem.writeInt(u32, header[0..4], len, .big);
+            const crc = shm_layout.crc_frame(len, frame.bytes);
             std.mem.writeInt(u32, header[4..8], crc, .little);
             try writer.print("\"socket_header\": \"{s}\", ", .{std.fmt.fmtSliceHexLower(&header)});
         }

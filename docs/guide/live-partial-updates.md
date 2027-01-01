@@ -121,13 +121,14 @@ rows may be inserted, a stable `id`.
 
 ### A server's value in a signal goes stale
 
-A signal takes its first value once, when the page is loaded. An update does
-not change it. So on a live page a signal made from a row shows what the row
+A signal takes its first value once, when the page is loaded. The server's
+value is written as it is, `${order.back_cents}`: the build encodes it. An
+update does not change it. So on a live page a signal made from a row shows what the row
 was:
 
 ```ts
 page.html(`<script type="kissly">
-sig back = ${value(order.back_cents)};
+sig back = ${order.back_cents};
 </script>
 <p>You get {{back}} cents back.</p>`, {});           // stays 0 when the payment comes in
 ```

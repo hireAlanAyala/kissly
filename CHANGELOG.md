@@ -6,6 +6,187 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#255](https://github.com/hireAlanAyala/kissly/pull/255)
+
+  `kissly check` no longer misses a mistake in a project where a handler ends its own
+  process. It asks calls again in a second process, to find a handler that remembers, and did
+  so only for runs that reached their end; most of such a project's do not.
+
+  - A shortened run is confirmed on a new process before it is written as a test.
+  - Up to eight runs that made a mistake are tried before it is said to have come once.
+
+- [#254](https://github.com/hireAlanAyala/kissly/pull/254)
+
+  The adapter kit, third part: four more rules are checked (`packages/kit/ADAPTER.md`).
+
+  - `memory`: served 360,000 requests, the floor of the processes' own memory does not grow
+    over the second half by more than 64 bytes a request. Part of a long run only
+    (`zig build test-kit -Dkit-long`, which CI runs); a short run prints NOT CHECKED for it.
+  - `behaviour`: 64 requests of the kit's own seed get the answers the kit keeps
+    (`packages/kit/app/answers.txt`), byte for byte.
+  - `tree`: what the build reads out of an adapter's copy of the kit's app is what the kit
+    keeps (`packages/kit/app/project.txt`).
+  - `one-list`: the kit asks the check of the one list, which reads an SDK by its language's
+    compiler. A kept exception is not met like any other difference.
+  - Breaking: the TypeScript SDK no longer exports `matchRoute`. The server matches the
+    address and an action reads `req.params`, so no action needed it.
+  - Still NOT CHECKED: `everything` (a worker, a cron, a live page and a packed file in the
+    kit's app) and the message rules.
+
+- [#253](https://github.com/hireAlanAyala/kissly/pull/253)
+
+  A message between the server and a handlers' process has no checksum any more, so neither
+  side reads every byte of a page twice for it. Protocol 32: the SDK and the server are of one
+  version, and a process of another is refused when it says READY.
+
+  - What is still checked, by the core and by the server: that an answer is of the request it
+    is given for, that its length is inside its area, that a request's answer has no byte
+    left over or missing.
+    `docs/internal/sidecar-protocol.md`, "What is checked", has the list.
+  - **What is given up:** a native library in the application's process that writes where it
+    may not can change an answer in the microseconds before the server reads it, and nobody is
+    told. The checksum refused that. The same library can change the answer earlier, which
+    nothing ever saw. It is written in what Kissly promises about the database (promise 18).
+  - The words that held the checksums are reserved and zero. No other offset moved.
+  - The transfer test says which of its faults only its own compare of every byte sees, lists
+    them at the end of a run, and has two more of them: a byte written over after the copy, in
+    an answer and in a worker's result.
+  - The READY frame on the socket, the log and the failure record keep their checksums.
+
+- [#252](https://github.com/hireAlanAyala/kissly/pull/252)
+
+  The adapter kit, second part: the kit asks an adapter's own loop. It starts the kit's app
+  as a server starts it and is its server over shared memory, so what only a real process
+  can get wrong is asked of every language (`packages/kit/ADAPTER.md`).
+
+  - Every lifecycle says what happens next, asked by a run: a route, a handle or a render
+    that says nothing, a status of no characters, an error that escapes. Where a language
+    cannot write such an action the report says "refused", and only when the kit wrote it in
+    a copy and saw the build refuse it with the message the adapter names.
+  - Over shared memory: the same answers as over the replay pipe; with nothing to do, under
+    a fifth of a processor, and an answer to the request after; 2000 requests with a CALL
+    out in every slot at once; a bug that ends the process fails only its own request; the
+    CALLs given at READY are answered, a killed process's successor starts, and a process
+    ends with its socket and leaves none of its own behind.
+  - An adapter names a `serve` command for the kit's app in `adapter.json`, beside `build`
+    and `replay`. The app has two more actions, `say_nothing` and `end_process`.
+  - When a build command of the kit's fails, its words quote the first error it wrote and
+    name a file with all of it, kept a day.
+  - Still NOT CHECKED, and deferred: memory over a long run, the app's shared tests, two
+    languages' builds compared, workers and live pages in the app, the one list of names.
+
+
+- [#251](https://github.com/hireAlanAyala/kissly/pull/251)
+
+  A submission Linux refuses for now no longer stops the server for good. When
+  `io_uring_enter` answers EAGAIN (no memory for the request) or EBUSY (completions it could
+  not post), TigerBeetle's IO, which is ours, waits for one completion and tries again. With
+  every client waiting for an answer whose send is in the refused submission, none comes: the
+  server answered nobody and read no signal until it was killed (seen with the errors
+  injected, before and after "answers leave together"). It now takes the completions that are
+  there and tries again, after 1 ms when there were none, and panics after 5 s of that, so
+  that it is started again (`flush_submissions`, `src/dte/io/linux.zig`).
+
+- [#251](https://github.com/hireAlanAyala/kissly/pull/251)
+
+  Answers that are ready together leave together. An answer is no longer sent by a call of its
+  own: its send is queued on the ring, and the server gives Linux what it queued when a look or
+  a tick ends, in one entry (`IO.submit_queued`). On a rented machine with two processors and
+  64 connections: pages 21,500 to 26,300 a second, saves 14,200 to 15,900, nine pages to a
+  save +17%; one connection alone the same.
+
+  - An answer's and a stream's first send is always the ring's (`Connection.send_queue`), and
+    its end is told only by its completion. `set_response` returns nothing; the branches for an
+    answer sent within the call are gone, for streams too (`Connection.Sent`).
+  - A lone answer is not held back: every look, tick and wait ends by submitting, and nothing
+    is entered when nothing is queued. The simulated IO stops a test in which an operation is
+    queued and the IO runs again before it was submitted.
+  - A full submission queue loses nothing: `submit_queued` goes round until the ring's list of
+    operations that found it full is empty.
+  - A request written behind another on one connection is read when the answer before it is
+    sent, no longer inside the pass that answered. `dispatch_request` asserts it is not entered
+    from inside itself, and the drain's bound is tighter for it.
+  - Files and the refusal of a request over a limit are sent as before. macOS is unchanged: it
+    always sent this way.
+  - Why, the rules for a send in flight, and what was measured:
+    `docs/internal/decision-answers-together.md`.
+  - 8 requests are in flight at once, where 4 were (`pipeline_slots_default`,
+    `build_project.zig`; the repository's own build takes the same). With answers leaving
+    together more in flight means larger groups: pages 26,300 to 28,200 a second, nine pages
+    to a save +8%, saves and their slowest 1% the same. What ships, both changes against
+    neither: pages 21,538 to 28,221 a second, saves 14,175 to 15,410, nine pages to a save
+    18,720 and 2,079 to 23,747 and 2,639; a server holds 52.3 MB where it held 47.5. 16 was
+    measured and not taken: a save among pages then waits 15 ms, not 2
+    (`docs/internal/decision-runtime-topology.md`).
+  - Keep-alive or close is decided once, when an answer's header is written
+    (`Connection.after_decide`), files included, and only read when its send ends. Asked again
+    there, a stop begun in between closed a connection just told keep-alive, and the request
+    its client had already written was read by nobody (17 stops of 20 under full load). Such a
+    connection is now read for the stop's 100 ms from its own last answer
+    (`Bounds.stop_let_go`).
+  - A large page is not refused while a buffer is on its way back. A send holds its large
+    buffer until its completion is run, so the answers of one look could hold all 8 though
+    every client read at once, and the next was refused (16 of 145,215 pages of 129 KB). The
+    look for answers now stops when none is free and one is with a send the IO has not run on,
+    and goes on after the IO, the answer that waited first. The IO runs at once and the wait
+    is that one pass (`IO.passes`): a buffer whose send is not over after it is a slow
+    reader's and is waited for by nobody, so a send that never completes ends one look early,
+    once, and holds no answer back. No memory.
+- [#250](https://github.com/hireAlanAyala/kissly/pull/250)
+
+  A TypeScript action says everything it means, in the words every language has
+  (`docs/internal/decision-phase-returns.md`).
+
+  - Breaking: a field of a handle's answer that Kissly does not read is refused. An answer
+    is its status and, beside it, `keep` and `session`. Before, `return { status: "ok",
+    order: id }` dropped `order` without a word, and a `session` spelled wrong signed nobody
+    in. The build refuses a field written out in the handle
+    (`handle_answer_field_unknown`); the SDK refuses any other when the handle returns, and
+    the action fails in the handle's name. A request pays one look at the names of the
+    object its handle returned, and nothing when it returns its status alone.
+  - A lifecycle that says nothing fails its request at run time, in every language, as
+    before: a route that returns nothing, a handle with no status, a render that writes
+    nothing, an error nobody catches. The build does not read a lifecycle for a `throw` or
+    an empty `catch` (two checks that did were on this branch for one commit, and are out).
+    What nothing sees: a `catch` that hides an error and then answers `"ok"`.
+  - The `throw new Error("unreachable: " + ctx.status)` that ended every render is gone from
+    the examples, the template and the guide, with no line in its place: the build holds a
+    render to every status of its handle, and a render that writes nothing fails the
+    request and says so.
+  - Every route of the examples, the template and the guide that reads a body settles one
+    that is not JSON itself, `try { sent = JSON.parse(req.body); } catch { return null; }`.
+    Before, such a body made the route throw and was recorded as a failure of the
+    application, which any visitor could cause. The build follows a body parsed this way
+    as it followed `const parsed = JSON.parse(...)`, so those actions still answer in one
+    trip.
+  - Breaking: every action writes its `handle`. Before, a `// [handle] .name` with no
+    function under it answered `"ok"`, which a reader had to know. The build refuses it
+    (`handle_left_out`) and shows the line: `export function handle(): string { return
+    "ok"; }`. The generated table has no `handle: null` any more, and the SDK refuses one. A
+    request whose handle was left out now runs one function that returns a word.
+  - Breaking: the rows a write changes are an option of the write,
+    `db.execute(sql, [...], { rows: 1 })`, or `{ rows: "any" }`. Before, they were said
+    after it, `.expectRows(1)`. Every write gives its options, last, `{}` when it has
+    nothing to say, as an `INSERT` of one row; `db.execute` returns nothing. The build
+    refuses `.expectRows` (`write_rows_after_call`) and options left out
+    (`write_rows_unstated` when the write can miss, `call_argument_left_out` when it
+    cannot), each with the line to write. The SDK refuses the same at the call, and an
+    option it does not know: `{ row: 1 }` would have checked nothing. What is sent to the
+    server is unchanged. A request pays one look at the options' words per write.
+  - Breaking: a signal's first value from the server is written as it is,
+    `sig title = ${note.title};`. Before, the developer called the SDK's encoder,
+    `${value(note.title)}`, and the build refused the line without it. Now the build writes
+    the encoder round the value in the copy that runs, and imports it there from
+    `kissly/build`, a file of the SDK no action imports. `value` is gone from the SDK. The
+    build refuses a call of it as a signal's first value (`client_sig_value_call`) and
+    shows the line to write; it refuses a value written as what no signal holds, `${null}`
+    (`client_sig_value_type`). A value the build cannot see the type of is refused when the
+    page is rendered, in the signal's name: `sig list: its first value is null`. Before,
+    the type of `value`'s parameter showed an object or an array in the editor; now only
+    the run says it. A request pays what it paid: one call of the encoder for each such
+    signal. The encoding is one path for every language (`src/client_build.zig`,
+    `encode`); a language's reader says how its encoder is called.
+
 - [#246](https://github.com/hireAlanAyala/kissly/pull/246)
 
   The adapter kit: one set of rules, one small app and planted faults that every language's

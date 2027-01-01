@@ -26,5 +26,4 @@ export function render(ctx: RenderContext, page: Page): void {
     }
     case "not_found": page.html(`<p id="booking">There is no such booking.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

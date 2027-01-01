@@ -1,5 +1,4 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "kissly";
-import { value } from "kissly";
 import { price } from "./money.js";
 
 // An order's page, live: a browser that has it open is sent it again
@@ -63,7 +62,6 @@ export function render(ctx: RenderContext, page: Page): void {
       page.html(orderPage(ctx.id, '<div id="order-line" class="error">Order not found</div>'), {});
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 
 // A payment the worker could not settle (`unknown`: payment_failed.ts)
@@ -99,7 +97,7 @@ function orderPage(id: string | null, content: string): string {
 <title>Order</title>
 </head>
 <body>
-<script type="kissly">sig orderId = ${value(id)};
+<script type="kissly">sig orderId = ${id};
 sig retrying = false;
 sig retryMessage = "";
 async function retry() {

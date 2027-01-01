@@ -7,6 +7,6 @@ export function prefetch() {
 
 // [handle] .photo_failed
 export function handle(ctx: HandleContext, db: WriteDb) {
-  db.execute("UPDATE photos SET status = 'failed' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE photos SET status = 'failed' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }

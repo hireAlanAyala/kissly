@@ -2355,11 +2355,13 @@ const DeadFilesDetector = struct {
             "transfer_driver.zig",
             "archive_names.zig",
             // The Zig sidecar's adapter (`build_zig_adapter` in build.zig):
-            // what it takes from the server, the root of its own parts and
-            // that of the module a project's actions import, its tests, the actions that must
+            // what it takes from the server, the root of its own parts, what
+            // only the build writes into an action, and the module a
+            // project's actions import, its tests, the actions that must
             // not compile, and the tool that hashes its source.
             "adapter_protocol.zig",
             "root.zig",
+            "build_only.zig",
             "sdk.zig",
             "adapter_test.zig",
             "first_app_test.zig",
@@ -2378,7 +2380,6 @@ const DeadFilesDetector = struct {
             // Benchmark binaries — each is its own build.addExecutable root.
             "aegis_checksum_benchmark.zig",
             "bridge_benchmark.zig",
-            "crc_frame_benchmark.zig",
             "hmac_session_benchmark.zig",
             "pack_name_benchmark.zig",
             "route_match_benchmark.zig",
@@ -2511,6 +2512,11 @@ test "tidy ci workflow" {
     defer gpa.free(text);
 
     try std.testing.expectEqual(null, ci_workflow_mistake(text));
+
+    const apt = try fs.cwd().readFileAlloc(gpa, ".github/actions/apt/action.yml", 1 * MiB);
+    defer gpa.free(apt);
+
+    try std.testing.expectEqual(null, ci_workflow_retry_mistake(apt));
 }
 
 // Our addition: each name in the list of test-project's longest tests is a
@@ -2713,7 +2719,6 @@ fn ci_workflow_events_mistake(text: []const u8) ?[]const u8 {
 const ci_workflow_retried = [_][]const u8{
     "sh zig/download.sh",
     "npm ci",
-    "sudo sh -c 'apt-get update && apt-get install -y ",
     "curl --proto '=https' ",
     "sh \"$RUNNER_TEMP/rustup.sh\" ",
     "rustup toolchain install ",
@@ -2735,7 +2740,9 @@ fn ci_workflow_retry_mistake(text: []const u8) ?[]const u8 {
             if (mem.indexOf(u8, line, again) != null) return "a failure that is passed over";
         }
         if (stdx.cut(line, "uses: ")) |uses| {
-            if (!mem.startsWith(u8, uses[1], "actions/")) return "an action not GitHub's";
+            // Or ours, which tries its download again (apt_install.sh).
+            if (!mem.startsWith(u8, uses[1], "actions/") and
+                !mem.eql(u8, uses[1], "./.github/actions/apt")) return "an action not GitHub's";
         }
 
         // shellcheck names the script, and runs nothing.
@@ -2746,11 +2753,8 @@ fn ci_workflow_retry_mistake(text: []const u8) ?[]const u8 {
                 if (mem.startsWith(u8, command, prefix)) break true;
             } else false;
             if (!known) return "a step that is no download is tried again";
-            // Only the one command: what follows it could be a test. (The
-            // `&&` of apt's is inside its quotes.)
-            const joined: usize = if (mem.startsWith(u8, command, "sudo sh -c '")) 1 else 0;
-            if (mem.count(u8, command, "&&") != joined) return "a test is tried with a download";
-            if (mem.indexOfAny(u8, command, ";|") != null) {
+            // Only the one command: what follows it could be a test.
+            if (mem.indexOfAny(u8, command, "&;|") != null) {
                 return "a test is tried with a download";
             }
         } else {
@@ -2821,6 +2825,7 @@ test "tidy ci workflow: a lost part is seen" {
         .{ "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    continue-on-error: true\n" },
         .{ "        run: |\n", "        run: |\n          for i in 1 2; do\n" },
         .{ "uses: actions/setup-node@", "uses: someone/retry@" },
+        .{ "uses: ./.github/actions/apt\n", "run: sudo apt-get install -y valgrind\n" },
     }) |change| {
         try std.testing.expect(mem.indexOf(u8, text, change[0]) != null);
         const changed = try mem.replaceOwned(u8, gpa, text, change[0], change[1]);

@@ -26,8 +26,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   // Only a booking sold before the second terms has the first.
   const all_back = booking.terms === 1;
   const refund_cents = all_back ? booking.paid_cents : booking.paid_cents / 2;
-  db.execute("UPDATE bookings SET refund_cents = ?2 WHERE id = ?1", [ctx.id, refund_cents])
-    .expectRows(1);
+  db.execute("UPDATE bookings SET refund_cents = ?2 WHERE id = ?1", [ctx.id, refund_cents], { rows: 1 });
   if (all_back) return { status: "ok_all_back", keep: true };
   return "ok";
 }
@@ -41,5 +40,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "cancelled_before": page.html(`<p id="cancel">This booking was cancelled already.</p>`, {}); return;
     case "started": page.html(`<p id="cancel">It has started, and cannot be cancelled.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

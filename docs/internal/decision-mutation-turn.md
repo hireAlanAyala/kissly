@@ -83,8 +83,8 @@ only where something is won by it (`Mutations.waiting_may_start`):
 - a two-trip mutation is right behind it, whose first trip can then run
   beside those before it. Where clients send only one-trip writes, or
   those and reads, none waits in a slot;
-- two slots are free, its own and that one's. So with four slots at most
-  two wait so.
+- two slots are free, its own and that one's. So with eight slots at most
+  four wait so.
 
 A cron that writes does not: crons run one at a time and none more than
 once a second, and what one holds up is short: the writes that come while

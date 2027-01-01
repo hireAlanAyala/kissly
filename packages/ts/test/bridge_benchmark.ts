@@ -29,7 +29,6 @@
 // but its checks. (Linux: /dev/shm)
 
 import { unlinkSync, writeFileSync } from "node:fs";
-import { crcFrame } from "../src/shm_layout.ts";
 import { ShmClient, shmAddon } from "../src/shm_client.ts";
 import { buildCallFrame, frame_max, HandoffRegion } from "../src/protocol_generated.ts";
 
@@ -81,7 +80,7 @@ class Server {
   }
 
   /** Publish a CALL in `slot`, as the server does: the slot taken back,
-   *  the frame, its length and checksum, the owner, then the assignment. */
+   *  the frame, its length, the owner, then the assignment. */
   publish(slot: number, args: Uint8Array): void {
     const at = this.header(slot);
     this.memory.writeBigUInt64LE(0n, at + HandoffRegion.assignment);
@@ -89,7 +88,6 @@ class Server {
     const length = buildCallFrame(request, this.requestId, "handle_render", args);
     this.requestId += 1n;
     this.memory.writeUInt32LE(length, at + HandoffRegion.requestLen);
-    this.memory.writeUInt32LE(crcFrame(length, request), at + HandoffRegion.requestCrc);
     this.memory.writeBigUInt64LE(mine, at + HandoffRegion.owner);
     this.assignments[slot] = this.next;
     this.next += HandoffRegion.assignmentStep;

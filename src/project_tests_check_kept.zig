@@ -456,8 +456,8 @@ const sweep_handlers =
     \\  const id = ctx.random.id("swept");
     \\  db.execute(
     \\    "INSERT INTO items (id, name, created_at) VALUES (?1, 'swept', ?2)",
-    \\    [id, ctx.now],
-    \\  ).expectRows(1);
+    \\    [id, ctx.now], { rows: 1 },
+    \\  );
     \\  worker.answer(id, {});
     \\  return "ok";
     \\}
@@ -482,7 +482,7 @@ const answer_handlers =
     \\
     \\// [handle] .answered
     \\export function answered(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = 'answered' WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = 'answered' WHERE id = ?1", [ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -493,7 +493,7 @@ const answer_handlers =
     \\
     \\// [handle] .answer_failed
     \\export function answer_failed(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = 'failed' WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = 'failed' WHERE id = ?1", [ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\

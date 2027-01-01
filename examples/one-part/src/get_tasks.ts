@@ -22,6 +22,9 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 }
 
 // [handle] .get_tasks
+export function handle(): string {
+  return "ok";
+}
 
 // [render] .get_tasks
 export function render(ctx: RenderContext, page: Page): void {

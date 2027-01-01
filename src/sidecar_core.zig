@@ -2265,7 +2265,6 @@ test "library: an answer the server did not write whole is BROKEN; a run's queri
     defer std.testing.log_level = log_level;
 
     const storage: TestEmptyStorage = .{};
-    const header = &server.workers.region.?.slots[0].header;
     var query_buf: [32]u8 = undefined;
     var reply_len: u32 = 77;
     const exchanges_max = shm_layout.exchanges_max;
@@ -2283,9 +2282,10 @@ test "library: an answer the server did not write whole is BROKEN; a run's queri
         );
         server.workers.poll_completions(&storage, 1);
         if (index == 0) {
-            // The first answer, with a checksum that is not its bytes':
-            // refused, nothing said of its length, and no second look.
-            header.request_crc ^= 1;
+            // The first answer, its query id not the QUERY's (its bytes
+            // 9 and 10): refused, nothing said of its length, and no
+            // second look.
+            server.workers.region.?.slots[0].request[10] ^= 1;
             try std.testing.expectEqual(
                 Status.broken,
                 Library.reply(instance, ticket, reply_frame, &reply_len),

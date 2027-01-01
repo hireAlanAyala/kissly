@@ -94,12 +94,12 @@ test "db use: each way `db` leaves the function it is given to" {
         .{ "return db;", "returned", "db;" },
         .{ "const get = () => db;", "returned", "db;" },
         .{ "const run = db.execute;", "not called here", "db.execute;" },
-        .{ "db.execute.call(db, ctx.sql, []);", "not called here", "db.execute.call" },
-        .{ "db.execute.bind(db)(ctx.sql, []);", "not called here", "db.execute.bind" },
+        .{ "db.execute.call(db, ctx.sql, [], {});", "not called here", "db.execute.call" },
+        .{ "db.execute.bind(db)(ctx.sql, [], {});", "not called here", "db.execute.bind" },
         .{ "ctx.sql.map(db.execute);", "not called here", "db.execute);" },
-        .{ "db[\"execute\"](ctx.sql, []);", "not a call", "db[" },
-        .{ "(db).execute(ctx.sql, []);", "not a call", "db)." },
-        .{ "db!.execute(ctx.sql, []);", "not a call", "db!." },
+        .{ "db[\"execute\"](ctx.sql, [], {});", "not a call", "db[" },
+        .{ "(db).execute(ctx.sql, [], {});", "not a call", "db)." },
+        .{ "db!.execute(ctx.sql, [], {});", "not a call", "db!." },
         .{ "(db as any).run(ctx.sql);", "not a call", "db as" },
         .{ "save(...[...db]);", "not a call", "db]);" },
         .{ "const f = (d = db) => d;", "not a call", "db) => d" },
@@ -121,7 +121,7 @@ test "db use: `arguments` holds it too" {
         .{ .kind = .db_not_called, .name = "holds `db`", .at = "arguments[1]" },
     };
     const head = "// [handle] .t\nexport function handle(ctx) {\n  ";
-    try test_check(head ++ "arguments[1].execute(ctx.sql, []);\n}\n", &.{}, refused);
+    try test_check(head ++ "arguments[1].execute(ctx.sql, [], {});\n}\n", &.{}, refused);
     try test_check(head ++ "const f = () => arguments[1];\n}\n", &.{}, refused);
     try test_check(head ++ "try { f(); } catch (e) { arguments[1]; }\n}\n", &.{}, refused);
     try test_check(head ++ "function f() { return arguments[1]; }\n}\n", &.{}, &.{});
@@ -129,11 +129,11 @@ test "db use: `arguments` holds it too" {
 
 test "db use: a call whose SQL is not found" {
     const cases = .{
-        "db?.execute(ctx.sql, []);",
-        "db.execute?.(ctx.sql, []);",
-        "db\n    .execute(ctx.sql, []);",
-        "db. execute(ctx.sql, []);",
-        "db /* it */ .execute(ctx.sql, []);",
+        "db?.execute(ctx.sql, [], {});",
+        "db.execute?.(ctx.sql, [], {});",
+        "db\n    .execute(ctx.sql, [], {});",
+        "db. execute(ctx.sql, [], {});",
+        "db /* it */ .execute(ctx.sql, [], {});",
         "db.execute`${ctx.sql}`;",
     };
     inline for (cases) |case| {
@@ -141,7 +141,7 @@ test "db use: a call whose SQL is not found" {
     }
     // A quote in a regular expression hides nothing: the call is read.
     try test_body(
-        "const a = ctx.s.replace(/'/g, \"\"); db.execute(ctx.sql, []);",
+        "const a = ctx.s.replace(/'/g, \"\"); db.execute(ctx.sql, [], {});",
         &.{.{ .kind = .sql_not_literal, .at = "ctx.sql" }},
     );
     try test_check(
@@ -153,17 +153,17 @@ test "db use: a call whose SQL is not found" {
 
 test "db use: the parameter is the one name `db`" {
     const handles = .{
-        .{ "function handle(ctx, store) { store.execute(ctx.sql, []); }", "store) {" },
+        .{ "function handle(ctx, store) { store.execute(ctx.sql, [], {}); }", "store) {" },
         .{ "function handle(ctx, store: WriteDb) { save(store); }", "store: " },
         .{ "function handle(this: void, ctx, store) { save(store); }", "store) {" },
         .{ "function handle(ctx, store = 1) { save(store); }", "store = 1" },
-        .{ "function handle(ctx, { execute }) { execute(ctx.sql, []); }", "{ execute })" },
+        .{ "function handle(ctx, { execute }) { execute(ctx.sql, [], {}); }", "{ execute })" },
         .{ "function handle(ctx, { execute }: WriteDb) {}", "{ execute }: " },
         .{ "function handle(ctx, [run]) {}", "[run])" },
         .{ "function handle(ctx, ...rest) {}", "...rest" },
         .{ "function handle(...all) {}", "...all" },
-        .{ "const handle = (ctx, store) => { store.execute(ctx.sql, []); };", "store) =>" },
-        .{ "const handle = (ctx, store) => store.execute(ctx.sql, []);", "store) =>" },
+        .{ "const handle = (ctx, store) => { store.execute(ctx.sql, [], {}); };", "store) =>" },
+        .{ "const handle = (ctx, store) => store.execute(ctx.sql, [], {});", "store) =>" },
     };
     inline for (handles) |case| {
         try test_check("// [handle] .t\nexport " ++ case[0] ++ "\n", &.{}, &.{
@@ -182,10 +182,11 @@ test "db use: the parameter is the one name `db`" {
         "function handle(ctx, _db) { return \"ok\"; }",
         "function handle(ctx, _db) { const f = (_db) => _db; return ctx._db; }",
         "function handle(ctx /* and no db */) { return \"ok\"; }",
-        "function handle(this: void, ctx, db) { db.execute(\"DELETE FROM t\", []); }",
+        "function handle(this: void, ctx, db) { db.execute(\"DELETE FROM t\", [], { rows: 1 }); }",
         "const handle = ctx => \"ok\";",
         "function handle() { return \"ok\"; }",
-        "function handle({ id }, db) { db.execute(\"DELETE FROM t WHERE id = ?1\", [id]); }",
+        "function handle({ id }, db) { db.execute(\"DELETE FROM t WHERE id = ?1\", [id], " ++
+            "{ rows: 1 }); }",
     }) |case| try test_check("// [handle] .t\nexport " ++ case ++ "\n", &.{}, &.{});
 }
 
@@ -210,9 +211,9 @@ test "db use: what is no use of the parameter" {
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
         \\  type Writes = typeof db;
         \\  type Run = typeof db.execute;
-        \\  const put = (id: string) => db.execute("INSERT INTO t VALUES (?1)", [id]);
+        \\  const put = (id: string) => db.execute("INSERT INTO t VALUES (?1)", [id], {});
         \\  const note = note_of(ctx.prefetched.db);
-        \\  for (const id of ctx.data.ids) db.execute(`INSERT INTO t VALUES (?1)`, [id, note]);
+        \\  for (const id of ctx.data.ids) db.execute(`INSERT INTO t VALUES (?1)`, [id, note], {});
         \\  ctx.data.ids.forEach((db) => use(db));
         \\  ctx.data.ids.forEach(function ({ db }, [id]) { use(db); });
         \\  ctx.data.ids.forEach(({ a: db = 1, ...rest }) => use(db));
@@ -258,8 +259,8 @@ test "db use: a function inside the phase that calls `db` itself is read" {
     try test_check(
         \\// [handle] .t
         \\export function handle(ctx, db) {
-        \\  const put = (name) => db.execute(`INSERT INTO t VALUES ('${name}')`, []);
-        \\  function clear() { db.execute("REPLACE INTO t VALUES (1)", []); }
+        \\  const put = (name) => db.execute(`INSERT INTO t VALUES ('${name}')`, [], {});
+        \\  function clear() { db.execute("REPLACE INTO t VALUES (1)", [], {}); }
         \\  return "ok";
         \\}
         \\// [prefetch] .t
@@ -305,7 +306,8 @@ test "db use: what follows from the mistake is not said beside it" {
     try test_check(get ++ "  save(db, ctx);\n}\n", &.{}, &.{
         .{ .kind = .db_not_called, .name = "given to a function", .at = "db, ctx" },
     });
-    try test_check(get ++ "  db.execute(\"DELETE FROM t\", []);\n  save(db);\n}\n", &.{}, &.{
+    const writes = get ++ "  db.execute(\"DELETE FROM t\", [], { rows: 1 });\n  save(db);\n}\n";
+    try test_check(writes, &.{}, &.{
         .{ .kind = .get_writes, .name = "db.execute", .at = "db.execute(" },
         .{ .kind = .db_not_called, .name = "given to a function", .at = "db);" },
     });

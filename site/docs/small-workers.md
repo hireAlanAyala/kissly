@@ -11,7 +11,7 @@ An action can't wait. A worker can. Use one to charge a card, send an email or c
 ```ts
 // [handle] .create_order
 db.execute(`INSERT INTO orders (id, total, payment)
-  VALUES (?1, ?2, 'charging')`, [ctx.id, total]).expectRows(1);
+  VALUES (?1, ?2, 'charging')`, [ctx.id, total], { rows: 1 });
 worker.charge_payment(ctx.id, { amount: total, key: ctx.id });
 return "ok";
 ```

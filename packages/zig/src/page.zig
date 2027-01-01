@@ -180,17 +180,28 @@ fn struct_check(comptime call: []const u8, comptime Values: type) void {
     }
 }
 
+pub fn text_is(comptime Given: type) bool {
+    return switch (@typeInfo(Given)) {
+        .pointer => |info| (info.size == .slice and info.child == u8) or
+            (info.size == .one and @typeInfo(info.child) == .array and
+                @typeInfo(info.child).array.child == u8),
+        else => false,
+    };
+}
+
+/// Whether a signal holds a value of the type: a bool, a number, text, or
+/// an id. An id that is null is refused when it is given.
+pub fn signal_is(comptime Given: type) bool {
+    return Given == ?u128 or text_is(Given) or switch (@typeInfo(Given)) {
+        .bool, .int, .comptime_int, .float, .comptime_float => true,
+        else => false,
+    };
+}
+
 fn signals_check(comptime Values: type) void {
     struct_check("page.sig", Values);
     for (@typeInfo(Values).@"struct".fields) |field| {
-        const text = field.type == ?u128 or switch (@typeInfo(field.type)) {
-            .bool, .int, .comptime_int, .float, .comptime_float => true,
-            .pointer => |info| (info.size == .slice and info.child == u8) or
-                (info.size == .one and @typeInfo(info.child) == .array and
-                    @typeInfo(info.child).array.child == u8),
-            else => false,
-        };
-        if (!text) @compileError("page.sig: `" ++ field.name ++ "` is a " ++
+        if (!signal_is(field.type)) @compileError("page.sig: `" ++ field.name ++ "` is a " ++
             @typeName(field.type) ++ "; a signal is a bool, a number, text or an id");
     }
 }

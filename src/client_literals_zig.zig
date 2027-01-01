@@ -56,6 +56,17 @@ const format_steps_max = 1024;
 const line_break = "\n";
 const line_resume = "++ \\\\";
 
+/// `Literal.encoder` of every string: the adapter's encoder
+/// (`packages/zig/src/signal.zig`), from the module only the build's own
+/// code names. What it returns writes itself, whatever the placeholder it
+/// stands at says, so the format stays as it was. An `@import` is an
+/// expression in Zig: nothing is brought into the file first.
+const encoder: literals.Encoder = .{
+    .before = "@import(\"build_only\").signal_value((",
+    .between = "), \"",
+    .after = "\")",
+};
+
 const words_arguments = "its values are not written at the call, `.{ ... }`";
 const words_fewer = "the call gives it fewer values than its text takes";
 const words_format = "a part of its text is written where the build does not follow it";
@@ -1075,6 +1086,7 @@ fn literal_of(
         .line_resume = line_resume,
         .brackets = brackets,
         .backslash_before = null,
+        .encoder = encoder,
         .format = .plain,
         .js_code = false,
         .parent = null,

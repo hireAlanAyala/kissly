@@ -433,11 +433,28 @@ pub fn example_script(kind: Kind) ?Example {
             .at = "n;",
             .name = "n",
         },
-        .client_sig_encoder_required => .{
+        .client_sig_value_call => .{
             .path = ts,
-            .source = script("sig body = ${note.body};"),
-            .at = "${note.body}",
+            .source = script("sig body = ${value(note.body)};"),
+            .at = "${value(note.body)}",
             .name = "body",
+            .help_code = "sig body = ${note.body};",
+        },
+        .client_sig_value_type => .{
+            .path = ts,
+            .source = script("sig title = ${null};"),
+            .at = "null",
+            .name = "title",
+        },
+        .client_sig_value_unfollowed => .{
+            .path = zig,
+            .source = "pub fn render(ctx: Context, page: *t.Page) void {\n" ++
+                "    var buffer: [t.page_max]u8 = undefined;\n" ++
+                "    const format = \"<script type='kissly'>sig body = {s};</script>\";\n" ++
+                "    const markup = std.fmt.bufPrint(&buffer, format, values) catch return;\n" ++
+                "    page.html(markup, .{});\n}\n",
+            .at = "{s}",
+            .name = "its values are not written at the call, `.{ ... }`",
         },
         .client_sig_not_a_value => .{
             .path = ts,

@@ -32,6 +32,16 @@ server code."
   test again, and what else moved is shown. This is where Kissly's tools
   are judged: by the turns of refinement, not by the first try.
 
+## Forced determinism
+
+The owner, 2026-12-31: "Kissly's main job is forced determinism.
+Determinism is the easy part."
+
+Anyone can write code that gives the same answer twice. The work is that a
+developer, or their agent, cannot write the other kind without being told.
+So a way round it is a gap of ours, not a mistake of theirs. What is not
+closed yet is listed in `decision-handler-determinism.md`, "Not caught".
+
 ## What it asks of the framework
 
 - **Architecture is decided once, here.** Where a request is read, where
@@ -47,6 +57,17 @@ server code."
 - **The rules themselves are the developer's.** The framework gives
   primitives to state and test them, and never says what an action should
   do.
+
+## We are our own users
+
+The owner, 2026-12-31: "we want to dog food kissly as much as possible to
+get our users perspective and be our users then we make stuff and expose it
+to them."
+
+So when we need a tool of our own, we ask first whether it can be a Kissly
+application. What is awkward on the way is a gap of ours and is written
+down; what we make for ourselves goes to the user next. What must work when
+Kissly is broken (the gates, the first build) stays outside it.
 
 ## Using it to decide
 

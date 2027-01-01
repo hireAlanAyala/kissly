@@ -35,6 +35,7 @@ comptime {
     _ = @import("sim_connection_streams.zig");
     _ = @import("sim_connection_refusal.zig");
     _ = @import("sim_connection_bounds.zig");
+    _ = @import("sim_connection_answers.zig");
 }
 
 // Silence framework log noise and cap address space.

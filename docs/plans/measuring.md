@@ -41,7 +41,7 @@ measured by hand only: last on 2026-12-25, over 300 commits ago
   - `at least` figures are kept as such, and never drawn as a peak.
   - **A page of 2, 16 and 100 KB beside them** (owner's question, 2026-12-31). What
     is done to every byte of a page (the search for control characters, twice; the
-    checksum, twice; the copies) shows only as pages grow. The search was mended in
+    copies) shows only as pages grow. The search was mended in
     #204, a 16 KB page 47% faster, and no kept number would show it come back.
     The search itself, 16 KB, is timed beside the bridge's parts.
 - [ ] 2. **The steps of a save**: the wait for its turn, the SQL, the write to

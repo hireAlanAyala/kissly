@@ -635,9 +635,7 @@ pub fn ServerStreamsType(comptime Connection: type, comptime operations_count: u
                 // (`invariants`).
                 assert(conn.state == .streaming);
                 server_streams.streams.heartbeat_start(stream, tick_now);
-                if (conn.stream_heartbeat() == .sent) {
-                    server_streams.sent(connections, conn, tick_now);
-                }
+                conn.stream_heartbeat();
             } else unreachable;
             // The connections past their hold, oldest first: every hold
             // is as long, so the first not over ends the pass.

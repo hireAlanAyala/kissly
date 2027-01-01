@@ -73,6 +73,9 @@ together, `std.debug.assert`.
   nothing when another number changed. It is `.{}` for an INSERT of one row, which makes
   it or fails; for any other write the handle makes on its own `db`, the build asks for
   the rows. It does not see a write that a helper function makes.
+- **A signal's first value is the value itself**: `sig title = {s};` in a print that is
+  given `.{note.title}`, whatever the placeholder. The build encodes it, in the copy it
+  compiles. It has to see the values, so they are written at the print, `.{ ... }`, in order.
 - **An id on the page**: `page.sig(.{ .id = ctx.id })` gives the browser its 32 lowercase
   hex digits as text, as TypeScript's does. The adapter knows it by its type: a `u128` is an
   id and nothing else here is one, so a count is given as another whole number. An id that is

@@ -19,6 +19,11 @@
 //!   (`pack_delete_outside_handle`). In a helper it is let through: which
 //!   phase calls the helper is known when it runs, and the SDK refuses the
 //!   call there;
+//! - `db.execute(sql, [...])` with its options left out, the third
+//!   argument of a write: `{}`, or `{ rows: 1 }` where the write says its
+//!   rows (`write_rows_unstated` when its SQL can miss), and the rows said
+//!   after the call, `.expectRows(1)`, which is no call of the SDK's
+//!   (`write_rows_after_call`);
 //! - `db.query`, `db.queryAll` and `db.execute` whose parameters are not
 //!   one list written in place (`sql_parameters_not_list`): none, a
 //!   value on its own, several. The list is written in place, `[...]`,
@@ -48,6 +53,7 @@ const body_checks = @import("annotation_body_checks.zig");
 const client_closure = @import("client_closure.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const scanner = @import("annotation_scanner.zig");
+const sql_reader = @import("annotation_sql.zig");
 const ts = @import("tree_sitter.zig");
 
 const Annotation = scanner.Annotation;
@@ -56,8 +62,12 @@ const Kind = diagnostic.Kind;
 const Span = diagnostic.Span;
 
 /// Every call read here takes two arguments: what it is about, and its
-/// options or its list.
+/// options or its list. A write takes its options after its list.
 const arguments_count = 2;
+const write_arguments_count = 3;
+
+/// How a write's rows were said before they were an option.
+const rows_method = "expectRows";
 
 /// The longest text of an argument that a refusal writes again in the
 /// call it shows, in bytes. What it bounds: the line shown, which the
@@ -75,6 +85,12 @@ const Shape = struct {
     last: []const u8,
     /// The last is a list: a statement's parameters.
     list: bool = false,
+    /// A write: its options follow the list.
+    write: bool = false,
+
+    fn count(shape: Shape) usize {
+        return if (shape.write) write_arguments_count else arguments_count;
+    }
 
     fn of(object: []const u8, method: []const u8) ?Shape {
         if (eql(object, "page")) {
@@ -89,9 +105,9 @@ const Shape = struct {
         }
         if (eql(object, "db")) {
             for ([_][]const u8{ "query", "queryAll", "execute" }) |name| {
-                if (eql(method, name)) {
-                    return .{ .first = "sql", .last = "parameters", .list = true };
-                }
+                if (!eql(method, name)) continue;
+                const write = eql(name, "execute");
+                return .{ .first = "sql", .last = "parameters", .list = true, .write = write };
             }
         }
         return null;
@@ -259,11 +275,82 @@ fn call_check(checker: *const Checker, node: ts.Node) !void {
     const shape = Shape.of(object, content[property.start()..property.end()]) orelse return;
     if (!sdk_object(checker, node, object)) return;
     if (eql(object, "page") and eql(shape.last, "shown")) checker.uses.pack = true;
-    return shape_check(checker, .{
+    const call: Call = .{
         .name = content[function.start()..function.end()],
         .shape = shape,
         .arguments = arguments,
-    }, function);
+    };
+    if (shape.write) {
+        if (try rows_after_call_check(checker, node, call)) return;
+    }
+    return shape_check(checker, call, function);
+}
+
+/// Whether the write `node` says its rows after the call,
+/// `db.execute(sql, [...]).expectRows(1)`: refused at the word, with the
+/// call as it is written now, and nothing else is said of the call.
+fn rows_after_call_check(checker: *const Checker, node: ts.Node, call: Call) !bool {
+    const content = checker.file.content;
+    const member = node.parent() orelse return false;
+    if (!eql(member.kind(), "member_expression")) return false;
+    const property = member.child_by_field("property") orelse return false;
+    if (!eql(content[property.start()..property.end()], rows_method)) return false;
+    const outer = member.parent() orelse return false;
+    if (!eql(outer.kind(), "call_expression")) return false;
+    const said = outer.child_by_field("arguments") orelse return false;
+
+    var given: [write_arguments_count + 1]ts.Node = undefined;
+    const count = arguments_read(call.arguments, &given);
+    var rows: [write_arguments_count + 1]ts.Node = undefined;
+    const rows_count = arguments_read(said, &rows);
+    const sql = if (count == 0) call.shape.first else shown(content, given[0], call.shape.first);
+    // A value on its own is shown as the list it is to be.
+    const listed = count >= 2 and eql(given[1].kind(), "array");
+    const list = if (count < 2)
+        "[]"
+    else if (listed)
+        shown(content, given[1], "[...]")
+    else
+        try std.fmt.allocPrint(checker.arena, "[{s}]", .{shown(content, given[1], "...")});
+    const number = if (rows_count == 0) "1" else shown(content, rows[0], "1");
+    try refuse(
+        checker,
+        .write_rows_after_call,
+        span_of(property),
+        "",
+        "{s}({s}, {s}, {{ rows: {s} }})",
+        .{ call.name, sql, list, number },
+    );
+    return true;
+}
+
+/// A write whose options are left out: it says its rows there when its
+/// SQL can miss, and `{}` when it cannot or the build does not read it.
+fn options_left_out(
+    checker: *const Checker,
+    call: Call,
+    function: ts.Node,
+    given: []const ts.Node,
+) !void {
+    assert(call.shape.write);
+    assert(given.len == arguments_count);
+    const content = checker.file.content;
+    const text = shown(content, given[0], call.shape.first);
+    const list = shown(content, given[1], "[...]");
+    var buffer: [sql_reader.text_max]u8 = undefined;
+    const form: ?[]const u8 = form: {
+        const start = given[0].start();
+        const literal = sql_reader.literal_read(content, start, given[0].end(), &buffer) catch
+            break :form null;
+        break :form sql_reader.rows_form(sql_reader.statement_read(literal.text));
+    };
+    const at = span_of(function);
+    if (form) |name| {
+        const format = "{s}({s}, {s}, {{ rows: 1 }})";
+        return refuse(checker, .write_rows_unstated, at, name, format, .{ call.name, text, list });
+    }
+    const format = "{s}({s}, {s}, {{}})";
+    try refuse(checker, .call_argument_left_out, at, "options", format, .{ call.name, text, list });
 }
 
 /// `pack(bytes, options)` and `unpack(name, options)`, as this file
@@ -316,7 +403,7 @@ fn pack_delete_check(
 /// `public`.
 fn pack_access_check(checker: *const Checker, call: Call, function: ts.Node) !bool {
     const content = checker.file.content;
-    var given: [arguments_count + 1]ts.Node = undefined;
+    var given: [write_arguments_count + 1]ts.Node = undefined;
     const count = arguments_read(call.arguments, &given);
     for (given[0..count]) |argument| if (eql(argument.kind(), "spread_element")) return false;
 
@@ -366,9 +453,9 @@ fn option_name(content: []const u8, option: ts.Node) ?[]const u8 {
 fn shape_check(checker: *const Checker, call: Call, function: ts.Node) !void {
     const content = checker.file.content;
     const shape = call.shape;
-    var given: [arguments_count + 1]ts.Node = undefined;
+    var given: [write_arguments_count + 1]ts.Node = undefined;
     const count = arguments_read(call.arguments, &given);
-    if (shape.list) return list_check(checker, call, given[0..count]);
+    if (shape.list) return list_check(checker, call, function, given[0..count]);
     // `page.html(...given)`: how many it is given is known when it runs.
     for (given[0..count]) |argument| if (eql(argument.kind(), "spread_element")) return;
     if (count < arguments_count) {
@@ -387,14 +474,15 @@ const Call = struct { name: []const u8, shape: Shape, arguments: ts.Node };
 
 fn extra_refuse(checker: *const Checker, call: Call, extra: ts.Node) !void {
     const shape = call.shape;
-    try refuse(checker, .call_argument_extra, span_of(extra), call.name, "{s}({s}, {s})", .{
-        call.name, shape.first, shape.last,
+    const options = if (shape.write) ", options" else "";
+    try refuse(checker, .call_argument_extra, span_of(extra), call.name, "{s}({s}, {s}{s})", .{
+        call.name, shape.first, shape.last, options,
     });
 }
 
 /// The arguments given, up to one past what a call takes, and their
 /// number.
-fn arguments_read(arguments: ts.Node, given: *[arguments_count + 1]ts.Node) usize {
+fn arguments_read(arguments: ts.Node, given: *[write_arguments_count + 1]ts.Node) usize {
     var count: usize = 0;
     for (0..arguments.named_count()) |index| {
         const argument = arguments.named_child(@intCast(index));
@@ -478,12 +566,20 @@ fn values_named(arena: std.mem.Allocator, sql: []const u8) ![]const u8 {
 }
 
 /// A statement's parameters: one list, written in place.
-fn list_check(checker: *const Checker, call: Call, given: []const ts.Node) !void {
+fn list_check(
+    checker: *const Checker,
+    call: Call,
+    function: ts.Node,
+    given: []const ts.Node,
+) !void {
     assert(call.shape.list);
     const content = checker.file.content;
+    const wanted = call.shape.count();
+    const options = if (call.shape.write) ", {}" else "";
     if (given.len >= arguments_count and eql(given[1].kind(), "array")) {
-        if (given.len == arguments_count) return;
-        return extra_refuse(checker, call, given[arguments_count]);
+        if (given.len == wanted) return;
+        if (given.len > wanted) return extra_refuse(checker, call, given[wanted]);
+        return options_left_out(checker, call, function, given);
     }
 
     const name = call.shape.first;
@@ -498,18 +594,29 @@ fn list_check(checker: *const Checker, call: Call, given: []const ts.Node) !void
             .sql_parameters_not_list,
             at,
             "the list is left out",
-            "{s}({s}, [{s}])",
-            .{ call.name, sql, try values_named(checker.arena, sql) },
+            "{s}({s}, [{s}]{s})",
+            .{ call.name, sql, try values_named(checker.arena, sql), options },
         );
     }
     // What stands between the SQL and the closing parenthesis, as it is
     // written: each value of it is a value of the list, a spread too.
-    const values = content[given[1].start() .. call.arguments.end() - 1];
-    const label = if (given.len == arguments_count) "not a list" else "not one list";
-    try refuse(checker, .sql_parameters_not_list, span_of(given[1]), label, "{s}({s}, [{s}])", .{
+    // A write's last argument is its options when it is an object: the
+    // values end before it.
+    const last = given[given.len - 1];
+    const optioned = call.shape.write and given.len > arguments_count and
+        eql(last.kind(), "object");
+    const values_end = if (optioned) last.start() else call.arguments.end() - 1;
+    const values = content[given[1].start()..values_end];
+    const count = given.len - @intFromBool(optioned);
+    const label = if (count == arguments_count) "not a list" else "not one list";
+    const said = if (optioned) shown(content, last, "{}") else "{}";
+    const format = "{s}({s}, [{s}]{s}{s})";
+    try refuse(checker, .sql_parameters_not_list, span_of(given[1]), label, format, .{
         call.name,
         sql,
         shown_text(std.mem.trim(u8, values, ", \t\r\n"), "..."),
+        if (call.shape.write) ", " else "",
+        if (call.shape.write) said else "",
     });
 }
 

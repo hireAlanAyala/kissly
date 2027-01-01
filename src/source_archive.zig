@@ -45,6 +45,7 @@ const roots = [_][]const u8{
     "packages/zig/src/main.zig",
     "packages/zig/src/root.zig",
     "packages/zig/src/sdk.zig",
+    "packages/zig/src/build_only.zig",
     "src/adapter_protocol.zig",
     "src/sidecar_core.zig",
 };

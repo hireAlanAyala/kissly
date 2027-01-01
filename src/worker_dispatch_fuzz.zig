@@ -612,10 +612,10 @@ fn fuzz_answer_malformed(fuzz: *Fuzz) void {
 
 /// A run's process stores what is no answer of its run. Bytes alone,
 /// nothing handed over: nothing is read, and the run is still out. A
-/// finish with no RESULT of the run (`done = g`: another request id, a
-/// bad checksum, cut short, another tag, nothing): the run fails at
+/// finish with no RESULT of the run (`done = g`: another request id, its
+/// own written over, cut short, another tag, nothing): the run fails at
 /// once, its answer malformed. A turn with no QUERY of the run (`turn =
-/// g + k`: another request id, a bad checksum, another tag, a QUERY that
+/// g + k`: another request id, its own written over, another tag, a QUERY that
 /// does not parse): not answered, and the run is cut short, stopped as
 /// at a deadline.
 fn fuzz_not_an_answer(fuzz: *Fuzz) void {
@@ -626,7 +626,7 @@ fn fuzz_not_an_answer(fuzz: *Fuzz) void {
     const none_len = protocol.build_worker_result(&none, .none);
     const NotAnAnswer = enum {
         request_id_other,
-        checksum_bad,
+        request_id_spoilt,
         frame_short,
         tag_other,
         nothing,
@@ -635,14 +635,14 @@ fn fuzz_not_an_answer(fuzz: *Fuzz) void {
     const how = fuzz.prng.enum_uniform(How);
     const not_an_answer = fuzz.prng.enum_uniform(NotAnAnswer);
     const pair = &wd.region.?.slots[slot];
-    // The bytes of a frame that is not this run's, or whose checksum the
-    // process then has wrong.
+    // The bytes of a frame that is not this run's, or whose request id
+    // the process then writes over.
     const frame: []const u8 = frame: switch (not_an_answer) {
         .request_id_other => {
             const other = request_id +% fuzz.prng.range_inclusive(u64, 1, 1_000_000);
             break :frame frame_build(result_tag, other, none[0..none_len]);
         },
-        .checksum_bad, .tag_other => {
+        .request_id_spoilt, .tag_other => {
             const tag: u8 = if (not_an_answer == .tag_other) tag: {
                 const tags = [_]protocol.CallTag{ .call, .query_result, .ready };
                 break :tag @intFromEnum(tags[fuzz.prng.index(&tags)]);
@@ -668,14 +668,14 @@ fn fuzz_not_an_answer(fuzz: *Fuzz) void {
     };
     const run = &fuzz.models[slot];
     const core = core_of(fuzz, slot);
-    // A frame of this run goes through the core, and its checksum is
+    // A frame of this run goes through the core, and its request id is
     // spoilt after. One that is not is stored past the core, which looks
     // at some of it itself: the refusal here is the server's.
     switch (how) {
         .unhanded => frame_plant(pair, frame),
         .finished => {
             switch (not_an_answer) {
-                .checksum_bad, .nothing => {
+                .request_id_spoilt, .nothing => {
                     const finished = core.finish(run.ticket, frame);
                     assert(finished == .ok);
                 },
@@ -686,7 +686,7 @@ fn fuzz_not_an_answer(fuzz: *Fuzz) void {
             run.finished = true;
         },
         .turn => switch (not_an_answer) {
-            .checksum_bad => {
+            .request_id_spoilt => {
                 const stood = core.query(run.ticket, frame);
                 assert(stood == .ok);
             },
@@ -695,7 +695,10 @@ fn fuzz_not_an_answer(fuzz: *Fuzz) void {
             },
         },
     }
-    if (not_an_answer == .checksum_bad) pair.header.response_crc +%= 1;
+    if (not_an_answer == .request_id_spoilt) {
+        const at = fuzz.prng.range_inclusive(usize, 1, 8);
+        pair.response[at] ^= fuzz.prng.range_inclusive(u8, 1, 255);
+    }
     const reply = pair.header.reply;
     wd.poll_completions(&DummyStorage{}, fuzz.tick);
     // Nothing is answered.
@@ -1218,11 +1221,10 @@ fn frame_build(tag: u8, request_id: u64, payload: []const u8) []const u8 {
 }
 
 /// What a process stopped between two stores leaves in the slot: a
-/// frame's bytes, length and CRC, and neither `turn` nor `done`. The core
+/// frame's bytes and length, and neither `turn` nor `done`. The core
 /// makes its stores in one call, so they are planted here.
 fn frame_plant(pair: *WorkerDispatch.SlotPair, frame: []const u8) void {
     const len: u32 = @intCast(frame.len);
     stdx.copy_disjoint(.exact, u8, pair.response[0..len], frame);
     pair.header.response_len = len;
-    pair.header.response_crc = shm_layout.crc_frame(len, frame);
 }

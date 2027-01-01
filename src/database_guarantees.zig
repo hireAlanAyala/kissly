@@ -1617,7 +1617,7 @@ pub const guarantees = [_]Guarantee{
                     .kind = .not_so,
                     .happens = "They are not refused. A handler that uses them can give " ++
                         "another answer when it is run again.",
-                    .meanwhile = "Do not use them in a handler: count with `.expectRows`, and " ++
+                    .meanwhile = "Do not use them in a handler: count with `{ rows: n }`, and " ++
                         "give your rows ids of your own.",
                     .waits = "both on the list of refused functions, and a rule for row numbers",
                     .today = &.{
@@ -1839,6 +1839,27 @@ pub const guarantees = [_]Guarantee{
                             .file = unit_guarantees,
                             .name = "guarantees: text that is not UTF-8 leaves the server as " ++
                                 "it is",
+                        },
+                    },
+                },
+            },
+            .{
+                .says = "Nothing in your own process can change an answer on its way to the " ++
+                    "server.",
+                .missing = .{
+                    .kind = .not_so,
+                    .happens = "A native library with a fault, which writes where it may not, " ++
+                        "can very rarely hit an answer in the microseconds before the server " ++
+                        "reads it. A wrong value is then saved, and nobody is told. " ++
+                        "JavaScript itself cannot.",
+                    .meanwhile = "Choose the native libraries your handlers load with care.",
+                    .waits = "nothing: the owner accepted it (2026-12-30), as the same library " ++
+                        "can damage a value before any check sees it",
+                    .today = &.{
+                        .{
+                            .file = "src/dte/shm_process.zig",
+                            .name = "not caught: a stray write into the answer's data after the " ++
+                                "copy is taken as the answer",
                         },
                     },
                 },
@@ -2098,7 +2119,7 @@ pub const guarantees = [_]Guarantee{
     },
     .{
         .number = 22,
-        .title = "`.expectRows(n)` counts the rows the write matched",
+        .title = "`{ rows: n }` counts the rows the write matched",
         .claims = &.{
             .{
                 .says = "A write that says a count and matches another number of rows fails " ++
@@ -2113,7 +2134,7 @@ pub const guarantees = [_]Guarantee{
                 .correct = &.{
                     .{
                         .file = statement_cache,
-                        .name = "statement cache: expectRows counts a kept write's own rows",
+                        .name = "statement cache: a write's rows count a kept write's own rows",
                     },
                 },
                 .breaks = &.{
@@ -2134,8 +2155,15 @@ pub const guarantees = [_]Guarantee{
                 .mistakes = &.{
                     .{
                         .file = build_handles,
-                        .name = "rows: unsaid, refused at the call; a count not written out, " ++
-                            "at the count",
+                        .name = "rows: options that do not say them, refused at the options",
+                    },
+                    .{
+                        .file = build_handles,
+                        .name = "rows: a count not written out, refused at the count",
+                    },
+                    .{
+                        .file = "src/annotation_call_shape_test.zig",
+                        .name = "call shape: a write takes its options after its list",
                     },
                 },
                 .correct = &.{
@@ -2155,8 +2183,7 @@ pub const guarantees = [_]Guarantee{
                             "handle.file_index, at, .{",
                         .fails = .{
                             .file = build_handles,
-                            .name = "rows: unsaid, refused at the call; a count not written " ++
-                                "out, at the count",
+                            .name = "rows: options that do not say them, refused at the options",
                         },
                     },
                 },
@@ -2231,7 +2258,7 @@ pub const guarantees = [_]Guarantee{
                 .missing = .{
                     .kind = .not_so,
                     .happens = "It runs. The row it meets is deleted with its other columns, " ++
-                        "and `.expectRows(1)` counts one row, as if nothing had been lost.",
+                        "and `{ rows: 1 }` counts one row, as if nothing had been lost.",
                     .meanwhile = "In a TypeScript handler, nothing: the build reads every SQL. " ++
                         "In a Zig handler, write the SQL at the call.",
                     .waits = "the build and the server asking one reader of SQL (step 5b of " ++

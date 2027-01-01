@@ -106,6 +106,10 @@ pub const App = struct {
     folder: []const u8,
     build: []const u8,
     replay: []const u8,
+    /// The app started as a server starts it, which gives it `SHM`,
+    /// `SOCK`, `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS`. Empty: not
+    /// written yet, and the rules asked that way are NOT MET.
+    serve: []const u8 = "",
 };
 
 /// One text of one file, changed: a fault planted in a copy.
@@ -138,8 +142,33 @@ pub const Adapter = struct {
     /// `src/`. No replay command: no app, with the reason in `absent`.
     app: App,
     absent: std.json.ArrayHashMap([]const u8),
+    /// What the build or the language's compiler refuses, of what the kit
+    /// would ask: a rule's id (one of `refusable`), and how the kit can
+    /// see it refused.
+    refused: std.json.ArrayHashMap(Refused) = .{},
     vectors: std.json.ArrayHashMap([]const u8),
     declared: std.json.ArrayHashMap(Answer),
+};
+
+/// How the adapter shows that an action the kit would ask about cannot be
+/// written in its language: one text of one file of its copy of the kit's
+/// app, changed so that the action says nothing there, and the message the
+/// build or the compiler must give. The kit makes the change in a copy and
+/// builds it: it counts when the build fails and says the message. An
+/// author's word alone is not evidence: with no entry the rule is asked,
+/// and with an entry the build takes, it is NOT MET.
+pub const Refused = struct {
+    file: []const u8,
+    find: []const u8,
+    replace: []const u8,
+    message: []const u8,
+};
+
+/// The rules whose test a build or a compiler can make impossible to
+/// write: a lifecycle that says nothing by having no return or no call, a
+/// status of no characters, an error passed up.
+pub const refusable = [_][]const u8{
+    "says-route", "says-handle", "says-status", "says-render", "says-error",
 };
 
 /// A JSON file read into `T`, strictly: a field `T` does not have, a field
@@ -276,6 +305,23 @@ pub fn adapter_refusal(
             known = known or std.mem.eql(u8, name, field.name);
         }
         if (!known) return print(arena, "`absent` names `{s}`, which is no command", .{name});
+    }
+    for (adapter.refused.map.keys(), adapter.refused.map.values()) |id, proof| {
+        const known = for (refusable) |rule| {
+            if (std.mem.eql(u8, id, rule)) break true;
+        } else false;
+        if (!known) {
+            return print(arena, "`refused` names `{s}`, no rule a build can refuse", .{id});
+        }
+        if (proof.file.len == 0 or proof.find.len == 0) {
+            return print(arena, "`refused` `{s}` names no text of a file to change", .{id});
+        }
+        if (std.mem.eql(u8, proof.find, proof.replace)) {
+            return print(arena, "`refused` `{s}` changes nothing", .{id});
+        }
+        if (proof.message.len == 0) {
+            return print(arena, "`refused` `{s}` gives no message of the build", .{id});
+        }
     }
 
     // A file the adapter does not read yet has no entry, and the report
@@ -705,8 +751,12 @@ fn path_under(folders: []const []const u8, path: []const u8) bool {
 /// - `declared`: the kit did not ask, on the author's word that the language
 ///   cannot write what the test needs. An author's word is not evidence, so
 ///   it is never `met`.
+/// - `refused`: the kit did not ask, because the action the test needs
+///   cannot be written: the kit wrote it in a copy as the adapter says
+///   (`Adapter.refused`), and the build or the compiler refused it with the
+///   message given. Neither met nor not checked.
 /// - `not_run`: the kit has the test and this run left it out.
-pub const Verdict = enum { met, not_met, not_checked, declared, not_run };
+pub const Verdict = enum { met, not_met, not_checked, declared, refused, not_run };
 
 /// What the kit found for one of the rules it checks.
 pub const Finding = struct {
@@ -714,6 +764,74 @@ pub const Finding = struct {
     /// One line: what was counted, or why not.
     words: []const u8,
 };
+
+/// The rule `one-list`, from what the check of the one list wrote of an
+/// SDK (`src/scripts/surface_check.ts --kit=<directory>`): `kit: calls
+/// <n>`, then a line for each call that is not the list's. That check
+/// reads an SDK by its language's own compiler, so nothing here is the
+/// adapter's word. An exception the repository keeps is a difference
+/// like any other: the report is where a user sees it.
+pub fn surface_finding(arena: std.mem.Allocator, output: []const u8) !Finding {
+    var calls: ?u32 = null;
+    var differences: u32 = 0;
+    var said = std.ArrayList(u8).init(arena);
+    var lines = std.mem.splitScalar(u8, output, '\n');
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, "kit: ")) continue;
+        const rest = line["kit: ".len..];
+        if (std.mem.startsWith(u8, rest, "no reader")) {
+            return .{
+                .verdict = .not_checked,
+                .words = "the check of the one list has no reader for this language yet " ++
+                    "(src/scripts/surface_check.ts)",
+            };
+        }
+        if (std.mem.startsWith(u8, rest, "calls ")) {
+            calls = std.fmt.parseInt(u32, rest["calls ".len..], 10) catch null;
+            continue;
+        }
+        if (differences > 0) try said.appendSlice("; ");
+        try said.appendSlice(rest);
+        differences += 1;
+    }
+    // A check that read nothing found nothing wrong.
+    const count = calls orelse return .{
+        .verdict = .not_met,
+        .words = "the check of the one list said nothing of it",
+    };
+    if (count == 0) return .{ .verdict = .not_met, .words = "the check read no call of it" };
+    if (differences > 0) {
+        return .{ .verdict = .not_met, .words = try std.fmt.allocPrint(
+            arena,
+            "{d} of what it gives a developer is not the one list's: {s}",
+            .{ differences, said.items },
+        ) };
+    }
+    return .{ .verdict = .met, .words = try std.fmt.allocPrint(
+        arena,
+        "its {d} calls are the one list's, each with the list's arguments",
+        .{count},
+    ) };
+}
+
+test "kit: the one list's check is read, and one that read nothing is not met" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+
+    try testing.expectEqual(.met, (try surface_finding(arena, "kit: calls 20\n")).verdict);
+    const extra = try surface_finding(arena, "noise\nkit: calls 20\nkit: extra a.b(c)\n");
+    try testing.expectEqual(.not_met, extra.verdict);
+    try testing.expect(std.mem.indexOf(u8, extra.words, "extra a.b(c)") != null);
+    try testing.expectEqual(.not_met, (try surface_finding(arena, "kit: calls 0\n")).verdict);
+    try testing.expectEqual(.not_met, (try surface_finding(arena, "")).verdict);
+    try testing.expectEqual(.not_met, (try surface_finding(arena, "kit: extra a.b()\n")).verdict);
+    try testing.expectEqual(
+        .not_checked,
+        (try surface_finding(arena, "kit: no reader for some\n")).verdict,
+    );
+}
 
 /// What a run found for an adapter: one finding for each checked rule, in
 /// the rule list's order.
@@ -725,6 +843,43 @@ pub const Findings = struct {
 /// The widest rule id, and so the report's first column.
 const id_width = 14;
 const column = "{s:<" ++ std.fmt.comptimePrint("{d}", .{id_width + 2}) ++ "}";
+
+/// A rule's line of a report that was written: its verdict and words.
+/// Null when the report has no such line, or one that cannot be read.
+pub fn report_finding(report: []const u8, id: []const u8) ?Finding {
+    var lines = std.mem.splitScalar(u8, report, '\n');
+    while (lines.next()) |line| {
+        const id_column = id_width + 2;
+        const verdict_column = 13;
+        if (line.len < id_column + verdict_column) continue;
+        if (!std.mem.eql(u8, std.mem.trimRight(u8, line[0..id_column], " "), id)) continue;
+        const word = std.mem.trimRight(u8, line[id_column..][0..verdict_column], " ");
+        const words = line[id_column + verdict_column ..];
+        if (words.len == 0) return null;
+        const verdicts = [_]struct { []const u8, Verdict }{
+            .{ "met", .met },                 .{ "NOT MET", .not_met },
+            .{ "NOT CHECKED", .not_checked }, .{ "declared", .declared },
+            .{ "refused", .refused },         .{ "not run", .not_run },
+        };
+        for (verdicts) |verdict| {
+            if (!std.mem.eql(u8, word, verdict[0])) continue;
+            return .{ .verdict = verdict[1], .words = words };
+        }
+        return null;
+    }
+    return null;
+}
+
+test "kit: a rule's line is read back from a report" {
+    const report = "adapter kit 1\nmemory          met          60000 requests: flat\n" ++
+        "sleeps          NOT MET      it never rests\nodd             perhaps      words\n";
+    const memory = report_finding(report, "memory").?;
+    try std.testing.expectEqual(Verdict.met, memory.verdict);
+    try std.testing.expectEqualStrings("60000 requests: flat", memory.words);
+    try std.testing.expectEqual(Verdict.not_met, report_finding(report, "sleeps").?.verdict);
+    try std.testing.expect(report_finding(report, "odd") == null);
+    try std.testing.expect(report_finding(report, "wakes") == null);
+}
 
 /// The report: the same bytes for the same adapter, kit and vectors on any
 /// machine, with no time, version of the language, seed or digest in it, so
@@ -781,6 +936,7 @@ fn report_write_to(
                     .not_met => "NOT MET",
                     .not_checked => "NOT CHECKED",
                     .declared => "declared",
+                    .refused => "refused",
                     .not_run => "not run",
                 },
                 finding.words,
@@ -831,6 +987,10 @@ fn report_write_to(
             },
         );
     }
+    // An outcome of its own, in no count above: neither met nor not checked.
+    var refused: u32 = 0;
+    for (std.enums.values(Class)) |class| refused += counts.get(class).get(.refused);
+    try writer.print("the build or the compiler refuses, as the kit saw: {d}\n", .{refused});
     try writer.print("declared by the author: {d} enforced, {d} partly, {d} no\n", .{
         enforced, partly, no,
     });
@@ -1038,6 +1198,13 @@ test "kit: an adapter.json is refused for what it may not say" {
     const line = ", \"not\": \"timers are not withheld\"";
     const reason = "\"worker\": \"it has no workers yet\"";
     const declared = "\"declared\": {";
+    const vectors = "\"vectors\":";
+    const refused_unknown = "\"refused\": { \"bytes\": { \"file\": \"f\", \"find\": \"a\", " ++
+        "\"replace\": \"b\", \"message\": \"m\" } }, ";
+    const refused_same = "\"refused\": { \"says-handle\": { \"file\": \"f\", \"find\": \"a\", " ++
+        "\"replace\": \"a\", \"message\": \"m\" } }, ";
+    const refused_no_message = "\"refused\": { \"says-handle\": { \"file\": \"f\", " ++
+        "\"find\": \"a\", \"replace\": \"b\", \"message\": \"\" } }, ";
     const cases = [_][3][]const u8{
         .{ "\"kit\": 1", "\"kit\": 2", "written for kit 2" },
         .{ "\"sample\"", "\"Sample\"", "its name" },
@@ -1049,6 +1216,9 @@ test "kit: an adapter.json is refused for what it may not say" {
         .{ "\"worker\": \"\"", "\"worker\": \"w\"", "which is given" },
         .{ reason, "\"worker\": \"\"", "is absent is empty" },
         .{ reason, "\"wrker\": \"x\", " ++ reason, "is no command" },
+        .{ vectors, refused_unknown ++ vectors, "no rule a build can refuse" },
+        .{ vectors, refused_same ++ vectors, "changes nothing" },
+        .{ vectors, refused_no_message ++ vectors, "gives no message of the build" },
         .{ "\"a.json\": \"read a\"", "\"c.json\": \"read c\"", "does not require" },
         .{ "\"read a\"", "\"\"", "that reads a.json is empty" },
         .{ clock, "", "`clock` has no answer" },
@@ -1109,6 +1279,7 @@ test "kit: the report counts met, not met, not checked and not run apart, by cla
         \\
         \\correctness: 0 met, 1 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 1 not run
         \\quality: 1 met, 0 NOT MET, 0 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
+        \\the build or the compiler refuses, as the kit saw: 0
         \\declared by the author: 1 enforced, 1 partly, 0 no
         \\
     , report);
@@ -1209,7 +1380,8 @@ test "kit: the page for an adapter's author shows the rules of the list, each of
     try testing.expectEqualStrings(try rules_table(arena, &rules), page[start..stop]);
     // And the page names each of the rules it opens with by the list's id.
     const opened_with = [_][]const u8{
-        "phase-says", "after-throw", "everything", "nothing-added", "one-list", "idiomatic",
+        "says-route",  "says-handle", "says-status",   "says-render", "says-error",
+        "after-throw", "everything",  "nothing-added", "one-list",    "idiomatic",
     };
     for (opened_with) |id| {
         try testing.expect(rules.find(id) != null);

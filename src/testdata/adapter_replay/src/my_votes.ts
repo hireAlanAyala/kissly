@@ -29,6 +29,13 @@ export function handle(ctx: HandleContext): string {
 
 // [render] .my_votes
 export function render(ctx: RenderContext, page: Page): void {
+  const count = ctx.prefetched.votes.length;
+  const first = count > 0 ? ctx.prefetched.votes[0].item_id : "";
+  page.html(`<div id="votes"><script type="kissly">
+sig votes_first = ${first};
+sig votes_any = ${count > 0};
+sig votes_count = ${count};
+</script><p>{{votes_first}}</p><p>{{votes_count}}</p></div>`, {});
   switch (ctx.status) {
     case "ok": {
       const votes = ctx.prefetched.votes.slice(0, ctx.data.most);

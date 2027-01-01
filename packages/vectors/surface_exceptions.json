@@ -7,13 +7,7 @@
     "refused, so this only gets shorter. It is no place to add a call: that",
     "is the list, for every language at once."
   ],
-  "ts": [
-    {
-      "kind": "extra",
-      "calls": ["match_route(raw_path, pattern)"],
-      "reason": "The server matches a route and gives its parameters as `req.params`: no handler needs it. Exported since before that; whether it stays is the owner's to say."
-    }
-  ],
+  "ts": [],
   "rust": [
     {
       "kind": "differs",
@@ -119,9 +113,14 @@
       "reason": "Owed (docs/plans/multi-language-adapters.md): it is `Named::action` there."
     },
     {
+      "kind": "differs",
+      "calls": ["write_db.execute(sql, parameters)"],
+      "reason": "Owed: the rows a write changes are an option of `execute`, its third argument, in every language (docs/internal/decision-phase-returns.md). Rust is brought up to date with its adapter."
+    },
+    {
       "kind": "extra",
-      "calls": ["write_rows.expect_any_rows()"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): `.expect_rows(\"any\")`: an integer or a word is one argument in TypeScript, and Rust's takes an integer."
+      "calls": ["write_rows.expect_rows(rows)", "write_rows.expect_any_rows()"],
+      "reason": "Owed: how a write says its rows in Rust until they are an option of `execute` there. Rust is brought up to date with its adapter."
     },
     {
       "kind": "extra",
@@ -137,11 +136,6 @@
       "kind": "missing",
       "calls": ["assert(condition)"],
       "reason": "The language has its own, `assert!`, and the crate reads its failure as the list's `assert`."
-    },
-    {
-      "kind": "missing",
-      "calls": ["value(given)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): a signal's first value in a script; `html!` is where it would be."
     },
     {
       "kind": "extra",

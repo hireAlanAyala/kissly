@@ -217,6 +217,7 @@ def worker_region(scheme, queries, kill, same, child='direct'):
         elif pc == 'd2': l['c'] = s['acrc']; l['pc'] = 'd3'
         elif pc == 'd3':
             if l['len'] == 1 and s['body'] == l['c'] == ('result', 1): l['acc'] += (1,)
+            elif l['len'] != 0: s['bad'] = 1                                         # a RESULT, and not run 1's whole
             l['pc'] = 'x0'
         elif pc == 's0': s['cancel'] = l['g']; l['pc'] = 'x0' if revoke else 's1'     # stop: one store
         elif pc == 's1':                                                            # stopping: finished, or gone

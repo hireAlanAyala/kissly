@@ -171,6 +171,7 @@ pub fn build(arena: std.mem.Allocator, list: *diagnostic.List, input: Input) !Ou
             .returns = read.returns,
             .selectors = read.selectors,
             .function_word = read.function_word,
+            .prelude = read.prelude,
             .failure = read.failure,
             .pass = try markup.pass_run(arena, content, read.items),
         };
@@ -689,7 +690,7 @@ fn resolution_differs(a: []const Named, b: []const Named) []const u8 {
 /// What a signal's first value shows without the engine: the value's
 /// text, when the build knows it.
 const SignalValue = union(enum) {
-    /// The server's (`${value(...)}`): unknown to the build.
+    /// The server's (`sig n = ${n};`): unknown to the build.
     server,
     value: struct { text: ?[]const u8, truthy: bool },
 };
@@ -710,7 +711,7 @@ const ScriptRead = struct {
     names: []const []const u8,
     /// One per name: the first value as JSON when the script writes it
     /// (`sig n = 1;`), null when the server sends it
-    /// (`sig n = ${value(n)};`).
+    /// (`sig n = ${n};`).
     firsts: []const ?[]const u8,
     /// The holes of the values the server sends, in the names' order.
     sent: []const literals_reader.Hole,
@@ -737,6 +738,9 @@ const FileBuild = struct {
     returns: []const literals_reader.Return,
     selectors: []const literals_reader.Selector,
     function_word: ?[]const u8,
+    prelude: ?literals_reader.Prelude,
+    /// `prelude` is among the edits.
+    prelude_written: bool = false,
     failure: ?literals_reader.Failure,
     pass: markup.Pass,
     /// The signals the file's scripts declare, and where first.
@@ -1185,8 +1189,9 @@ const FileBuild = struct {
         return .{ .name = name, .name_node = name_node.?, .value = value };
     }
 
-    /// A `sig`'s first value: the server's through the encoder, or a
-    /// literal written as JSON. Null: no literal (refused later).
+    /// A `sig`'s first value: the server's, which the build encodes
+    /// (`encode`), or a literal written as JSON. Null: no literal (refused
+    /// later).
     fn sig_value(
         file: *FileBuild,
         literal: *const Literal,
@@ -1199,9 +1204,7 @@ const FileBuild = struct {
         const text = tree.text(sig.value);
         if (value.kind == .identifier) {
             if (hole_named(literal, text)) |hole| {
-                if (hole.value != .one) {
-                    return file.refuse(.client_sig_encoder_required, hole_span(hole), sig.name);
-                }
+                try file.sig_arguments(hole, sig.name);
                 return .server;
             }
         }
@@ -1252,6 +1255,50 @@ const FileBuild = struct {
                 span_of(literal, base + value.start, base + value.end),
                 sig.name,
             );
+    }
+
+    /// The hole of a signal's first value, which the build encodes: it is
+    /// given a value, which is written as the value itself and not as a
+    /// call of `value` (the SDK's encoder until the build encoded), and
+    /// which is not written as what no signal holds. Whether a name or a
+    /// call is a text, a bool or a number the build does not see: the
+    /// encoder checks it when the page is rendered.
+    fn sig_arguments(
+        file: *FileBuild,
+        hole: literals_reader.Hole,
+        name: []const u8,
+    ) Errors!void {
+        if (hole.arguments.len == 0) {
+            return file.refuse(.client_sig_not_a_value, hole_span(hole), name);
+        }
+        if (hole.value != .none) {
+            const arena = file.project.arena;
+            const written = file.content[hole.expression.start..hole.expression.end];
+            // Only of a hole that is one call of `value` with one value
+            // is the line to write known whole.
+            const given = given: {
+                if (hole.value != .one) break :given "...";
+                const open = std.mem.indexOfScalar(u8, written, '(') orelse break :given "...";
+                const close = std.mem.lastIndexOfScalar(u8, written, ')') orelse
+                    break :given "...";
+                if (open > close) break :given "...";
+                break :given std.mem.trim(u8, written[open + 1 .. close], " \t\r\n,");
+            };
+            const line = try std.fmt.allocPrint(arena, "sig {s} = ${{{s}}};", .{ name, given });
+            return file.project.refuse(.client_sig_value_call, file.file, hole_span(hole), .{
+                .name = name,
+                .help_code = if (std.mem.indexOfScalar(u8, line, '\n') == null) line else null,
+            });
+        }
+        for (hole.arguments) |argument| switch (argument) {
+            .expression => |given| {
+                assert(given.span.start < given.span.end);
+                if (given.refused) return file.refuse(.client_sig_value_type, given.span, name);
+            },
+            .placeholder, .call => |why| {
+                return file.refuse(.client_sig_value_unfollowed, hole_span(hole), why);
+            },
+        };
     }
 
     fn script_code(file: *FileBuild, literal: *const Literal, read: *ScriptRead) Errors!void {
@@ -1467,8 +1514,9 @@ const FileBuild = struct {
     /// out of the page: in its place an element no browser runs, which
     /// names the table's entry and holds the values the server sends,
     /// in the names' order, as a JSON list
-    /// (`<script type=application/json data-k-s=3>[${value(a)}]</script>`).
-    /// Nothing of the script's own text reaches a browser. `value`
+    /// (`<script type=application/json data-k-s=3>[${a}]</script>`, each
+    /// value in the call of the adapter's encoder, `encode`).
+    /// Nothing of the script's own text reaches a browser. The encoder
     /// writes no `<` (`packages/ts/src/items.ts`, `scriptSafe`), so the
     /// element's content is `[`, `,`, `]`, space and JSON without `<`:
     /// it ends at the `</script>` written here to every reader.
@@ -1493,17 +1541,64 @@ const FileBuild = struct {
         );
         var at: u32 = literal.offset_of(tag.start);
         var lines: u32 = 0;
-        for (read.sent) |hole| {
+        var sent: u32 = 0;
+        for (read.names, read.firsts) |name, first| {
+            if (first != null) continue;
+            const hole = read.sent[sent];
+            sent += 1;
             const span = hole_span(hole);
             assert(span.start >= at);
             lines += try file.replace_offsets(literal, at, span.start, text);
             at = span.end;
             text = ",";
+            try file.encode(literal.encoder, hole, name);
         }
+        assert(sent == read.sent.len);
         const last = if (read.sent.len == 0) text else "";
         const closed = try std.mem.concat(arena, u8, &.{ last, "]</script>" });
         lines += try file.replace_offsets(literal, at, literal.offset_of(close_end), closed);
         try file.lines_keep(literal, tag.start, lines, .text);
+    }
+
+    /// The adapter's encoder round each expression a signal's hole is
+    /// given, with the signal's name, and what brings the encoder into
+    /// the file, once. The hole itself stays: it writes what the encoder
+    /// returns.
+    fn encode(
+        file: *FileBuild,
+        encoder: literals_reader.Encoder,
+        hole: literals_reader.Hole,
+        name: []const u8,
+    ) !void {
+        assert(hole.arguments.len > 0);
+        assert(name.len > 0);
+        // A signal's name is a name of JavaScript (`sig_read`): written
+        // in a string it ends none.
+        assert(std.mem.indexOfAny(u8, name, "\"\\\n") == null);
+        const arena = file.project.arena;
+        const closed = try std.mem.concat(arena, u8, &.{ encoder.between, name, encoder.after });
+        for (hole.arguments) |argument| {
+            // The others were refused (`sig_arguments`). A print's value
+            // stands beside its format, a template's in the hole itself.
+            const given = argument.expression.span;
+            assert(given.start < given.end);
+            assert(given.end <= file.content.len);
+            try file.edits.append(arena, .{
+                .start = given.start,
+                .end = given.start,
+                .text = encoder.before,
+            });
+            try file.edits.append(arena, .{ .start = given.end, .end = given.end, .text = closed });
+        }
+        const prelude = file.prelude orelse return;
+        if (file.prelude_written) return;
+        assert(std.mem.indexOfScalar(u8, prelude.text, '\n') == null);
+        try file.edits.append(arena, .{
+            .start = prelude.offset,
+            .end = prelude.offset,
+            .text = prelude.text,
+        });
+        file.prelude_written = true;
     }
 
     fn handler_compile(file: *FileBuild, handler: markup.Handler) Errors!void {
@@ -3095,13 +3190,13 @@ fn test_build_of(
 
 test "client_build: a signals script is taken out; its server values stay as a JSON list" {
     const source =
-        \\import { value } from "kissly";
+        \\// The page.
         \\export function render(ctx) {
         \\  return `<html><head></head><body>
         \\<script type="kissly">
-        \\  sig a = ${value(ctx.a)};
+        \\  sig a = ${ctx.a};
         \\  sig b = "x<y";
-        \\  sig c = ${value(ctx.c)};
+        \\  sig c = ${ ctx.c /* the count */ };
         \\  function both() { return a < c; }
         \\</script>
         \\<p>{{both()}}{{b}}</p>
@@ -3133,7 +3228,14 @@ test "client_build: a signals script is taken out; its server values stay as a J
     );
     defer testing.allocator.free(list);
 
-    try testing.expectEqualStrings("[${value(ctx.a)},${value(ctx.c)}]", list);
+    // Each value is in the call of the encoder, with its signal's name,
+    // and the encoder is imported on the first line, before what was
+    // there.
+    try testing.expectEqualStrings("[${__k_signal_value((ctx.a), \"a\")}," ++
+        "${ __k_signal_value((ctx.c), \"c\") /* the count */ }]", list);
+    try testing.expect(std.mem.startsWith(u8, copy, "import { signalValue as " ++
+        "__k_signal_value } from \"kissly/build\"; // The page.\n"));
+    try testing.expectEqual(1, std.mem.count(u8, copy, "kissly/build"));
     try testing.expect(std.mem.indexOf(u8, copy, "sig ") == null);
     try testing.expect(std.mem.indexOf(u8, copy, "both") == null);
     try testing.expect(std.mem.indexOf(u8, copy, "=\"kissly\"") == null);
@@ -3148,15 +3250,15 @@ test "client_build: a signals script is taken out; its server values stay as a J
 
 test "client_build: development names the server's signals no code assigns, with their places" {
     const source =
-        \\import { value } from "kissly";
+        \\import type { Page } from "kissly";
         \\export function render(ctx) {
         \\  return `<html><head></head><body>
         \\<script type="kissly">
-        \\sig back = ${value(ctx.back)};
-        \\sig name = ${value(ctx.name)};
-        \\sig count = ${value(ctx.count)};
+        \\sig back = ${ctx.back};
+        \\sig name = ${ctx.name};
+        \\sig count = ${ctx.count};
         \\sig open = false;
-        \\sig paid = ${value(ctx.paid)};
+        \\sig paid = ${ctx.paid};
         \\function more() { count++; }
         \\</script>
         \\<p>{{back}} {{count}} {{paid}} {{open}}</p><button onclick="more()">+</button>
@@ -3574,6 +3676,7 @@ fn test_lines_build(
                 .line_resume = "++ \\\\",
                 .brackets = .{ .start = @intCast(first), .end = @intCast(last + 1) },
                 .backslash_before = null,
+                .encoder = .{ .before = "t.value(", .between = ", \"", .after = "\")" },
                 .js_code = false,
                 .parent = null,
             }},

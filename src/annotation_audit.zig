@@ -948,10 +948,10 @@ const test_actions =
     \\  if (ctx.id) { sure(true); }
     \\  const text = `sure(false) ${sure(ctx.now > 0)}`;
     \\  // sure(false);
-    \\  db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id]);
-    \\  db.execute("UPDATE ORDERS SET State = 'paid' WHERE id = ?1", [ctx.id]).expectRows(1);
-    \\  db.execute("INSERT INTO stock VALUES (?1, 1) ON CONFLICT DO UPDATE SET n = n + 1", [1])
-    \\    .expectRows(1);
+    \\  db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id], {});
+    \\  db.execute("UPDATE ORDERS SET State = 'paid' WHERE id = ?1", [ctx.id], { rows: 1 });
+    \\  db.execute("INSERT INTO stock VALUES (?1, 1) ON CONFLICT DO UPDATE SET n = n + 1",
+    \\      [1], { rows: 1 });
     \\  return "ok";
     \\}
     \\// [render] .buy
@@ -964,7 +964,7 @@ const test_actions =
     \\export function prefetch_failed() { return {}; }
     \\// [handle] .charge_failed
     \\export function failed(ctx, db) {
-    \\  db.execute("DELETE FROM orders WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  db.execute("DELETE FROM orders WHERE id = ?1", [ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -1099,15 +1099,15 @@ test "audit: who reads a column, and what reads it where the SQL does not" {
         \\export function prefetch_forget() { return {}; }
         \\// [handle] .forget
         \\export function forget(ctx, db) {
-        \\  db.execute("DELETE FROM orders WHERE state = ?1", [ctx.id]).expectRows(1);
+        \\  db.execute("DELETE FROM orders WHERE state = ?1", [ctx.id], { rows: 1 });
         \\  return "ok";
         \\}
         \\// [prefetch] .add
         \\export function prefetch_add() { return {}; }
         \\// [handle] .add
         \\export function add(ctx, db) {
-        \\  db.execute("INSERT INTO lines (order_id, n) VALUES (?1, 1)", [ctx.id]).expectRows(1);
-        \\  db.execute("UPDATE orders SET state = 'x' WHERE rowid = ?1", [1]).expectRows(1);
+        \\  db.execute("INSERT INTO lines (order_id, n) VALUES (?1, 1)", [ctx.id], { rows: 1 });
+        \\  db.execute("UPDATE orders SET state = 'x' WHERE rowid = ?1", [1], { rows: 1 });
         \\  return "ok";
         \\}
         \\
@@ -1151,7 +1151,7 @@ test "audit: a status that every return of it keeps the writes of" {
         \\// [handle] .paid
         \\export function handle(ctx, db) {
         \\  if (/[{"'`]/.test(ctx.data.name)) return "late";
-        \\  db.execute("UPDATE orders SET state = 'seen' WHERE id = ?1", [ctx.id]).expectRows(1);
+        \\  db.execute("UPDATE orders SET state = 'seen' WHERE id = ?1", [ctx.id], { rows: 1 });
         \\  if (ctx.data.n === 1) return { status: "odd", keep: true };
         \\  if (ctx.data.n === 2) return ctx.data.m ? { status: "odd", keep: true } : "ok";
         \\  if (ctx.data.n === 3) return { status: "late", keep: true };

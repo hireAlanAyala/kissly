@@ -26,7 +26,7 @@ fn related_text(
     return text;
 }
 
-const server_value_help = "put it in a `sig` (`sig x = ${value(x)};`) or in a `data-` " ++
+const server_value_help = "put it in a `sig` (`sig x = ${x};`) or in a `data-` " ++
     "attribute and read `this.dataset`";
 
 const encoder_why = "HTML escaping leaves a space, `=` and letters as they are, so a " ++
@@ -113,7 +113,7 @@ pub const texts_place = .{
         "a script's text is code, or data its reader parses, and HTML escaping makes " ++
             "a value safe in neither: in a plain script the value runs as code, and in a data " ++
             "script (`application/json`) a quote in it ends the string",
-        "send it as a signal's first value, `sig name = ${value(...)};` in a " ++
+        "send it as a signal's first value, `sig name = ${...};` in a " ++
             "`<script type=\"kissly\">`, or in a quoted `data-` attribute",
     ),
     .client_hole_unquoted = error_text(
@@ -245,11 +245,11 @@ pub const texts_place = .{
     ),
     .client_value_outside_sig = error_text(
         "`value(...)` in an attribute",
-        "the encoder for a script",
-        "`value` writes JSON for a `sig`'s first value: a string's own `\"` ends the " ++
-            "attribute, and the rest of it is read as attributes",
-        "write the server value itself in the attribute, `title=\"${x}\"`; `value` is for " ++
-            "`sig x = ${value(x)};`",
+        "the SDK has no `value`",
+        "`value` was the SDK's encoder of a signal's first value, which the build now " ++
+            "writes itself; what it returned was JSON, whose own `\"` ends an attribute",
+        "write the server value itself in the attribute, `title=\"${x}\"`, and take " ++
+            "`value` out of the file's import",
     ),
     .client_srcdoc = error_text(
         "a server value or `{{ }}` in `srcdoc`",
@@ -572,21 +572,37 @@ pub const texts_scripts = .{
         "a signal starts with a value the page carries",
         "write `sig {name} = value;`",
     ),
-    .client_sig_encoder_required = error_text(
-        "a signal's first value is a server value not written by the encoder",
-        "`{name}` is not `value(...)`",
-        "the server's first values travel in the page as a JSON list; only `value()` " ++
-            "writes a value as JSON a script element can hold (a `</script>` or a quote " ++
-            "in the data would end the element or the string)",
-        "write `sig {name} = ${value(...)};`",
+    .client_sig_value_call = error_text(
+        "a signal's first value is written with `value(...)`",
+        "`{name}` is given a call of `value`, which the SDK no longer has",
+        "the build encodes a signal's first value itself: it writes the value as JSON a " ++
+            "script element can hold, so nothing is called for it. `value` was the SDK's " ++
+            "function for that, and a function of your own named `value` is taken for it here",
+        "write the value itself, and take `value` out of the file's import:",
+    ),
+    .client_sig_value_type = error_text(
+        "a signal's first value is not a string, a boolean or a number",
+        "`{name}` cannot hold this",
+        "a signal holds a string, a boolean or a finite number, and its first value " ++
+            "travels in the page as one of those",
+        "give `{name}` one of those: `\"\"` for no text, or a boolean for whether there is one",
     ),
     .client_sig_not_a_value = error_text(
         "a signal's first value is neither a literal nor the server's",
         "`{name}` is worked out",
         "a first value travels in the page as data and no code is run to make it; a " ++
             "signal holds a boolean, a number or a string",
-        "write a literal, or the server's value: `sig {name} = ${value(...)};`, and work " ++
+        "write a literal, or the server's value: `sig {name} = ${...};`, and work " ++
             "the rest out in a function",
+    ),
+    .client_sig_value_unfollowed = error_text(
+        "the build does not see which value is a signal's first",
+        "{name}",
+        "the build writes the encoding of a signal's first value round the value itself, " ++
+            "so that no text of the server's ends the script it travels in; it has to see " ++
+            "the value where the print is",
+        "give the print its values in place and in order, one for each placeholder: " ++
+            "`print(\"... sig title = {s}; ...\", .{note.title})`",
     ),
     .client_sig_not_json = error_text(
         "a signal's first value is not written as JSON",

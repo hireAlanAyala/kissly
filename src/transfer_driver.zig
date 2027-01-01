@@ -22,6 +22,13 @@
 //! fault needs two sides to meet, one side waits for the other, so that
 //! no scenario passes or fails by timing.
 //!
+//! Some faults leave a frame that is of the right request, inside its
+//! area, and wrong: a copy cut short, a byte written over. A frame has no
+//! checksum, so a real server may take them as they are, and only this
+//! test's compare of every byte sees them every time. Those scenarios say so
+//! (`Scenario.unseen`) and are listed at the end of a run;
+//! `docs/internal/sidecar-protocol.md`, "What nobody is told of".
+//!
 //!   transfer_driver --client=<path> --client-planted=<path>
 //!       [--messages=<n>] [--seed=<n>] [--only=<scenario>]
 //!
@@ -226,6 +233,10 @@ const Scenario = struct {
         rows_byte,
     } = .nothing,
     expect: Expect,
+    /// A real server may take this frame as it is, and nobody is told: a
+    /// parser refuses it only when the wrong bytes break its shape. This
+    /// test, which knows every byte, sees it every time.
+    unseen: bool = false,
 };
 
 const scenarios = [_]Scenario{
@@ -301,17 +312,34 @@ const scenarios = [_]Scenario{
     },
     .{
         .name = "torn-copy",
-        .what = "the core copies half of the answer",
+        .what = "the core copies the answer's request id and half of what follows it",
         .planted = .torn_copy,
         .roles = .requests,
-        .expect = .{ .server_refuses = "a CRC that does not match" },
+        .expect = .{ .server_finds = "the RESULT: byte " },
+        .unseen = true,
+    },
+    .{
+        .name = "stray-write",
+        .what = "the process writes over a byte of an answer after the core copied it",
+        .planted = .stray_write,
+        .roles = .requests,
+        .expect = .{ .server_finds = "the RESULT: byte " },
+        .unseen = true,
+    },
+    .{
+        .name = "stray-write-run",
+        .what = "the same, of a run's result",
+        .planted = .stray_write,
+        .roles = .workers,
+        .expect = .{ .server_finds = "the run's RESULT: byte " },
+        .unseen = true,
     },
     .{
         .name = "wrong-offset",
         .what = "the core copies the answer one byte into the area",
         .planted = .wrong_offset,
         .roles = .requests,
-        .expect = .{ .server_refuses = "a CRC that does not match" },
+        .expect = .{ .server_refuses = "another request's" },
     },
     .{
         .name = "length-past-end",
@@ -376,6 +404,7 @@ const scenarios = [_]Scenario{
         .act = .corrupt,
         .roles = .requests,
         .expect = .{ .server_finds = "the RESULT: byte " },
+        .unseen = true,
     },
     .{
         .name = "wrong-byte-run",
@@ -383,6 +412,7 @@ const scenarios = [_]Scenario{
         .act = .corrupt,
         .roles = .workers,
         .expect = .{ .server_finds = "the run's RESULT: byte " },
+        .unseen = true,
     },
     .{
         .name = "wrong-byte-query",
@@ -390,6 +420,7 @@ const scenarios = [_]Scenario{
         .act = .corrupt_query,
         .roles = .workers,
         .expect = .{ .server_finds = "the QUERY: byte " },
+        .unseen = true,
     },
     .{
         .name = "wrong-ready",
@@ -404,6 +435,7 @@ const scenarios = [_]Scenario{
         .roles = .requests,
         .breaks = .call_byte,
         .expect = .{ .client_says = "the CALL: a byte is wrong" },
+        .unseen = true,
     },
     .{
         .name = "wrong-byte-rows",
@@ -411,6 +443,7 @@ const scenarios = [_]Scenario{
         .roles = .workers,
         .breaks = .rows_byte,
         .expect = .{ .client_says = "the QUERY_RESULT: a byte is wrong" },
+        .unseen = true,
     },
     .{
         .name = "slot-given-again",
@@ -1423,5 +1456,10 @@ pub fn main() !void {
             failed, names.len,
         });
         std.process.exit(1);
+    }
+    const stdout = std.io.getStdOut().writer();
+    try stdout.writeAll("Faults a real server may take as they are, and tell nobody:\n");
+    for (&scenarios) |*scenario| {
+        if (scenario.unseen) try stdout.print("  {s}: {s}\n", .{ scenario.name, scenario.what });
     }
 }

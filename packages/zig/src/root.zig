@@ -13,6 +13,7 @@ pub const memory = @import("memory.zig");
 pub const Page = @import("page.zig").Page;
 pub const replay_pipe = @import("replay_pipe.zig");
 pub const Rows = @import("rows.zig").Rows;
+pub const signal = @import("signal.zig");
 pub const statement = @import("statement.zig");
 pub const storage = @import("storage.zig");
 

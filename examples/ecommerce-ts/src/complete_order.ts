@@ -12,7 +12,8 @@ function problems_of(completion: any) {
 // [route] .complete_order
 // match POST /orders/:id/complete
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   // The page's buttons send it; no person types it.
   const result = String(parsed.result || "");
@@ -54,7 +55,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "UPDATE orders SET status = ?2 WHERE id = ?1",
     [ctx.id, ctx.data.result],
-  ).expectRows(1);
+    { rows: 1 },
+  );
   if (ctx.data.result === "failed") {
     assert(ctx.prefetched.items.length <= order_products_max);
     // Its stock goes back, as a cancelled order's does (cancel_order.ts).
@@ -62,14 +64,15 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
       db.execute(
         "UPDATE products SET inventory = inventory + ?2, version = version + 1 WHERE id = ?1",
         [item.product_id, item.quantity],
-      ).expectRows("any");
+        { rows: "any" },
+      );
     }
   }
   // A confirmed order with somewhere to write to gets its email
   // (send_order_email.ts), which is `sending` until the worker's
   // action records how it went.
   if (ctx.data.result === "confirmed" && ctx.data.email) {
-    db.execute("UPDATE orders SET email_status = 'sending' WHERE id = ?1", [ctx.id]).expectRows(1);
+    db.execute("UPDATE orders SET email_status = 'sending' WHERE id = ?1", [ctx.id], { rows: 1 });
     worker.send_order_email(ctx.id, { email: ctx.data.email });
   }
   return "ok";
@@ -94,5 +97,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "payment_charging": refuse(ctx, page, problems, "The payment is being taken: try again in a moment"); return;
     case "payment_unknown": refuse(ctx, page, problems, "It is not known whether the payment went through: try the payment again first"); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

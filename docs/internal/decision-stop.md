@@ -45,7 +45,8 @@ From the tick in which the stop is read:
 | A caller the kernel holds for the port (connected, not yet accepted) | Taken, in that same tick, and then it is one of the rows below |
 | A caller who comes after | Refused at once by the kernel: the port is closed to new callers. The proxy tries it again until the next server has the port (below) |
 | A connection with no byte of a request (a browser's or proxy's kept connection) | Read for 100 ms more, and a request that comes on it is answered. Then let go, as one idle for its time is (below) |
-| Every answer sent during the wait | Says that its connection ends (`Connection: close`), and ends it |
+| Every answer written during the wait | Says that its connection ends (`Connection: close`), and ends it |
+| An answer written before the stop, still being sent when it begins | What its header said: one that said keep-alive keeps its connection, which is then the row above it, with its 100 ms from the answer's end |
 | A request half received (a slow sender, a large body, an upload to a development server) | Received on, within the bounds every receive has, and answered if it is whole in time. Closing it would leave its sender with an error for a request that never ran |
 | A request waiting for a slot, or for the mutation turn | Its turn, and its answer |
 | A request whose handler is running | Its answer: its page, or the failure page when the handler does not return in the 5 s every CALL is given |
@@ -143,7 +144,13 @@ connection". So two things were added:
   with its reasoning beside it). A request that comes in that time is
   answered, with the same ending. Only a connection that saw no request
   in ten ticks is let go idle, and its end is told to the client in
-  that same tick, not a tick later.
+  that same tick, not a tick later. The ten ticks are also each
+  connection's own, from its last answer: a client told keep-alive just
+  before the stop may write its next request the moment it has that
+  answer, however late a slow reader took it. Keep-alive or close is
+  decided once, when an answer's header is written
+  (`Connection.after_decide`): the stop changes it for the answers
+  written after it, never for one already told.
 
 The cost is that a stop takes 100 ms when a browser or proxy keeps a
 connection open with nothing to say, which is nearly always. With the

@@ -23,7 +23,7 @@ import {
 import type { RenderItem } from "./items.js";
 import { checkedMake, checkedPrototype } from "./rows.js";
 import { readRowSet, valueRefusal, wholeUnsafe, writeParams, writeText16 } from "./serde.js";
-import { invariant as assert, type CallOrder, type WriteRows } from "./types.js";
+import { invariant as assert, type CallOrder } from "./types.js";
 import { random_seed_size } from "./random.js";
 import type { Dispatch } from "./worker.js";
 import type { CapturedQuery } from "./prefetch_capture.js";
@@ -143,37 +143,46 @@ export function thrownAt<E extends Error>(error: E, call: Function): E {
   return error;
 }
 
-/// The rows a write said it changes (`.expectRows`, protocol 18): a
+/// The rows a write said it changes (`{ rows }`, protocol 18): a
 /// whole number, "any", or unstated (a plain INSERT needs none).
 export type Rows = number | "any" | undefined;
 
-/// The most rows `.expectRows` can name: the wire's u32.
+/// The most rows a write can say: the wire's u32.
 export const rows_max = 0xFFFF_FFFF;
 
-/// One write a handle made: `db.execute(sql, parameters)`, returned to
-/// the handle so that it can say how many rows the write changes:
-/// `.expectRows(n)` or `.expectRows("any")`. The server compares the
-/// count SQLite gives for the statement, in the transaction, and fails
-/// the operation on a difference, nothing of it applied. The build
-/// requires it on an UPDATE, a DELETE and an upsert
-/// (`write_rows_unstated`).
-export class Write implements WriteRows {
-  rows: Rows = undefined;
-  constructor(readonly sql: string, readonly params: unknown[], private readonly name: string) {}
+/// One write a handle made: `db.execute(sql, parameters, options)`. Its
+/// options say how many rows the write changes: `{ rows: n }` or
+/// `{ rows: "any" }`. The server compares the count SQLite gives for the
+/// statement, in the transaction, and fails the operation on a
+/// difference, nothing of it applied. The build requires it on an
+/// UPDATE, a DELETE and an upsert (`write_rows_unstated`).
+export class Write {
+  constructor(readonly sql: string, readonly params: unknown[], readonly rows: Rows) {}
+}
 
-  expectRows(rows: unknown): void {
-    if (this.rows !== undefined) {
-      throw thrownAt(new Error(`${this.name}(...).expectRows: said twice`), this.expectRows);
-    }
-    const whole = typeof rows === "number" && Number.isInteger(rows) && rows >= 0 &&
-      rows <= rows_max;
-    if (!whole && rows !== "any") {
-      throw thrownAt(new Error(
-        `${this.name}(...).expectRows(${JSON.stringify(rows)}): it is a whole number ` +
-        `from 0 to ${rows_max}, or "any"`), this.expectRows);
-    }
-    this.rows = rows as number | "any";
+/// Why the options of a write are refused, or null: they are an object
+/// written for this call, `{}` or `{ rows }`, `rows` a whole number or
+/// "any". A word that is not an option is refused out loud: `{ row: 1 }`
+/// would say nothing, and the write would go unchecked.
+export function writeOptionsRefusal(options: unknown): string | null {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    return "its options are an object: {} when there is nothing to say, or { rows: 1 }";
   }
+  for (const word in options) {
+    if (word !== "rows") return `its options have \`${word}\`, and the one option is \`rows\``;
+  }
+  if (!("rows" in options)) return null;
+  const rows = (options as { rows?: unknown }).rows;
+  if (rows === "any") return null;
+  const whole = typeof rows === "number" && Number.isInteger(rows) && rows >= 0 &&
+    rows <= rows_max;
+  if (whole) return null;
+  // `undefined` is what a misspelt name gives: a write that says its
+  // rows would go unchecked. A write that says nothing leaves the word
+  // out.
+  const said = typeof rows === "string" ? JSON.stringify(rows)
+    : typeof rows === "object" && rows !== null ? "an object" : String(rows);
+  return `rows is ${said}; it is a whole number from 0 to ${rows_max}, or "any"`;
 }
 
 /// Record a write of a handle, or refuse it: more than `writes_max`
@@ -182,7 +191,7 @@ export class Write implements WriteRows {
 /// in the error ("db.execute"), and `call` is the function the developer
 /// called, left off the error's stack.
 export function writeRecord(
-  writes: Write[], name: string, call: Function, sql: unknown, params: unknown[],
+  writes: Write[], name: string, call: Function, sql: unknown, params: unknown[], rows: Rows,
 ): Write {
   if (writes.length >= writes_max) {
     throw limitError(thrownAt(new Error(
@@ -193,7 +202,7 @@ export function writeRecord(
   const text = String(sql);
   const refusal = statementRefusal(text, params);
   if (refusal !== null) throw statementRefused(name, refusal, call);
-  const write = new Write(text, params, name);
+  const write = new Write(text, params, rows);
   writes.push(write);
   return write;
 }
@@ -271,6 +280,38 @@ export function statusRead(returned: unknown): string {
     `{ status: "ok", ... }`);
 }
 
+/// The fields of an object a handle returns: its status, and beside it
+/// what Kissly reads. Any other is refused (`answerFieldsCheck`).
+const answer_fields: readonly string[] = ["status", "keep", "session"];
+
+/// An object a handle returned names only the fields Kissly reads.
+/// Throws, failing the operation, at the first that is none of them: a
+/// field nobody reads would be dropped without a word, and a `session`
+/// or a `keep` misspelt would sign nobody in and keep nothing. The
+/// build refuses one it can read in the handle
+/// (`handle_answer_field_unknown`); this is for what gets past it (a
+/// spread, a key in quotes). `sessionAction`, the name before sessions,
+/// is said by name. What it adds to a request: one pass over the two or
+/// three names of an object, and nothing for a handle that returns its
+/// status alone.
+export function answerFieldsCheck(operation: string, answer: object): void {
+  for (const field in answer) {
+    if (answer_fields.includes(field)) continue;
+    if (field === "sessionAction") {
+      throw new Error(
+        `[handle] .${operation}: \`sessionAction\` is gone; return ` +
+        `\`session: { signIn: id }\` or \`session: "signOut"\``);
+    }
+    throw new Error(
+      `[handle] .${operation}: its answer has a field ` +
+      `\`${field.slice(0, answer_field_shown_max)}\`, which Kissly does not read; an answer is its status, and beside it \`keep\` and ` +
+      `\`session\`: return { status: "ok" }, or "ok"`);
+  }
+}
+
+/// The most characters of an unknown field's name a failure shows.
+const answer_field_shown_max = 64;
+
 /// The most characters of a status the build did not read that are sent
 /// to the server, which refuses it and records its beginning
 /// (`status_shown_max`, sidecar_answer.zig): one longer than an answer
@@ -284,17 +325,12 @@ export const status_unknown_max = 256;
 /// an operation a worker submits and a cron's run, which have none: a change of
 /// a browser's session from them is refused, a plain revoke is not.
 /// Throws, failing the request, for anything else, as the server would
-/// refuse the answer whole. `sessionAction`, the name before sessions,
-/// is refused by name: a handle that still returns it would otherwise
-/// sign nobody in.
+/// refuse the answer whole. A field of another name, `sessionAction`
+/// of before sessions among them, was refused before this is called
+/// (`answerFieldsCheck`).
 export function sessionRead(
   operation: string, answer: Record<string, unknown>, browser: boolean,
 ): SessionAnswer {
-  if (Object.hasOwn(answer, "sessionAction")) {
-    throw new Error(
-      `[handle] .${operation}: \`sessionAction\` is gone; return ` +
-      `\`session: { signIn: id }\` or \`session: "signOut"\``);
-  }
   if (!Object.hasOwn(answer, "session")) return sessionNone;
   const session = answer.session;
   // Written, and undefined: a name misspelt, most likely. Read as no

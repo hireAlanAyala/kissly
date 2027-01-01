@@ -326,11 +326,29 @@ fn first(comptime placeholder: []const u8, comptime values: []const u8) []const 
     );
 }
 
-test "client_zig: a server value in a signals script is refused, a first value too" {
+test "client_zig: a signal's first value is encoded by the build, whatever its placeholder" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+
     inline for ([_][]const u8{ "{s}", "{d}", "{}" }) |placeholder| {
         const source = comptime first(placeholder, ".{ctx.a}");
-        try refused(source, .client_sig_encoder_required, placeholder);
+        const copy = try accepted(arena.allocator(), source);
+        try testing.expect(std.mem.indexOf(u8, copy, "data-k-s=0>[" ++ placeholder ++ "]") != null);
+        try testing.expect(std.mem.indexOf(
+            u8,
+            copy,
+            ".{@import(\"build_only\").signal_value((ctx.a), \"a\")}",
+        ) != null);
+        // Nothing of the script's own text is left.
+        try testing.expect(std.mem.indexOf(u8, copy, "sig a") == null);
     }
+}
+
+test "client_zig: a first value the build does not see, or no signal holds, is refused" {
+    try refused(first("{s}", "values"), .client_sig_value_unfollowed, "{s}");
+    try refused(first("{x}", ".{ctx.a}"), .client_sig_value_unfollowed, "{x}");
+    try refused(first("{0s}", ".{ctx.a}"), .client_sig_value_unfollowed, "{0s}");
+    try refused(first("{any}", ".{null}"), .client_sig_value_type, "null");
 }
 
 const Argument = literals.Argument;
@@ -570,6 +588,7 @@ fn typescript_only(kind: Kind) bool {
     return switch (kind) {
         .client_tagged_template,
         .client_value_outside_sig,
+        .client_sig_value_call,
         .client_backslash,
         .client_import_not_literal,
         .client_tsconfig_paths,

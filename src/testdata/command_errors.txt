@@ -102,10 +102,10 @@ dispatch op       0
 dispatch index    0
 attempt           0
 registry          0000abcd (another)
-protocol version  31
+protocol version  32
 call              0 bytes
 answer            0 bytes
-checksum          a10dd709bd27b8cc3c0fc4bc0850c586
+checksum          ea064360b14f3776b58fdee204de83e8
 checksum frames   635037dbb2b81e9bf114d2092a5aa1ad
 frames            not kept (--failures=inputs)
 exit 0

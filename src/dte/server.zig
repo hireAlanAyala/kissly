@@ -1064,9 +1064,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             } else unreachable;
         }
 
-        /// Start the send of the answer written in the connection's
-        /// buffer, and do what its end asks when it ended within the
-        /// call: nothing calls the server back from inside this.
+        /// Queue the send of the answer written in the connection's
+        /// buffer (`Connection.set_response`): its end is a completion's,
+        /// told by `on_ready_fn` or `on_close_fn`, never within this call.
         /// `after`: what the response asks of the connection, close or
         /// keep; the request's own wish is the connection's to add.
         pub fn respond(
@@ -1076,40 +1076,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             len: u32,
             after: http_response.After,
         ) void {
-            // Its slot was let go before its answer, at every site: a
-            // send that ends at once (the connection closed, or its next
-            // request found) finds no slot that names the connection.
+            // Its slot was let go before its answer, at every site.
             if (constants.verify) assert(!server.connection_dispatched(conn));
-            server.responded(conn, conn.set_response(offset, len, after));
+            conn.set_response(offset, len, after);
         }
 
-        /// What a response sent within the call that started it left
-        /// the server to do: the connection closed, as `on_close_fn`
-        /// says of one closed later; or the request written behind the
-        /// one answered is read, and is taken here as `on_ready_fn`'s
-        /// is (`request_take`: files behind a page are answered at
-        /// once). It is not dispatched from here: of the answers sent
-        /// through here only a page's keeps its connection, a page is
-        /// answered inside a dispatch, and the request waits for the
-        /// drain after it. A file's answer keeps its connection too,
-        /// outside any dispatch, and is not sent through here:
-        /// `request_take` reads its result itself.
-        fn responded(server: *Server, conn: *Connection, result: Connection.Responded) void {
-            switch (result) {
-                .pending, .receiving => {},
-                .closed => server.connection_closed(conn),
-                .ready => {
-                    assert(server.commit_dispatch_entered);
-                    if (server.request_take(conn) == .answered) return;
-                    log.mark.debug("connection: a request written with the one before waits " ++
-                        "for its slot fd={d}", .{conn.fd});
-                    server.suspend_connection(conn);
-                },
-            }
-        }
-
-        /// A stream's part was sent within the call that started it:
-        /// what `on_stream_sent_fn` says of one sent later.
+        /// A stream's send ended (`on_stream_sent_fn`).
         pub fn stream_sent(server: *Server, conn: *Connection) void {
             switch (conn.state) {
                 .streaming => server.live.sent(server.connections, conn, server.tick_count),
@@ -1190,12 +1162,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             turn: enum { fresh, waited },
         ) void {
             assert(conn.state == .ready);
-            // A request pipelined behind the response a dispatch is
-            // sending (`Connection.send_complete` found it whole in the
-            // receive buffer): the dispatch has not ended, and its slot
-            // is still this connection's. It waits where a request with
-            // no slot waits; the drain after the dispatch takes it.
-            if (server.commit_dispatch_entered) return server.suspend_connection(conn);
+            // Never inside a dispatch: the request written behind the
+            // one a dispatch answers is found by that answer's send,
+            // which ends in a completion (`Connection.send_queue`).
+            assert(!server.commit_dispatch_entered);
             defer if (constants.verify) server.invariants();
 
             // Admitted, waiting for nothing, and on no slot: a second
@@ -1891,7 +1861,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// slot_count atomic loads. Bounded, no syscalls.
         fn poll_shm(server: *Server) void {
             if (!server.sidecar_bus_wired) return;
-            server.shm_bus.poll_responses();
+            Answers.take(server);
             if (!server.processes.supervised.enabled) Processes.slots_finished_after_gone(server);
             const storage = server.state_machine.storage;
             server.worker_dispatch.poll_completions(storage, server.tick_count);
@@ -1920,7 +1890,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// Shared memory's other callback: the process of the bus slot
         /// `bus_index` finished its assignment (`done == g`) with no
-        /// whole answer to the CALL (none, a CRC that does not match,
+        /// whole answer to the CALL (none, a length past the area,
         /// another request's id). Nothing more can arrive after `done`,
         /// so waiting would gain nothing: the CALL fails now, as a
         /// violation of the protocol (its process is given up on, and
@@ -2255,8 +2225,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.connection_closed(conn);
         }
 
-        /// `conn` is free: told by `on_close_fn`, or by the result of
-        /// the call that sent its last answer (`responded`).
+        /// `conn` is free: told by `on_close_fn`.
         pub fn connection_closed(server: *Server, conn: *Connection) void {
             assert(conn.state == .free);
             // Pre: close never runs for a connection we never accepted.
@@ -2410,6 +2379,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// 7. Metrics emission
         pub fn tick(server: *Server) void {
             assert(server.listen_fd > 0);
+            // The sends it queues leave when it ends (`IO.submit_queued`).
+            defer server.io.submit_queued();
             // Pair with `sidecar_kill_take`: the owner took every kill
             // asked for since the last tick, before `tick_accept` can
             // give a connection's index to another process.
@@ -2479,6 +2450,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// ticks (`Wait.poll`); `tick` calls it once as well. It does
         /// not advance `tick_count`.
         pub fn poll(server: *Server) void {
+            // The answers this look found leave together (`IO.submit_queued`).
+            defer server.io.submit_queued();
             defer if (constants.verify) server.invariants();
 
             server.poll_sidecar();
@@ -2753,7 +2726,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             defer {
                 // _entered is a stack-frame guard, NOT an "awaiting
                 // async completion" flag. With N concurrent pipeline
-                // slots (default pipeline_slots = 4), holding _entered
+                // slots (default pipeline_slots = 8), holding _entered
                 // across a slot's async pending interval would block
                 // every other slot's dispatch. That diverges from TB
                 // (which has serial commits) but matches our N-slot
@@ -2815,14 +2788,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// The most passes one drain makes. Every pass after the first
         /// follows a dispatch that completed inside the pass before it,
         /// and no IO runs inside a drain, so each such dispatch ended a
-        /// slot that was in flight when the drain began, or a request
-        /// already in a connection's receive buffer: at most
-        /// `http.requests_per_buffer_max` of those a connection (a
-        /// client that writes many short requests at once, each to an
-        /// operation a Zig handler answers within its dispatch). Past it
-        /// the drain is not ending: a bug, and the server stops.
-        pub const drain_passes_max: u32 = 1 + pipeline_slots_max +
-            connections_max * http.requests_per_buffer_max(App.request_body_max);
+        /// slot that was in flight when the drain began, or the one
+        /// request of a connection that waited: a connection's next
+        /// request is read when its answer's send completes, which no
+        /// drain sees (`Connection.send_queue`). Past it the drain is
+        /// not ending: a bug, and the server stops.
+        pub const drain_passes_max: u32 = 1 + pipeline_slots_max + connections_max;
 
         /// After a dispatch that let go of its slot, or a slot cancelled
         /// out of one: give the freed slot, and the mutation turn if it
@@ -4410,12 +4381,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.dispatch_complete(slot);
             if (constants.verify) assert(!server.connection_dispatched(conn));
             if (buffer) |large| {
-                server.responded(conn, conn.set_response_large(
-                    large,
-                    response.offset,
-                    response.len,
-                    response.after,
-                ));
+                conn.set_response_large(large, response.offset, response.len, response.after);
             } else {
                 server.respond(conn, response.offset, response.len, response.after);
             }

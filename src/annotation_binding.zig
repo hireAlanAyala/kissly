@@ -749,8 +749,8 @@ pub const OperationKind = enum { request, worker, cron, submitted };
 pub const PhaseNeed = enum {
     /// An annotation, and the function under it.
     function,
-    /// An annotation, with a function under it or none (a request's
-    /// `[handle]`: none when it has nothing to write).
+    /// An annotation, with a function under it or, in a native handler
+    /// only, none (a request's `[handle]` with nothing to write).
     function_or_skipped,
     /// An annotation, which annotates no function (`[cron]`).
     annotation_only,
@@ -1022,9 +1022,9 @@ fn missing_diagnostic(
     };
 }
 
-/// An annotation a phase needs, against what it binds: only a
-/// request's `[handle]` may bind none, and not one of a Zig action in a
-/// process, which writes all its phases.
+/// An annotation a phase needs, against what it binds: only a native
+/// request's `[handle]` may bind none, and a Zig action in a process is
+/// no native one.
 fn binding_need_check(
     diagnostics: *Diagnostics,
     kind: OperationKind,
@@ -1042,6 +1042,14 @@ fn binding_need_check(
             assert(ann.binding != .none);
             if (ann.zig_in_process and ann.binding == .skipped) {
                 diagnostics.add(scanner.annotation_diagnostic(.zig_handle_left_out, ann, ""));
+            } else if (ann.binding == .skipped) {
+                // A sidecar's action writes its handle, if only to answer
+                // "ok": what it answers is read in its file, not known by
+                // a rule. A native handler's may still be left out.
+                const adapter = find_adapter(ann.file).?;
+                if (adapter.runtime == .sidecar) {
+                    diagnostics.add(scanner.annotation_diagnostic(.handle_left_out, ann, ""));
+                }
             }
         },
         .function => switch (ann.binding) {

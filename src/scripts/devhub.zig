@@ -181,11 +181,6 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     const bench_output = bench_captured[1];
 
     const aegis_checksum_ns = try get_measurement(bench_output, "aegis_checksum", "ns");
-    const crc_frame_64_ns = try get_measurement(bench_output, "crc_frame_64", "ns");
-    const crc_frame_256_ns = try get_measurement(bench_output, "crc_frame_256", "ns");
-    const crc_frame_1024_ns = try get_measurement(bench_output, "crc_frame_1024", "ns");
-    const crc_frame_4096_ns = try get_measurement(bench_output, "crc_frame_4096", "ns");
-    const crc_frame_65536_ns = try get_measurement(bench_output, "crc_frame_65536", "ns");
     const hmac_session_ns = try get_measurement(bench_output, "hmac_session", "ns");
     const wal_parse_ns = try get_measurement(bench_output, "wal_parse", "ns");
     const route_match_ns = try get_measurement(bench_output, "route_match", "ns");
@@ -222,11 +217,6 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
         .metrics = &[_]Metric{
             // Primitive tier — one per kernel.
             .{ .name = "aegis_checksum", .value = aegis_checksum_ns, .unit = "ns" },
-            .{ .name = "crc_frame_64", .value = crc_frame_64_ns, .unit = "ns" },
-            .{ .name = "crc_frame_256", .value = crc_frame_256_ns, .unit = "ns" },
-            .{ .name = "crc_frame_1024", .value = crc_frame_1024_ns, .unit = "ns" },
-            .{ .name = "crc_frame_4096", .value = crc_frame_4096_ns, .unit = "ns" },
-            .{ .name = "crc_frame_65536", .value = crc_frame_65536_ns, .unit = "ns" },
             .{ .name = "hmac_session", .value = hmac_session_ns, .unit = "ns" },
             .{ .name = "wal_parse", .value = wal_parse_ns, .unit = "ns" },
             .{ .name = "route_match", .value = route_match_ns, .unit = "ns" },
@@ -337,12 +327,12 @@ const bridge_sizes = [_][]const u8{ "small", "medium", "large" };
 
 /// The metrics every batch holds, each for the three sizes: the
 /// server's two parts, a process's two in Zig and in Node, and the
-/// checksum and the copies by themselves.
+/// copies by themselves.
 const bridge_parts = [_][]const u8{
     "bridge_server_publish_", "bridge_server_collect_",
     "bridge_zig_take_",       "bridge_zig_answer_",
     "bridge_node_take_",      "bridge_node_answer_",
-    "bridge_checksum_",       "bridge_copy_",
+    "bridge_copy_",
 };
 
 fn bridge_metrics_read(shell: *Shell, bench_output: []const u8) ![]const Metric {

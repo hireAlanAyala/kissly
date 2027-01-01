@@ -72,7 +72,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!ctx.prefetched.item) return "not_found";
   if (ctx.prefetched.mine) return "already_voted";
-  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor]);
+  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor], {});
   return "ok";
 }
 
@@ -90,7 +90,6 @@ export function render(ctx: RenderContext, page: Page): void {
       page.sig({ message: "That item is not there any more." });
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 
@@ -104,8 +103,8 @@ export function render(ctx: RenderContext, page: Page): void {
 - `db.query` gives one row or `null`. `db.queryAll` gives a list, whose SQL
   ends with `LIMIT` and a number.
 - What a person can cause is a status. Only `"ok"` saves.
-- An `INSERT` of one row stands alone. Every other write says how many rows
-  it changes: `.expectRows(1)`, or `.expectRows("any")`.
+- A write says how many rows it changes: `{ rows: 1 }`, or
+  `{ rows: "any" }`. An `INSERT` of one row gives `{}`.
 - The time is `ctx.now`. The browser's id is `ctx.visitor`.
 - None of the four is `async`.
 
@@ -192,7 +191,7 @@ signed in, until you write it.
 | Work at Growing | `level-growing.md` 850 |
 | Work at Serious | `level-serious.md` 1,000 |
 | Go up a level | `level-going-up.md` 700 |
-| Write another action, or cut a feature into several | `actions.md` 1,250 |
+| Write another action, or cut a feature into several | `actions.md` 1,450 |
 | Decide where a rule is kept: status, `assert`, schema | `rules.md` 1,500 |
 | Compare times, or find which came last | `time.md` 500 |
 | Show what changed, or hear that a call failed | `after-a-write.md` 2,450 |

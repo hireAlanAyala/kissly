@@ -193,18 +193,8 @@ pub const texts = .{
         "`{name}` is worked out",
         "a first value travels in the page as data and no code is run to make it; a " ++
             "signal holds a boolean, a number or a string",
-        "write a literal, and work the rest out in a function; a value of the server's " ++
-            "goes into a quoted `data-` attribute, which a function reads",
-    ),
-    // Until the build encodes the value itself.
-    .client_sig_encoder_required = error_text(
-        "a signal's first value is a server value, which the build cannot encode in Zig yet",
-        "`{name}` is given by the print",
-        "a first value travels in the page as JSON in a script, where a `</script>` or a " ++
-            "quote in the data would end the element or the string, and a print writes the " ++
-            "value as it is",
-        "write a literal for `{name}`, and print the server's value into a quoted `data-` " ++
-            "attribute, which a handler or a function reads",
+        "write a literal, or the server's value in a print, `sig {name} = {s};`, and work " ++
+            "the rest out in a function",
     ),
     .client_literals_too_deep = error_text(
         "strings nest too deep",

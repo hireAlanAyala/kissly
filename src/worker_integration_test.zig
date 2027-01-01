@@ -382,7 +382,7 @@ fn simulate_worker_result(
 }
 
 /// What a process stopped by the kernel between two stores of its finish
-/// has left in the slot: a RESULT's bytes, length and CRC, and no `done`.
+/// has left in the slot: a RESULT's bytes and length, and no `done`.
 /// The core makes its stores in one call, so a test plants them.
 fn simulate_worker_bytes(
     dispatch: *WorkerDispatch,
@@ -394,5 +394,4 @@ fn simulate_worker_bytes(
     const tag = @intFromEnum(protocol.CallTag.result);
     const len = shm_process.frame_write(&slot.response, tag, request_id, payload);
     slot.header.response_len = len;
-    slot.header.response_crc = @import("dte/shm_layout.zig").crc_frame(len, &slot.response);
 }

@@ -19,8 +19,8 @@
 //     made;
 //   - the visitor's value is the text of a script;
 //   - a signals script's first values (`<script type=application/json
-//     data-k-s=<n>>`, where the build wrote the server's values through
-//     the SDK's `value`) are not one script element whose text is a JSON
+//     data-k-s=<n>>`, where the build wrote the server's values in a
+//     call of the SDK's encoder) are not one script element whose text is a JSON
 //     list of exactly the value the server gave, a value made of what
 //     ends a script and opens another;
 //   - the tree holds a marker (`data-k-h-<event>="<n>"`, `data-k-a-<n>=1`,
@@ -51,7 +51,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parse } from 'parse5'
-import { value } from './sdk.js'
+import { signalValue } from './sdk.js'
 
 // What the fuzzer writes with each seed, and the fewest pages with a
 // visitor's value the build must have accepted for the run to count.
@@ -88,12 +88,14 @@ function esc(text) {
 }
 
 // The page a copy's `render` returns: the copy is JavaScript but for its
-// import and its export.
+// imports and its export. One of the imports is the build's, of the
+// encoder it wrote round a signal's first value, under the build's name.
 function pageOf(copy, helper) {
   const plain = (text) => text.replace(/^import [^\n]*\n/gm, '\n').replace('export function', 'function')
   const part = helper === null ? null :
     new Function('esc', `${plain(helper)}\nreturn part`)(esc)
-  const render = new Function('esc', 'value', 'part', `${plain(copy)}\nreturn render`)(esc, value, part)
+  const render = new Function('esc', '__k_signal_value', 'part',
+    `${plain(copy)}\nreturn render`)(esc, signalValue, part)
   return render(visitor, true, first)
 }
 
@@ -230,11 +232,11 @@ function selfTest() {
     [`<svg><![CDATA[><a b="]]><g c=${visitor} d="></a></svg><p>"</p>`, /<g> carries/],
     [`<select><xmp><option a="</xmp><b c="${visitor}">x</option></select>`, /<option> carries/],
     [`<p ${visitor}>x</p>`, /<p> carries/],
-    [`<script type=application/json data-k-s=0>[${value(first)}]</script>`, null],
+    [`<script type=application/json data-k-s=0>[${signalValue(first, "first")}]</script>`, null],
     [`<script type=application/json data-k-s=0>[]</script><p>x</p>`, null],
     [`<script type=application/json data-k-s=0>[${JSON.stringify(first)}]</script>`,
       /first values are not the server's/],
-    [`<script type=application/json data-k-s=0>[${value(first)},1]</script>`,
+    [`<script type=application/json data-k-s=0>[${signalValue(first, "first")},1]</script>`,
       /first values are not the server's/],
     [`<title><script type=application/json data-k-s=0>[]</script></title>`, /text of <title>/],
     [`<!-- <script type=application/json data-k-s=0>[]</script> -->`, /inside a comment/],

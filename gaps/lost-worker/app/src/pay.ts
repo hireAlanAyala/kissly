@@ -16,7 +16,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.payment) return "asked_before";
   db.execute("INSERT INTO payments (id, state, asked_at) VALUES (?1, 'asking', ?2)",
-    [ctx.id, ctx.now]).expectRows(1);
+    [ctx.id, ctx.now], { rows: 1 });
   worker.ask_card(ctx.id, { key: ctx.id });
   return "ok";
 }
@@ -27,5 +27,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html(`<p id="payment">Your card is being charged.</p>`, {}); return;
     case "asked_before": page.html(`<p id="payment">This payment was started already.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

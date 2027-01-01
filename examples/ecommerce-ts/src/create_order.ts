@@ -36,7 +36,8 @@ function lines_of(items: Item[]): Item[] {
 // [route] .create_order
 // match POST /orders
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   const id = String(parsed.id || "");
   if (!hex32.test(id) || !Array.isArray(parsed.items)) return null;
@@ -118,7 +119,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
     db.execute(
       "UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1",
       [item.product_id, item.quantity],
-    ).expectRows(1);
+      { rows: 1 },
+    );
   }
 
   // Create order, as whoever placed it (get_order.ts). Its first
@@ -128,6 +130,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT INTO orders (id, total_cents, items_len, status, timeout_at, payment_status, charge_key, visitor, user_id, charge_asked_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?1, ?7, ?8, ?9)",
     [ctx.id, total, items.length, "pending", 0, "charging", ctx.visitor, ctx.user, ctx.now],
+    {},
   );
 
   // Create order items.
@@ -136,6 +139,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
     db.execute(
       "INSERT INTO order_items (order_id, product_id, name, quantity, price_cents, line_total_cents) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
       [ctx.id, item.product_id, product.name, item.quantity, product.price_cents, product.price_cents * item.quantity],
+      {},
     );
   }
 
@@ -167,5 +171,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "total_too_large": refuse(ctx, page, problems, "The order's total is too large"); return;
     case "too_many_products": refuse(ctx, page, problems, `An order holds at most ${order_products_max} products`); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

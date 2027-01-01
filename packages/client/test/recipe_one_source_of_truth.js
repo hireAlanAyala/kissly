@@ -67,11 +67,29 @@ async function open(page) {
   await shows('/board is loaded', `location.pathname + ' ' + document.readyState`, '/board complete', page.js)
 }
 
-// What a page loaded anew shows is what the database has.
+// What a page loaded anew shows is what the database has. The page does
+// not change once loaded, and a save may land after it was (a slow disk,
+// a busy machine: `settled` is a pause, not a promise). So it is loaded
+// again until it shows the saves, for as long as `shows` would wait.
 async function saved(name, expected) {
   const other = await newPage()
   await open(other)
-  await shows(name, board, expected, other.js)
+  const same = (actual) => JSON.stringify(actual) === JSON.stringify(expected)
+  const loaded = `location.pathname + ' ' + document.readyState`
+  let actual
+  for (let t = 0; t < 12000; t += 300) {
+    try { actual = await other.js(board) } catch {}
+    if (same(actual)) break
+    await sleep(300)
+    await other.cdp('Page.navigate', { url: base + '/board' })
+    for (let w = 0; w < 3000; w += 25) {
+      let state
+      try { state = await other.js(loaded) } catch {}
+      if (state === '/board complete') break
+      await sleep(25)
+    }
+  }
+  check(name, actual, expected)
 }
 
 // The server says that nothing was changed, and the call rejects: only

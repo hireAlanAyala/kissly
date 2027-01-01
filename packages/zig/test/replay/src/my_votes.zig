@@ -1,5 +1,6 @@
 //! What this visitor voted for, at most as many as asked for.
 
+const std = @import("std");
 const t = @import("kissly");
 
 pub const Status = enum { ok, none };
@@ -42,6 +43,16 @@ pub fn handle(ctx: Context, _: *t.Db) t.HandleResult {
 // [render] .my_votes
 pub fn render(ctx: Context, page: *t.Page) void {
     const found = ctx.prefetched.votes;
+    const first = if (found.len > 0) found[0].item_id else "";
+    var buffer: [1024]u8 = undefined;
+    const markup = std.fmt.bufPrint(&buffer,
+        \\<div id="votes"><script type="kissly">
+        \\sig votes_first = {s};
+        \\sig votes_any = {};
+        \\sig votes_count = {d};
+        \\</script><p>{{{{votes_first}}}}</p><p>{{{{votes_count}}}}</p></div>
+    , .{ first, found.len > 0, found.len }) catch unreachable;
+    page.html(markup, .{});
     const votes = found[0..@min(found.len, ctx.data.most)];
     const last: ?[]const u8 = switch (ctx.status) {
         .ok => votes[votes.len - 1].item_id,

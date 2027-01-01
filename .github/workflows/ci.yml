@@ -88,7 +88,7 @@ jobs:
         # local gates cannot catch a job that loses this (found
         # 2026-12-10). The number is TigerBeetle's.
         with: { fetch-depth: 2147483647 }
-      - run: shellcheck ./zig/download.sh src/scripts/install.sh src/scripts/install_try.sh src/scripts/ci_proven.sh src/scripts/ci_suite.sh src/scripts/ci_suite_test.sh src/scripts/land.sh src/scripts/retry.sh
+      - run: shellcheck ./zig/download.sh src/scripts/apt_install.sh src/scripts/install.sh src/scripts/install_try.sh src/scripts/ci_proven.sh src/scripts/ci_suite.sh src/scripts/ci_suite_test.sh src/scripts/land.sh src/scripts/retry.sh
       - run: bash src/scripts/ci_suite_test.sh
       - run: bash src/scripts/retry.sh sh zig/download.sh
       - run: ./zig/zig build ci -- smoke
@@ -241,12 +241,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      # 12 to 36 s. A slow mirror took 26 minutes once (2026-12-28): it
-      # fails instead, and a re-run is given another machine. 15 minutes
-      # and not 5: on 2026-12-31 the mirror gave 135 KB a second for
-      # hours, three jobs in a row passed 5, and a re-run was no help.
+      # Kept between runs (see the action). When they are not: 12 to 36 s,
+      # but a slow mirror took 26 minutes once (2026-12-28): it fails
+      # instead, and a re-run is given another machine. 15 minutes and not
+      # 5: on 2026-12-31 the mirror gave 135 KB a second for hours, three
+      # jobs in a row passed 5, and a re-run was no help.
       - timeout-minutes: 15
-        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y ocaml-dune menhir libmenhir-ocaml-dev libzarith-ocaml-dev'
+        uses: ./.github/actions/apt
+        with: { packages: ocaml-dune menhir libmenhir-ocaml-dev libzarith-ocaml-dev }
       - name: herd7 (herdtools7 7.59+1)
         run: |
           mkdir -p "$RUNNER_TEMP/herdtools7" && cd "$RUNNER_TEMP/herdtools7"
@@ -262,7 +264,9 @@ jobs:
       - run: bash src/scripts/handoff_checks.sh models ruleh litmus
       # The adapter kit, no part of the hand-off: the TypeScript adapter held
       # to the kit's rules, and its report compared with the one kept in
-      # packages/kit/reports/. Here because this job is short. On the oldest
+      # packages/kit/reports/. Here because this job is short, and stays far
+      # from the longest with the kit's long run in it (the rule `memory`:
+      # its two controls run beside the others). On the oldest
       # Node, the version the adapter names as its oldest. Run when the
       # hand-off's checks failed too: neither says anything about the other.
       - if: ${{ !cancelled() }}
@@ -273,7 +277,7 @@ jobs:
       - if: ${{ !cancelled() }}
         run: bash src/scripts/retry.sh npm ci
       - if: ${{ !cancelled() }}
-        run: ./zig/zig build test-kit
+        run: ./zig/zig build test-kit -Dkit-long
 
   # `ci -- clients` but for test-project, which is the next job; and
   # test-production, which a part of test-project does not have.
@@ -375,7 +379,8 @@ jobs:
         run: ./zig/zig build scripts -- coverage --skip-kcov
       - if: matrix.of == 'devhub'
         timeout-minutes: 15
-        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y valgrind'
+        uses: ./.github/actions/apt
+        with: { packages: valgrind }
       - if: matrix.of == 'devhub'
         run: ./zig/zig build scripts -- devhub --sha="$GITHUB_SHA" --dry-run
 
@@ -422,7 +427,8 @@ jobs:
       # valgrind counts the instructions of the bridge's parts, which are
       # the same on every runner. The limit: as kcov's in `coverage`.
       - timeout-minutes: 15
-        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y valgrind'
+        uses: ./.github/actions/apt
+        with: { packages: valgrind }
       # The sidecar bridge's parts at this commit against the commit it
       # is built on, both run in turn on this runner
       # (src/scripts/bridge_compare.zig). It reports and never refuses
@@ -489,7 +495,8 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # kcov — runner default lacks it. The limit: as in `handoff`.
       - timeout-minutes: 15
-        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y kcov'
+        uses: ./.github/actions/apt
+        with: { packages: kcov }
       - run: bash src/scripts/retry.sh sh zig/download.sh
       - run: ./zig/zig build scripts -- coverage
       # Archive the coverage/ artifact produced by coverage.zig as

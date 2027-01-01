@@ -140,6 +140,12 @@ pub fn modules_add(
     app.sdk.addImport("project", app.project);
     app.sdk.addImport("adapter", app.adapter);
     app.actions.addImport("kissly", app.sdk);
+    // What the build writes into the compiled copy, which no developer does.
+    const build_only = b.createModule(.{
+        .root_source_file = b.path(directory ++ "/src/build_only.zig"),
+    });
+    build_only.addImport("adapter", app.adapter);
+    app.actions.addImport("build_only", build_only);
     return app;
 }
 

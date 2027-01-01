@@ -33,6 +33,8 @@ page.html(markup, {});
 page.html(markup, { append: "#orders" });
 page.run(code, {});
 page.run(code, { id: ctx.id });
+db.execute(sql, [ctx.id], {});
+db.execute(sql, [ctx.id], { rows: 1 });
 worker.refund_payment(ctx.id, {});
 ```
 
@@ -93,7 +95,7 @@ How it is built:
   committed so that every language can be tested against them. Which
   calls there are is a decision, and nothing in the server says it.
 - `src/scripts/surface_check.ts` compares (`zig build test-surface`, a
-  gate, and CI's rust job). It reads each SDK with the language's own
+  gate, and CI's core job). It reads each SDK with the language's own
   compiler: the TypeScript compiler over the package's exports and the
   functions behind them, and rustdoc's JSON on the pinned toolchain.
   Its test plants each violation in each SDK and holds it to what is
@@ -115,11 +117,17 @@ parameters are one list, always given, as Rust's `params![...]` is:
 ```ts
 db.query("SELECT name FROM products WHERE id = ?1", [ctx.id]);
 db.queryAll("SELECT id, name FROM products ORDER BY id LIMIT 50", []);
-db.execute("DELETE FROM login_codes WHERE email = ?1", [ctx.data.email]);
+db.execute("DELETE FROM login_codes WHERE email = ?1", [ctx.data.email], { rows: "any" });
 ```
 
-The old form is refused by the build, which shows the call as it is to
-be written: a list given as the one parameter `?1` must never be what a
+A write has options as well, last: `{ rows: 1 }` or `{ rows: "any" }` says how
+many rows it changes, and `{}` says nothing, for an `INSERT` of one row. The
+rows are not a second call on what the write returns, by rule 2, so
+`db.execute` returns nothing. The SDK refuses an option it does not know:
+`{ row: 1 }` would leave the write unchecked without a word.
+
+Parameters that are not one list are refused by the build, which shows the call
+as it is to be written: a list given as the one parameter `?1` must never be what a
 half-changed call means.
 
 The build asks for more than the SDK does: the list is written in the

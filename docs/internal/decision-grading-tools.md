@@ -182,7 +182,7 @@ question). Ask which jobs it does, and count each its own way:
 | Job | Examples | How it is seen |
 |---|---|---|
 | **Prevents**: the mistake cannot be made | one change at a time, a save is whole or not at all, a build error | what attackers tried and could not do; how often the build refused, and what would have happened |
-| **Stops**: the mistake is made and does no harm | `assert`, a constraint, `.expectRows` | what it refused, in tests and on a live site; which rules have one |
+| **Stops**: the mistake is made and does no harm | `assert`, a constraint, a write's `rows` | what it refused, in tests and on a live site; which rules have one |
 | **Says**: the next person knows the rule | `RULES.md`, an `assert`, a test's name, `audit.txt` | whether it was read before a change, and whether the change was right |
 | **Finds**: the mistake is shown | tests, random requests, replay | planted and real faults; how long from the fault to its cause |
 

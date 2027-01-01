@@ -39,27 +39,27 @@ const book_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const { mode } = ctx.data;
     \\  // at:first
-    \\  db.execute("INSERT INTO items VALUES (?1, 'first', 0)", [ctx.id]);
+    \\  db.execute("INSERT INTO items VALUES (?1, 'first', 0)", [ctx.id], {});
     \\  if (mode === "lines") {
     \\    // at:lines
     \\    db.execute(`
     \\      INSERT INTO items (id, name, created_at)
     \\      VALUES (?1, 'its caf\u00e9', 0)
-    \\    `, [ctx.id]);
+    \\    `, [ctx.id], {});
     \\  }
     \\  if (mode === "dollar") {
     \\    // at:dollar
-    \\    db.execute(`UPDATE items SET name = $name WHERE id = $id`, ["", ctx.id]).expectRows(1);
+    \\    db.execute(`UPDATE items SET name = $name WHERE id = $id`, ["", ctx.id], { rows: 1 });
     \\  }
     \\  if (mode === "twice") {
     \\    // at:twice
-    \\    db.execute("INSERT INTO items VALUES (?1, 'x', 0)", [ctx.id]);
+    \\    db.execute("INSERT INTO items VALUES (?1, 'x', 0)", [ctx.id], {});
     \\    // at:again
-    \\    db.execute('INSERT INTO items VALUES (?1, \'x\', 0)', [ctx.id]);
+    \\    db.execute('INSERT INTO items VALUES (?1, \'x\', 0)', [ctx.id], {});
     \\  }
     \\  if (mode === "rows") {
     \\    // at:rows
-    \\    db.execute("DELETE FROM items WHERE id = ?1", ["none"]).expectRows(1);
+    \\    db.execute("DELETE FROM items WHERE id = ?1", ["none"], { rows: 1 });
     \\  }
     \\  return "ok";
     \\}
@@ -88,7 +88,7 @@ const other_source =
     \\// [handle] .book_other
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  // at:other
-    \\  db.execute("INSERT INTO items VALUES (?1, 'first', 0)", [ctx.id]);
+    \\  db.execute("INSERT INTO items VALUES (?1, 'first', 0)", [ctx.id], {});
     \\  return "ok";
     \\}
     \\

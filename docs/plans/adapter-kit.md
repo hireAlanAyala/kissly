@@ -141,7 +141,7 @@ differ, this section holds.
   Zig: a client's empty id gives a failure record, where any other bad
   id gives a decline; should it be declined as they are? That changes
   the wire (a declined route's id text may then be empty).
-- **Not built yet**: memory over a long run,
+- **Not built yet**:
   the kept answers (each naming its rule), the failure kinds, an author's
   three faults, the transfer test through an adapter's loop, the share
   through a real server. The app does not yet use everything the
@@ -150,44 +150,141 @@ differ, this section holds.
   is shown, the command, the message rules, the build's warning, the page for
   an author. The rules are not frozen until then.
 
-- **Next: saying what happens next** (`phase-says`; ruled 2026-12-31). The
-  rule is held at run time only, the same in every language, with no
-  build check per language. The kit asks each language four things: a
-  route that gives back nothing is declined as one that returned nothing;
-  a handle that gives back nothing, or an empty status, fails the request
-  and nothing is saved; a render that writes nothing fails; an error that
-  escapes a lifecycle fails, with the class of a thrown error, and nothing
-  is saved. Today only the last is asked, in part, by `after-throw`:
-  that the answer is a failure and the request after it is answered as
-  before. To build: one action that says nothing in the lifecycle its
-  request names, and a control for each case. An empty status is asked of
-  every language. Where a compiler makes a case impossible to write, the
-  report says so as an outcome of its own, "the compiler refuses it",
-  neither met nor not checked; it counts only when the adapter names a
-  test that such an action does not compile, with the compiler's message.
-  A bare declaration stays NOT CHECKED. The owner's word for route,
-  prefetch, handle and render is "lifecycle", in new text; what exists is
-  renamed later in one change.
+- **Saying what happens next** (ruled 2026-12-31; built). Five rules, each
+  with its own line of the report: `says-route`, `says-handle`,
+  `says-status`, `says-render`, `says-error`. They take the place of the
+  one rule `phase-says`, which was never built. An eighth action,
+  `say_nothing`, says nothing in the lifecycle its request names: a route
+  that gives back nothing must be declined as one that returned nothing;
+  a handle that gives back nothing, or a status of no characters, and a
+  render that writes nothing, must fail the request, and the failure may
+  hold nothing of what the request asked to save. The same action, saying
+  everything, is asked before and after each. `says-error` asks the
+  action that throws: an error that escapes each of the four lifecycles
+  fails as thrown, the protocol's class 1. `after-throw` still does not
+  judge the class: a language may fail a request there in another way.
+  - **What cannot be written.** Under `refused` in `adapter.json` an
+    adapter names a rule, one change to its copy of the app that writes
+    the action, and the message the build gives. The kit makes the change
+    in a copy of its own and builds it. Refused with that message: the
+    rule is shown as refused, counted on a line of its own, neither met
+    nor not checked. The build takes it, or fails with other words: NOT
+    MET. The adapter supplies the code and the kit judges, so no test of
+    the adapter's own is taken on its word. This is stronger than the
+    ruling asked (a named test and a message), and one form serves a
+    compiler and Kissly's own build alike.
+  - **TypeScript.** Kissly's build refuses a handle that can end with no
+    status and a status that is not written out in letters, so
+    `says-handle` and `says-status` are refused for TypeScript, by the
+    kit's own two builds. This is against the ruling that an empty status
+    is asked of every language: where the build reads a handle's returns
+    it cannot be written at all. The adapter's own refusal at run time is
+    still there and is tested by its own tests, not by the kit.
+  - **Controls.** A copy whose route gives back null there, and one whose
+    route matches; a copy whose render writes; copies that do not let the
+    error escape; an adapter that says nothing under `refused` and whose
+    handle always answers (asked, and NOT MET); an adapter whose change
+    the build takes; an adapter whose change fails with other words.
+  - **For Zig, from its author:** its lifecycles return no error, so
+    `says-error` is refused there by the compiler, and its `throw_at`
+    fails by a call the adapter refuses, with class 3 in prefetch and
+    handle: the reason `after-throw` does not judge the class.
 
-- **Next: an adapter with nothing to do sleeps** (the owner; ruled
-  2026-12-31). Asked by a run, not declared. The adapter is started,
-  given a few CALLs, then left alone: the processor time of its own
-  processes (user and system, read from `/proc`) over a few seconds is
-  under a loose limit, a twentieth of one processor, so that a loaded
-  machine cannot fail it. Its pair: after that rest the next CALL is
-  answered, and rightly, so nobody passes by sleeping through one. A
-  control for each: one that never rests, one that never wakes. How long
-  an adapter looks before it rests is its own matter and is not asked:
-  that is what speed is made of. An adapter built on the core gets both
-  from the core's wait, and is asked all the same. The replay pipe cannot
-  show it: a process that waits on a pipe sleeps by itself, so an adapter
-  whose real loop never rests would pass there. It belongs with the rules
-  served over shared memory, and prints NOT CHECKED until the kit runs an
-  adapter's own loop. The rule and its reason go in
-  `packages/kit/ADAPTER.md` when it is built.
+- **Served over shared memory, and the sleep rule (built).** The kit is
+  the app's server (`src/kit_serve.zig`): the server's own bus on a real
+  region, a control socket, the READY read from it, one CALL out at a
+  time. The app block of `adapter.json` has a `serve` command beside
+  `build` and `replay`, given `SHM`, `SOCK`, `FRAMEWORK_ROLE` and
+  `FRAMEWORK_PROCESS`. Three rules, judged in one served run: `served`
+  (60 of the pipe's requests get the same bytes; the process ends when
+  its socket closes, with any code: TypeScript's ends with 1 and the
+  protocol's page names none), `sleeps` (a second after its last answer,
+  over three seconds, its processes' own processor time from `/proc` is
+  at most a fifth of one processor) and `wakes` (the request after
+  is answered in ten seconds, with the same bytes). Controls, each a
+  change to a copy of the app that acts only when served: answers that
+  change, a timer that keeps a processor busy, a process that stops for
+  good after 2.5 s with no request.
+  - Found while building it: the shared core does not run a CALL whose
+    request id is the one it ran last, so a served process is given a new
+    id with each CALL, as a server gives it. Over the pipe every CALL
+    keeps the one id.
+  - `hand-off` (built): 2000 requests with a CALL out in each of the 8
+    slots, the ones at each limit among them, every answer the pipe's
+    bytes. Its control is a fault of a loop, not of the app
+    (`controls/hand-off-reuse`): a wrapper round TypeScript's addon that
+    gives a CALL the bytes of the one taken just before, when two wait.
+    It shows in `served` too, when the second trip's CALL comes before
+    the loop has looked again.
+  - `after-bug` (built): the app's action `end_process` (number 9) ends
+    the process in its handle, a CALL out in every other slot. Controls:
+    a bug that answers instead, one that stays for ever, one that leaves
+    a file which changes the next process's answers.
+  - The sleep rule's bound was a twentieth of a processor and is a
+    fifth: TypeScript at rest used 60 to 120 ms of the 3 s, once 160.
+    The rule catches a loop that never rests and does not judge what a
+    look every millisecond costs.
+  - `failure` (built): the 8 CALLs given the moment it says READY are
+    answered; killed with a CALL out in every slot, the next one starts
+    and answers as before; its socket closed, it ends and no process of
+    its group is left. Controls: a loop that drops the CALLs of its first
+    moments (`controls/failure-early`), an app that stays after the
+    socket closes, one that leaves a child process, one that keeps a lock
+    a killed process never gives back.
+  - Not asked yet this way: an unreadable CALL, a worker's process.
 
-Built: the rule `bytes` and the rule `benchmark`. Everything else on the list
-prints NOT CHECKED.
+### Next (owner, 2026-12-31: finish the kit, each rule as small as it allows)
+
+One honest pass and one or two controls for each, no attacker. Until one
+is built it stays in the report as NOT CHECKED.
+
+- **`memory` (built).** A served process is given 360,000 requests over
+  shared memory (the pipe's mix) and its own memory is read every 6,000:
+  anonymous memory and its swap only (`RssAnon` + `VmSwap` in
+  `/proc/<pid>/status`, summed over the group; file pages and the shared
+  region move with the machine's memory pressure). The first half is
+  warm-up. Then the lowest reading of the last sixth against the lowest
+  of the first sixth after warm-up: floors, because a collected
+  language's memory is a saw whose peaks depend on when the collector
+  ran. Met when the floor grew by less than 64 bytes a request. The shape
+  first agreed, 60,000 requests with a third to warm up, was too short:
+  TypeScript's memory rises for its first 115,000 to 150,000 requests and
+  is flat after, and the short run read that as a leak. The run was
+  lengthened, the bound not loosened. Two controls: an app that keeps
+  8 KiB for every request of one action, and one that keeps 2 KiB, which
+  fails by eleven times the bound. A process of the group that ends or is
+  replaced during the run is its own failure. Nothing in it is a time.
+  The bound is from TypeScript alone: the core's C client cannot answer
+  the kit's app, so its figures are owed with the Zig copy. It runs in CI
+  and by hand (`-Dkit-long`), not in the quick gates, and a run that
+  leaves it out prints NOT CHECKED with the reason, never met: the kept
+  report is then compared with that one line taken from the kept file.
+- **`behaviour` (built).** 64 requests of the kit's own seed, asked of a
+  fresh process; each answer is the one kept in
+  `packages/kit/app/answers.txt`, byte for byte (of a failure, its class
+  only). Two controls: a page's words changed, another value saved.
+  Known to be strict: the order of a JSON object's names is part of the
+  bytes, so a second language must write them as the app does.
+- **`tree` (built).** The scanner's `project.generated.zig` for the
+  adapter's copy is the one kept in `packages/kit/app/project.txt`: it
+  names no file and no language. One control: one SQL text changed.
+- **`everything`.** The kit's app grows a worker, a cron, a live page and
+  a packed file, each asked as the requests are.
+- **`one-list` (built).** The kit asks the repository's check of the one
+  list (`src/scripts/surface_check.ts --kit=<sdk>`), which reads an SDK by
+  its language's compiler: nothing is the adapter's word. A kept
+  exception is not met like any other difference. TypeScript's one,
+  `matchRoute`, is no longer exported (owner, 2026-12-31).
+  Controls in the check's own test and the kit's unit tests: a call on
+  no row, a kept exception, a reader that read nothing, no reader.
+- **`messages`.** Each build message names the developer's file and line;
+  it waits for a second language's messages.
+- **An unreadable CALL and a worker's process over shared memory**: asked
+  over the pipe today, not yet of a served process.
+- **A tighter sleep rule**: TypeScript at rest uses 3 to 4% of a
+  processor; whether that is acceptable belongs to the work on waiting.
+
+Built: every rule the report does not print as NOT CHECKED.
 
 ## Every fault found, and what holds it now
 
@@ -212,7 +309,7 @@ failing with the fault put back. "Open" says what a row still lacks.
 | Zig: READY's fingerprint was not real | open: the kit holds READY to the protocol, registry and build, not the fingerprint | `packages/zig/fingerprint.zig`, on its branch | open: not confirmed by its author yet |
 | Zig: raw bytes of 0x80 and over in a query | `bytes`, by `query_param_vectors.json` | `packages/zig/test/vectors_test.zig`, all 1,088 rows, on its branch | open: not confirmed by its author yet |
 | Zig: its test of the parameter vectors passed over 14 of 15 `sources` rows and every `lists` row | `bytes`: a case of each kind is damaged, and only rows the vectors mark may be passed over | `vectors_test.zig`, "each value, source and list a statement binds" | open: not confirmed by its author yet |
-| Zig: the build let `catch { return; }` through, a catch that says nothing | open: `phase-says` | open: its author mends it next | open |
+| Zig: the build let `catch { return; }` through, a catch that says nothing | closed another way: the owner took that build check out for every language; what a lifecycle says is held when it runs (`says-route` and its four fellows) | none | none |
 | Zig: a page gets no client build step | open: no rule yet ("the same markup gives the same bytes after the build in every language") | open: the build's, on its own branch | open |
 | Server: a worker's QUERY with bytes after its last parameter was run | not the kit's: the server reads it. `parse_query_payload` in `src/dte/protocol.zig` refuses it | "worker: a QUERY with bytes left over after its last parameter is not run: the run fails" in `src/sim_sidecar_workers.zig`; the unit test beside the reader; `fuzz_query_over` in `src/worker_dispatch_fuzz.zig` | the simulation test before the mend; the fuzzer on seed 167 with the check out |
 | Server: a dispatch whose args end at the id, so a worker with no data | not the kit's: the server refuses it where it is dispatched, as a body that is not JSON | "worker: a handle that dispatches no data at all is refused, nothing applied" in `src/sim_sidecar_workers.zig` | open: it passed when written, the refusal was there already |
@@ -272,8 +369,8 @@ application. The kit's small application is the one to draw.
 way to the server, and the wrong value saved. Its first way is closed in the Zig
 process code, which is the core (2026-12-31), and the transfer test plants every
 fault against it as a library (`zig build test-transfer`). TypeScript runs on the
-core. Until the list there is done the checksum stays on every
-message. What depends on it is marked **[hole]**.
+core. Its second way is open for good, by the owner's word, and the checksum on
+every message is gone (protocol 32). What depends on the hole is marked **[hole]**.
 
 **An adapter links the core once in a process.** Which cores are open is the
 library's own memory: two copies of it in one process (the adapter's native
@@ -329,14 +426,14 @@ Both ways below were made to happen on purpose, with real separate processes
 | TypeScript's adapter today | Not possible: the answer is built in private memory and copied once | Possible, judged very rare |
 | The Zig process code before the core (2026-12-31) | **Possible with threads** | Possible, judged very rare |
 | The core (`src/dte/shm_process.zig`) | Not possible: the handler is given no address in shared memory, and a ticket that is finished reaches nothing | Possible, judged very rare |
-| Does the checksum stop it? | **Not always.** On, one request's value was still saved in another's answer in 10 of 5,000 planted rounds | Yes: 1,000 of 1,000 refused. Off, a stray byte in a create was saved wrong in about 3 of 10 |
+| Did the checksum stop it? (Gone since protocol 32) | **Not always.** On, one request's value was still saved in another's answer in 10 of 5,000 planted rounds | Yes: 1,000 of 1,000 refused. Off, a stray byte in a create was saved wrong in about 3 of 10 |
 | What closes it | Private memory and one copy: 0 of 5,000, with the checksum on or off | Only a check of the bytes |
 
 **Why the checksum missed the first.** The Zig process code made it over the
 shared memory, after the handler wrote there. Damage done before that was stamped
 as good. This is the code every adapter's core is made from, so it was mended
-before anything was built on it: the core makes the checksum from the process's
-own bytes (`Core.publish`, `src/dte/shm_process.zig`).
+before anything was built on it: the core copies the answer once, from the
+process's own bytes (`Core.publish`, `src/dte/shm_process.zig`).
 
 **The fix:** a handler writes its answer in private memory; one function of the
 core checks that the place is still held, copies the answer and finishes; no
@@ -344,13 +441,13 @@ adapter is given the shared memory's address. In both regions, requests and
 workers. The copy costs 7 to 450 ns for 300 bytes to 32 KB, where one pass of the
 checksum costs 140 ns to 14 us.
 
-**The checksum stays on every message until then.** Removing it afterwards means
-living with the second way, which no test can rule out. The owner accepted that
-(2026-12-30), over a cheaper check at about 4% of a 9 KB page's speed.
+**The checksum is gone** (2026-12-31, protocol 32). That means living with the
+second way, which no test can rule out. The owner accepted that (2026-12-30), over
+a cheaper check at about 4% of a 9 KB page's speed.
 
 **No mismatch is unexplained:** 8,159 lines in the logs of 173 CI runs all come
-from tests that plant them. But the end-to-end tests do not look at the real
-server's log, so one there would have gone by unseen.
+from tests that plant them. The end-to-end tests did not look at the real
+server's log then, so one there would have gone by unseen; they do now.
 
 **Fixed when:**
 
@@ -362,7 +459,9 @@ server's log, so one there would have gone by unseen.
   `scenarios`; the list is in `docs/internal/sidecar-protocol.md`);
 - [x] an end-to-end test fails when the server's log says an answer was not whole
   and no test planted it (`src/dte/testing/bridge_log.zig`);
-- [ ] what is left of the second way is written in what Kissly promises.
+- [x] what is left of the second way is written in what Kissly promises
+  (`../internal/database-guarantees.md`, promise 18; `../internal/sidecar-protocol.md`,
+  "What nobody is told of").
 
 ## Changing the hand-off without breaking it
 
@@ -471,9 +570,8 @@ example and its larger test.
 The transfer test compares in full, not by a checksum: a comparison says which
 byte.
 
-**[hole]** While the checksum stays, level 1 also holds "a wrong checksum is
-refused". When it goes, levels 2 and 5 are what replaced it, and passing them is a
-condition of "official".
+**[hole]** There is no checksum to refuse a message by, so levels 2 and 5 are what
+stands in its place, and passing them is a condition of "official".
 
 Turned down: test code shared across languages by a layer over them. The tests
 are data and a driver; what is in a language is repeated plainly.
@@ -525,7 +623,7 @@ random     10,000 calls, 0 differ (seed 81733)
 failure    5 rules
 faults     10 of 10 noticed
 messages   18 of 18
-typescript, protocol 31, node 22.11: passed
+typescript, protocol 32, node 22.11: passed
 ```
 
 **Official:** in our repository, this passing on both processors and both ends

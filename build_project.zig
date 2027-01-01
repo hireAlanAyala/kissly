@@ -46,7 +46,12 @@ comptime {
 /// as the repository build's defaults for `-Dsidecar-count`,
 /// `-Dpipeline-slots` and `-Dresponse-large-buffers`.
 pub const sidecar_count_default: u8 = 1;
-pub const pipeline_slots_default: u8 = 4;
+/// 8 requests in flight. Why 8: measured 2026-12-31 with answers leaving
+/// together, pages +7% and nine pages to a save +8% over 4, saves and
+/// their slowest 1% the same; with 16 a save among pages waits 15 ms,
+/// not 2 (`docs/internal/decision-runtime-topology.md`). What it costs:
+/// about 1.2 MB a slot (`src/memory_snapshot_test.zig`).
+pub const pipeline_slots_default: u8 = 8;
 /// Provisional: see `response_large_buffers_max` in
 /// `src/dte/constants.zig`, which says what is to be measured.
 pub const response_large_buffers_default: u8 = 8;

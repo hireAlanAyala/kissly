@@ -30,6 +30,11 @@
 //!
 //! It fails unless every seed is equal and every named line fits its rule.
 //!
+//! The base is of protocol 32 or later. Before it a frame had a checksum
+//! in the slot's header, which the transcript no longer writes: a base's
+//! code would refuse every CALL, and its transcript fails for the steps
+//! never seen.
+//!
 //! What it does not see:
 //! - What changes no byte of a line: a system call, a yield of the
 //!   processor, time. `one_processor_test.ts` counts the yields.
@@ -487,11 +492,10 @@ const ClassLine = struct {
         done: []const u8,
         turn: []const u8,
         response_len: u32,
-        response_crc: u32,
         area: []const u8,
     },
     /// What the process handed over, and the answer area with it stored.
-    given: struct { len: u32, crc: u32, area: []const u8 },
+    given: struct { len: u32, area: []const u8 },
     /// Of a poll's CALL.
     request_id: ?[]const u8 = null,
     /// Which of its run's QUERYs a worker's is.
@@ -500,14 +504,9 @@ const ClassLine = struct {
     const Words = struct {
         turn: []const u8,
         response_len: u32,
-        response_crc: u32,
         area: []const u8,
     };
 };
-
-/// The checksum of a frame of no bytes: what a slot finished with nothing
-/// holds beside its length, 0.
-const crc_nothing = std.hash.Crc32.hash(&[_]u8{ 0, 0, 0, 0 });
 
 /// The line's class, and what in it is not as `rules` has it: null when
 /// all is. Null for a line of no class.
@@ -558,7 +557,6 @@ fn stored_wrong(line: *const ClassLine) !?[]const u8 {
     const given = &line.given;
     const after = &line.judged;
     if (after.response_len != given.len) return "`response_len` is not the length given";
-    if (after.response_crc != given.crc) return "`response_crc` is not of the bytes given";
     if (!std.mem.eql(u8, after.area, given.area)) return "the area does not hold the bytes given";
     return null;
 }
@@ -586,7 +584,6 @@ fn class_wrong_core(line: *const ClassLine) !?[]const u8 {
             const before = &line.before;
             if (!std.mem.eql(u8, after.turn, before.turn)) return "`turn` changed";
             if (after.response_len != before.response_len) return "`response_len` changed";
-            if (after.response_crc != before.response_crc) return "`response_crc` changed";
             if (!std.mem.eql(u8, after.area, before.area)) return "the area changed";
             return null;
         },
@@ -597,7 +594,6 @@ fn finished_with_nothing_wrong(line: *const ClassLine) ?[]const u8 {
     const after = &line.judged;
     if (!std.mem.eql(u8, after.done, after.assignment)) return "`done` is not set";
     if (after.response_len != 0) return "`response_len` is not 0";
-    if (after.response_crc != crc_nothing) return "`response_crc` is not of no bytes";
     if (!std.mem.eql(u8, after.area, line.before.area)) return "the area changed";
     return null;
 }

@@ -12,12 +12,12 @@ in `our-own-practice.md`, "Inputs worth keeping" (owner, 2026-12-30).
 Defects that lose or misdirect a developer's code without a word. Fixed
 before anyone outside is handed the framework.
 
-- [ ] **An answer can be changed on its way to the server, and the wrong value
+- [x] **An answer can be changed on its way to the server, and the wrong value
   saved** (2026-12-30; made to happen on purpose, never seen outside a test).
-  TypeScript's adapter is covered by the checksum. The Zig process code is not
-  always, when an adapter with threads is built on it, so it is mended before the
-  Zig adapter. What can go wrong, the fix and when it counts as fixed:
-  `adapter-kit.md`, "A known hole".
+  The way that was ours is closed: a handler given up on reaches nothing, on the
+  core every adapter uses. The other, a native library in the application's own
+  process that writes through a bad pointer, stays, and nobody is told; the owner
+  accepted it: `adapter-kit.md`, "A known hole".
 - [x] **The TypeScript adapter runs a phase by a fixed function name in
   one file per operation, not the function its annotation is above**
   (found in the syntax audit, 2026-12-13; read from the code, not yet
@@ -685,6 +685,65 @@ refused to judge, as it should; the failures themselves are not explained.
   find the cause. A failure of the server's under load would matter far more
   than the benchmark.
 
+## Sidecars: one that can be used first, then finished (owner, 2026-12-31)
+
+"Can we get some MVP and defer the thorough", and that evening: "we are going
+a bit too deep for my liking still. Let's recalibrate." So the Zig sidecar
+and the kit are stopped where they are, and one small thing comes next.
+
+**Next, Zig, and nothing more:** `kissly dev` on the first app in Zig, with a
+page, a form and a button that work in a browser. The branch is `zig-sidecar`:
+it gives the answers TypeScript gives to 378 recorded CALLs, and the server
+cannot start it yet. Left: the loop that serves live, main taken in, the three
+commands (`build`, `dev`, `start`), and the try in a browser.
+
+**Later, each when somebody needs it:**
+
+- [ ] Zig: live pages, workers, crons, packed files, revoking a user, an
+  action that runs another, the line of a failure, `kissly new` and `check`.
+- [ ] Zig: compiler messages and stacks that name the developer's own file;
+  `.zon` imports, `@embedFile` outside `src/`, and a print whose text is in
+  another file.
+- [ ] The kit: `everything`, an app that uses each thing once.
+- [ ] TypeScript: a route parameter that is not in the match line is refused
+  by the build, as in Zig.
+
+**After Zig's first page, and before another language: smaller adapters**
+(the owner, 2026-12-31: worried that each one is 10,000 more lines).
+TypeScript's is 10,500 lines and Rust's 12,100, without their tests. Each
+writes again what is the same in all: reading a CALL, writing an answer, JSON,
+random values, limits, replay.
+
+- **The rule:** "making the bridge too chatty could kill performance" (the
+  owner). At most one call into the core to take a request and one to give its
+  answer, and never one for a field, a row or a query. The core checks the
+  message once and says where each part is; the adapter reads the bytes there
+  itself. What would need more calls is generated in each language instead.
+- **First:** reading the CALL only, in TypeScript, where a call into native
+  code costs most. Measured alone first: one message read the old way and the
+  new, the same recorded messages from small to large. Slower means it is not
+  done. Then the whole server on a rented machine, before it lands.
+- **The kit** then replaces what each adapter's own tests repeat.
+
+**Problems found on the way, not mended:**
+
+- [ ] An idle TypeScript process uses 3 to 4% of a processor: it looks for
+  work every millisecond. `one-core.md` has the mend and its aim.
+- [ ] Under attack, good visitors waited 1 to 5 seconds in about one round of
+  five, with and without answers sent together. Suspected, not shown: each
+  refused large page writes a log line and a failure record from the
+  server's loop, and the disk was busy. On a quiet rented machine the longest
+  was 9 ms in 20 rounds, and 77 ms with the disk kept busy: a slow disk does
+  reach visitors, the seconds did not come back.
+- [ ] `db.execute`: options given as a variable on a plain INSERT skip the
+  count of parameters; `db.execute(sql, [], {}).expectRows(1)` gets two
+  errors, and so does a write with two arguments whose SQL is no literal.
+- [ ] A signal given an object or a list is no longer shown in the editor;
+  the build or the page's render says it.
+- [ ] The quick gates do not run the end-to-end tests, so a change to what a
+  developer writes can pass them and fail on GitHub (twice on 2026-12-31).
+- [ ] Rust owes TypeScript's five changes of #250.
+
 ## The scanner stopped once in `test-kit`, and nobody knows why (2026-12-31)
 
 One run of `test-kit`, on a computer under heavy load, failed because the
@@ -696,6 +755,84 @@ scanner's own words, so nothing was left to read.
   files for a day in `.zig-cache/tmp/kit/_kept`. Read those first.
 - **Done when** the cause is found, or the kept files show it was the
   computer and not the scanner.
+
+## A long test whose right answer comes from git (2026-12-31)
+
+The owner wants to test Kissly hard as a deterministic state machine: a
+program outside reads files and passes them to actions. The load chosen: the
+actions work out git's own hash of this repository's tree, from the files'
+pieces up to the root, and the answer must be git's.
+
+- **The program outside:** sends the pieces from many clients in an order a
+  seed gives, sends again what was not answered, kills the server at random
+  and starts it again.
+- **At the end:** the hash is git's, `kissly replay --all` finds no
+  difference, and a run with another seed leaves the same rows.
+- **What it is for:** a save lost, doubled, or kept after the client was told
+  nothing changed, and bytes damaged on the way, with the real server,
+  sidecar and disk. It needs no new primitive.
+- **What it is not:** it meets bad luck and cannot repeat it, so the
+  simulation stays the better finder. Workers, crons, live pages and
+  sessions are outside it.
+- **Second stage (the owner, 2026-12-31): the files go through `pack`,** kept
+  in the local folder `kissly dev` already uses. A worker reads each whole file
+  and an action saves its hash. That adds uploads and workers to the test, and
+  the size of a file no longer matters. The first stage stays, because there
+  every byte passes through a request, an action and a row, and is replayed.
+- **The other half: actions that cheat** (the owner, 2026-12-31: the job is
+  forced determinism). Git's hash shows that honest actions are right. Beside
+  it, one action for each way round that
+  `../internal/decision-handler-determinism.md` lists as not caught: a value
+  kept between requests, a file read, `process.env`, another road to the
+  clock. Each is refused by the build, stopped when it runs, or found by
+  `replay --all`. One that none of the three sees is a gap to close.
+- **Check first:** whether a body carries a file's raw bytes, and whether an
+  action may hash.
+
+## Running actions in a disturbed order: tried, not built (2026-12-31)
+
+A prototype of `check` let time pass, repeated actions and mixed two people's
+steps, to find mistakes that lie between two actions. On 24 such mistakes it
+found none, and neither did today's `check`. Nothing in the applications
+notices the harm, so more orders do not help. Asserts do: with many more of
+them today's `check` went from 2 to 11 of 40. An agent that reads the code
+found 16 to 18 of 21 in three minutes.
+
+- **Look again when** asserts notice such mistakes and random requests still
+  miss them.
+
+## Our own tools as Kissly applications (the owner, 2026-12-31)
+
+We are our own users (`../internal/mission.md`), so these matter. In order:
+
+1. **The long test whose answer comes from git**, above.
+2. **The program that runs our fuzzers** day and night: a cron picks one, a
+   worker runs it, an action saves what broke. A fuzzer may take 30 minutes
+   today and a worker 10, so its runs become shorter. If it breaks, only the
+   fuzzing stops. It waits for the other two things it needs: round-the-clock
+   fuzzing, which the owner put off, and a first outside person.
+3. **Kissly builds Kissly**, below: the far end, and an idea only.
+
+What was awkward in each is written down as a gap, and mended.
+
+## The idea: Kissly builds Kissly (the owner, 2026-12-31)
+
+What it would take for a Kissly application to run Kissly's own build.
+
+- **Two new primitives:** a file named by its content, kept beside the
+  database; and a step, a worker that runs one program in a closed folder
+  which holds only the files it declared.
+- **The shape:** the steps and what they wait for are rows, actions add and
+  finish them, workers run them. Each release builds the next one; the first
+  build is plain `zig build`.
+- **What it gives:** a failed step run again on the same files, no step done
+  twice, a live page of the build.
+- **Why not now:** the work would be in workers, which are not replayed; a
+  closed step cannot use the compiler's own cache, so saving one file would
+  be several times slower (estimated); and a broken Kissly could not build
+  its own mend.
+- **What to take from it now:** a failing step of our build, kit or benchmark
+  names its inputs by their content and keeps them.
 
 ## Two places built ahead of need (2026-12-24)
 
@@ -1475,11 +1612,12 @@ and `docs/internal/decision-runtime-topology.md`.
   its `input_valid`, and `src/fuzz.zig` refuses at compile time a
   native operation with no entry. Only the fuzzer and the benchmark
   read it, so a project with no `fuzz_messages` compiles without one.
-- **`pipeline_slots_max` is 4, measured.** Measured with the
-  TypeScript sidecar across 1 to 32 slots on 2026-12-05 and 2026-12-06
-  (`docs/internal/concurrency-findings.md`): the knee is 2; 4 and 8 are
-  within 2% of it; 16 and more raise the mixed tail. What stays open is
-  the decision below ("Reads stop gaining at 2 slots").
+- **`pipeline_slots_max` is 8, measured** on 2026-12-31, once the
+  answers of a look left together
+  (`docs/internal/decision-runtime-topology.md`). Before that, on
+  2026-12-05 and 2026-12-06, 2, 4 and 8 were within 2% of each other
+  (`docs/internal/concurrency-findings.md`); 16 and more raise the
+  mixed tail.
 - **The per-project compile has not been run on macOS.**
 - **Shipping SQLite precompiled per platform** would take about 9 s off
   a machine's first build. Not proposed; recorded.
@@ -1616,11 +1754,10 @@ and histories that part".
   worker's query and result only when something else wakes it, up to
   a 10 ms tick later (`Server.wait_next` polls only while a request is
   with the sidecar).
-- [ ] Reads stop gaining at 2 slots; 16 and 32 slots raise the slowest
-  percentile of mixed traffic from 2 ms to 17 ms. Decide the default
-  (4 today) and an upper bound. Rechecked 2026-12-06 over four workloads
-  on a RAM disk: 2, 4 and 8 within 2% of each other, 16 raises the
-  mixed tail again. One machine only: other hardware not measured.
+- [x] The default number of requests in flight: 8, decided 2026-12-31
+  (`docs/internal/decision-runtime-topology.md`). 16 and 32 raise a
+  save's wait among pages from 2 ms to 15 ms. Open still: an upper
+  bound below the build's 32, and other hardware.
 - [ ] More sidecar processes add no throughput. Say so in the guide.
   (Each no longer takes a core when idle, since 2026-12-06.)
 
@@ -2022,8 +2159,8 @@ Reported by the same checks and not yet looked at again:
 
 Documents that contradict the code: `docs/guide/live-partial-updates.md`
 (a builder deleted in March; rewritten 2026-12-11), `docs/guide/pagination.md`,
-`docs/guide/scaling.md`, `docs/internal/sidecar-protocol.md` (8 slots; the
-code has 4), and the inbox, tick and outbox loop that CLAUDE.md still
+`docs/guide/scaling.md`, `docs/internal/sidecar-protocol.md` (its 8 slots
+are the code's again since 2026-12-31), and the inbox, tick and outbox loop that CLAUDE.md still
 describes, removed 2026-04-04. Seen 2026-12-09: CLAUDE.md's logging
 section names `timeout_idle` in `server.zig` and a "timed out" mark;
 neither exists (the idle timeout is `connection_bounds.zig`'s, since

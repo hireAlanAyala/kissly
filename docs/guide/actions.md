@@ -15,8 +15,8 @@ Each also has `visitor` and `user` ([sessions](sessions.md)), `now`
 ([time](time.md)) and `random` (below). Keep the parameters' names `ctx`, `db`
 and `page`: the build reads them.
 
-A `handle` that decides nothing may be left out: keep its annotation, and it
-answers `"ok"`.
+Every action writes all four. A `handle` that decides nothing is
+`return "ok";`.
 
 ## None of them waits, or looks outside
 
@@ -36,6 +36,24 @@ the top of a file, reading a file, `process.env`, `'localtime'` in SQL. A
 setting is a constant in a file you import, or a row when it changes without a
 deployment. A service's key belongs to the worker, which may read
 `process.env`.
+
+## Each lifecycle says what happens next
+
+Only you know what the visitor should be told. When something goes wrong,
+`route` returns `null`, `handle` returns a status, `render` writes what the
+person sees.
+
+- **Saying nothing fails the request**, in the action's name: a `route` that
+  returns nothing, a `handle` with no status, a `render` that writes nothing.
+- **An error nobody catches fails it too**, with a [record](failures.md), and
+  nothing is saved. Catch what you can answer, as a body that is not JSON:
+
+  ```ts
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  ```
+
+- `assert` stays, for what can only be a [bug](rules.md).
 
 ## `route`: the shape of the request
 
@@ -104,12 +122,15 @@ db.query("SELECT CAST(balance AS TEXT) AS balance FROM accounts WHERE id = ?1", 
   as a wrong try that is counted: `return { status: "code_wrong", keep: true };`.
 - **It does not see its own writes.** They run after it returns, in order. Work
   the new value out from the row you read.
-- **Each write says how many rows it changes**, `.expectRows(1)` or
-  `.expectRows("any")`, but for an `INSERT` of one row. Another number fails the
-  action. Rows that a trigger or `ON DELETE CASCADE` changes are not counted.
+- **Each write says how many rows it changes**, `{ rows: 1 }` or
+  `{ rows: "any" }`, in its options. An `INSERT` of one row gives `{}`. Another
+  number fails the action. Rows that a trigger or `ON DELETE CASCADE` changes
+  are not counted.
 - **For "insert or change", write `ON CONFLICT (id) DO UPDATE`.** `REPLACE` is
   refused.
 - `"ok"` after `worker.<name>(...)` means asked for, not done.
+- **Its answer is a status, and beside it only `keep` and
+  [`session`](sessions.md).** Any other field is refused.
 
 ## A status, and the render that shows it
 
@@ -123,10 +144,10 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html("<p>Ordered</p>", {}); return;
     case "sold_out": page.html("<p>Sold out</p>", {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 
+- Nothing follows the last branch: a render that writes nothing fails.
 - Test `ctx.status` itself, in the render. `if (ctx.status === "ok")` counts
   too; `default:`, `!==` and a test in a helper do not.
 - A function that several handles share returns what is wrong, and each handle
