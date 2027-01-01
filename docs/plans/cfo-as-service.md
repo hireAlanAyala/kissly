@@ -118,7 +118,11 @@ Our annotations ARE the spec.
 
 ## Dependencies
 
-- `docs/plans/framework-fuzzer.md` — the generic fuzzer that tests
-  any handler app from annotations alone (no hand-written fuzz code)
-- `docs/plans/devhub-setup.md` — automated devhubdb repo creation
+- `kissly check` (`check.md`), which makes requests of its own from the
+  annotations
+- The place the seeds are kept, made for the user in one command in place
+  of four steps by hand: a repository, its first file, a token that can
+  write to that repository alone, the address in the project. Proposed
+  (`kissly setup --github`), not ruled, not built. For a team, a GitHub App
+  in place of the token, which is taken back with one click
 - devhub viewer — static site to visualize seed data

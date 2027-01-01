@@ -8,11 +8,9 @@ The browser side of the framework: the state a page holds in the
 browser, how a developer writes it, how the server's answers change
 it, and how the browser sends. Ruled by the owner on 2026-12-22 ("Lets
 try this I like it", "Yes tree sitter", "Yes to all") and by his later
-rulings below. Not built in the framework; four throwaway experiments
-built parts of it outside the repository. How it was reached, the
-experiments and the advisers' rounds are in
-`client-light-state-history.md`; the invariant and the parked write
-reference are in `draft_client-engine.md`. It follows
+rulings below. Built: `packages/client/`. How it was reached, what was
+turned down and the parked reference for a save:
+`../internal/decision-client-engine.md`. It follows
 `docs/internal/decision-teapot.md`.
 
 Where a rule rests only on the advisers' agreement and the owner has

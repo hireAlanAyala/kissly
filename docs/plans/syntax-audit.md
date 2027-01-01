@@ -313,8 +313,7 @@ stays the request's own). The id is not repeated inside it.
 A route may today return `{ params }`, spread into a two-trip
 prefetch only; no handler of the example does. Deleted, by the
 owner's "Do what tiger beetle wants for these": a route passes on
-`{ id?, data }` and nothing else (`audit-build-1.md`, "Ruled by the
-owner").
+`{ id?, data }` and nothing else (`../internal/decision-build-rules.md`).
 
 ### Carried, with the review's recommendation, not ruled on
 
@@ -836,7 +835,7 @@ for these"): a write's row expectation is **required** on every
 `UPDATE`, `DELETE` and upsert, spelled `.expectRows(n)`, which
 reverses "optional" above; and the build refuses a status that is not
 `ok` after a write unless that return is marked. The exact rules:
-`audit-build-1.md`, "Ruled by the owner".
+`../internal/decision-build-rules.md`.
 
 As it stood before that ruling: **writes recorded before a refusing status.** A status
 is not a rollback: `db.execute(...)` followed by `return "invalid"`

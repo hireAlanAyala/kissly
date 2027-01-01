@@ -85,7 +85,7 @@ in modern apps.
 Hosted continuous fuzzing for framework users. 1 vCPU per customer,
 ~2,880 seeds/day, $5/mo. Includes the framework fuzzer (`kissly fuzz`)
 as the core addon — zero-config fuzzing from annotations, no test code
-required. See `docs/plans/cfo-as-service.md` and `docs/plans/framework-fuzzer.md`.
+required. See `docs/plans/cfo-as-service.md` and `docs/internal/decision-correctness-tools.md`.
 
 ### CI improvements
 - `ci -- smoke` mode: `zig fmt --check`, tidy checks

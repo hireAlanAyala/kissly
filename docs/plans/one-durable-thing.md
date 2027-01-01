@@ -71,6 +71,27 @@ few small tables of ours, in plain SQL and no feature of SQLite's. The
 rescue copy, `backup`, the lock on a file and the floor of free space are
 the SQLite adapter's; another database answers those its own way.
 
+## The other way round, which was not taken
+
+An older idea (March 2026) was to make the log the truth and the database
+something worked out from it: a server with no disk of its own, its log kept
+elsewhere, the state made again by playing it, and a copy of a site made by
+branching the log at any point. The plans of May 2026 built on it: a log of
+every request, run again through the handlers after a crash.
+
+Not taken, for these reasons:
+
+- **The log that exists holds what was written, not what was asked**, so it
+  cannot be played through the handlers. Two rounds of advisers chose the
+  database as the one durable thing, above.
+- **A handler's answer is the same again only under the same code.** Each
+  deployment would need the old program kept, or a snapshot at each.
+- **SQLite already recovers from a crash by itself**, and copies a running
+  database.
+
+What it was wanted for came another way: a failed request is run again from the
+failure record (`replay`), and a site is copied with `backup`.
+
 ## What is lost, and accepted
 
 - A server killed between a worker's answer and its action's commit: the

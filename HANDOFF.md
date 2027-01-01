@@ -22,7 +22,7 @@ binary and most documents still say Tiger Web.
 - **The next work is building what the audit ruled**, then the order
   under "Left for the MVP" below.
 - **The design for the first of that work is written and reviewed**:
-  `docs/plans/audit-build-1.md` (the build's errors, silent mistakes,
+  `docs/internal/decision-build-rules.md` (the build's errors, silent mistakes,
   cross-site writes).
 - The one file to leave alone: `src/scripts/cfo_supervisor.sh` shows as
   modified in the owner's checkout. It is the owner's own uncommitted
@@ -33,7 +33,7 @@ binary and most documents still say Tiger Web.
 The project's own client engine is on `main` and the example shop runs
 on it; Datastar, which it replaced, was deleted 2026-12-25. Design and
 its history, with every adviser round and the owner's rulings: `docs/plans/client-light-state.md` and
-`docs/plans/client-light-state-history.md`.
+`docs/internal/decision-client-engine.md`.
 
 ### On `main` (newest first)
 
@@ -351,7 +351,7 @@ first.
 - What `// query q` means, and the names of the body-reading helpers
   (piece 2).
 
-Ruled on 2026-12-22 (`docs/plans/audit-build-1.md`, "Ruled by the
+Ruled on 2026-12-22 (`docs/internal/decision-build-rules.md`, "Ruled by the
 owner"): a route's returned `params` goes; the build refuses a status
 that is not `ok` after a write unless marked; a write's row
 expectation is required (since 2026-12-31 an option of the write,
@@ -360,7 +360,7 @@ expectation is required (since 2026-12-31 an option of the write,
 **Parked: a write's reference made by the server** when it renders
 the form, one commit per reference (ruled), so a write sent twice by
 a browser is caught and "did this commit" can be answered.
-`docs/plans/draft_client-engine.md`. The owner, 2026-12-22: "park the
+`docs/internal/decision-client-engine.md`. The owner, 2026-12-22: "park the
 full design for this new decision". Its cost is not measured and its
 design is not written.
 

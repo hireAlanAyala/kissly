@@ -106,7 +106,6 @@ Per `tigerbeetle/src/scripts/release.zig:824-825`. The version tag is the user-f
 
 ## See also
 
-- `docs/plans/release.md` — Phase 1 implementation plan
-- `docs/plans/roadmap_v1.md` — overall foundation sequence
+- `decision-multiversion-format-uuid.md` — why TigerBeetle's release types came first, whole
 - `tigerbeetle/CHANGELOG.md` — format reference
 - `tigerbeetle/docs/internals/releases.md` — TB's release manager flow

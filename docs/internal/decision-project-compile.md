@@ -239,6 +239,12 @@ the server's `start`, `trace`, `schema`, `benchmark`.
 - The config file is `.framework`, the generated directory `framework/`,
   and `operations.json` is beside it.
 
+**One command, and no other way in.** Every job is a word after `kissly`, as
+`tigerbeetle`'s are. Before, a person had to know which of three places held it:
+the program, `zig build`, or a script. Commands cannot be added to it from outside.
+The framework's own jobs (its gates, its fuzzers) stay out of it: they are not a
+user's.
+
 ## A project's shape (owner, 2026-12-17; built 2026-12-27)
 
 - **Actions are in `src/`**, and no command takes a path to them. A

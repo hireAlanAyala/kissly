@@ -425,8 +425,8 @@ dispatch comes from the sidecar.
   (section 11).
 - No fire-and-forget workers (owner, 2026-04-09).
 - Worker functions are the only place external IO is allowed. Enforcing
-  that at build time is the handler-purity work in `roadmap_v1.md`
-  Phase 3, not part of this decision.
+  that is the build's and the run-time guard's
+  (`decision-handler-determinism.md`).
 - One worker SHM region, a slot for each process it may have
   (`worker_processes_max`, 16). No separate IO, CPU or memory pools:
   nothing in the workload asks for them, and each pool is another bound

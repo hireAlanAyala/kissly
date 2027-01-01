@@ -30,7 +30,7 @@ Each line points to where the thing is worked out. A line that says
   machine: a flaky test of its own failed, and on ARM a failing test
   program can loop for ever while it prints its trace. Not the server.
   Merged: #134.
-- [x] What belongs in `server.zig` (`server-split.md`): all five steps,
+- [x] What belongs in `server.zig` (`../internal/decision-what-belongs-in-server.md`): all five steps,
   #138 and #147, merged 2026-12-27. No speed lost in TypeScript, 0.8% in
   Zig, which SQLite without its locks for threads is to give back.
 - [x] A written test says what a worker was told, `given {...}`: #150,
@@ -58,7 +58,7 @@ Each line points to where the thing is worked out. A line that says
   TypeScript handler without it, so writing it back changed the data:
   found 2026-12-26, fixed in #141, merged 2026-12-27.
 - [x] The two measurements before `pack` is built, made 2026-12-26
-  (`pack-measure.md`), and the limited loop after them. They led to the
+  (`../internal/decision-pack.md`), and the limited loop after them. They led to the
   owner's choice: a bucket for a real site, a folder for development only.
 - [x] The server looks only at the places for live pages that are in
   use: #136, merged 2026-12-26.
@@ -380,7 +380,7 @@ same application code whatever the store, one flow shaped by the cloud,
 and a real cloud account tried first. A real site keeps its files in a
 bucket; a folder is for `dev` and tests only (the owner, the same day).
 
-- [x] The trial on a real Cloudflare bucket, 2026-12-26 (`pack-r2.md`): it
+- [x] The trial on a real Cloudflare bucket, 2026-12-26 (`../internal/decision-pack.md`): it
   carries the design. AWS, Safari and a real outage were not tried.
 - [ ] Next: the store's contract and the faulty memory store.
 

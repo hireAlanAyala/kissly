@@ -79,8 +79,8 @@ was rejected on 2026-03-30 because a table is mutable state a user can
 edit with `sqlite3`. That is a tamper argument, not a durability one,
 and the WAL file is just as deletable. It stays rejected (owner, 2026-12-04);
 revisit it when dispatch reliability is the thing blocking a user, or
-when the input log in `roadmap_v1.md` is designed, whichever comes
-first.
+when workers become rows (`../plans/one-durable-thing.md`), whichever
+comes first.
 
 **Why this is acceptable now:** a process crash, the common failure,
 loses nothing. Failure operations must already write only when the

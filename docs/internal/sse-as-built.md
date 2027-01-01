@@ -60,18 +60,16 @@ of the owner's conditions hold today, because nothing else exists.
   on 2026-12-11: a worker has no render (`decision-worker-api.md`).
 - **Fan-out inside the commit path is a reason to look again at the
   one-pipeline design** (`decision-runtime-topology.md`).
-- **Streaming gets its own plan and its own boundary**
-  (`docs/plans/sidecar-batching.md`).
-- Drafts, not decisions (`docs/plans/`): `decision-order-and-repeats.md`
-  (who a "client" is stays open), `stress-tests.md` (cost of a sync,
-  fan-out, tenants).
+- **Ordering one client's requests**: turned down
+  (`decision-order-and-repeats.md`). What many watchers of one page cost
+  is in `../plans/live-1000.md`.
 
 ## What is written down and not true
 
 - `docs/guide/live-partial-updates.md` showed a `.sync` / `.replace`
   builder. Its code (`effects.zig`) was deleted on 2026-03-24. The
   guide was rewritten for live updates on 2026-12-11.
-- `framework-design.md` and `docs/plans/roadmap_v0.md` speak of a push
+- `framework-design.md` speaks of a push
   to the browser as if it existed.
 - Design 001 relies on an idle timeout for connections. There was
   none until 2026-12-26 (`src/dte/connection_bounds.zig`), and it

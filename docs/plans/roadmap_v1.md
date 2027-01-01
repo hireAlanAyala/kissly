@@ -91,7 +91,7 @@ Four phases, in order. Each phase's substrate is the prior phase's deliverable. 
 
 ## Phase 4 — Sidecar batching
 
-**Plan:** `docs/plans/sidecar-batching.md` (existing; will be revised against the post-foundation substrate before implementation starts).
+**Plan:** `docs/internal/decision-runtime-topology.md` (existing; will be revised against the post-foundation substrate before implementation starts).
 
 **Goal:** amortize the 16.5µs per-request SHM round-trip across N requests. Projected 2.6× sidecar throughput at N=4.
 
@@ -99,7 +99,7 @@ Four phases, in order. Each phase's substrate is the prior phase's deliverable. 
 
 **Anticipated scope post-foundation:** 4-7 days (down from the 5-6 days estimated against the old substrate, because the audit's significant issues resolve themselves).
 
-**Pre-implementation step:** the existing `docs/plans/sidecar-batching.md` will be revised to reflect the post-foundation substrate. Several sections become simpler (Option A), some stricter (release-tagged frames), some can be removed entirely.
+**Pre-implementation step:** the existing `docs/internal/decision-runtime-topology.md` will be revised to reflect the post-foundation substrate. Several sections become simpler (Option A), some stricter (release-tagged frames), some can be removed entirely.
 
 ## Cross-phase principles
 
@@ -136,7 +136,7 @@ The user-visible throughput ceiling stays at ~32K sidecar rps for 6-9 weeks unde
 | Plan | Status |
 |---|---|
 | `docs/plans/release.md` | deleted 2026-05-07 — Phase 1 primitives landed; Phase 7 cut deferred to `todo.md` item 17 |
-| `docs/plans/sidecar-batching.md` | parked — Phase 4 of this roadmap; will be revised against post-foundation substrate before implementation |
+| `docs/internal/decision-runtime-topology.md` | parked — Phase 4 of this roadmap; will be revised against post-foundation substrate before implementation |
 | `docs/plans/multi-language-adapters.md` | independent — multi-language adapter work, parallel concern |
 | `docs/plans/roadmap_v0.md` | parked — feature roadmap, resumes after Phase 4 lands |
 | `docs/plans/todo.md` | independent — broader backlog |

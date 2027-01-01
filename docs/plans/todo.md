@@ -199,8 +199,8 @@ signals it").
 1. **Simulation testing** — Phase 1 DONE, Phase 2-3 pending
    Phase 1 (done): sim.zig 220 tests, SimIO fault injection, PRNG-seeded
    deterministic replay. sim_sidecar.zig: 11 sidecar + 4 concurrent tests.
-   Phase 2 (pending): scanner `[sim:*]` annotations — `docs/plans/simulation-testing.md`
-   Phase 3 (pending): TS sidecar sim — same plan file.
+   Phase 2 (`[sim:*]` annotations): not built, `kissly check` took its place — `docs/internal/decision-correctness-tools.md`
+   Phase 3 (the same in TypeScript): as phase 2.
 
 2. **Worker system** — DONE (2026-12-05)
    A worker runs end to end through the SDK, the real sidecar and a
@@ -2886,13 +2886,6 @@ Generalize when a second auth strategy is needed.
   implicitly.
 - **Per-endpoint load shapes.** Default `--ops` mix in the SLA bench
   will need tuning as domain grows.
-- **`parse_seed` for commit-hash seeds.** Port TB's
-  `testing/fuzz.zig:90` shape — accept 40-char hex (git commit
-  hash) and truncate u160→u64. Lets CI pass `$(git rev-parse HEAD)`
-  as the fuzzer seed so failures reproduce from the commit alone.
-  ~10 lines in `src/fuzz_lib.zig`. Trigger: when a CI fuzz failure
-  ships and the seed-from-commit shape would have made the repro
-  one-line. Reference: `docs/plans/snaptest-ci.md` Phase 2.
 - **Sidecar-mode SLA bench.** `kissly benchmark` exercises the
   HTTP → native → SQLite path only; the 1-RT SHM sidecar dispatch
   isn't covered at SLA tier. Two shapes: `--sidecar=<cmd>` flag, or
