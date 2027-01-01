@@ -76,3 +76,12 @@ What was tried, and what it said: [experiments](experiments.md).
     [failure record](decision-failure-record.md)
 25. **A tool that helps us find bugs goes to the developer too.**
     [correctness tools](decision-correctness-tools.md)
+
+## What we ask of types
+
+26. **Types are welcome, and not needed.** The owner, 2027-01-01: "we put too much
+    responsibility on types ... We take some of this responsibility and they can
+    still type whatever they want but now they don't have to. We prefer asserts
+    and tests because they reveal the intention better." That may feel unusual in
+    some languages, and that is fine. So what the build, an assert or a test can
+    hold is never left to a type alone.

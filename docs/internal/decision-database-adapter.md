@@ -14,6 +14,10 @@ us"). Add to it whenever a rule is found to rest on SQLite.
   below.
 - **This server is the only writer**, whichever database it is. Others may
   read (owner, 2026-12-27).
+- **Tests and fuzzing use a local one of the same database** (owner,
+  2027-01-01): with PostgreSQL on another server, its adapter starts a local
+  PostgreSQL for them, so that what is tested is as near as can be to what runs.
+  Not built.
 - **The SQL is the application's.** Another database may mean writing some
   of it again. The framework translates none.
 - **What it costs in speed is told in numbers**, and is the choice of

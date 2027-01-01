@@ -790,6 +790,14 @@ On rented machines, generated projects up to 1,000 actions. First findings:
 - [ ] `annotation_audit.zig` says asserts are not listed for Zig only; Rust's are not
   either.
 - [ ] The page of build errors shows another language's "help" and not its "why".
+- [ ] **`sql_parameters_not_list` can show the wrong line to write.** For a list that
+  comes from a function, `stock_values(a, b)`, it shows `[stock_values(a, b)]`, a
+  list inside a list. The right one is `[...stock_values(a, b)]`.
+- [ ] **`check` says "nothing went wrong" where nothing could have shown it.** With the
+  tests of the shop's `cancel_order` taken out, three planted mistakes passed 6,400
+  random requests, with only a "never reached" note. One assert before the write, and
+  `{ rows: 1 }` for `"any"`, found all three. To decide: the guide shows this, or
+  `check` says that an action's writes have nothing that checks them. One action only.
 - [ ] A missing C linker is said in Rust's compiler's words: ask for `cc` as for cargo.
 - [ ] The kit counts 61 calls that are kept exceptions as "not met": show them apart.
 - [ ] Rust, what is left after its first release: packed files, `kissly benchmark`,
