@@ -1669,8 +1669,8 @@ of them still answers every CALL:
   failed is a failure of its CALL, class `threw`. It is part of the
   TypeScript project's own command.
 
-`check` runs a worker's own code in another process, by another exchange
-that is not part of this protocol (`packages/ts/src/worker_run.ts`).
+`check` runs a worker's own code in another process, by another exchange:
+the next section.
 
 ## A worker's own code, under `check`
 
@@ -1715,7 +1715,7 @@ What it says:
 | `{"end":{"kind":"threw","text":"<why>"}}` | It failed |
 | `{"settled":true}` | After `end`: nothing the run sent is still on its way. Without it `check` waits a second |
 
-Four more are for a language whose clock the process can move, and no
+Three more are for a language whose clock the process can move, and no
 other has to say them: `{"idle":<n>}` (the worker only waits; `n` is new
 each time), answered with `quiet` and the same `n`; told the same
 `activity` twice, the process moves the clock to its next timer.
