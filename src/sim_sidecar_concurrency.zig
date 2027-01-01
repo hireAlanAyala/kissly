@@ -1305,10 +1305,10 @@ test "requests together: three to a Zig operation, among requests that wait for 
     try std.testing.expect(h.server.suspended_head == null);
 }
 
-test "requests together: a hundred to a Zig operation, answered by one drain's loop" {
-    // Each is answered within its dispatch, and the next is found by
-    // that answer's send: the drain after the first dispatch takes
-    // them one a pass, never one dispatch nested in another.
+test "requests together: a hundred to a Zig operation, each read when the last is sent" {
+    // Each is answered within its dispatch, and the next is found when
+    // that answer's send completes, never within the dispatch: one
+    // dispatch a completion, none nested in another, in order.
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();
@@ -1327,21 +1327,26 @@ test "requests together: a hundred to a Zig operation, answered by one drain's l
     h.io.recv_whole = true;
     for (0..count) |_| h.io.inject_bytes(TestHarness.http_slot, native);
     const ticks_before = h.server.tick_count;
+    var answers_before: u32 = 0;
     for (0..TestHarness.max_wait_ticks) |_| {
-        if (answers_count(&h, TestHarness.http_slot) == count) break;
+        const answers = answers_count(&h, TestHarness.http_slot);
+        // No answer's send ends inside the dispatch that made it, so
+        // no run of the IO answers two.
+        try std.testing.expect(answers - answers_before <= 1);
+        answers_before = answers;
+        if (answers == count) break;
         h.tick_server();
     } else return error.TestUnexpectedResult;
-    // One receive, one drain: all within the IO of one tick.
-    try std.testing.expect(h.server.tick_count - ticks_before <= 2);
+    // One receive, and a completion an answer.
+    try std.testing.expect(h.server.tick_count - ticks_before <= count + 2);
     try std.testing.expect(!h.server.draining);
     try std.testing.expect(h.pipeline_idle());
     try std.testing.expect(h.server.suspended_head == null);
 }
 
 /// Exchange what two slots of the region hold as their finished
-/// answers: the bytes, the length and the checksum, all three, so that
-/// each answer is still whole and its checksum still right. Only the
-/// request it answers is the other slot's.
+/// answers, the bytes and the length, so that each answer is still
+/// whole. Only the request it answers is the other slot's.
 fn answers_swap(h: *TestHarness, slot_a: usize, slot_b: usize) void {
     assert(slot_a != slot_b);
     const region = h.server.shm_bus.region.?;
@@ -1351,7 +1356,6 @@ fn answers_swap(h: *TestHarness, slot_a: usize, slot_b: usize) void {
     assert(b.header.response_len > 0);
     std.mem.swap(@TypeOf(a.response), &a.response, &b.response);
     std.mem.swap(u32, &a.header.response_len, &b.header.response_len);
-    std.mem.swap(u32, &a.header.response_crc, &b.header.response_crc);
 }
 
 fn wal_size(h: *TestHarness) !u64 {
@@ -1391,7 +1395,7 @@ fn expect_one_violation_one_ended(a: SimIO.HttpResponse, b: SimIO.HttpResponse) 
 
 test "answers swapped: two reads of one action, each given the other's answer: both refused" {
     // The same action, two products, in two slots at once. Each answer
-    // is a good one, with a good checksum, of the right action: the one
+    // is a good one, whole, of the right action: the one
     // thing wrong with it is whose it is. The server tells by the
     // request id (`shm_bus.zig`, `answer_copy`), and neither client is
     // shown the other's page.

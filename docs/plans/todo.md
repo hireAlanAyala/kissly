@@ -12,12 +12,12 @@ in `our-own-practice.md`, "Inputs worth keeping" (owner, 2026-12-30).
 Defects that lose or misdirect a developer's code without a word. Fixed
 before anyone outside is handed the framework.
 
-- [ ] **An answer can be changed on its way to the server, and the wrong value
+- [x] **An answer can be changed on its way to the server, and the wrong value
   saved** (2026-12-30; made to happen on purpose, never seen outside a test).
-  TypeScript's adapter is covered by the checksum. The Zig process code is not
-  always, when an adapter with threads is built on it, so it is mended before the
-  Zig adapter. What can go wrong, the fix and when it counts as fixed:
-  `adapter-kit.md`, "A known hole".
+  The way that was ours is closed: a handler given up on reaches nothing, on the
+  core every adapter uses. The other, a native library in the application's own
+  process that writes through a bad pointer, stays, and nobody is told; the owner
+  accepted it: `adapter-kit.md`, "A known hole".
 - [x] **The TypeScript adapter runs a phase by a fixed function name in
   one file per operation, not the function its annotation is above**
   (found in the syntax audit, 2026-12-13; read from the code, not yet
@@ -684,6 +684,48 @@ refused to judge, as it should; the failures themselves are not explained.
 - [ ] When it happens again, keep both servers' logs and failure records and
   find the cause. A failure of the server's under load would matter far more
   than the benchmark.
+
+## Sidecars: one that can be used first, then finished (owner, 2026-12-31)
+
+"Can we get some MVP and defer the thorough", and then: "Finish the kit and
+Zig. Just go easier on the attackers." So each part gets its tests and one or
+two planted faults, and no attacker until someone uses a sidecar. The MVP: `kissly dev` on the
+first app in Zig; its pages, a form and a button work in a browser; the
+process sleeps when idle; the kit is run on it once.
+
+**Next, Zig,** in this order:
+
+- [ ] Live pages; workers (their shape goes to the owner first); crons.
+- [ ] An action's file that refuses the start when a setting is missing.
+- [ ] Compiler messages and stacks that name the developer's own file, in
+  this repository's builds too.
+- [ ] `.zon` imports, `@embedFile` outside `src/`, and a print whose text is
+  in another file.
+
+**Next, the kit.** Its report says NOT CHECKED for each until then:
+
+- [ ] `memory`: 60,000 requests, and the process's own memory and swap must
+  settle; counted in requests and not in time; two apps that leak must fail.
+- [ ] `behaviour`, `tree`, `everything`, `one-list`.
+
+**Problems found on the way, not mended:**
+
+- [ ] An idle TypeScript process uses 3 to 4% of a processor: it looks for
+  work every millisecond. `one-core.md` has the mend and its aim.
+- [ ] Under attack, good visitors waited 1 to 5 seconds in about one round of
+  five, with and without answers sent together. Suspected, not shown: each
+  refused large page writes a log line and a failure record from the
+  server's loop, and the disk was busy. On a quiet rented machine the longest
+  was 9 ms in 20 rounds, and 77 ms with the disk kept busy: a slow disk does
+  reach visitors, the seconds did not come back.
+- [ ] `db.execute`: options given as a variable on a plain INSERT skip the
+  count of parameters; `db.execute(sql, [], {}).expectRows(1)` gets two
+  errors, and so does a write with two arguments whose SQL is no literal.
+- [ ] A signal given an object or a list is no longer shown in the editor;
+  the build or the page's render says it.
+- [ ] The quick gates do not run the end-to-end tests, so a change to what a
+  developer writes can pass them and fail on GitHub (twice on 2026-12-31).
+- [ ] Rust owes TypeScript's five changes of #250.
 
 ## The scanner stopped once in `test-kit`, and nobody knows why (2026-12-31)
 
@@ -1541,11 +1583,12 @@ and `docs/internal/decision-runtime-topology.md`.
   its `input_valid`, and `src/fuzz.zig` refuses at compile time a
   native operation with no entry. Only the fuzzer and the benchmark
   read it, so a project with no `fuzz_messages` compiles without one.
-- **`pipeline_slots_max` is 4, measured.** Measured with the
-  TypeScript sidecar across 1 to 32 slots on 2026-12-05 and 2026-12-06
-  (`docs/internal/concurrency-findings.md`): the knee is 2; 4 and 8 are
-  within 2% of it; 16 and more raise the mixed tail. What stays open is
-  the decision below ("Reads stop gaining at 2 slots").
+- **`pipeline_slots_max` is 8, measured** on 2026-12-31, once the
+  answers of a look left together
+  (`docs/internal/decision-runtime-topology.md`). Before that, on
+  2026-12-05 and 2026-12-06, 2, 4 and 8 were within 2% of each other
+  (`docs/internal/concurrency-findings.md`); 16 and more raise the
+  mixed tail.
 - **The per-project compile has not been run on macOS.**
 - **Shipping SQLite precompiled per platform** would take about 9 s off
   a machine's first build. Not proposed; recorded.
@@ -1682,11 +1725,10 @@ and histories that part".
   worker's query and result only when something else wakes it, up to
   a 10 ms tick later (`Server.wait_next` polls only while a request is
   with the sidecar).
-- [ ] Reads stop gaining at 2 slots; 16 and 32 slots raise the slowest
-  percentile of mixed traffic from 2 ms to 17 ms. Decide the default
-  (4 today) and an upper bound. Rechecked 2026-12-06 over four workloads
-  on a RAM disk: 2, 4 and 8 within 2% of each other, 16 raises the
-  mixed tail again. One machine only: other hardware not measured.
+- [x] The default number of requests in flight: 8, decided 2026-12-31
+  (`docs/internal/decision-runtime-topology.md`). 16 and 32 raise a
+  save's wait among pages from 2 ms to 15 ms. Open still: an upper
+  bound below the build's 32, and other hardware.
 - [ ] More sidecar processes add no throughput. Say so in the guide.
   (Each no longer takes a core when idle, since 2026-12-06.)
 
@@ -2088,8 +2130,8 @@ Reported by the same checks and not yet looked at again:
 
 Documents that contradict the code: `docs/guide/live-partial-updates.md`
 (a builder deleted in March; rewritten 2026-12-11), `docs/guide/pagination.md`,
-`docs/guide/scaling.md`, `docs/internal/sidecar-protocol.md` (8 slots; the
-code has 4), and the inbox, tick and outbox loop that CLAUDE.md still
+`docs/guide/scaling.md`, `docs/internal/sidecar-protocol.md` (its 8 slots
+are the code's again since 2026-12-31), and the inbox, tick and outbox loop that CLAUDE.md still
 describes, removed 2026-04-04. Seen 2026-12-09: CLAUDE.md's logging
 section names `timeout_idle` in `server.zig` and a "timed out" mark;
 neither exists (the idle timeout is `connection_bounds.zig`'s, since

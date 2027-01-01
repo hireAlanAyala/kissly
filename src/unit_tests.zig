@@ -439,6 +439,7 @@ const excluded_files = [_][]const u8{
     "src/sim_connection_streams.zig",
     "src/sim_connection_bounds.zig",
     "src/sim_connection_refusal.zig",
+    "src/sim_connection_answers.zig",
     // Rule H on threads, built with ThreadSanitizer as a test root of
     // its own (build.zig, unit-test): in this binary it would run
     // without the sanitizer, which is what it checks with.
@@ -446,7 +447,6 @@ const excluded_files = [_][]const u8{
     // Benchmark files — compiled as separate binaries by build.zig.
     "src/aegis_checksum_benchmark.zig",
     "src/bridge_benchmark.zig",
-    "src/crc_frame_benchmark.zig",
     "src/hmac_session_benchmark.zig",
     "src/wal_parse_benchmark.zig",
     "src/route_match_benchmark.zig",

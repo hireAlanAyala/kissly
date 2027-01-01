@@ -77,7 +77,7 @@
     },
     "nothing-added": {
       "answer": "partly",
-      "not": "one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface"
+      "not": "the calls are held to the one list by test-surface; what the package does beside them is not checked"
     },
     "idiomatic": {
       "answer": "partly",

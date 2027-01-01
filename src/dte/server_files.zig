@@ -75,10 +75,11 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
 
         /// Answer the ready request on `conn` if it is a file's or a
         /// HEAD. Null when it is neither: the request is the routes'.
-        /// Else what became of the answer within this call, as
-        /// `Connection.set_response` says it: the server acts on it
-        /// when this returns (`Server.request_take`), and is never
-        /// called back from inside.
+        /// Else what became of the answer within this call
+        /// (`Connection.Responded`: a file may be sent whole within it;
+        /// an answer placed by `set_response` never is, `.pending`):
+        /// the server acts on it when this returns
+        /// (`Server.request_take`), and is never called back from inside.
         pub fn respond(server: *Server, conn: *Connection) ?Connection.Responded {
             assert(conn.state == .ready);
             // Before the request is anyone's.
@@ -92,15 +93,17 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
                     log.mark.warn("a page reports: {s}", .{text.const_slice()});
                     const response = report_taken;
                     stdx.copy_disjoint(.exact, u8, conn.send_buf[0..response.len], response);
-                    return conn.set_response(0, response.len, .close);
+                    conn.set_response(0, response.len, .close);
+                    return .pending;
                 }
             }
             if (request.method != .get) return null;
             if (App.files.len > 0) {
                 if (files.find(App.files, request.path)) |file| {
-                    const header_len = files.header_write(&conn.send_buf, file, !request.close);
+                    const after = conn.after_decide(.keep);
+                    const header_len = files.header_write(&conn.send_buf, file, after == .keep);
                     const body: []const u8 = if (request.head) &.{} else file.bytes;
-                    return Connection.file.respond(conn, header_len, body, .binary);
+                    return Connection.file.respond(conn, header_len, body, .binary, after);
                 }
             }
             if (App.development_assets) |directory| {
@@ -113,7 +116,8 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
             Server.Failures.request_unmapped(server, conn, .root);
             const response = unmapped_head;
             stdx.copy_disjoint(.exact, u8, conn.send_buf[0..response.len], response);
-            return conn.set_response(0, response.len, .close);
+            conn.set_response(0, response.len, .close);
+            return .pending;
         }
 
         /// Answer a GET or a HEAD of a project's file under `kissly dev`,
@@ -125,12 +129,13 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
                 return places_respond(conn);
             }
             const mapped = server_dev_files.open(directory, request.path) orelse return null;
-            const header_len = files.header_write(&conn.send_buf, &mapped.file, !request.close);
+            const after = conn.after_decide(.keep);
+            const header_len = files.header_write(&conn.send_buf, &mapped.file, after == .keep);
             if (request.head or mapped.memory.len == 0) {
                 mapped.unmap();
-                return Connection.file.respond(conn, header_len, &.{}, .binary);
+                return Connection.file.respond(conn, header_len, &.{}, .binary, after);
             }
-            return Connection.file.respond(conn, header_len, mapped.memory, .mapped);
+            return Connection.file.respond(conn, header_len, mapped.memory, .mapped, after);
         }
 
         /// Answer a page that asks where its code is written. Never kept
@@ -139,14 +144,15 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
             const request = &conn.request.?;
             if (request.head) return null;
             const memory = server_dev_files.places_open() orelse return null;
+            const after = conn.after_decide(.keep);
             const header = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 200 OK\r\n" ++
                 "Content-Type: application/json\r\n" ++
                 "Cache-Control: no-store\r\n" ++
                 "Content-Length: {d}\r\n" ++
                 "{s}\r\n", .{
-                memory.len, if (request.close) "Connection: close\r\n" else "",
+                memory.len, if (after == .close) "Connection: close\r\n" else "",
             }) catch unreachable;
-            return Connection.file.respond(conn, @intCast(header.len), memory, .mapped);
+            return Connection.file.respond(conn, @intCast(header.len), memory, .mapped, after);
         }
 
         /// The text a page reports of itself, or null for any other

@@ -4,7 +4,7 @@
 //
 // The region here is one the test makes in /dev/shm as the server makes
 // the worker region (worker_dispatch.zig), and the test plays the
-// server under rule H, the hand-off: a CALL, its length, its CRC, the
+// server under rule H, the hand-off: a CALL, its length, the
 // owner, then `assignment = g`; the answer read when `done = g`, then the
 // slot reclaimed (`assignment = 0`); each QUERY answered on the server's
 // turn (`turn = g + k`) with its QUERY_RESULT and `reply = g + k`; a stop
@@ -27,7 +27,6 @@ import { workerSlotsOpen, type WorkerSlots } from "../src/worker_slot.ts";
 import { action } from "../src/action.ts";
 import { pack, unpack } from "../src/pack.ts";
 import { assert } from "../src/assert.ts";
-import { crcFrame } from "../src/shm_layout.ts";
 import { shmAddon } from "../src/shm_client.ts";
 import {
   buildCallFrame, FailureClass, failure_text_max, frame_max, HandoffRegion, ResultFlag, SqlFault,
@@ -260,17 +259,16 @@ const word = (region: Region, slot: number, offset: number) =>
 const wordSet = (region: Region, slot: number, offset: number, value: bigint) =>
   region.buf.writeBigUInt64LE(value, headerOf(slot) + offset);
 
-/** The server's frame in a slot's request area: its length, its CRC. */
+/** The server's frame in a slot's request area, and its length. */
 function requestWrite(region: Region, slot: number, frame: Uint8Array): void {
   const header = headerOf(slot);
   region.buf.set(frame, header + HandoffRegion.requestAreaOffset);
   region.buf.writeUInt32LE(frame.length, header + HandoffRegion.requestLen);
-  region.buf.writeUInt32LE(crcFrame(frame.length, frame), header + HandoffRegion.requestCrc);
 }
 
 /** Publish the worker `name` to `owner` in `slot`, as the server does:
  *  the slot reclaimed first if its last run finished; the frame, its
- *  length and CRC, `owner`, then `assignment = g`. */
+ *  length, `owner`, then `assignment = g`. */
 function dispatch(
   region: Region, slot: number, owner: bigint, requestId: bigint, name: string, data: string,
 ): bigint {
@@ -316,11 +314,7 @@ function answerOf(region: Region, slot: number): Buffer | null {
   const header = headerOf(slot);
   const length = region.buf.readUInt32LE(header + HandoffRegion.responseLen);
   const at = header + HandoffRegion.requestAreaOffset + frameMax;
-  const frame = region.buf.subarray(at, at + length);
-  if (crcFrame(length, frame) !== region.buf.readUInt32LE(header + HandoffRegion.responseCrc)) {
-    return null;
-  }
-  return frame;
+  return region.buf.subarray(at, at + length);
 }
 
 /** A row set of one column `n`, an integer, one row per value. */
@@ -861,7 +855,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     seen.afterStop === `db.query: ${ended}` && word(region, 0, HandoffRegion.turn) === 0n,
     String(seen.afterStop));
   const answer = answerOf(region, 0);
-  check("finished with nothing: zero bytes, their checksum, done = g",
+  check("finished with nothing: zero bytes, done = g",
     answer !== null && answer.length === 0, String(answer?.length));
   check("and it is reported", reported.at(-1)?.startsWith(
     "[worker] .waits ended after the server stopped its run") === true, String(reported.at(-1)));

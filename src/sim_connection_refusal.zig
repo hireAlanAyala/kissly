@@ -55,6 +55,8 @@ const Harness = struct {
         const h = try std.testing.allocator.create(Harness);
         errdefer std.testing.allocator.destroy(h);
         h.io.init_in_place(seed);
+        // No server: the test is the loop, and runs the IO itself.
+        h.io.submit_required = false;
         h.pool = try ResponsePool.init(std.testing.allocator);
         h.bounds = .{};
         h.conns[0] = Connection.init(
@@ -498,8 +500,8 @@ test "refusal: a request over a limit written behind one that is answered" {
         while (h.ready == 0) h.tick();
         const conn = h.conn_of();
         stdx.copy_disjoint(.exact, u8, conn.send_buf[0..first.len], first);
-        // Told as a send still under way: its callbacks come later.
-        try std.testing.expectEqual(.pending, conn.set_response(0, first.len, .keep));
+        // Its send is queued: its callbacks come later.
+        conn.set_response(0, first.len, .keep);
         try h.tick_until_sent();
         try h.receive_all();
         h.io.end_client(client);

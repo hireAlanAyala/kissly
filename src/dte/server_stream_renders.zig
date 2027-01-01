@@ -463,8 +463,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
                     // Its first page goes out now: the stream of its key
                     // it replaces ends.
                     server.live.replaced_end(server.connections, render.stream, server.tick_count);
-                    const sent = conn.stream_open_written(render.event_len, cookie);
-                    if (sent == .sent) server.stream_sent(conn);
+                    conn.stream_open_written(render.event_len, cookie);
                 },
                 .closed => {
                     server.tracer.count(
@@ -520,8 +519,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             switch (render.ended) {
                 .send => {
                     server.tracer.count(.stream_rerenders_sent, 1);
-                    const sent = conn.stream_event_written(render.event_len);
-                    if (sent == .sent) server.stream_sent(conn);
+                    conn.stream_event_written(render.event_len);
                 },
                 .unchanged => server.tracer.count(.stream_rerenders_unchanged, 1),
                 .closed => {},

@@ -475,18 +475,14 @@ pub fn build(b: *std.Build) void {
         "sidecar-count",
         "Number of sidecar connections (default 1)",
     ) orelse 1;
-    // 4 concurrent in-flight requests is the default for both native
-    // and sidecar modes. Back-of-envelope: at 5k–50k req/s with
-    // 10–50 µs per request, ~4 requests are in-flight at peak under
-    // the framework's typical web workload (one slot busy on prefetch
-    // IO, one on handle, one on render, one accept-side). Sidecar
-    // deployments override via -Dpipeline-slots= when their handler
-    // latency profile differs.
+    // 8 requests in flight is the default, the one a project's server
+    // has, and measured (`build_project.pipeline_slots_default`).
+    // `-Dpipeline-slots=` is for measuring others.
     const pipeline_slots: u8 = b.option(
         u8,
         "pipeline-slots",
-        "Number of concurrent pipeline slots (default 4)",
-    ) orelse 4;
+        "Number of concurrent pipeline slots (default 8)",
+    ) orelse build_project.pipeline_slots_default;
     // How many large response buffers the server allocates at startup
     // (`response_large_buffers_max` in src/dte/constants.zig).
     // Provisional until measured; an option of this repository's build
@@ -576,12 +572,24 @@ pub fn build(b: *std.Build) void {
         .release_client_min = "0.0.0",
     });
 
-    // The same with the slots a project's server has: for the fuzzers,
-    // and for the tests of what takes more slots than two
-    // (`src/sim_sidecar_slots.zig`).
+    // The same with the slots a project's server has: for the fuzzers.
     const sidecar_slots_options = build_options_for(b, .{
         .sidecar_count = 2,
         .pipeline_slots = build_project.pipeline_slots_default,
+        .response_large_buffers = 2,
+        .config_verify = true,
+        .git_commit = git_commit,
+        .release = "65535.0.0",
+        .release_client_min = "0.0.0",
+    });
+
+    // The same with four: for the tests of what takes more slots than
+    // two (`src/sim_sidecar_slots.zig`). Four and not a project's
+    // eight, because those tests fill every slot but one, and the
+    // simulated IO has six clients to do it with.
+    const sidecar_four_slots_options = build_options_for(b, .{
+        .sidecar_count = 2,
+        .pipeline_slots = 4,
         .response_large_buffers = 2,
         .config_verify = true,
         .git_commit = git_commit,
@@ -840,7 +848,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
         .build_options = sidecar_sim_options,
-        .slots_build_options = sidecar_slots_options,
+        .slots_build_options = sidecar_four_slots_options,
         .test_filter = test_filter,
     });
     if (test_filter == null) {
@@ -3131,7 +3139,7 @@ fn build_ci(
 ///
 /// SQLite is linked into every bench artifact uniformly, matching all
 /// other artifacts in this build. Primitive benches (aegis_checksum,
-/// crc_frame, etc.) don't import storage today, but the framework will
+/// hmac_session, etc.) don't import storage today, but the framework will
 /// use SQLite for persistent internal state (replay state, audit logs,
 /// rate limiting, idempotency keys) — bundling it everywhere keeps build
 /// configuration uniform and avoids "I forgot to flip the flag" gotchas.
@@ -3172,7 +3180,6 @@ fn build_bench(
     const bench_sources = [_][]const u8{
         "src/state_machine_benchmark.zig",
         "src/aegis_checksum_benchmark.zig",
-        "src/crc_frame_benchmark.zig",
         "src/hmac_session_benchmark.zig",
         "src/wal_parse_benchmark.zig",
         "src/route_match_benchmark.zig",

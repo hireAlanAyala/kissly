@@ -68,7 +68,7 @@ typedef enum {
   SIDECAR_REFUSED = 15,
 } sidecar_status;
 
-#define SIDECAR_PROTOCOL 31
+#define SIDECAR_PROTOCOL 32
 #define SIDECAR_FRAME_MAX 262144
 #define SIDECAR_CORES_MAX 48
 #define SIDECAR_FRAMES_MAX 64

@@ -6,8 +6,8 @@
 // SQL, server executes, then sends handle_render CALL.
 //
 // Polls on setImmediate (shm_client.ts). The core, linked into the native
-// addon, reads and writes the shared memory, checks each CALL's CRC and
-// reads its header; JavaScript takes a CALL, runs its handler, and gives
+// addon, reads and writes the shared memory and checks each CALL's
+// header; JavaScript takes a CALL, runs its handler, and gives
 // the answer back.
 //
 // Library function — called by bin/framework-sidecar.ts with injected registry.

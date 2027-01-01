@@ -13,8 +13,9 @@
 //!
 //!   - A handler given up on, which goes on writing everything it was
 //!     given and everything it returned, changes nobody's answer.
-//!   - A stray write into an answer that is finished is refused by the
-//!     server, whatever it changes.
+//!   - A stray write into the request id of a finished answer is refused
+//!     by the server. One anywhere else is on record as what the bus hands
+//!     on: a frame has no checksum.
 //!   - No byte past a CALL's end reaches a handler, after a long CALL
 //!     and a short one.
 //!
@@ -250,7 +251,7 @@ test "handoff, Node: a handler given up on that goes on writing changes nobody's
     try pair.end();
 }
 
-test "handoff, Node: a stray write into an answer that is finished is refused by the server" {
+test "handoff, Node: a stray write into a finished answer: which the server's bus refuses" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     var pair: Pair = undefined;
@@ -265,46 +266,56 @@ test "handoff, Node: a stray write into an answer that is finished is refused by
     try pair.echo_expect(args);
 
     // Each write lands after the process stored `done`, and before the
-    // server looks: one bit of the value, a digit that becomes another
-    // digit, a byte of the request id, the answer's flag, its last byte,
-    // and its stored length, shorter and longer.
+    // server looks. One in the request id is refused: the answer is
+    // another request's. One anywhere else is not, by the bus: a frame
+    // has no checksum. What the bus hands on is read by the answer's
+    // parser, which refuses an unknown flag and a length that is not the
+    // answer's own; a byte of a value it takes as it is
+    // (docs/internal/sidecar-protocol.md, "What nobody is told of").
     const Stray = union(enum) { byte: struct { at: u32, xor: u8 }, length: i32 };
     const value_at = protocol.result_prefix_size + "amount=".len;
     const answer_len = protocol.result_prefix_size + args.len - 1;
-    const strays = [_]Stray{
-        .{ .byte = .{ .at = value_at, .xor = 0x01 } },
-        .{ .byte = .{ .at = value_at + 1, .xor = '0' ^ '9' } },
-        .{ .byte = .{ .at = 8, .xor = 0x80 } },
-        .{ .byte = .{ .at = 9, .xor = 0x01 } },
-        .{ .byte = .{ .at = answer_len - 1, .xor = 0xff } },
-        .{ .length = -1 },
-        .{ .length = 1 },
+    const strays = [_]struct { write: Stray, refused: bool }{
+        .{ .write = .{ .byte = .{ .at = 1, .xor = 0x01 } }, .refused = true },
+        .{ .write = .{ .byte = .{ .at = 8, .xor = 0x80 } }, .refused = true },
+        // One bit of the value, a digit that becomes another digit, the
+        // answer's flag, its last byte, and its length, both ways.
+        .{ .write = .{ .byte = .{ .at = value_at, .xor = 0x01 } }, .refused = false },
+        .{ .write = .{ .byte = .{ .at = value_at + 1, .xor = '0' ^ '9' } }, .refused = false },
+        .{ .write = .{ .byte = .{ .at = 9, .xor = 0x01 } }, .refused = false },
+        .{ .write = .{ .byte = .{ .at = answer_len - 1, .xor = 0xff } }, .refused = false },
+        .{ .write = .{ .length = -1 }, .refused = false },
+        .{ .write = .{ .length = 1 }, .refused = false },
     };
+    var frames: u32 = 1;
+    var broken: u32 = 0;
     for (strays, 1..) |stray, round| {
+        errdefer std.debug.print("the stray write of round {d}: {}\n", .{ round, stray });
         _ = pair.publish(0, args);
         try pair.done_wait(0);
         const slot = &pair.bus.region.?.slots[0];
         try std.testing.expectEqual(@as(u32, answer_len), slot.header.response_len);
-        switch (stray) {
+        switch (stray.write) {
             .byte => |byte| slot.response[byte.at] ^= byte.xor,
             .length => |by| slot.header.response_len = @intCast(@as(i32, answer_len) + by),
         }
         pair.bus.poll_responses();
-        errdefer std.debug.print("the stray write of round {d}: {}\n", .{ round, stray });
-        // Refused, with nothing of it given to the server; and the slot
-        // is the server's again.
-        try std.testing.expectEqual(@as(u32, 1), pair.seen.frames);
-        try std.testing.expectEqual(@as(u32, @intCast(round)), pair.seen.broken);
-        try std.testing.expectEqualStrings(
-            "a CRC that does not match",
-            pair.seen.why[0..pair.seen.why_len],
-        );
+        if (stray.refused) {
+            broken += 1;
+            const why = pair.seen.why[0..pair.seen.why_len];
+            try std.testing.expectEqualStrings("another request's", why);
+        } else {
+            frames += 1;
+        }
+        try std.testing.expectEqual(frames, pair.seen.frames);
+        try std.testing.expectEqual(broken, pair.seen.broken);
+        // Either way the slot is the server's again.
         try std.testing.expect(pair.bus.slot_available(0));
     }
 
     // The same CALL after them is answered whole.
     try pair.call(0, args);
-    try std.testing.expectEqual(@as(u32, 2), pair.seen.frames);
+    try std.testing.expectEqual(frames + 1, pair.seen.frames);
     try pair.echo_expect(args);
     try pair.end();
 }

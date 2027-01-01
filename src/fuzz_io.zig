@@ -46,6 +46,8 @@ pub const FuzzIO = struct {
     prng: *PRNG,
     connections: [max_connections]SocketConnection = [_]SocketConnection{.{}} ** max_connections,
     fd_next: fd_t = 10,
+    /// As `IO.passes`. The fuzzer completes operations itself: never counted.
+    passes: u64 = 0,
 
     // Fault injection (swarm-tested per seed).
     recv_partial_probability: Ratio,
@@ -246,6 +248,9 @@ pub const FuzzIO = struct {
             .buffer_const = buffer,
         };
     }
+
+    /// Pair of `IO.submit_queued`: this IO holds nothing back.
+    pub fn submit_queued(_: *FuzzIO) void {}
 
     pub fn send_now(self: *FuzzIO, fd: fd_t, buffer: []const u8) ?usize {
         if (!self.prng.chance(self.send_now_success_probability)) return null;

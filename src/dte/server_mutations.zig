@@ -361,9 +361,9 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
         /// the first may.
         fn waiting_start(server: *Server) void {
             // Bounded: each pass takes a request off the queue, and one
-            // that was first is not put back (`dispatch_request`). Those
-            // behind it are at most a whole receive buffer of each
-            // connection.
+            // that was first is not put back (`dispatch_request`). A
+            // connection waits with one request: its next is read
+            // when this one's answer is sent.
             for (0..Server.drain_passes_max) |_| {
                 const conn = server.mutation_waiting_head orelse return;
                 if (!waiting_may_start(server, conn)) return;

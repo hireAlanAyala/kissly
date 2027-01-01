@@ -130,8 +130,9 @@ let passed = 0;
   // READY's process is the id the supervisor started it with since
   // protocol 22; 23 added the placement and remove items; 24 is rule H
   // in the request region's header, 25 in the worker region's; 26 is a
-  // failure's class, 27 the time in microseconds.
-  assert(protocol_version === 31, "protocol 31: READY is protocol 22's");
+  // failure's class, 27 the time in microseconds; 32 has no checksum on
+  // a frame in shared memory.
+  assert(protocol_version === 32, "protocol 32: READY is protocol 22's");
   assert(dv.getUint32(3, false) === 0xDEADBEEF, "READY registry checksum");
   assert(dv.getBigUint64(7, false) === 0x0102030405060708n, "READY process id");
   // The fingerprint, big-endian, as protocol.zig's test builds it.

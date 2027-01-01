@@ -19,8 +19,6 @@
 //!     own memory and hands it over (`build_result`, `Core.finish`).
 //!   - `bridge_server_collect_<size>`: the server collects the answer
 //!     (`poll_responses`).
-//!   - `bridge_checksum_<size>`: the checksums of one call by themselves:
-//!     the CALL's twice, the answer's twice.
 //!   - `bridge_copy_<size>`: the copies of one call by themselves: the
 //!     CALL's bytes twice, the answer's twice.
 //!   - `bridge_handoff_empty`: the four parts together for a CALL and an
@@ -58,9 +56,9 @@
 //!     processors the two are given.
 //!
 //! **Actionability:** a part that moves alone names its function. The
-//! checksum and the copies move with the bytes; `bridge_handoff_empty`
-//! moves with the words and the server's bookkeeping. If take moves and
-//! the checksum does not, look at the copy and the parse.
+//! copies move with the bytes; `bridge_handoff_empty` moves with the
+//! words and the server's bookkeeping. If take moves and the copies do
+//! not, look at the parse.
 //!
 //! **Instructions, beside time.** This file is also a program,
 //! `bridge-count` (`main`): the four parts of a fixed number of calls of
@@ -83,7 +81,6 @@ pub const dte = @import("dte.zig");
 const processor = @import("dte/processor.zig");
 const protocol = @import("dte/protocol.zig");
 const shm_bus = @import("dte/shm_bus.zig");
-const shm_layout = @import("dte/shm_layout.zig");
 const shm_process = @import("dte/shm_process.zig");
 
 const stdx = @import("stdx");
@@ -395,29 +392,6 @@ fn parts_measure(bridge: *Bridge, run: Run, size: Size) Parts {
     };
 }
 
-/// The checksums of one call and nothing else: each side checks or
-/// stamps each frame, so the CALL's twice and the answer's twice, with
-/// the function the bridge calls.
-fn checksum_measure(bridge: *Bridge, run: Run, size: Size, counter: *u64) Duration {
-    var samples: [samples_max]Duration = undefined;
-    const call_len = call_frame_size(size);
-    const answer_len = answer_frame_size(size);
-    for (samples[0..run.samples]) |*sample| {
-        var lap = Lap.start();
-        for (0..run.cycles * slot_count) |index| {
-            // Other bytes each time: nothing to remember.
-            bridge.bytes[8] = @truncate(index);
-            counter.* +%= shm_layout.crc_frame(call_len, bridge.bytes);
-            counter.* +%= shm_layout.crc_frame(call_len, bridge.bytes);
-            counter.* +%= shm_layout.crc_frame(answer_len, bridge.bytes);
-            counter.* +%= shm_layout.crc_frame(answer_len, bridge.bytes);
-        }
-        const elapsed = lap.next();
-        sample.* = .{ .ns = elapsed -| lap.empty() };
-    }
-    return run.per_call(samples[0..run.samples]);
-}
-
 /// The copies of one call and nothing else: the args into the request
 /// area and out of it, the page into the answer area and out of it.
 fn copy_measure(bridge: *Bridge, run: Run, size: Size, counter: *u64) Duration {
@@ -628,9 +602,6 @@ test "benchmark: bridge" {
         bench.report("bridge_zig_take" ++ n, .{parts.take.ns});
         bench.report("bridge_zig_answer" ++ n, .{parts.answer.ns});
         bench.report("bridge_server_collect" ++ n, .{parts.collect.ns});
-        bench.report("bridge_checksum" ++ n, .{
-            checksum_measure(&bridge, run, size, &counter).ns,
-        });
         bench.report("bridge_copy" ++ n, .{copy_measure(&bridge, run, size, &counter).ns});
         bench.assert_budget(
             parts.total(),

@@ -10,7 +10,7 @@ import { HandoffRegion } from "../src/protocol_generated.ts";
 
 export interface Words {
   assignment: string; owner: string; cancel: string; reply: string; done: string; turn: string;
-  request_len: number; request_crc: number; response_len: number; response_crc: number;
+  request_len: number; response_len: number;
 }
 export interface Step {
   by: "server" | "process" | "fault";
@@ -65,7 +65,6 @@ export function serverApply(region: Region, step: Step): void {
     region.buf.set(Buffer.from(step.request, "hex"), at + HandoffRegion.requestAreaOffset);
   }
   region.buf.writeUInt32LE(w.request_len, at + HandoffRegion.requestLen);
-  region.buf.writeUInt32LE(w.request_crc, at + HandoffRegion.requestCrc);
   region.buf.writeBigUInt64LE(BigInt(w.owner), at + HandoffRegion.owner);
   region.buf.writeBigUInt64LE(BigInt(w.cancel), at + HandoffRegion.cancel);
   region.buf.writeBigUInt64LE(BigInt(w.reply), at + HandoffRegion.reply);
@@ -78,11 +77,13 @@ export function processWordsDiffer(region: Region, step: Step): string {
     done: String(region.buf.readBigUInt64LE(at + HandoffRegion.done)),
     turn: String(region.buf.readBigUInt64LE(at + HandoffRegion.turn)),
     response_len: region.buf.readUInt32LE(at + HandoffRegion.responseLen),
-    response_crc: region.buf.readUInt32LE(at + HandoffRegion.responseCrc),
+    // The word after each length is reserved: nobody writes it.
+    reserved: [region.buf.readUInt32LE(at + HandoffRegion.requestLen + 4),
+      region.buf.readUInt32LE(at + HandoffRegion.responseLen + 4)],
   };
   const want = {
     done: step.words.done, turn: step.words.turn,
-    response_len: step.words.response_len, response_crc: step.words.response_crc,
+    response_len: step.words.response_len, reserved: [0, 0],
   };
   return JSON.stringify(got) === JSON.stringify(want) ?
     "" : `got ${JSON.stringify(got)}, the vector's ${JSON.stringify(want)}`;

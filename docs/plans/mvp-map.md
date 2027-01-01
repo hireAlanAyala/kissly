@@ -25,7 +25,7 @@ Work in one row goes on side by side; a row waits for the one above.
 |---|---|---|
 | to 4 Jan | **Land what is open, and go on with the core** (owner, 2026-12-30: now, as so much waits on it). `dev` repaints the open page (#218, in); the groundwork for the core (#219, in); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
 | 5 to 8 Jan | **The core, and TypeScript on it** (`sidecar-core.md`, steps 3 to 6). Beside it: our documents put in order (item 7); TigerBeetle's fifteen faults that are still ours; the errors somebody new meets first (`errors.md`) | The core is the largest risk left, so it comes first and has the most days to be watched |
-| 9 to 12 Jan | **The core attacked, compared with the old one, watched**; then the checksum removed (step 7). Beside it: what we measure of Kissly itself (`measuring.md`) | The checksum goes only after days in which it caught nothing |
+| 9 to 12 Jan | **The core attacked, compared with the old one, watched**. The checksum is removed (step 7). Beside it: what we measure of Kissly itself (`measuring.md`) | The checksum went without its days of waiting: a count over much traffic stands in for them |
 | 13 to 14 Jan | **Brand-new machines** (`fresh-machines.md`) and **experiment 2**, a new application from the guide alone: the rehearsal | Both must try what the person gets |
 | 15 to 18 Jan | What the rehearsal showed is mended. **0.1.0** (`versions.md`), problem reports by hand (`problem-reports.md`), and a program beside `kissly` (item 6) | |
 | from 19 Jan | **The first person.** Then Zig in the sidecar, then plugins. Live pages for 1,000 people (`live-1000.md`) after them, or sooner when somebody meets the limit | Live pages work and are stable at 64 watchers (owner, 2026-12-30: later) |
@@ -50,8 +50,8 @@ What each is, and what is left of it:
      bridge's parts, then a whole TypeScript application and the steps of a
      save, kept for every change on main (`measuring.md`).
 3. **One core under every sidecar, and TypeScript on it** (owner, 2026-12-30:
-   "before the first person"): the hole in the hand-off closed, then the
-   bridge's checksum removed (`sidecar-core.md`, steps 1 to 7).
+   "before the first person"): the hole in the hand-off closed, and the
+   bridge's checksum removed (`sidecar-core.md`, steps 1 to 7: all in).
 4. **What TigerBeetle changed since we copied from it** (owner, 2026-12-30:
    before the person). Each change of theirs to a file we inherited is taken, or
    refused with its reason written down; faults they mended first.
@@ -123,8 +123,7 @@ we want to do the benchmark, we want to do the zig sidecar correctly, and after
 that we want to do plugins"):
 
 1. **The bridge's checksum**: the known hole fixed, the transfer test passed,
-   then the checksum removed. Until then it stays on every message
-   (`adapter-kit.md`). It needs one core under every sidecar, TypeScript first
+   then the checksum removed. Done (protocol 32; `adapter-kit.md`). It needed one core under every sidecar, TypeScript first
    (`sidecar-core.md`).
 2. **`kissly benchmark`**, item 2 above. It is being built, so it is finished
    first.

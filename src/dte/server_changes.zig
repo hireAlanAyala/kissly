@@ -198,7 +198,8 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
 
             const now = version(server);
             if (news(server, &now, &seen)) {
-                return conn.set_response(0, answer_write(conn, &now), .close);
+                conn.set_response(0, answer_write(conn, &now), .close);
+                return .pending;
             }
             const state = &server.changes;
             if (state.held.count() == questions_max) {

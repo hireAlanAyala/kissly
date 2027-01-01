@@ -97,7 +97,7 @@ export const column_name_max = 128;
 export const cell_value_max = 65535;
 export const sql_max = 4096;
 export const writes_max = 21;
-export const protocol_version = 31;
+export const protocol_version = 32;
 export const ready_frame_size = 48;
 export const dispatches_per_handle_max = 4;
 export const submitted_dispatches_max = 1;
@@ -145,9 +145,7 @@ export const HandoffRegion = {
   done: 32,
   turn: 40,
   requestLen: 48,
-  requestCrc: 52,
   responseLen: 56,
-  responseCrc: 60,
   assignmentFirst: 128n,
   assignmentStep: 128n,
 } as const;
@@ -296,7 +294,8 @@ export function parseResultFrame(data: Uint8Array): ParsedResult | null {
 
 // === CRC Convention ===
 // CRC32-ISO-HDLC (IEEE polynomial 0xEDB88320).
-// Computed over: u32le(payload_len) ++ payload_bytes.
+// The control socket's frames alone (READY's): one in shared memory has no
+// checksum. Computed over: u32le(payload_len) ++ payload_bytes.
 // Use: import { crc32 } from "node:zlib";
 //      const lenBuf = Buffer.alloc(4); lenBuf.writeUInt32LE(payload.length);
 //      const crc = crc32(Buffer.concat([lenBuf, payload]));

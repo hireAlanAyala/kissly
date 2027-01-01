@@ -1,4 +1,4 @@
-adapter kit 1, protocol 31
+adapter kit 1, protocol 32
 adapter         typescript, hand-off: the shared core
 oldest version  node 22, declared by the author; checked only by a run on it
 
@@ -26,7 +26,7 @@ sleeps          met          with nothing to do for 3 s, a second after its last
 wakes           met          the request after the rest was answered, with the same bytes as before it
 tree            met          what the build reads out of its copy of the app (operations, statuses, routes, the server's queries) is what the kit keeps, app/project.txt
 everything      NOT CHECKED  the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet
-one-list        NOT MET      1 of what it gives a developer is not the one list's: extra match_route(raw_path, pattern) (a kept exception)
+one-list        met          its 19 calls are the one list's, each with the list's arguments
 
 quality, checked by the kit
 benchmark       met          it ran and printed its figures; no speed is judged
@@ -38,10 +38,10 @@ randomness      partly: Math.random and the random calls of crypto are withheld 
 outside         partly: fetch and the timers are withheld in a phase; node:fs, node:net and child processes are not
 state           NO
 one-core        partly: the adapter links the core once; a native package an application installs could link a second copy, and nothing checks
-nothing-added   partly: one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface
+nothing-added   partly: the calls are held to the one list by test-surface; what the package does beside them is not checked
 idiomatic       partly: nothing checks it: the kit's app as written in TypeScript (packages/ts/kit_app) is what we read to judge it
 
-correctness: 20 met, 1 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
+correctness: 21 met, 0 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
 quality: 1 met, 0 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
 the build or the compiler refuses, as the kit saw: 2
 declared by the author: 0 enforced, 6 partly, 1 no
