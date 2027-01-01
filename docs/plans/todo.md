@@ -697,6 +697,27 @@ scanner's own words, so nothing was left to read.
 - **Done when** the cause is found, or the kept files show it was the
   computer and not the scanner.
 
+## A long test whose right answer comes from git (2026-12-31)
+
+The owner wants to test Kissly hard as a deterministic state machine: a
+program outside reads files and passes them to actions. The load chosen: the
+actions work out git's own hash of this repository's tree, from the files'
+pieces up to the root, and the answer must be git's.
+
+- **The program outside:** sends the pieces from many clients in an order a
+  seed gives, sends again what was not answered, kills the server at random
+  and starts it again.
+- **At the end:** the hash is git's, `kissly replay --all` finds no
+  difference, and a run with another seed leaves the same rows.
+- **What it is for:** a save lost, doubled, or kept after the client was told
+  nothing changed, and bytes damaged on the way, with the real server,
+  sidecar and disk. It needs no new primitive.
+- **What it is not:** it meets bad luck and cannot repeat it, so the
+  simulation stays the better finder. Workers, crons, live pages and
+  sessions are outside it.
+- **Check first:** whether a body carries a file's raw bytes, and whether an
+  action may hash.
+
 ## Two places built ahead of need (2026-12-24)
 
 Noted with the owner the day escaping was caught running ahead of what
