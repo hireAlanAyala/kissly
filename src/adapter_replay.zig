@@ -141,7 +141,7 @@ test "adapter replay: every CALL the TypeScript application answered, answered t
 
         try server.wait_until_serving();
         const people: People = .{ .server = &server, .build = try build_read(&server) };
-        try app_test_play(&people);
+        try app_tests_play(&people);
         try requests_known_send(&people);
         try requests_random_send(&people);
     }
@@ -271,20 +271,47 @@ fn build_read(server: *const ProjectServer) ![]const u8 {
 
 const id_milk = "0000000000000000000000000000a001";
 
-/// Play the application's own test: each line of a request, `ann POST
-/// /items/$milk {...}`. What it answers is not checked here, `kissly
-/// check` does that: here it is recorded.
-fn app_test_play(people: *const People) !void {
+/// The application's own tests, and how many requests are in each.
+const app_tests = [_]struct { []const u8, u32 }{
+    .{ "one_vote.test", 4 },
+    .{ "pasted_name.test", 2 },
+};
+
+/// Play the application's own tests, every one there is.
+fn app_tests_play(people: *const People) !void {
+    var folder = try std.fs.cwd().openDir(first_app ++ "/tests", .{ .iterate = true });
+    defer folder.close();
+
+    var files: u32 = 0;
+    var entries = folder.iterate();
+    while (try entries.next()) |_| files += 1;
+    try std.testing.expectEqual(app_tests.len, files);
+
+    for (app_tests) |app_test| {
+        const name, const requests = app_test;
+        try std.testing.expectEqual(requests, try app_test_play(people, name));
+    }
+}
+
+/// Play one: each line of a request, `ann POST /items/$milk {...}` or
+/// `bob GET /`. What it answers is not checked here, `kissly check` does
+/// that: here it is recorded. How many were sent is returned.
+fn app_test_play(people: *const People, name: []const u8) !u32 {
     const shell = people.server.shell;
-    const path = first_app ++ "/tests/one_vote.test";
+    const path = try shell.fmt("{s}/tests/{s}", .{ first_app, name });
     const text = try std.fs.cwd().readFileAlloc(shell.arena.allocator(), path, file_size_max);
     var cookies = std.StringHashMap(?[]const u8).init(shell.arena.allocator());
     var played: u32 = 0;
     var lines = std.mem.tokenizeScalar(u8, text, '\n');
     while (lines.next()) |line| {
-        const at = std.mem.indexOf(u8, line, " POST ") orelse continue;
-        const person = line[0..at];
-        const words = line[at + " POST ".len ..];
+        const person, const asked = stdx.cut(line, " ") orelse continue;
+        const method_name, const words = stdx.cut(asked, " ") orelse continue;
+        const method: std.http.Method = if (std.mem.eql(u8, method_name, "POST"))
+            .POST
+        else if (std.mem.eql(u8, method_name, "GET"))
+            .GET
+        else
+            continue;
         const target_end = std.mem.indexOfScalar(u8, words, ' ') orelse words.len;
         const target = try std.mem.replaceOwned(
             u8,
@@ -295,16 +322,20 @@ fn app_test_play(people: *const People) !void {
         );
         const body = std.mem.trim(u8, words[target_end..], " ");
         const cookie = try cookies.getOrPutValue(person, null);
-        try people.send(.engine, .POST, target, body, cookie.value_ptr);
+        if (method == .GET) {
+            assert(body.len == 0);
+            try people.send(.navigation, .GET, target, null, cookie.value_ptr);
+        } else {
+            try people.send(.engine, .POST, target, body, cookie.value_ptr);
+        }
         played += 1;
     }
-    try std.testing.expectEqual(4, played);
+    return played;
 }
 
 /// Names of items: with what a string of JSON escapes and what it does
-/// not, characters of each length, and the two ends of the length rule.
-/// None has a DEL: the Zig action cleans it as any control character, and
-/// the TypeScript one here does not yet, so its list page would fail.
+/// not, the characters no page may hold, DEL (U+007F) too, characters of
+/// each length, and the two ends of the length rule.
 const item_names = [_][]const u8{
     "Milk",
     "a \"quoted\" name \\ and a slash /",
@@ -312,6 +343,8 @@ const item_names = [_][]const u8{
     "caf\u{e9} \u{20ac} \u{2028}\u{2029} \u{1f600}",
     " spaces around ",
     "a tab\t, a line\n, and \u{1}",
+    "Oat\u{7f}milk\u{7}",
+    "\u{7f}",
     "",
     "   ",
     "x" ** 100,

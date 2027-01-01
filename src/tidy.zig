@@ -2508,8 +2508,8 @@ test "tidy ci workflow" {
 
 /// What is wrong with the workflow, or null.
 fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
-    // The parts, `part: ['1/3', '2/3', '3/3']`: one such list, each of its
-    // parts there once, in order.
+    // The parts, `part: ['1/4', '2/4', '3/4', '4/4']`: one such list, each
+    // of its parts there once, in order.
     const parts_begin = "\n        part: [";
     _, const parts_after = stdx.cut(text, parts_begin) orelse return "no list of parts";
     if (mem.indexOf(u8, parts_after, parts_begin) != null) return "two lists of parts";
@@ -2557,6 +2557,11 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         return "a half of `ci -- test` is not run";
     }
 
+    // The halves of `dry-run`, each a step's.
+    if (mem.count(u8, text, "\n        of: [coverage, devhub]\n") != 1) {
+        return "a half of `dry-run` is not run";
+    }
+
     if (ci_workflow_events_mistake(text)) |mistake| return mistake;
     if (ci_workflow_retry_mistake(text)) |mistake| return mistake;
 
@@ -2595,6 +2600,7 @@ const ci_workflow_jobs = [_][2][]const u8{
         "needs.changes.outputs.suite == 'short' || needs.changes.outputs.suite == 'full'",
     },
     .{ "test-arm64", "needs.changes.outputs.suite == 'full'" },
+    .{ "test-arm64-core", "needs.changes.outputs.suite == 'full'" },
     .{ "rust", "needs.changes.outputs.suite == 'full'" },
     .{ "handoff", "needs.changes.outputs.suite == 'full'" },
     .{ "clients", "needs.changes.outputs.suite == 'full'" },
@@ -2735,11 +2741,11 @@ test "tidy ci workflow: a lost part is seen" {
 
     const retried = "      - run: bash src/scripts/retry.sh ";
     for ([_][2][]const u8{
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3']" },
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '2/3']" },
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '3/4']" },
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '4/3']" },
-        .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/3" },
+        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4']" },
+        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4', '3/4']" },
+        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4', '4/5']" },
+        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4', '5/4']" },
+        .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/4" },
         .{ "half: [test-unit, test-sim]", "half: [test-unit]" },
         .{ "node: ['22', '26']", "node: ['22']" },
         .{
@@ -2770,6 +2776,8 @@ test "tidy ci workflow: a lost part is seen" {
         // What a landing waits for, and what may stop it.
         .{ "test-project, dry-run]", "test-project]" },
         .{ "needs: [changes, smoke, test, test-arm64, ", "needs: [changes, smoke, test, " },
+        .{ "test-arm64, test-arm64-core, ", "test-arm64, " },
+        .{ "of: [coverage, devhub]", "of: [devhub]" },
         .{ "'failure') || contains", "'cancelled') || contains" },
         .{ "suite != 'words' }}\n        run: exit 1", "suite != 'words' }}\n" },
         .{ "pull_request.number || github.ref }}", "pull_request.number || 'main' }}" },

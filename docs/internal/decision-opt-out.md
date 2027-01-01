@@ -35,6 +35,10 @@ error on the next line, gives no reason, and stays when the error is gone.
 5. **It is a comment line beside what it changes**, as `// match` and
    `// live` are, so it is the same in every language.
 
+6. **Whoever relies on what it gives up is told** (owner, 2026-12-31): `check`
+   and the failure record say that it is in use
+   ([escape hatches](decision-escape-hatches.md)).
+
 ## When one is added
 
 Only when a real application needs it, one at a time, and approved by the

@@ -603,6 +603,21 @@ signals it").
 
 ---
 
+## Lifecycle, not phase (owner, 2026-12-31)
+
+- [ ] **One change renames it everywhere**: documents, build errors, code. It is
+  about a thousand places, so it waits until the open branches have landed. What
+  older pages call lifecycles (a request, a worker, a cron) become kinds of
+  action. The site's words are the owner's and are asked about first.
+
+## Two small ones (2026-12-31)
+
+- [ ] **"File not found" says which file.** The command's error does not name the
+  path, so a failure seen once under load could not be explained.
+- [ ] **`kissly check` tries the DEL character** in the text it makes up
+  (`check_random_steps.zig`, `specials`). It was let through to a page until
+  #244, and `check` could not have found it.
+
 ## Case studies: Kissly beside what people use today (owner, 2026-12-31)
 
 The same kind of agent is given an application on Kissly and one on another
@@ -1168,8 +1183,7 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   line, and cache headers that keep a proxy from storing a failure
   page (check what the failure page sends today first).
 - [ ] **Sessions, what is not done** (expiry and revocation landed
-  2026-12-11, `docs/internal/decision-sessions.md`): no `Secure`
-  attribute (the server does not know whether it is behind TLS); no
+  2026-12-11, `docs/internal/decision-sessions.md`): no
   rotation of the visitor id, nor of the key (changing it makes every
   browser a new visitor); a request answered as unmapped sets no
   cookie, so a new visitor's first request to an address no route has
@@ -1385,6 +1399,12 @@ Seen on the way and left open:
   decision refuses.
 
 ## The browser engine (packages/client): left by its tenth review (2026-12-23)
+
+- [ ] **The same script twice on a page** (seen 2026-12-31). Rows added one
+  after another, each with its own `<script type="kissly">` that declares a
+  signal: the second row is refused whole. `kissly dev` says so in the
+  browser's console; a live site says nothing, and the visitor does not see
+  the row. The build should say it, or the page.
 
 - **Trusted Types.** The engine has no policy. It makes markup from
   text in three places: `DOMParser.parseFromString` (a whole

@@ -1296,6 +1296,63 @@ test "benchmark verdict: SLOWER names an action only when it is slower by itself
     try testing.expectEqual(Untimed.answers, row.reason.?.itself_untimed.why);
 }
 
+test "benchmark verdict: a planted slowdown in three rounds, by fixed numbers" {
+    // What the end-to-end test plants (`project_tests_benchmark_slower.zig`),
+    // where the verdict is the machine's of that minute: here the times
+    // are given. One action takes ten times as long, the other is as it
+    // was, and the reads of both are answered at a third of the rate.
+    var now: Made = .{};
+    var was: Made = .{};
+    now.init(&.{ 1500, 1450, 1620 }, 1200);
+    was.init(&.{ 150, 145, 158 }, 1200);
+    var planted = judge("list_products", now.rounds(), was.rounds(), null);
+    try testing.expectEqual(.slower, planted.verdict);
+    try testing.expect(planted.change > 8.9 and planted.change < 9.1);
+    by_itself(&planted, .{ .timed = .{
+        .now_half = &.{ 1400, 1410, 1430 },
+        .was_half = &.{ 120, 122, 125 },
+        .now_mean = &.{ 1450, 1460, 1480 },
+        .was_mean = &.{ 130, 131, 135 },
+    } });
+    try testing.expectEqual(.slower, planted.verdict);
+
+    now.init(&.{ 160, 152, 165 }, 1200);
+    was.init(&.{ 155, 150, 163 }, 1200);
+    const untouched = judge("get_product", now.rounds(), was.rounds(), null);
+    try testing.expectEqual(.same, untouched.verdict);
+
+    // A rate's times are what a request took: 333 us at 3,000 a second.
+    const rate = judge_times(&.{ 990, 1000, 1010 }, &.{ 333, 330, 340 });
+    var reads: Row = .{
+        .action = "reads",
+        .verdict = rate.verdict,
+        .now = .{ .half_us = 0, .most_us = 0, .queries_us = 0 },
+        .change = rate.change,
+        .rate = true,
+    };
+    try testing.expectEqual(.slower, reads.verdict.?);
+
+    var text = std.ArrayList(u8).init(testing.allocator);
+    defer text.deinit();
+
+    var rows = [_]Row{ untouched, planted, reads };
+    try testing.expectEqual(.slower, try exit_write(text.writer(), &rows, 0.50));
+    try testing.expectEqualStrings(
+        "Slower than --slower=50%: list_products, reads. Exit 1.\n",
+        text.items,
+    );
+    // On a machine with no processor idle the rate is `at least`, and not
+    // judged: the action is named all the same.
+    reads.verdict = .cannot_say;
+    rows[2] = reads;
+    text.clearRetainingCapacity();
+    try testing.expectEqual(.slower, try exit_write(text.writer(), &rows, 0.50));
+    try testing.expectEqualStrings(
+        "Slower than --slower=50%: list_products. Exit 1.\n",
+        text.items,
+    );
+}
+
 test "benchmark verdict: an action with too few requests does not end the command with 2" {
     var now: Made = .{};
     var was: Made = .{};

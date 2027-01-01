@@ -500,6 +500,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_reasons.zig",
     "src/project_tests_places.zig",
     "src/project_tests_sign_out.zig",
+    "src/project_tests_two_tabs.zig",
     "src/project_tests_said_once.zig",
     "src/project_tests_write_places.zig",
     "src/project_tests_one_processor.zig",

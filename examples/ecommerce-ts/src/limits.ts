@@ -43,7 +43,7 @@ export const order_products_max = 10;
 // tab and line breaks. Text pasted from a document can carry one, and a
 // render that writes one fails: a name with one would take the home page
 // down for everyone.
-export const control_characters = /[\x00-\x08\x0b\x0c\x0e-\x1f]/;
+export const control_characters = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 
 // Each function below says what is wrong with some of what was typed: a
 // message for every field, "" for one that is fine. Every field is always

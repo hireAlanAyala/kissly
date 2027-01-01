@@ -130,7 +130,7 @@ same names, routes, SQL, statuses, markup, schema and tests.
 
     ./zig/zig build test-adapter-replay
 
-runs the TypeScript application on a real server, sends it its own test and random
+runs the TypeScript application on a real server, sends it its own tests and random
 requests, and gives each CALL it answered to both adapters. This one's answers have to
 be the TypeScript adapter's, the same bytes, with the actions as they are written; and
 those have to be the recorded ones, but for the pages the build rewrote. Two actions more

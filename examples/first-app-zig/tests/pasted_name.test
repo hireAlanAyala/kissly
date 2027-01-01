@@ -1,0 +1,7 @@
+test: a name pasted with a character no page may hold is cleaned, and the page still opens
+
+ann POST /items/$milk {"name": "Oat\u007fmilk\u0007"}
+    -> create_item ok
+bob GET /
+    -> list_items ok
+    shows "Oat milk: 0"

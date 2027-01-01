@@ -94,6 +94,14 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     try rule_broken(shell, project, dir);
     try project_tests_repl.first_app(shell, project, dir);
 
+    // A name no page could hold. A test of its own, which the guide does
+    // not show: what it says `check` prints counts one test.
+    const pasted_name = [_][]const u8{"tests/pasted_name.test"};
+    try app.copyFile(pasted_name[0], dir, pasted_name[0], .{});
+    try project_tests_check.check_tests_expect(shell, project, &pasted_name, 0, .{
+        .stdout = "1 test passed, 2 steps\n",
+    });
+
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
 
