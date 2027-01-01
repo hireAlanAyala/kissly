@@ -18,6 +18,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     other rules on SQL, as an action's own is. A helper is any function given a `*t.Storage`, a
     `*t.Db` or a `*t.ReadDb`.
 
+- [#276](https://github.com/hireAlanAyala/kissly/pull/276)
+
+  `kissly check` and `kissly repl` make a project's database once, and begin each test with a
+  copy of it. Each test made it anew before, and once more for `audit.txt`, and a schema of twice
+  the tables took four times as long to make. What a server's start reads to see that nobody
+  changed the tables now takes one look at them, not one for each table. Tests that begin from
+  kept rows are given copies too: the later migrations run on a kept file's rows once.
+
+- [#274](https://github.com/hireAlanAyala/kissly/pull/274)
+
+  Two statements in one call are refused when they run too, and not only by the build. SQLite
+  runs the first and says nothing of the second, so a write after a `;` was lost in silence
+  where the build could not read the SQL. In the reference shop's server, a read that fails is
+  no more taken for a row that is not there, and a whole number past SQLite's no more stops it.
+
 - [#273](https://github.com/hireAlanAyala/kissly/pull/273)
 
   A Zig project of more than about 35 actions builds. It stopped in the compiler, with an

@@ -38,6 +38,7 @@ const audit_facts = @import("audit_facts.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_again = @import("check_again.zig");
 const check_lists = @import("check_lists.zig");
+const check_made = @import("check_made.zig");
 const check_failure = @import("check_failure.zig");
 const check_notes = @import("check_notes.zig");
 const check_packs = @import("check_packs.zig");
@@ -253,6 +254,8 @@ pub const Random = struct {
     sim: *check_run.Simulation,
     frames: *[failure_record.frames_size]u8,
     again: *check_again.Again,
+    /// What each run's database begins as.
+    made: *const check_made.Made,
     seed: u64,
 
     /// Each worker's endings, and the run each is dealt to.
@@ -531,6 +534,7 @@ pub const Random = struct {
             .handlers = random.handlers,
             .sim = random.sim,
             .frames = random.frames,
+            .made = random.made,
             .expects = false,
         };
     }
@@ -926,7 +930,7 @@ pub const Random = struct {
         path: []const u8,
     ) !?check_notes.File {
         const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
-        var storage = try App.Storage.init(":memory:");
+        var storage = try random.made.storage(App.Storage);
         defer storage.deinit();
 
         var refusals: check_refusal.Refusals = .{};
@@ -1092,7 +1096,7 @@ pub const Random = struct {
     /// mended or deleted.
     fn found_refused(random: *Random, arena: std.mem.Allocator, path: []const u8) !void {
         const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
-        var storage = try App.Storage.init(":memory:");
+        var storage = try random.made.storage(App.Storage);
         defer storage.deinit();
 
         var refusals: check_refusal.Refusals = .{};
