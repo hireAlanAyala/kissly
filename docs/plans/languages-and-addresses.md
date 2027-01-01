@@ -2,7 +2,8 @@
 
 Owner, 2026-12-31: Kissly launches with one language. A second comes after a
 few months, and many by the end of the year. Every language has its own home
-page and its own docs, under its own address. Nothing here is built.
+page and its own docs, under its own address. The addresses are built
+(2027-01-01), with TypeScript alone; the adapter is not.
 
 ## The addresses
 
@@ -25,11 +26,12 @@ page and its own docs, under its own address. Nothing here is built.
 
 Steps:
 
-- [ ] `site/build.py` builds a home page and docs for a language from one set of
+- [x] `site/build.py` builds a home page and docs for a language from one set of
   chapters, and takes the examples from `site/docs/snippets/`.
-- [ ] The redirects, in the host's redirect file, with a test that each old
-  address still answers.
-- [ ] The language `/` sends to is one value in one place.
+- [x] The redirects, in the host's redirect file, with a test that each old
+  address still answers (`site/build_test.py`).
+- [x] The language `/` sends to is one value in one place: the first of
+  `LANGUAGES` in `site/build.py`.
 
 ## An adapter for Blood or Rattle
 

@@ -5,6 +5,10 @@
 // finishes, after a short pause on its last frame. Every other section
 // stays reset (its still picture).
 
+// The language of this home page, for the pages of the docs that are the
+// same in every language (site/docs/template.html). Sent nowhere.
+try { localStorage.setItem('kissly-language', document.documentElement.dataset.language); } catch {}
+
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // A section whose animation is a CSS class on its root: adding the class

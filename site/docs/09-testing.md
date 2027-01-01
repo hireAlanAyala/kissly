@@ -2,16 +2,7 @@
 
 Every phase is a pure function, so testing an action is just calling it. No database to set up, no server to start, no mocks.
 
-```rust
-#[kissly::test]
-fn not_enough_mugs() {
-    let ctx = HandleCtx::new()
-        .prefetched(Prefetched { mugs: Mug { stock: 2 } })
-        .data(Order { quantity: 3 });
-
-    assert_eq!(order_mugs::handle(&ctx, &mut WriteDb::test()), Status::NotEnough);
-}
-```
+<!--CODE testing_handle-->
 
 Give the handle the rows it would have read, and check the status it returns and what it saved. It answers the same way every time.
 
