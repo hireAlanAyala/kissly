@@ -62,6 +62,11 @@ not plain from their names:
 - **`vectors`**: for each file the kit requires, the command that reads it
   and fails when a case is not as it should be. A file left out is said to
   be unread; the rule `bytes` is then not met.
+- **`commands`**: what a project of your language is run by. `serve` is
+  the loop, `replay` the pipe, and `worker` runs one worker's code for
+  `kissly check` (the protocol page, "A worker's own code, under `check`").
+  The kit runs the app's own `replay` and `serve` and not these; of
+  `worker` it only asks that it is there or `absent`.
 - **`app.scan`**: the flags the scanner needs to write what your language's
   build reads beside an action, as `--actions-zig=$KIT_BUILD/...`. The kit
   names no language: what is not said here is not written.

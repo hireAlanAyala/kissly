@@ -1157,24 +1157,57 @@ pub fn at_top_level(body: []const u8, at: usize) bool {
 /// entry. The other error would apply writes outside both, and the
 /// server refuses those at run time.
 ///
+/// `db` is what the handle's second parameter is called, whatever that
+/// is: a Zig or Rust handle may call it `storage`, and was built as a
+/// read for it, in silence. (A TypeScript one that does is refused,
+/// `db_not_named`.) One whose parameters are not read to their end is
+/// taken to write.
+///
 /// Zig handlers take `db` whether they use it or not, and discard it
 /// with `_ = db;`. That one statement does not count.
-pub fn handle_may_write(body: []const u8, line_comment: []const u8) bool {
-    return handle_write_word(body, line_comment) != null;
+pub fn handle_may_write(
+    header: []const u8,
+    body: []const u8,
+    line_comment: []const u8,
+) bool {
+    if (second_parameter(header, line_comment) == .unreadable) return true;
+    return handle_write_word(header, body, line_comment) != null;
+}
+
+/// What a handle calls its second parameter, by the words of its header:
+/// `db` in `db: WriteDb`, in `mut db: Db`, and where it takes none.
+fn handle_db_name(header: []const u8, line_comment: []const u8) []const u8 {
+    const at = switch (second_parameter(header, line_comment)) {
+        .at => |at| at,
+        .none, .unreadable => return "db",
+    };
+    var start = at;
+    for ([_][]const u8{ "comptime", "noalias", "mut" }) |word| {
+        if (!word_at(header, start, word)) continue;
+        start = skip_space_and_comments(header, start + word.len, line_comment);
+    }
+    var end = start;
+    while (end < header.len and is_identifier_char(header[end])) end += 1;
+    // Taken apart (`{ execute }`), which TypeScript alone can: refused there.
+    return if (end == start) "db" else header[start..end];
 }
 
 /// The first word of `body` for which it may write (`handle_may_write`).
 pub fn handle_write_word(
+    header: []const u8,
     body: []const u8,
     line_comment: []const u8,
 ) ?CodeTokenIterator.Token {
+    const db_name = handle_db_name(header, line_comment);
     var tokens = CodeTokenIterator{ .body = body, .line_comment = line_comment };
     while (tokens.next()) |token| {
         const name = body[token.start..token.end];
         if (std.mem.eql(u8, name, "worker")) return token;
         if (std.mem.eql(u8, name, "revoke")) return token;
         if (std.mem.eql(u8, name, "revoke_sign_in")) return token;
-        if (!std.mem.eql(u8, name, "db")) continue;
+        if (!std.mem.eql(u8, name, db_name)) continue;
+        // A parameter named `_` is none; `_ = value;` in the body is no use.
+        if (std.mem.eql(u8, name, "_")) continue;
         if (token_is_discarded(body, token)) continue;
         return token;
     }

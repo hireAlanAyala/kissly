@@ -20,6 +20,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     or 1 and refuses the rest. Shared vectors hold every language to it.
   - What to do about a failed request is said in words for any language. It showed every project
     TypeScript's spelling.
+  - A handle in Zig or Rust that calls its `db` by another name is built as the write it is. It
+    was built as a read, in silence, and its saves were refused when it ran.
 
 - [#263](https://github.com/hireAlanAyala/kissly/pull/263)
 

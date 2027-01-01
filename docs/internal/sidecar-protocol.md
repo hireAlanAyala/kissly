@@ -1019,12 +1019,17 @@ without a page, and either with visitor 0.
 [params_len: u16 BE]          — 0 exactly when route_len is 0
 [params: params_len bytes]    — what the server gave its own prefetch queries
 [body_len: u16 BE]
-[body: body_len bytes]        — JSON body
+[body: body_len bytes]        — JSON, or nothing (body_len 0) for a cron's run
 [packs_len: u16 BE]           — the bytes of the names that follow (protocol 30)
 [packs: packs_len bytes]      — per name: [name_len: u8][name: name_len bytes]
 [row_set_count: u8]
 [row_sets: ...]               — prefetch results (may be 0)
 ```
+
+A cron's run that takes this one trip has no data, and its body is
+empty: `ctx.data` is then what it is for a route that gave none (`{}`).
+The CALL of `frames.json` named "handle_render: no browser" is such a run.
+A cron asked with `submitted_prefetch` first has the body `{}`.
 
 `packs` are the files the server vouches for (`pack_fields.zig`): the
 top-level fields of `body`, when it is a JSON object, whose whole value
@@ -1667,6 +1672,63 @@ of them still answers every CALL:
 `check` runs a worker's own code in another process, by another exchange
 that is not part of this protocol (`packages/ts/src/worker_run.ts`).
 
+## A worker's own code, under `check`
+
+`kissly check` runs the function of each worker that a test starts,
+against a service that fails in several ways (`src/check_worker_code.zig`).
+For that an adapter with workers has a third way to start: the command
+`worker` of its `adapter.json`. It runs the same function, with the same
+rules for the action it names, as a worker process beside a server.
+
+- **How it is started.** By `sh -c <command>`, in the project's folder, in
+  a process that reaches no network but the one `check` plays, with `PATH`
+  and `HOME` of the developer's environment and nothing else of it. `SHM`,
+  `SOCK`, `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS` are not part of it.
+- **In and out.** One JSON object a line, both ways, each ended by a
+  newline. Commands come on standard input. What the process says goes to
+  the descriptor whose number, in decimal, is in `FRAMEWORK_WORKER_RUN_FD`.
+  Standard output is thrown away, and standard error is shown to the
+  developer.
+- **The time.** `FRAMEWORK_WORKER_RUN_NOW` is the time the test has, in
+  milliseconds since 1970, for a process whose handlers' clock can be set.
+
+What the process is told:
+
+| Line | What it is |
+|---|---|
+| `{"run":{"worker":"<name>","id":"<32 hex>","data":"<JSON, as text>","now":<ms>,"timeout":<ms>}}` | One run. The next comes only after this one's end |
+| `{"answer":{"ok":true,"rows":"<hex>"}}` | To the query that waits: one row set, as in a QUERY_RESULT |
+| `{"answer":{"ok":false,"text":"<why>"}}` | The query failed |
+| `{"abort":true}` | The run took longer than `check` waits: stop it |
+| `{"quiet":{"question":<n>,"activity":<n>}}` | To `idle` alone |
+
+What it says:
+
+| Line | What it is |
+|---|---|
+| `{"ready":true}` | The project is loaded; within 30 seconds |
+| `{"load_failed":"<why>"}` | In place of `ready`; the process then exits with 2 |
+| `{"query":{"mode":"query","sql":"...","count":<n>,"params":"<hex>"}}` | A read; `mode` is `query` or `queryAll`, and `params` its `count` parameters as in a QUERY. One waits at a time |
+| `{"file":"pack"}` | The worker asked for a file (`pack` or `unpack`). `check` has none to give: the process fails the call in words and is sent no answer |
+| `{"end":{"kind":"named","action":"<name>","data":"<JSON, as text>"}}` | The run named its action |
+| `{"end":{"kind":"none"}}` | It named none |
+| `{"end":{"kind":"threw","text":"<why>"}}` | It failed |
+| `{"settled":true}` | After `end`: nothing the run sent is still on its way. Without it `check` waits a second |
+
+Four more are for a language whose clock the process can move, and no
+other has to say them: `{"idle":<n>}` (the worker only waits; `n` is new
+each time), answered with `quiet` and the same `n`; told the same
+`activity` twice, the process moves the clock to its next timer.
+`{"aborted":true}` says that the worker's own timeout passed by that clock,
+and `{"waits":<ms>}` that it began a wait after that. An adapter that says
+none of them passes over a `quiet`.
+
+A line that is none of these ends the process's part: `check` takes it as
+lost. The process exits when its standard input ends, and a run that ends
+it is seen as a worker that ended its process. Both adapters there are
+have it in one file (`packages/ts/src/worker_run.ts`,
+`packages/zig/src/worker_run.zig`).
+
 ## Constants
 
 | Name | Value | Description |
@@ -1826,6 +1888,8 @@ With the core, an adapter:
    process starts another.
 8. **Answers replay's pipe** ([Replay's pipe](#replays-pipe)), with the
    same code that answers a CALL.
+9. **Runs a worker for `check`**, when it has workers
+   ([A worker's own code](#a-workers-own-code-under-check)).
 
 **Exit codes.** The server does not read one for its meaning: it logs it,
 and starts another process whatever it is. The TypeScript adapter exits

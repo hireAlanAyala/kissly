@@ -4872,7 +4872,8 @@ pub fn operation_may_write(
         if (std.mem.eql(u8, file.path, handle.file)) break file.code;
     } else return true;
     const line_comment = comment_prefix(handle.file) orelse return true;
-    return handle_may_write(function.body.text(content), line_comment);
+    const header = function.header.text(content);
+    return handle_may_write(header, function.body.text(content), line_comment);
 }
 
 fn registry_checksum(allocator: std.mem.Allocator, registry: []const OperationEntry) !u32 {

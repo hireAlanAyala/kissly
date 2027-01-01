@@ -2107,9 +2107,10 @@ test "registry: an action that cannot be one is refused at its annotation" {
 // --- Which operations write ---
 
 fn test_handle_may_write(content: []const u8, line_comment: []const u8) bool {
-    const body = test_function(content, 1).body.text(content);
+    const function = test_function(content, 1);
+    const body = function.body.text(content);
     assert(body.len > 0);
-    return handle_may_write(body, line_comment);
+    return handle_may_write(function.header.text(content), body, line_comment);
 }
 
 test "handle_may_write: a body that names neither db nor worker is a read" {
@@ -2176,6 +2177,28 @@ test "handle_may_write: naming db or worker is a write" {
         "pub fn handle(ctx: Context, db: anytype) R { value_ = db; return .{}; }",
         "//",
     ));
+}
+
+test "handle_may_write: the db is what the handle calls it" {
+    try std.testing.expect(test_handle_may_write(
+        "pub fn handle(ctx: Context, storage: *t.Db) R { storage.execute(sql, .{}); return .{}; }",
+        "//",
+    ));
+    try std.testing.expect(test_handle_may_write(
+        "pub fn handle(ctx: &HandleCtx<Data, Rows>, writes: &mut WriteDb) -> Status {\n" ++
+            "    writes.execute(SQL, params![1]);\n    Status::Ok\n}",
+        "//",
+    ));
+    try std.testing.expect(test_handle_may_write(
+        "pub fn handle(ctx: &HandleCtx<Data, Rows>, mut out: Db) -> Status { save(out); }",
+        "//",
+    ));
+    // Not used, or discarded: a read, under any name.
+    for ([_][]const u8{
+        "pub fn handle(ctx: Context, _: *t.Db) R { _ = ctx.random.id(\"\"); return .{}; }",
+        "pub fn handle(ctx: Context, storage: *t.Db) R { _ = storage; return .{}; }",
+        "pub fn handle(ctx: &HandleCtx<Data, Rows>, _db: &mut WriteDb) -> Status { Status::Ok }",
+    }) |content| try std.testing.expect(!test_handle_may_write(content, "//"));
 }
 
 test "registry_derive_mutations: root, body-less, worker, submitted and unscanned actions" {
