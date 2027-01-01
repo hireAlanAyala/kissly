@@ -624,9 +624,26 @@ how often it is met, times how long it is.
 | 7 | 65 s to 78 s | `build`, when the server is compiled for a deployment | The framework's part compiled once for a version |
 
 - The guide said "a few seconds" for the first. It says what was measured now.
-- [ ] 1 and 2: tried beside each other. A server of `dev` that is not the one that is
-  deployed is a real cost: every project compiles its own
-  (`../internal/decision-project-compile.md`), so that what runs here is what runs there.
+- [ ] 1: tried on 2027-01-01 (a stand-in for the third row). A query changed, from the save to the
+  page, in a TypeScript project:
+
+  | Actions | 10 | 50 | 250 | 900 |
+  |---|---|---|---|---|
+  | Today | 13.5 s | 14.0 s | 15.7 s | 22.6 s |
+  | The compiler, without what a debugger reads | 9.2 s | 9.7 s | 11.1 s | 16.9 s |
+  | The project's tables compiled apart, and linked with a framework compiled once | 0.95 s | 1.05 s | 1.74 s | 4.41 s |
+
+  Linked tables are the way, if a server that reads them answers as many requests a second:
+  one read is built so first, and measured. It stays one program, the same here and where it
+  is deployed. A server of `dev`'s own is not built: it ends 0.2 s sooner and is another
+  program. The compiler's setting for building only what changed loses every second save on
+  Zig 0.14.1 while it says the build succeeded: never use it there.
+- [ ] 1, what is compiled for nothing: a save of client script in a page compiles the server,
+  14 s for two numbers in its tables; so does a new name for a function or for an action's file.
+- [ ] `check` compiles a server of its own after a query changed: 21 s, and 4 s with nothing changed.
+- [ ] Each save that compiles leaves 44 MB in the cache, and nothing removes it.
+- [ ] 2: linked tables do not help it: the actions themselves are what is compiled, 9 s at 10 and
+  33 s at 250. Their program must be split, or Zig be newer.
 - [x] 3: mended, #276: the database is made once for a command, and each test begins with a
   copy. Measured again on the day: 215 s and then 92 s at 1,000 actions, 57 and 36 at 500, 8.3
   and 7.7 at 100. Every project paid it, with kept rows or none.
