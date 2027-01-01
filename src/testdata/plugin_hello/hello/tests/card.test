@@ -1,0 +1,11 @@
+test: a guest gets a card, and the page shows them
+
+ann POST /hello/$ann {"name": "Ann"}
+    -> hello_leave ok
+ann packs $card txt 11 public
+hello_card $ann ends hello_card_made {"card": "$card"}
+    given {"name": "Ann"}
+    -> ok
+bob GET /hello
+    -> hello_page ok
+    shows "Ann"

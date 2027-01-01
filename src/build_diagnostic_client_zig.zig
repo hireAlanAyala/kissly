@@ -296,7 +296,9 @@ pub const texts = .{
         "no file `{name}`",
         "an `@import` of a name that ends in `.zig` is a path from the folder of the file " ++
             "it is written in, and it is tried as it is written",
-        "check the path against the file's name",
+        "write that file, or check the path against the file's name; a file that a plugin " ++
+            "asks for and does not bring, its `yours.zig`, is yours to write, and the " ++
+            "plugin's `PLUGIN.md` says what goes in it",
     ),
     .client_import_no_grammar = error_text(
         "an import of a file the build does not read",

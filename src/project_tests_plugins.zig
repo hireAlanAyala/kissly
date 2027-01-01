@@ -1,0 +1,95 @@
+//! Project tests: a plugin in a project whose actions are Zig. The plugin
+//! is `src/testdata/plugin_hello/hello/`: a page, a save, a worker that
+//! packs a card, a cron, and a test of its own. It is taken in as the
+//! guide says (`docs/guide/plugins.md`): the folder is copied, its tables
+//! are added, and the file it asks for is written.
+//!
+//! In a file of its own, imported by `project_tests.zig`: it uses its
+//! helpers, and so is in its binary.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const project_tests = @import("project_tests.zig");
+const Shell = @import("shell.zig");
+
+const exited = std.process.Child.Term{ .Exited = 0 };
+
+/// The guide's app in Zig with the plugin's folder in it and its tables.
+/// The file the plugin asks for is not written yet.
+fn project_make(shell: *Shell, tmp: *const std.testing.TmpDir) ![]const u8 {
+    const project = try tmp.dir.realpathAlloc(shell.arena.allocator(), ".");
+    try shell.exec("cp -r examples/first-app-zig/. {project}", .{ .project = project });
+    try tmp.dir.writeFile(.{ .sub_path = ".framework", .data = "version = 0.1.0\n" });
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
+
+    try tmp.dir.makeDir("plugins");
+    try shell.exec("cp -r src/testdata/plugin_hello/hello {project}/plugins/hello", .{
+        .project = project,
+    });
+    const arena = shell.arena.allocator();
+    const tables = try tmp.dir.readFileAlloc(arena, "plugins/hello/tables.sql", 1 << 16);
+    try tmp.dir.writeFile(.{ .sub_path = "migrations/0004_hello.sql", .data = tables });
+    const schema = try tmp.dir.openFile("schema.sql", .{ .mode = .read_write });
+    defer schema.close();
+
+    try schema.seekFromEnd(0);
+    try schema.writeAll(tables);
+    return project;
+}
+
+fn yours_write(dir: std.fs.Dir) !void {
+    try dir.writeFile(.{
+        .sub_path = "plugins/hello/yours.zig",
+        .data = "pub const heading = \"Guests\";\n",
+    });
+}
+
+/// A command of `kissly` in the project.
+fn run(shell: *Shell, project: []const u8, argv: []const []const u8) !std.process.Child.RunResult {
+    const arena = shell.arena.allocator();
+    return std.process.Child.run(.{
+        .allocator = arena,
+        .argv = try std.mem.concat(arena, []const u8, &.{ &.{project_tests.cli_exe}, argv }),
+        .cwd = project,
+        .env_map = &shell.env,
+        .max_output_bytes = 4 * 1024 * 1024,
+    });
+}
+
+fn said(text: []const u8, part: []const u8) !void {
+    errdefer std.debug.print("not said: {s}\nin:\n{s}\n", .{ part, text });
+    try std.testing.expect(std.mem.indexOf(u8, text, part) != null);
+}
+
+// What a person reads on the way in: the file that is theirs to write, and
+// a mistake in the plugin's code at its place in plugins/, not in a copy.
+test "plugin: the build says which file to write, and where a mistake is" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const project = try project_make(shell, &tmp);
+    const missing = try run(shell, project, &.{"build"});
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, missing.term);
+    try said(missing.stderr, " --> plugins/hello/page.zig:5:");
+    try said(missing.stderr, "no file `plugins/hello/yours.zig`");
+    try said(missing.stderr, "= help: write that file");
+
+    try yours_write(tmp.dir);
+    const path = "plugins/hello/see.zig";
+    try project_tests.handler_edit(shell, tmp.dir, path, ".{guest.id}", ".{guest.name}");
+    const mistaken = try run(shell, project, &.{"build"});
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, mistaken.term);
+    try said(mistaken.stderr, "\nplugins/hello/see.zig:30:");
+
+    try project_tests.handler_edit(shell, tmp.dir, path, ".{guest.name}", ".{guest.id}");
+    const built = try run(shell, project, &.{"build"});
+    errdefer std.debug.print("{s}{s}\n", .{ built.stdout, built.stderr });
+    try std.testing.expectEqual(exited, built.term);
+    try said(built.stdout, "1 worker, 1 cron)");
+}

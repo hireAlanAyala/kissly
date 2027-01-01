@@ -88,6 +88,9 @@ const manifest_path = "framework/manifest.json";
 /// The project's actions, and what they import: always here.
 const actions_dir = "src";
 
+/// The project's plugins, each a folder in it: there when it has one.
+const plugins_dir = "plugins";
+
 /// The number each action has in the write-ahead log. The one file the
 /// build writes that is the project's to commit, so it is not in
 /// `framework/`, which is generated and ignored whole.
@@ -249,14 +252,17 @@ fn project_enter() void {
 /// Whether the project's actions are Zig: a `.zig` file is in src/. With
 /// TypeScript beside it the scan refuses the project
 /// (`annotation_placement.zig`). A folder that cannot be read is the
-/// scan's to say.
+/// scan's to say. Of a project that has no action of its own yet, its
+/// plugins' language is the one it has.
 fn actions_zig(gpa: std.mem.Allocator) bool {
-    return actions_of(gpa, ".zig");
+    if (actions_of(gpa, actions_dir, ".zig")) return true;
+    if (actions_of(gpa, actions_dir, ".ts") or actions_rust(gpa)) return false;
+    return actions_of(gpa, plugins_dir, ".zig");
 }
 
 /// Whether the project has actions in Rust: a `.rs` file is in src/.
 fn actions_rust(gpa: std.mem.Allocator) bool {
-    return actions_of(gpa, ".rs");
+    return actions_of(gpa, actions_dir, ".rs");
 }
 
 /// Whether the project's actions are compiled into a program of their own,
@@ -267,8 +273,8 @@ fn actions_program(gpa: std.mem.Allocator) bool {
     return actions_zig(gpa) or actions_rust(gpa);
 }
 
-fn actions_of(gpa: std.mem.Allocator, ending: []const u8) bool {
-    var dir = std.fs.cwd().openDir(actions_dir, .{ .iterate = true }) catch return false;
+fn actions_of(gpa: std.mem.Allocator, folder: []const u8, ending: []const u8) bool {
+    var dir = std.fs.cwd().openDir(folder, .{ .iterate = true }) catch return false;
     defer dir.close();
 
     var walker = dir.walk(gpa) catch return false;
@@ -990,6 +996,7 @@ fn project_generate(
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
         .scan_dir = actions_dir ++ "/",
+        .plugins_dir = plugins_dir,
         .zig = if (zig) .process else .server,
         .actions_zig_path = if (zig) generated.actions_table else null,
         .actions_rust_path = if (rust) generated.actions_rust else null,

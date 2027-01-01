@@ -2785,7 +2785,10 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             const client_options = opts.client.?;
             try annotation_client.write(
                 allocator,
-                scan_dir,
+                .{
+                    .actions = scan_dir,
+                    .plugins = if (opts.zig == .process) opts.plugins_dir else null,
+                },
                 annotations.items,
                 codes.items,
                 files.items,
