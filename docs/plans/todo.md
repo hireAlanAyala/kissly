@@ -608,6 +608,30 @@ with a mailed code, needs it too, and asks the person for that code in a file.
   is, a mail is sent once, a failed one is seen, and a test shows what was sent.
 - [ ] Any new name or syntax is the owner's.
 
+## How long a developer waits (owner, 2027-01-01: "We really need to keep pursuing")
+
+Measured on a rented machine with eight processors of its own, 2027-01-01. In the order of
+how often it is met, times how long it is.
+
+| | The wait | When | What may end it |
+|---|---|---|---|
+| 1 | 14 s at 50 actions, 16 s at 250 | `dev`, a query, a route, a status or an action is added or changed: the server is compiled again | Two ways, to be tried beside each other: the compiler building only what changed; or, in `dev` only, a server already compiled that reads the project's tables as it starts |
+| 2 | 14 s at 50 actions, 34 s at 250, 97 s at 892 | `dev`, any save in a Zig project: all its actions are one program | The same compiler setting; or a program for each group of actions |
+| 3 | 7 s at 100 actions, 51 s at 500, 195 s at 1,000 | `check`, nothing changed: every test runs all migrations from the first | Each test starts from a copy of one migrated database |
+| 4 | 0.4 s, and 1.4 s at 892 actions | `dev`, any save: the handlers' module is written and their process started again | Write only the changed file; keep a process ready with the SDK loaded |
+| 5 | 0.1 s at 36 actions, 1.5 s at 892 | `dev` and `build`: the scan reads every file | Keep what a file said in one SQLite file, and read only the changed one |
+| 6 | 0.2 s | `dev`, every save: a pause in case another comes | Begin at once, and begin again if another comes |
+| 7 | 65 s to 78 s | `build`, when the server is compiled for a deployment | The framework's part compiled once for a version |
+
+- The guide said "a few seconds" for the first. It says what was measured now.
+- [ ] 1 and 2: tried beside each other. A server of `dev` that is not the one that is
+  deployed is a real cost: every project compiles its own
+  (`../internal/decision-project-compile.md`), so that what runs here is what runs there.
+- [ ] 3: the cause is known (perf: 94% of the time is migrations run again).
+- [ ] 4, 5 and 6, after the compiler's facts are decided (the trial of 2027-01-01).
+- [ ] 7, last: it is met at a deployment.
+- [ ] Rust has no figures yet: the same table, once its adapter has landed.
+
 ## A worker that runs during a test (owner, 2027-01-01)
 
 The owner asks for new syntax that either marks a worker as one that may really
@@ -1664,8 +1688,7 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   pidfd (Linux 6.5 and 6.9 for a socket's and a group's; macOS has
   none): no pid is a kill target any more, and only the supervisor
   signals its unreaped child's group (worker gap 3, PR C).
-- [ ] **Rebuild time** (the chat): 16 s for a rebuild of a project's
-  server is long for a web framework's loop.
+- [ ] **Rebuild time**: see "How long a developer waits", below.
 - [x] **What nothing closed** (measured 2026-12-11, built 2026-12-26:
   `src/dte/connection_bounds.zig`,
   `docs/internal/send-stall-findings.md`): a reader that trickles, an
