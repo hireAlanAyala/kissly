@@ -7,7 +7,9 @@ name: site
 # the Cloudflare Pages project kissly-docs, whose custom domain is
 # kissly.dev. The upload is a new deployment of the same project, so
 # the domain never moves and a failed run, in the build or the upload,
-# leaves the last deployment serving.
+# leaves the last deployment serving. Pages reads the redirects from
+# the file _redirects in that folder, which the build writes: `/` and
+# the addresses of before each language had its own.
 #
 # A pull request that changes a source builds the site and uploads
 # nothing: the build is what it checks. Only a run on main deploys (a
@@ -59,10 +61,12 @@ jobs:
         run: python3 -m pip install --require-hashes -r site/requirements.txt
       - name: Build site/out from its sources
         run: python3 site/build.py
+      - name: Every address of before, every link, and a second language
+        run: python3 site/build_test.py
       - name: The folder to serve exists, and the build wrote nothing else
         run: |
-          test -f site/out/index.html
-          test -f site/out/docs/index.html
+          test -f site/out/_redirects
+          test -f site/out/404.html
           test -z "$(git status --porcelain)"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

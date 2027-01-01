@@ -4,6 +4,9 @@
 are not as implicit, as clean or as low in code as those of something like
 Convex, and the guide says so (`../guide/update-one-part.md`).
 
+**Parked.** To be settled, or said to be unsettled, before the first outside person
+starts (`roadmap.md`).
+
 Proposed 2026-12-27, the owner's to overrule: it is syntax. The owner: "The
 live primitive really does get awkward or loaded with cognitive overhead. We
 need to find the version of this primitive that is powerful and simple." One

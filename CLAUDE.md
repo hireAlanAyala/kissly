@@ -212,6 +212,7 @@ node packages/client/test/pages_test.js zig-out/bin/fuzz 12345  # the pages test
                              # their word budgets; run by tidy
 python3 site/build.py        # the whole of site/out (kissly.dev) from its sources; needs
                              # site/requirements.txt; not committed, site.yml builds and deploys it
+python3 site/build_test.py   # every old address and every link of it, and a second language
 #
 # gates — every gate a commit must pass; records the tree when all pass.
 # The pre-commit hook refuses a commit whose files are not that tree

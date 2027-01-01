@@ -36,7 +36,7 @@ operation the request process refused, once a request process with
 other code pairs (it is **held** until then). A restart of the server
 keeps the end the log holds for each dispatch it left unresolved, ends
 the others as `no_answer` (`recovered_end`), and runs none of their
-workers (`worker-operations.md`, decision 1; `lifecycles.md`).
+workers (the owner, 2026-12-13; `lifecycles.md`).
 
 Until 2026-12-17 a worker whose process ended under it was run again,
 up to `worker_runs_max` (3) runs in one server process, a restart ran

@@ -6,6 +6,31 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  A project whose actions are all in Rust builds and is served: `kissly build`, `create`,
+  `start --development` and `dev`. The first part of the Rust adapter, for us and not yet for
+  others.
+
+  - The build reads the lifecycles of `.rs` files, and compiles them with the Rust on your
+    machine. They run in a process beside the server, as Zig's and TypeScript's do.
+  - Two rules of the adapter kit are not met yet, and the report says which
+    (`packages/kit/reports/rust.txt`).
+  - Not yet: workers, crons, packed files, a page with a script of its own, `kissly check`,
+    `kissly new --rust`. The build refuses a worker or a cron in Rust by its name.
+
+- [#259](https://github.com/hireAlanAyala/kissly/pull/259)
+
+  Breaking for TypeScript projects: `pack.delete` is now `packDelete(name, options)`, a
+  function of its own, imported from `kissly`.
+
+  - What it does and its arguments are as they were: `packDelete(contract.file, {})` in the
+    handle that deletes the row. `pack` is a function and nothing else.
+  - There is no alias. The build names the change (`pack_delete_renamed`) and shows the import
+    and the call to write.
+  - Zig's `t.pack_delete` is unchanged. The list every SDK is held to
+    (`packages/vectors/surface.json`) has one name for both, `pack_delete`.
+
 - [#256](https://github.com/hireAlanAyala/kissly/pull/256)
 
   A whole project can be written in Zig (`docs/guide/zig.md`): `kissly new --zig`. Its actions

@@ -16,7 +16,7 @@ __Host-visit_id=<visitor: 32 hex>.<user: 32 hex>.<issued: 16 hex>.<HMAC-SHA256: 
 
 147 bytes, lowercase hex only, `Path=/; Secure; HttpOnly; SameSite=Lax;
 Max-Age=31536000` (`src/dte/auth.zig`). The `__Host-` prefix and
-`Secure` since 2026-12-22 (`docs/plans/audit-build-1.md`, section 4):
+`Secure` since 2026-12-22:
 a browser keeps it only when the host itself set it over HTTPS or on
 `http://localhost`, with `Path=/` and no `Domain`, so a sibling
 subdomain can neither set nor shadow it. The parser reads it by its
@@ -34,6 +34,13 @@ visitor.
   the identity is resolved: no visitor is minted and no cookie set, so
   a browser whose cookie the cross-site request did not carry keeps it.
   The failure page, outcome `failed`, no slot and no record.
+  Not taken: a configured address to compare with, which is exact behind
+  any proxy and is one more setting that every deployment must get right;
+  and refusing a write that carries neither header, which would refuse
+  scripts. Not built: a warning when a plain-HTTP request is not for
+  `localhost`, where the browser drops the cookie. Behind a proxy that
+  ends TLS every request is plain HTTP to the server, so it would warn
+  always; the guide says it instead.
 - **Resolved once per request**, in `try_dispatch`, before anything else can
   answer it, and kept on the connection (`Connection.identity`) until
   the next request: a request that waits for the mutation turn, its

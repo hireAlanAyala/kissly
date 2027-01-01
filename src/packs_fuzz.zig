@@ -6,7 +6,7 @@
 //! late (`dte/pack_memory.zig`), say "done" (to their own pass, to
 //! another's, to a damaged one, too early), and save texts that hold names:
 //! new, old, claimed, deleted, and one letter wrong. Now and then the save
-//! deletes files too (`pack.delete`): of the row it read, of no row it read,
+//! deletes files too (`packDelete`): of the row it read, of no row it read,
 //! or one it saves. The clock jumps by up to 70 minutes and is set back, and
 //! the server dies and starts again.
 //!

@@ -215,7 +215,7 @@ position is that the client never sees a traditional status, the
 framework's own failures included. They stay in the code until the
 framework answers its failures with a page of its own, 200 and framed
 for Datastar, that says whether anything was applied
-(`docs/plans/limits.md`). What follows describes the code until then.
+(`decision-teapot.md`). What follows describes the code until then.
 
 Two fixed responses were not 200. Neither is an outcome a handler
 chose; both mean "the server did not carry your request out", which

@@ -6,33 +6,25 @@ Here's how each rule shows up in your code.
 
 ## Assert what must be true
 
-```rust
-assert!(ctx.data.title.len() <= 200);  // a title is never longer than 200
-```
+<!--CODE rule_assert-->
 
 Write down what must always be true. If it's ever false, the work stops and Kissly keeps the case for you. An assert can't be caught or skipped, and it takes no message: the line itself says what went wrong.
 
 ## Put a limit on everything
 
-```rust
-db.query_all("SELECT id, title FROM todos ORDER BY id LIMIT 50")
-```
+<!--CODE rule_limit-->
 
 Every list says how long it can get, and every action has a time limit. A query with no `LIMIT` won't build.
 
 ## No hidden inputs
 
-```rust
-db.execute("INSERT INTO todos (title, added_at) VALUES (?1, ?2)", &ctx.data.title, ctx.now);
-```
+<!--CODE rule_now-->
 
 The time and random numbers come with the request, as `ctx.now` and `ctx.random`. Reading the system clock won't build, so a request played back sees the same time it saw the first time.
 
 ## Handle every outcome
 
-```text
-render for .add_todo is missing status: TooLong
-```
+<!--CODE rule_outcome-->
 
 Add a new status to handle and forget it in render, and the build tells you which one is missing.
 

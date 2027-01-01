@@ -8,7 +8,7 @@
 //! any more, by the name its store keeps it under, with the time it stopped
 //! (`at_ms`, the operation's) and where it is on its way out (`state`):
 //!
-//!   0  an action deleted it (`pack.delete`). Its bytes are erased once
+//!   0  an action deleted it (`packDelete`). Its bytes are erased once
 //!      the days the site's owner gave have passed.
 //!   1  a worker was given it and has ended, and no row named it. Its
 //!      bytes are erased at once.

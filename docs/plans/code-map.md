@@ -18,7 +18,7 @@ our promises (`../internal/promises.md`). Text first: an agent reads it too.
 
 **No command** (owner, 2026-12-31). One was on the roadmap for a day, sketched as
 `kissly touches`. A trial found that `grep` does as well, and four reviewers would
-not build it (`copies-that-must-agree.md`, "What the trial said"). In its place
+not build it (`../internal/decision-rejected-checks.md`, "Copies that must agree"). In its place
 `audit.txt` says who reads a column, the one part of the answer that no file had:
 
 - what writes a column, and what reads it: `writes` and `reads` lines;
@@ -54,7 +54,7 @@ both are to be designed: the build's facts, and a line for each step.
 **Which kind it would be: a proposal, not ruled.** `plugins.md` has actions copied
 into the application, and those run in the site that visitors use. The map is for the
 developer, and reads the project's files, which no action does. The nearer form is a
-program beside `kissly` (`mvp-map.md`, "The order now", item 6): `kissly NAME` starts
+program beside `kissly` (`roadmap.md`, "A program beside `kissly`"): `kissly NAME` starts
 `kissly-NAME`, with releases of its own. Its name and its place in the order beyond
 "once that system is done" are open too.
 

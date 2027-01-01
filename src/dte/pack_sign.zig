@@ -12,7 +12,7 @@
 //!
 //! An address to upload to signs what the sender must send with it
 //! (`put_headers`), each to its exact value, as tried on a real provider
-//! (`docs/plans/pack-r2.md`, sections 1 and 2):
+//! (`docs/internal/decision-pack.md`):
 //!
 //! - `content-length`: not signed, any length was taken.
 //! - `content-type`: what the name's extension says.

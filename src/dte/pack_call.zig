@@ -3,7 +3,7 @@
 //!
 //! Zig's client (`std.http.Client`) waits for ever on a server that says
 //! nothing. What was tried against one that misbehaves in eleven ways is
-//! in `docs/plans/pack-r2.md`; what is here is what held:
+//! in `docs/internal/decision-pack.md`; what is here is what held:
 //!
 //! - **Each wait** for the socket is bounded by the socket itself
 //!   (`SO_RCVTIMEO`, `SO_SNDTIMEO`; the second bounds `connect` too).

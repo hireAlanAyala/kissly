@@ -203,6 +203,14 @@ Each is an open entry in `docs/plans/todo.md` ("Crons"):
 - Refusing `Date.now()` in a handler.
 - A run is limited to what one handle may do (21 writes, 4 dispatches).
 
+## No delayed jobs: when something is due is the application's data
+
+Ruled in spring 2026, in place of a call that runs something later. There is no "run this
+in an hour". The application has a column, `send_at`, and a cron whose query says what is
+due. So a delay can be read, changed and cancelled as any row can, and it lives in the
+application's database and not in a queue of ours (`../guide/cron.md`, "A few rows each
+run").
+
 ## Tests
 
 - `cron.zig`: every rule above, without a server, including the wrap

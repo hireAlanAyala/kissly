@@ -1,6 +1,6 @@
 //! Whether a sidecar's `[handle]` ends by returning, on every path: the
-//! rule `handle_return_missing` (`docs/plans/audit-build-1.md`,
-//! section 2). A handle's status is its answer, and one that runs off
+//! rule `handle_return_missing` (`docs/internal/decision-build-rules.md`,
+//! "Rules on a handler"). A handle's status is its answer, and one that runs off
 //! its end gives none.
 //!
 //! Read from the handle's own words (`Token`), which the walk of

@@ -160,7 +160,7 @@ send its email again in any case. They have no cron.
 
 ## Order of building
 
-After `server.zig`'s split and `keep-the-data.md`'s first four steps. Each
+After `server.zig`'s split, and backup and restore (both done). Each
 a commit or a few, and each measured:
 places per worker; the table beside the marker, held equal to the log's
 index by the start and the fuzzer; the switch; the marker and its recovery

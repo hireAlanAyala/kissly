@@ -40,7 +40,8 @@ day after it was written.
 
 ## Order
 
-- [ ] 1. The list, its checks, the page.
+- [x] 1. The list, its checks, the page (`src/database_guarantees.zig`,
+  `../internal/database-guarantees.md`).
 - [ ] 2. The two that everything rests on: a COMMIT that fails is never
   "saved", and a server killed right after "saved" has the save.
 - [ ] 3. The proofs that need no change to the framework.
@@ -55,4 +56,5 @@ day after it was written.
 - [ ] 6. A query that does not end is stopped, its cost measured first.
 - [ ] 7. With the branches that own them: one server by any name, the
   causes, backup and restore, what the log proved.
-- [ ] 8. The breaks run by a command; the simulation of the whole floor.
+- [ ] 8. The breaks run by a command: built (`zig build scripts -- guarantees`).
+  The simulation of the whole floor is not.

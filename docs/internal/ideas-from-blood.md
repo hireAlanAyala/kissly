@@ -60,7 +60,7 @@ any part of `check` can end green having tried nothing, and say so.
 When a fault is planted, `verify` can be told which failure must catch it.
 Any other result counts as survived.
 
-This is for our rule breaker (`../plans/mvp-map.md`, stage 3) and for the
+This is for our rule breaker (`../plans/roadmap.md`, "`check` and tests") and for the
 faults we plant in our own code. A test that fails because the broken
 handler crashed says nothing about the rule. The report should name what
 failed, and not only that something did.
@@ -81,7 +81,7 @@ be few enough to try. Worth it only where a fuzzer missed something.
 
 | Idea in Blood | Our plan | What it adds |
 |---|---|---|
-| A type with a condition: `type Month = u8 where self >= 1 && self <= 12` | Input limits (`../plans/mvp-map.md`, stage 3; the owner is refining it) | One line that refuses bad input and tells random requests where the edges are |
+| A type with a condition: `type Month = u8 where self >= 1 && self <= 12` | Input limits, refused since (`decision-new-primitives.md`) | One line that refuses bad input and tells random requests where the edges are |
 | A downloaded package that needs files or the network is refused until the project grants it | Plugins, after the MVP | An installed action would list the workers and tables it needs, and the build would refuse the rest |
 | A function lists the outside services it `needs`, and a test gives it others | `../plans/worker-code-tests.md`, put off by the owner | A second way to stand in for the outside. Ours, a process with no network but our own, works in every language; this one needs the language's help |
 
@@ -99,6 +99,8 @@ be few enough to try. Worth it only where a fuzzer missed something.
 
 - **Effects in every signature.** We get the same by having one place for
   the outside: a worker. An action has nothing to declare.
+  Why a worker does not list what it `needs` either:
+  `decision-workers-carry.md`, "Considered".
 - **A command that rewrites a project for each new version.** It suits a
   language that promises to change. We mean to change as little as SQLite
   does (`../plans/versions.md`).

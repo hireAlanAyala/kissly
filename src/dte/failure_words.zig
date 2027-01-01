@@ -221,7 +221,7 @@ pub fn of(cause: Cause) Words {
         },
         .pack_not_deleted => .{
             .what = "it tried to delete a file that it may not delete",
-            .help = "give `pack.delete` the name as a row of the prefetch holds it, and delete " ++
+            .help = "give `packDelete` the name as a row of the prefetch holds it, and delete " ++
                 "or change that row in the same handle",
         },
         .pack_not_shown => .{

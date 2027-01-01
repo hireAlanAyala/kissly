@@ -50,19 +50,7 @@ The browser calls the server as if it were a function in your code. You don't wr
 
 The action runs its phases. The last one, render, writes the answer:
 
-```rust
-// [render] .add_todo
-pub fn render(ctx: &RenderCtx) -> Answer {
-    vec![
-        html(format!(
-            "<li id='todo-{}'>{}</li>",
-            ctx.id,
-            esc(&ctx.body.text),
-        )),
-        signals(sig! { text: "" }),
-    ]
-}
-```
+<!--CODE page_render-->
 
 It sends two things back: a new list item, and a new value for `text`.
 
@@ -78,11 +66,7 @@ This is why the server draws the page. It shows what was saved, not what the bro
 
 ## 6. And it stays current
 
-```rust
-// [route] .list_todos
-// match GET /todos
-// live
-```
+<!--CODE page_live-->
 
 Add `// live` to a page and every open tab keeps up. When any action changes the todos, the server sends each tab the new HTML.
 

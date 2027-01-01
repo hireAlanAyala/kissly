@@ -561,7 +561,7 @@ fn items_of(frame: &Fields) -> Vec<(ItemKind, String)> {
     page_read(|page| page_write(frame, page)).unwrap()
 }
 
-/// Owed: the SDK has no `pack.delete` yet, and writes that it deletes
+/// Owed: the SDK has no `packDelete` yet, and writes that it deletes
 /// none. The frame's deletes, from its fields, in the place of that.
 fn deletes_splice(frame: &Fields, out: &mut Vec<u8>) {
     let count = u8::try_from(frame.int("handle.delete_count")).unwrap();

@@ -64,9 +64,9 @@ own yet (owner, 2026-12-10). A sidecar's failure flag (a handler
 that threw, a limit the SDK refused) is answered "the operation
 failed": the sidecar ran the request, and the same request fails the
 same way. The page carries the failure's reference, under which its
-record and log lines are found (`decision-failure-record.md`). What
-remains (`docs/plans/limits.md`, "Not built"): outcomes and failures are
-not counted per operation.
+record and log lines are found (`decision-failure-record.md`). Failure
+pages are counted by outcome in the metrics since 2026-12-11; they are not
+counted for each operation.
 A protocol violation, like a response timeout, closes the sidecar's
 connection and kills its process, which the supervisor restarts (since
 1da139c, 2026-12-10).

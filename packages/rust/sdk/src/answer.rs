@@ -471,7 +471,7 @@ pub fn handle(
         out.extend_from_slice(dispatch.data.as_bytes());
     }
     // The packed files the handle deletes (protocol 31): none, for this
-    // SDK has no `pack.delete` yet.
+    // SDK has no `packDelete` yet.
     out.push(0);
     out.push(u8::try_from(items.len()).expect("at most items_max"));
     for (kind, text) in items {
