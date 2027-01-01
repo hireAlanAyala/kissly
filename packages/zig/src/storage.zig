@@ -150,29 +150,29 @@ pub const Storage = struct {
     asked: [wire.queries_max]Statement = undefined,
     count: u8 = 0,
 
-    /// One row, or null when there is none.
-    pub fn query(
+    /// One row, or null when there is none. The SQL is known when the
+    /// project is compiled, here and in every call that takes it.
+    pub inline fn query(
         storage: *Storage,
         comptime Row: type,
         sql: []const u8,
         parameters: anytype,
     ) QueryType(Row) {
-        comptime row_check(Row);
-        return .{ .number = storage.ask("storage.query", sql, parameters) };
+        statement.sql_known("storage.query", sql);
+        return row_ask(storage, Row, sql, parameters);
     }
 
     /// Every row, at most `max` of them: one more fails the request, so
     /// the SQL has a LIMIT of no more than `max`.
-    pub fn query_all(
+    pub inline fn query_all(
         storage: *Storage,
         comptime Row: type,
         comptime max: u32,
         sql: []const u8,
         parameters: anytype,
     ) QueryAllType(Row) {
-        comptime row_check(Row);
-        if (max == 0) @compileError("storage.query_all: a list of at most 0 rows holds none");
-        return .{ .number = storage.ask("storage.query_all", sql, parameters), .max = max };
+        statement.sql_known("storage.query_all", sql);
+        return list_ask(storage, Row, max, sql, parameters);
     }
 
     /// The read's number, from 0. Of one that was refused it means
@@ -205,23 +205,59 @@ pub const Db = struct {
     /// write that may rightly change any number. It is `.{}` for an
     /// INSERT of one row, which makes that row or fails; for any other the
     /// build asks for the rows.
-    pub fn execute(
+    pub inline fn execute(
         db: *Db,
         sql: []const u8,
         parameters: anytype,
         options: anytype,
     ) void {
-        assert(db.count <= wire.writes_max);
-        if (db.count == wire.writes_max) {
-            return memory.refuse(.limit, "db.execute: a handle makes at most {d} writes " ++
-                "(writes_max)", .{wire.writes_max});
-        }
-        const rows = rows_expected(options) orelse return;
-        const encoded = statement.encode("db.execute", sql, parameters) orelse return;
-        db.writes[db.count] = .{ .statement = encoded, .rows = rows };
-        db.count += 1;
+        statement.sql_known("db.execute", sql);
+        write_add(db, sql, parameters, options);
     }
 };
+
+// What a call does with SQL it was given: the adapter's own, and its tests',
+// whose SQL is read from the shared vectors. An action cannot name these: it
+// gives its SQL to a call above, which refuses what is not known.
+
+pub fn row_ask(
+    storage: *Storage,
+    comptime Row: type,
+    sql: []const u8,
+    parameters: anytype,
+) QueryType(Row) {
+    comptime row_check(Row);
+    return .{ .number = storage.ask("storage.query", sql, parameters) };
+}
+
+pub fn list_ask(
+    storage: *Storage,
+    comptime Row: type,
+    comptime max: u32,
+    sql: []const u8,
+    parameters: anytype,
+) QueryAllType(Row) {
+    comptime row_check(Row);
+    if (max == 0) @compileError("storage.query_all: a list of at most 0 rows holds none");
+    return .{ .number = storage.ask("storage.query_all", sql, parameters), .max = max };
+}
+
+pub fn write_add(
+    db: *Db,
+    sql: []const u8,
+    parameters: anytype,
+    options: anytype,
+) void {
+    assert(db.count <= wire.writes_max);
+    if (db.count == wire.writes_max) {
+        return memory.refuse(.limit, "db.execute: a handle makes at most {d} writes " ++
+            "(writes_max)", .{wire.writes_max});
+    }
+    const rows = rows_expected(options) orelse return;
+    const encoded = statement.encode("db.execute", sql, parameters) orelse return;
+    db.writes[db.count] = .{ .statement = encoded, .rows = rows };
+    db.count += 1;
+}
 
 /// The rows a write's options say. Null when they were refused.
 fn rows_expected(options: anytype) ?encode.RowsExpected {

@@ -1027,8 +1027,19 @@ pub fn calls_read(
     const declaration = function_find(&tree, phase.binding.function.body.start) orelse
         return &.{};
     const db = parameter_named(&tree, declaration, 1) orelse return &.{};
-    const body = tree.nodes.items(.data)[declaration].rhs;
+    return calls_of(arena, &tree, declaration, db, .whole);
+}
 
+/// The calls a function makes on `db`, a parameter of its own: in all of its
+/// body, or only in its `own` code, without that of a function inside it.
+pub fn calls_of(
+    arena: std.mem.Allocator,
+    tree: *const Ast,
+    declaration: Node.Index,
+    db: []const u8,
+    code: enum { whole, own },
+) error{OutOfMemory}![]const native_sql.Call {
+    const body = tree.nodes.items(.data)[declaration].rhs;
     var found: std.ArrayListUnmanaged(native_sql.Call) = .empty;
     for (tree.nodes.items(.tag), 0..) |tag, index| {
         switch (tag) {
@@ -1036,17 +1047,18 @@ pub fn calls_read(
             else => continue,
         }
         const node: Node.Index = @intCast(index);
-        if (!token_within(&tree, tree.firstToken(node), body)) continue;
+        if (!token_within(tree, tree.firstToken(node), body)) continue;
         var buffer: [1]Node.Index = undefined;
         const call = tree.fullCall(&buffer, node).?;
         const known = for (sql_calls) |known| {
-            if (method_is(&tree, call.ast.fn_expr, db, known.name)) break known;
+            if (method_is(tree, call.ast.fn_expr, db, known.name)) break known;
         } else continue;
+        if (code == .own and !own_code(tree, declaration, node)) continue;
         const place = known.argument;
         // Of another shape: the compiler says so.
         if (call.ast.params.len <= place) continue;
         const argument = call.ast.params[place];
-        const text = try text_read(arena, &tree, argument, 0) orelse continue;
+        const text = try text_read(arena, tree, argument, 0) orelse continue;
         const values: ?u32 = values: {
             if (call.ast.params.len <= place + 1) break :values null;
             const given = call.ast.params[place + 1];
@@ -1060,7 +1072,7 @@ pub fn calls_read(
         };
         try found.append(arena, .{
             .sql = text,
-            .argument = node_span(&tree, argument),
+            .argument = node_span(tree, argument),
             .plain = tree.nodes.items(.tag)[argument] == .string_literal,
             .list = std.mem.eql(u8, known.name, "query_all"),
             .values = values,

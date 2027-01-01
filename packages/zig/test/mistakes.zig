@@ -39,6 +39,10 @@ const actions = struct {
                 mistakes.prefetch_row
             else if (chosen("prefetch", "list_of_none"))
                 mistakes.prefetch_list_of_none
+            else if (chosen("prefetch", "sql_made"))
+                mistakes.prefetch_sql_made
+            else if (chosen("prefetch", "list_sql_made"))
+                mistakes.prefetch_list_sql_made
             else if (chosen("prefetch", "anytype"))
                 mistakes.prefetch_anytype
             else if (chosen("prefetch", "error"))
@@ -71,6 +75,10 @@ const actions = struct {
                 mistakes.handle_context_pointer
             else if (chosen("handle", "try"))
                 mistakes.handle_try
+            else if (chosen("handle", "sql_made"))
+                mistakes.handle_sql_made
+            else if (chosen("handle", "sql_made_helper"))
+                mistakes.handle_sql_made_helper
             else if (chosen("handle", "rows_negative"))
                 mistakes.handle_rows_type(-1).handle
             else if (chosen("handle", "rows_large"))
@@ -117,6 +125,14 @@ const actions = struct {
     pub const count_words = if (chosen("worker", "returns"))
         struct {
             pub const worker = mistakes.worker_returns;
+        }
+    else if (chosen("worker", "sql_made"))
+        struct {
+            pub const worker = mistakes.worker_sql_made;
+        }
+    else if (chosen("worker", "list_sql_made"))
+        struct {
+            pub const worker = mistakes.worker_list_sql_made;
         }
     else
         app.count_words;
@@ -326,6 +342,58 @@ const mistakes = struct {
         return items.prefetch(ctx, storage);
     }
 
+    // SQL with a visitor's text in it, in each call that takes SQL. What a
+    // visitor types is data: of the request, and of the run a worker is given.
+
+    fn sql_made(typed: []const u8) []const u8 {
+        const Kept = struct {
+            var buffer: [256]u8 = undefined;
+        };
+        return std.fmt.bufPrint(
+            &Kept.buffer,
+            "SELECT name FROM items WHERE name = '{s}'",
+            .{typed},
+        ) catch "";
+    }
+
+    fn prefetch_sql_made(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
+        const Asked = @typeInfo(@FieldType(Prefetch, "item")).optional.child;
+        return .{ .item = storage.query(Asked, sql_made(ctx.action), .{}) };
+    }
+
+    fn prefetch_list_sql_made(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
+        _ = storage.query_all(Row, 9, sql_made(ctx.action), .{});
+        return items.prefetch(ctx, storage);
+    }
+
+    fn handle_sql_made(ctx: Handled, db: *t.Db) t.HandleResult {
+        db.execute(sql_made(ctx.action), .{}, .{});
+        return .{ .status = .ok };
+    }
+
+    /// Through a helper, whose SQL is not `comptime`: the text given is known,
+    /// and the helper could be given any.
+    fn handle_sql_made_helper(ctx: Handled, db: *t.Db) t.HandleResult {
+        _ = ctx;
+        write_any(db, "DELETE FROM items WHERE id = ''");
+        return .{ .status = .ok };
+    }
+
+    fn write_any(db: *t.Db, sql: []const u8) void {
+        db.execute(sql, .{}, .{ .rows = .any });
+    }
+
+    const WorkerData = @typeInfo(@TypeOf(app.count_words.worker)).@"fn".params[0].type.?
+        .worker_data;
+
+    fn worker_sql_made(ctx: t.WorkerContext(WorkerData), db: *t.ReadDb) !void {
+        _ = db.query(Row, sql_made(ctx.data.text), .{});
+    }
+
+    fn worker_list_sql_made(ctx: t.WorkerContext(WorkerData), db: *t.ReadDb) !void {
+        _ = db.query_all(Row, 9, sql_made(ctx.data.text), .{});
+    }
+
     fn prefetch_anytype(ctx: Request, storage: anytype) t.Queries(Prefetch) {
         _ = ctx;
         _ = storage;
@@ -410,4 +478,6 @@ const mistakes = struct {
 export fn adapter_compiled() void {
     var out: [256 * 1024]u8 = undefined;
     _ = adapter.AdapterType(actions).answer("", 1, "", &out);
+    // No CALL runs a worker, so nothing above compiles the code of one.
+    _ = &actions.count_words.worker;
 }

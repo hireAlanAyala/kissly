@@ -7,7 +7,8 @@
 //! - a list's SQL ends with a `LIMIT` whose value is a number.
 //!
 //! Each language's reader gives its calls (`annotation_zig_phases.zig`,
-//! `annotation_rust.zig`); what they are held to is here, once. A call
+//! `annotation_rust.zig`); what they are held to is here, once. In Zig a
+//! helper's calls are held to it too (`annotation_zig_helpers.zig`). A call
 //! whose SQL is not written out in the file is passed over.
 
 const std = @import("std");
@@ -18,6 +19,7 @@ const diagnostic = @import("build_diagnostic.zig");
 const rust = @import("annotation_rust.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql_calls = @import("annotation_sql.zig");
+const zig_helpers = @import("annotation_zig_helpers.zig");
 const zig_phases = @import("annotation_zig_phases.zig");
 
 const Annotation = scanner.Annotation;
@@ -54,7 +56,7 @@ pub fn calls_read(
 }
 
 /// Every [prefetch], [handle] and [worker] that runs beside the server and
-/// is not in TypeScript.
+/// is not in TypeScript, and the helpers of those in Zig.
 pub fn check(
     arena: std.mem.Allocator,
     diagnostics: *diagnostic.List,
@@ -68,29 +70,48 @@ pub fn check(
             .translate, .render, .cron => continue,
         }
         const code = files[ann.file_index].code;
-        for (try calls_read(arena, ann, code)) |*call| call_check(diagnostics, ann, code, call);
+        for (try calls_read(arena, ann, code)) |*call| {
+            call_check(diagnostics, ann, call, switch (ann.phase) {
+                .worker => .lifecycle_reader,
+                else => if (string_read(code, call)) .scanner else .nobody,
+            });
+        }
     }
+    for (try zig_helpers.helpers_read(arena, annotations, files)) |*helper| {
+        for (helper.calls) |*call| call_check(diagnostics, &helper.as, call, .nobody);
+    }
+}
+
+/// Who has said already that a lifecycle may not run a statement, so that it
+/// is not said twice.
+const Said = enum {
+    /// The reader of a worker (`annotation_zig_phases.zig`).
+    lifecycle_reader,
+    /// The scanner's `sql_check`, where the string stands. It does not see a
+    /// REPLACE after another word.
+    scanner,
+    nobody,
+};
+
+/// Whether the scanner reads this call's SQL where it stands: a string that
+/// begins as SQL, and not text that begins in a constant or on a line of its
+/// own.
+fn string_read(code: []const u8, call: *const Call) bool {
+    const first = scanner.sql_first_keyword(call.sql) orelse return false;
+    return code[call.argument.start] == '"' and scanner.is_sql_keyword(first);
 }
 
 fn call_check(
     diagnostics: *diagnostic.List,
     ann: *const Annotation,
-    code: []const u8,
     call: *const Call,
+    said: Said,
 ) void {
     const refused = sql_calls.statement_refused(ann.phase, call.sql);
-    // A string that begins as SQL is read where it stands (`sql_check`),
-    // and a worker's read where the worker is: neither is said twice. What
-    // neither sees is a REPLACE after another word, and text that begins in
-    // a constant or on a line of its own.
-    const first = scanner.sql_first_keyword(call.sql) orelse "";
-    const seen = code[call.argument.start] == '"' and scanner.is_sql_keyword(first);
-    if (ann.phase == .worker) {
-        if (refused != null) return;
-    } else if (!seen) {
-        sql_calls.statement_check(diagnostics, ann.*, call.argument, call.sql);
-    } else if (refused == .write_replace) {
-        say(diagnostics, .write_replace, ann, call);
+    switch (said) {
+        .lifecycle_reader => if (refused != null) return,
+        .scanner => if (refused == .write_replace) say(diagnostics, .write_replace, ann, call),
+        .nobody => sql_calls.statement_check(diagnostics, ann.*, call.argument, call.sql),
     }
     if (call.sql.len > sql_calls.text_max) say(diagnostics, .sql_too_long, ann, call);
     if (refused != null or !call.list) return;

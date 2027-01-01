@@ -207,7 +207,7 @@ signed in, until you write it.
 | Put a site online | `on-the-internet.md` 3,300, `scaling.md` 450, `build-dev-deploy.md` 10,200: search |
 | Show a long list; take files; add a style sheet | `pagination.md` 500, `files.md` 3,500, `assets.md` 1,450 |
 | Copy in a plugin | `plugins.md` 1,000 |
-| Write in Zig | `zig.md` 1,800 |
+| Write in Zig | `zig.md` 1,900 |
 | Look up a flag, a limit, an error | `reference-cli.md`, `reference-limits.md`, `build-errors.md`, `testing-errors.md`: search, never read |
 
 New here? `your-first-app.md` 3,000.
