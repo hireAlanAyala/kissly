@@ -804,16 +804,26 @@ Before the first adapter from outside:
 - [ ] **A language can be added without changing our scanner.** Today its reader is inside
   `src/annotation_scanner.zig`, so an outsider can write an adapter and ship nothing. After
   "Written again for each language", above, a reader is a program of its own.
-- [ ] **The kit's application has a worker, a cron, a live page and a file.** It has none, and
-  says that they were not checked. A wrong unit in Rust's worker timeout passed every test.
+- [ ] **One clear project, written again in each language** (owner, 2027-01-01). Begun: the
+  kit's app (`packages/kit/app`) is written in TypeScript, Zig and Rust, and 64 requests must
+  get the same bytes back from each. What it lacks:
+  - a worker, a cron, a live page and a file. A wrong unit in Rust's worker timeout passed
+    every test;
+  - a run through the real server: the same visit over HTTP, then the same pages and the
+    same database at the end;
+  - to be a project that a person understands. Today it is odd cases (`throw_at`,
+    `say_nothing`). Those stay, in a folder of their own, beside a small shop;
+  - the guide's code for each language taken from it, so that the docs cannot be wrong
+    ("Docs for each language, with code that is right", above).
 - [ ] **One page says what "official" promises**: who keeps it, what it does not have yet, how a
-  fault in its safety is reported, and the notice given before it stops. OWNER: how long?
-  One year is suggested.
+  fault in its safety is reported, and the notice given before it stops. How long the notice
+  is stays open (owner, 2027-01-01: "undetermined"); the page says that it is.
 - [ ] **Changes of the protocol come seldom and are told ahead.** It went from 13 to 32 in
   nineteen days. Ours all move in one commit; an outsider's is not in it.
 - [ ] `ADAPTER.md` says that an adapter from outside cannot be shipped yet.
-- [ ] OWNER: **Blood: official, or a trial of the kit?** Its language is young and must be held
-  to one exact version, which `../internal/decision-adapter-versions.md` does not allow.
+- [ ] **Blood is official** (owner, 2027-01-01). Its language is young and must be held to one
+  exact version, which `../internal/decision-adapter-versions.md` does not allow: that
+  document gets the exception and its reason, as Zig already needs one (0.14.1 exactly).
 - [ ] "A new name goes to all languages or to none" (`../internal/decision-adapter-core.md`)
   against what is done: one name has one meaning, a language may be behind, and a table
   shows where.
