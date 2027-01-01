@@ -715,7 +715,9 @@ process sleeps when idle; the kit is run on it once.
 - [ ] Under attack, good visitors waited 1 to 5 seconds in about one round of
   five, with and without answers sent together. Suspected, not shown: each
   refused large page writes a log line and a failure record from the
-  server's loop, and the disk was busy. Being measured on a quiet machine.
+  server's loop, and the disk was busy. On a quiet rented machine the longest
+  was 9 ms in 20 rounds, and 77 ms with the disk kept busy: a slow disk does
+  reach visitors, the seconds did not come back.
 - [ ] `db.execute`: options given as a variable on a plain INSERT skip the
   count of parameters; `db.execute(sql, [], {}).expectRows(1)` gets two
   errors, and so does a write with two arguments whose SQL is no literal.
