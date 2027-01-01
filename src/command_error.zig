@@ -48,6 +48,8 @@ pub const Name = enum {
     file_unread,
     file_name,
     annotation_unread,
+    plugin_language,
+    plugins_application,
     node_missing,
     node_old,
     npm_missing,

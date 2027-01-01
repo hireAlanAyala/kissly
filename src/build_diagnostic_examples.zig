@@ -228,6 +228,26 @@ fn example_annotation_b(kind: Kind) ?Example {
                 .at = "[route] .get_order",
             },
         },
+        .plugin_action_name => .{
+            .path = "plugins/login/ask.zig",
+            .source = "// [route] .ask\n// match POST /login/ask\n",
+            .at = "[route] .ask",
+            .in = "[route] .ask",
+            .name = "login",
+        },
+        .plugin_folder_name => .{
+            .path = "plugins/sign-in/ask.zig",
+            .source = "// [route] .sign_in_ask\n// match POST /sign-in/ask\n",
+            .at = "[route] .sign_in_ask",
+            .in = "[route] .sign_in_ask",
+            .name = "sign-in",
+        },
+        .plugin_apart => .{
+            .path = "plugins/ask.zig",
+            .source = "// [route] .login_ask\n// match POST /login/ask\n",
+            .at = "[route] .login_ask",
+            .in = "[route] .login_ask",
+        },
         .prefetch_struct_unread => .{
             .path = zig,
             .source = "// [prefetch] .get_order\n" ++

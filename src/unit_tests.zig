@@ -53,6 +53,8 @@ comptime {
     _ = @import("annotation_body_checks.zig");
     _ = @import("annotation_handle_checks.zig");
     _ = @import("annotation_handle_checks_test.zig");
+    _ = @import("annotation_folders.zig");
+    _ = @import("annotation_plugins.zig");
     _ = @import("annotation_size_test.zig");
     _ = @import("annotation_render_checks.zig");
     _ = @import("annotation_render_checks_test.zig");
