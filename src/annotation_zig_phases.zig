@@ -980,6 +980,53 @@ pub fn statements_read(
     return .{ .found = found.items, .more = named > found.items.len };
 }
 
+/// SQL a lifecycle gives its database that is not one string written in
+/// the call: several lines, some joined by `++`, a constant of the file.
+pub const Joined = struct {
+    sql: []const u8,
+    /// The argument that names it: its text has no one place in the file.
+    argument: Span,
+};
+
+/// Every such text of `phase` in the file `source`. One plain string is
+/// not among them: its reader knows where each byte of it is written.
+pub fn statements_joined(
+    arena: std.mem.Allocator,
+    phase: *const Annotation,
+    source: []const u8,
+) error{OutOfMemory}![]const Joined {
+    const tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
+    if (tree.errors.len > 0) return &.{};
+    const declaration = function_find(&tree, phase.binding.function.body.start) orelse
+        return &.{};
+    const db = parameter_named(&tree, declaration, 1) orelse return &.{};
+    const body = tree.nodes.items(.data)[declaration].rhs;
+
+    var found: std.ArrayListUnmanaged(Joined) = .empty;
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        switch (tag) {
+            .call, .call_comma, .call_one, .call_one_comma => {},
+            else => continue,
+        }
+        const node: Node.Index = @intCast(index);
+        if (!token_within(&tree, tree.firstToken(node), body)) continue;
+        var buffer: [1]Node.Index = undefined;
+        const call = tree.fullCall(&buffer, node).?;
+        const place = for (sql_calls) |known| {
+            if (method_is(&tree, call.ast.fn_expr, db, known.name)) break known.argument;
+        } else continue;
+        // Of another shape: the compiler says so.
+        if (call.ast.params.len <= place) continue;
+        const argument = call.ast.params[place];
+        if (tree.nodes.items(.tag)[argument] == .string_literal) continue;
+        const text = try text_read(arena, &tree, argument, 0) orelse continue;
+        const at = tree.nodeToSpan(argument);
+        const span: Span = .{ .start = at.start, .end = at.end };
+        try found.append(arena, .{ .sql = text, .argument = span });
+    }
+    return found.items;
+}
+
 /// `.item = db.query(...)`, `const item = db.query(...)`: the name before the
 /// call's first token.
 fn name_given(tree: *const Ast, first: Ast.TokenIndex) ?[]const u8 {
