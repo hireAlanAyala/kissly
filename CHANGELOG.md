@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#253](https://github.com/hireAlanAyala/kissly/pull/253)
 
   A message between the server and a handlers' process has no checksum any more, so neither
   side reads every byte of a page twice for it. Protocol 32: the SDK and the server are of one
