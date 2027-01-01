@@ -829,7 +829,9 @@ Found by reading every message of the owner's since 25 December.
   receives, and sends without a copy. Each measured alone, with TigerBeetle's new
   event loop.
 - [ ] Essay: types catch typing mistakes, checks guard the business (owner,
-  2026-12-31). A draft was made; its title is the owner's.
+  2026-12-31). A draft was made; its title is the owner's. OWNER: a second draft,
+  "Types don't know your business", was shown 2027-01-01; which line does not sound like
+  you? Published only when they say so.
 - [ ] **The site tells us how many open and how many finish each essay** (owner,
   2027-01-01: "Yes to us"). Totals only: the essay's name and which of the two, with no
   name, cookie, address or id kept. The page already knows both (`essay_read` in
