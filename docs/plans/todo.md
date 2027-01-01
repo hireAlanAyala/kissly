@@ -917,6 +917,12 @@ commit". In the order of what they can cost a user:
 - [ ] **A save and the worker it asks for stand or fall together**: the worker is a
   row, and its start waits for the disk (`workers-places-and-lost-work.md`).
 - [ ] **A query that runs too long is stopped.** The cost of looking is measured first.
+  Asked by the owner, 2027-01-01: "syntax that tells us how long a query should take and
+  it's mandatory on all queries? All must have a limit". Recommended: every query has a
+  limit, and nobody writes it. It counts SQLite's steps and not time, so the same query on
+  the same rows is stopped at the same place on every computer and in a test.
+  `OWNER:` should the build also refuse a query that reads a whole table, unless the query
+  says so? That is the usual cause, and `audit.txt` only lists it today (`reads all of`).
 - [ ] **No other program writes while the server runs.** Needs a design.
 - [ ] **Damage in the database file is found.** Not designed. First question: what a
   checksum for each page costs, and when to look.
