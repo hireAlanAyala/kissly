@@ -81,8 +81,8 @@ The three names after `t.` are in one place, `src/sdk.zig`.
   file's bytes, in the run's memory. Who may see the file is always said: without
   `.public` the worker does not compile. Each asks the server for an address, as one of
   the run's queries, and sends or fetches the bytes itself (`src/store.zig`); a store that
-  could not answer is asked twice more. Refused, each gives an empty text, what follows
-  does nothing, and the run has failed when the function returns.
+  could not answer is asked twice more. Refused, each ends the run
+  there, as failed: nothing of the worker runs after it.
 - The build reads each use in a Zig file, as it reads TypeScript's, so the server of a
   project that takes, shows, packs or deletes files has its store.
 - Not as TypeScript yet: a request to the store has no time limit of its own (the
