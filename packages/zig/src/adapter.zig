@@ -180,10 +180,9 @@ pub fn AdapterType(comptime actions: type) type {
                 return memory.refuse(.call_unreadable, "submitted_prefetch: it names a visitor " ++
                     "or a user", .{});
             }
-            const operation = std.mem.readInt(u16, taker.take(2)[0..2], .big);
-            const id = std.mem.readInt(u128, taker.take(16)[0..16], .little);
-            const body = taker.sized();
+            const given = call_args.SubmittedPrefetch.read(taker);
             if (!taker.finished("submitted_prefetch")) return;
+            const operation, const id, const body = .{ given.operation, given.id, given.body };
             const call: Routed = .{ .request_id = request_id, .asked = asked, .id = id };
             inline for (names) |name| {
                 const Phases = @field(actions, name.name);

@@ -54,6 +54,7 @@
     }
   },
   "vectors": {
+    "frames.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
     "primitives.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
     "row_sets.bin": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
     "param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
@@ -63,7 +64,9 @@
     "registry_checksum.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
     "method_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
     "route_match_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
-    "route_table_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors"
+    "route_table_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "pack_name_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "worker_result_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors"
   },
   "declared": {
     "clock": {

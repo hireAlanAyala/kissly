@@ -46,6 +46,22 @@ pub const HandleRender = struct {
     }
 };
 
+/// `[operation: u16 BE][id: 16 LE][body_len: u16 BE][body]`: the first
+/// trip of an action the server submits, for a worker's run or a cron's.
+pub const SubmittedPrefetch = struct {
+    operation: u16,
+    id: u128,
+    body: []const u8,
+
+    pub fn read(taker: *Taker) SubmittedPrefetch {
+        return .{
+            .operation = std.mem.readInt(u16, taker.take(2)[0..2], .big),
+            .id = std.mem.readInt(u128, taker.take(16)[0..16], .little),
+            .body = taker.sized(),
+        };
+    }
+};
+
 /// Takes a CALL's args apart, in order. Past their end it gives zeros and
 /// remembers it, and the caller refuses the CALL once.
 pub const Taker = struct {

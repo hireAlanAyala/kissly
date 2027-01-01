@@ -2819,10 +2819,11 @@ fn adapter_tests_add(
     });
     app.imports_add(tests.root_module, options.stdx_module);
     for ([_][]const u8{
-        "frames.json",              "param_vectors.json",       "json_vectors.json",
-        "answer_vectors.json",      "random_vectors.json",      "query_param_vectors.json",
-        "primitives.json",          "row_sets.bin",             "registry_checksum.json",
-        "route_match_vectors.json", "route_table_vectors.json", "method_vectors.json",
+        "frames.json",              "param_vectors.json",         "json_vectors.json",
+        "answer_vectors.json",      "random_vectors.json",        "query_param_vectors.json",
+        "primitives.json",          "row_sets.bin",               "registry_checksum.json",
+        "route_match_vectors.json", "route_table_vectors.json",   "method_vectors.json",
+        "pack_name_vectors.json",   "worker_result_vectors.json",
     }) |name| {
         tests.root_module.addAnonymousImport(name, .{
             .root_source_file = b.path(b.fmt("packages/vectors/{s}", .{name})),

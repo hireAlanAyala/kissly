@@ -117,7 +117,7 @@ fn NameType(comptime name: []const u8, comptime Data: type) type {
 /// Keep one dispatch for the handle's answer, as the answer has it:
 /// `[name_len: u8][name][args_len: u16 BE][id: 16 LE][data: JSON]`. It is
 /// written at the call: the data may be in memory of the handle's own.
-fn dispatch(comptime name: []const u8, id: u128, data: anytype) void {
+pub fn dispatch(comptime name: []const u8, id: u128, data: anytype) void {
     comptime assert(name.len > 0 and name.len <= wire.worker_name_max);
     if (memory.refused() != null) return;
     switch (memory.dispatching) {
@@ -272,25 +272,19 @@ fn ask(
         return null;
     }
 
-    // [tag][request_id][query_id][sql_len][sql][mode][param_count][params]
-    const bytes = given.bytes();
-    const parameters = given.parameters();
-    const sql_part = bytes[0 .. bytes.len - parameters.len];
-    const size = query_prefix_size + sql_part.len + 1 + parameters.len;
-    if (size > query_bytes.len) {
+    const query = query_write(
+        &query_bytes,
+        running.request_id,
+        running.queries,
+        mode,
+        given,
+    ) orelse {
         memory.refuse(.limit, "{s}: the statement, with its parameters, is more than the {d} " ++
             "bytes a frame holds (frame_max)", .{ call, query_bytes.len });
         return null;
-    }
-    const query = query_bytes[0..size];
+    };
     defer @memset(query, 0);
 
-    query[0] = @intFromEnum(wire.CallTag.query);
-    std.mem.writeInt(u64, query[1..9], running.request_id, .big);
-    std.mem.writeInt(u16, query[9..11], running.queries, .big);
-    stdx.copy_disjoint(.exact, u8, query[query_prefix_size..][0..sql_part.len], sql_part);
-    query[query_prefix_size + sql_part.len] = @intFromEnum(mode);
-    stdx.copy_disjoint(.exact, u8, query[query.len - parameters.len ..], parameters);
     running.queries += 1;
 
     const reply = switch (running.asker.ask(running.asker.context, query)) {
@@ -300,30 +294,83 @@ fn ask(
         },
         .answer => |reply| reply,
     };
-    if (reply.len < reply_prefix_size or
-        reply[0] != @intFromEnum(wire.CallTag.query_result) or
-        !std.mem.eql(u8, reply[1..query_prefix_size], query[1..query_prefix_size]))
-    {
-        memory.refuse(.call_unreadable, "{s}: the server's answer of {d} bytes is not this " ++
-            "query's", .{ call, reply.len });
-        return null;
-    }
-    if (reply[reply_prefix_size - 1] != 0) {
-        const why = failure_text(reply[reply_prefix_size..]);
-        if (sql.len == 0) {
-            memory.refuse(.threw, "{s}: {s}", .{ call, why });
-        } else {
-            memory.refuse(.threw, "{s}: {s}: {s}", .{ call, why, statement.sql_shown(sql) });
-        }
-        return null;
-    }
+    const rows = switch (reply_read(reply, query)) {
+        .unreadable => {
+            memory.refuse(.call_unreadable, "{s}: the server's answer of {d} bytes is not " ++
+                "this query's", .{ call, reply.len });
+            return null;
+        },
+        .failed => |why| {
+            if (sql.len == 0) {
+                memory.refuse(.threw, "{s}: {s}", .{ call, why });
+            } else {
+                memory.refuse(.threw, "{s}: {s}: {s}", .{ call, why, statement.sql_shown(sql) });
+            }
+            return null;
+        },
+        .rows => |rows| rows,
+    };
     // The answer's own bytes are the core's, and the next answer's: the
     // texts of the rows are kept here.
-    const kept = memory.allocator().dupe(u8, reply[reply_prefix_size..]) catch {
+    const kept = memory.allocator().dupe(u8, rows) catch {
         memory.refuse_full();
         return null;
     };
     return .{ .bytes = kept, .pos = 0 };
+}
+
+/// A QUERY whole, in `into`:
+///
+///     [tag: u8][request_id: u64 BE][query_id: u16 BE][sql_len: u16 BE][sql]
+///     [mode: u8][param_count: u8][params]
+///
+/// Null when `into` has no room for it.
+pub fn query_write(
+    into: []u8,
+    request_id: u64,
+    query_id: u16,
+    mode: wire.WorkerQueryMode,
+    given: statement.Statement,
+) ?[]u8 {
+    const bytes = given.bytes();
+    const parameters = given.parameters();
+    const sql_part = bytes[0 .. bytes.len - parameters.len];
+    const size = query_prefix_size + sql_part.len + 1 + parameters.len;
+    if (size > into.len) return null;
+    const query = into[0..size];
+    query[0] = @intFromEnum(wire.CallTag.query);
+    std.mem.writeInt(u64, query[1..9], request_id, .big);
+    std.mem.writeInt(u16, query[9..11], query_id, .big);
+    stdx.copy_disjoint(.exact, u8, query[query_prefix_size..][0..sql_part.len], sql_part);
+    query[query_prefix_size + sql_part.len] = @intFromEnum(mode);
+    stdx.copy_disjoint(.exact, u8, query[query.len - parameters.len ..], parameters);
+    return query;
+}
+
+/// What a QUERY_RESULT says.
+pub const Answered = union(enum) {
+    /// Its rows, as a row set.
+    rows: []const u8,
+    /// Why the query did not run.
+    failed: []const u8,
+    /// It is no answer to the query.
+    unreadable,
+};
+
+/// A QUERY_RESULT read as the answer of `query`:
+/// `[tag: u8][request_id: u64 BE][query_id: u16 BE][outcome: u8]`, and
+/// then the rows, or why there are none.
+pub fn reply_read(reply: []const u8, query: []const u8) Answered {
+    assert(query.len >= query_prefix_size);
+    if (reply.len < reply_prefix_size) return .unreadable;
+    if (reply[0] != @intFromEnum(wire.CallTag.query_result)) return .unreadable;
+    if (!std.mem.eql(u8, reply[1..query_prefix_size], query[1..query_prefix_size])) {
+        return .unreadable;
+    }
+    if (reply[reply_prefix_size - 1] != 0) {
+        return .{ .failed = failure_text(reply[reply_prefix_size..]) };
+    }
+    return .{ .rows = reply[reply_prefix_size..] };
 }
 
 /// `[text_len: u16 BE][text]`: why a query did not run, in the database's
@@ -486,6 +533,34 @@ fn action_name(comptime operation: project.Operation, id: u128, data: anytype) v
     running.action = .{ .operation = operation, .id = id, .data = buffer[0..writer.used] };
 }
 
+/// What a worker's CALL gives its run.
+pub const Args = struct { id: u128, data: []const u8 };
+
+/// A worker's args, `[id: 16 LE][data: JSON]`, as the handle dispatched
+/// them. Null for bytes that are not both.
+pub fn args_read(args: []const u8) ?Args {
+    if (args.len < id_size + "{}".len) return null;
+    return .{
+        .id = std.mem.readInt(u128, args[0..id_size], .little),
+        .data = args[id_size..],
+    };
+}
+
+/// The action a run named, as its RESULT says it.
+pub const Ended = struct { operation: u16, id: u128, data: []const u8 };
+
+/// The RESULT of a run that did not fail: `[operation: u16 BE]`, zero for
+/// a run that named none, and after an action's `[id: 16 LE][data: JSON]`.
+pub fn result_write(frame: *Frame, request_id: u64, ended: ?Ended) void {
+    encode.result_begin(frame, request_id, .success);
+    const action = ended orelse return frame.int(u16, 0);
+    assert(action.operation != 0);
+    assert(action.id != 0);
+    frame.int(u16, action.operation);
+    frame.id(action.id);
+    frame.raw(action.data);
+}
+
 /// `actions` is the table the build writes (`actions.generated.zig`).
 pub fn RunnerType(comptime table: type) type {
     @setEvalBranchQuota(branches_max);
@@ -520,14 +595,11 @@ pub fn RunnerType(comptime table: type) type {
             if (run) |*ended| {
                 if (ended.stopped) return null;
                 if (memory.refused() == null) {
-                    encode.result_begin(&frame, request_id, .success);
-                    if (ended.action) |action| {
-                        frame.int(u16, @intFromEnum(action.operation));
-                        frame.id(action.id);
-                        frame.raw(action.data);
-                    } else {
-                        frame.int(u16, 0);
-                    }
+                    result_write(&frame, request_id, if (ended.action) |action| .{
+                        .operation = @intFromEnum(action.operation),
+                        .id = action.id,
+                        .data = action.data,
+                    } else null);
                     assert(memory.refused() == null);
                     return out[0..frame.used];
                 }
@@ -557,15 +629,15 @@ pub fn RunnerType(comptime table: type) type {
                 const Phases = @field(table, name.name);
                 if (@hasDecl(Phases, "worker") and std.mem.eql(u8, call_name, name.name)) {
                     const Worker = action_check.WorkerType(name.name, Phases);
-                    if (args.len < id_size + "{}".len) {
+                    const given = args_read(args) orelse {
                         return memory.refuse(.call_unreadable, "the CALL's args of {d} bytes " ++
                             "are not an id and data", .{args.len});
-                    }
-                    const id = std.mem.readInt(u128, args[0..id_size], .little);
+                    };
+                    const id = given.id;
                     if (id == 0) {
                         return memory.refuse(.call_unreadable, "the CALL's id is none", .{});
                     }
-                    const data = json.read(Worker.Data, args[id_size..], "the worker's data") catch
+                    const data = json.read(Worker.Data, given.data, "the worker's data") catch
                         return;
                     run = .{ .worker = Worker.operation, .request_id = request_id, .asker = asker };
                     var db: ReadDb = .{};

@@ -536,7 +536,9 @@ fn status_branches(
         .enum_literal => {
             const text = tree.tokenSlice(tree.nodes.items(.main_token)[value]);
             const quoted = std.mem.startsWith(u8, text, "@\"");
-            try names.append(if (quoted) text[2 .. text.len - 1] else text);
+            const name = if (quoted) text[2 .. text.len - 1] else text;
+            // `.@""` is no status, and the compiler says so.
+            if (name.len > 0) try names.append(name);
             return true;
         },
         .grouped_expression => {
@@ -977,6 +979,12 @@ test "statuses: one chosen by an expression is read when each branch is written 
         try testing.expectEqualStrings(expected, name);
     }
     try refusals_expect(source, &.{});
+
+    // A name of nothing is no status: the compiler refuses it.
+    const nameless = comptime handle_source("    return .{ .status = .@\"\", .keep = true };");
+    _ = try scanner.file_scan(arena, &diagnostics, 0, nameless, "src/a.zig", &annotations);
+    try testing.expectEqual(0, (try statuses_chosen(arena, nameless, &annotations.items[1])).len);
+    try refusals_expect(nameless, &.{});
 
     // What is not written out, whole or in a branch, is refused where it is.
     inline for (.{ "chosen", "if (c) .full else other", "if (c) .full", "pick(c)" }) |value| {

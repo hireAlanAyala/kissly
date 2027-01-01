@@ -283,13 +283,11 @@ is built it stays in the report as NOT CHECKED.
     file's one-trip queries are `null` there and every read costs a second
     trip. Open, with the Zig adapter: the build learns that SQL, from the
     text or from the compiled actions.
-- **`bytes` for Zig.** Its tests read ten of the files the kit asks of it
-  (`packages/zig/test/vectors_test.zig`, `tables_test.zig`), each run alone
-  by `zig build test-zig-vectors`. Three wait for its workers and packed
-  files: `frames.json`, whose frames without code yet are listed in the
-  test (`frames_not_built`), `pack_name_vectors.json` and
-  `worker_result_vectors.json`. Until then the rule is NOT MET, in words
-  that name the three.
+- **`bytes` for Zig (built).** Its tests read every file the kit asks of
+  it (`packages/zig/test/vectors_test.zig`, `tables_test.zig`), each run
+  alone by `zig build test-zig-vectors`: `frames.json` with every frame
+  held by a test, `pack_name_vectors.json` and
+  `worker_result_vectors.json` among them.
 - **`everything`.** The kit's app grows a worker, a cron, a live page and
   a packed file, each asked as the requests are.
 - **`one-list` (built).** The kit asks the repository's check of the one
