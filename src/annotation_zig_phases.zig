@@ -267,7 +267,7 @@ pub fn context_type(
 }
 
 /// The function whose body's first byte, past its `{`, is at `body_start`.
-fn function_find(tree: *const Ast, body_start: usize) ?Node.Index {
+pub fn function_find(tree: *const Ast, body_start: usize) ?Node.Index {
     for (tree.nodes.items(.tag), 0..) |tag, index| {
         if (tag != .fn_decl) continue;
         const body = tree.nodes.items(.data)[index].rhs;
@@ -651,7 +651,7 @@ fn node_span(tree: *const Ast, node: Node.Index) Span {
     return .{ .start = span.start, .end = span.end };
 }
 
-fn token_within(tree: *const Ast, token: Ast.TokenIndex, node: Node.Index) bool {
+pub fn token_within(tree: *const Ast, token: Ast.TokenIndex, node: Node.Index) bool {
     return token >= tree.firstToken(node) and token <= tree.lastToken(node);
 }
 
@@ -720,7 +720,7 @@ fn match_names(match: *const scanner.RouteMatch, name: []const u8) bool {
 
 /// The name of a function's parameter, by its place: a route's `params` is
 /// the first, a handle's and a worker's `db` the second.
-fn parameter_named(tree: *const Ast, declaration: Node.Index, place: u8) ?[]const u8 {
+pub fn parameter_named(tree: *const Ast, declaration: Node.Index, place: u8) ?[]const u8 {
     var buffer: [1]Node.Index = undefined;
     const prototype = tree.fullFnProto(&buffer, declaration) orelse return null;
     var parameters = prototype.iterate(tree);
@@ -730,7 +730,7 @@ fn parameter_named(tree: *const Ast, declaration: Node.Index, place: u8) ?[]cons
 }
 
 /// Whether `node` is `<object>.<method>`.
-fn method_is(
+pub fn method_is(
     tree: *const Ast,
     node: Node.Index,
     object: []const u8,
@@ -780,7 +780,7 @@ const text_depth_max = 16;
 /// The text of an expression the build reads whole: a string, one of
 /// several lines, some joined by `++`, or a constant of the file that is
 /// one. Null for any other.
-fn text_read(
+pub fn text_read(
     arena: std.mem.Allocator,
     tree: *const Ast,
     node: Node.Index,

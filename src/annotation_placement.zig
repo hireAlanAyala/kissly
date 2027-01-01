@@ -638,7 +638,10 @@ test "placement: Zig in the server is a native handler, in a process a sidecar's
             std.mem.indexOf(u8, keys.items, "    &.{}, // .get_order\n") != null,
         );
 
-        // What the manifest says of each of its phases.
+        // What the manifest says of each of its phases, and no query for the
+        // server to run: this prefetch asks for nothing it is known by.
+        const plans_set = @import("annotation_zig_plan.zig").plans_set;
+        try plans_set(arena, annotations, scanned.files[0..1]);
         const manifest = try scanner.manifest_text(arena, annotations, &.{}, &.{}, null);
         const sidecar = std.mem.count(u8, manifest, "\"runtime\": \"sidecar\"");
         const native = std.mem.count(u8, manifest, "\"runtime\": \"native\"");
@@ -647,7 +650,6 @@ test "placement: Zig in the server is a native handler, in a process a sidecar's
         try testing.expectEqual(process, std.mem.indexOf(u8, manifest, "\"keys\": [" ++
             "{ \"key\": \"order\", \"mode\": \"query\" }, " ++
             "{ \"key\": \"items\", \"mode\": \"queryAll\" }]") != null);
-        // No query of it is the server's to run.
         try testing.expect(std.mem.indexOf(u8, manifest, "\"queries\"") == null);
     }
 }

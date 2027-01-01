@@ -102,6 +102,7 @@ const annotation_placement = @import("annotation_placement.zig");
 const annotation_size = @import("annotation_size.zig");
 const annotation_audit = @import("annotation_audit.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
+const annotation_zig_plan = @import("annotation_zig_plan.zig");
 const audit_facts = @import("audit_facts.zig");
 const render_checks = @import("annotation_render_checks.zig");
 const handle_checks = @import("annotation_handle_checks.zig");
@@ -192,7 +193,7 @@ pub const PrefetchQuery = struct {
     key: []const u8, // return key name e.g. "product", "products"
 };
 
-const ParamSpec = struct {
+pub const ParamSpec = struct {
     /// `now` is `ctx.now`, the operation's time, used as it is: no
     /// arithmetic on it (`ctx.now - 1000` is not read, and the
     /// operation takes two round trips, where the sidecar runs the
@@ -2713,6 +2714,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             .translate, .worker, .cron => {}, // Route/worker/cron have no SQL.
         }
     }
+    try annotation_zig_plan.plans_set(allocator, annotations.items, codes.items);
     mistakes.check(&diagnostics, annotations.items, codes.items);
     try annotation_database_use.check(
         allocator,
@@ -3068,9 +3070,6 @@ pub fn two_trips_report(
     var name_width: usize = 0;
     for (annotations) |ann| {
         if (ann.phase != .prefetch) continue;
-        // find_adapter null is unreachable, as in the SQL validation.
-        const adapter = find_adapter(ann.file) orelse unreachable;
-        if (adapter.runtime != .sidecar) continue;
         if (ann.two_trips == null) continue;
         const routed = for (annotations) |other| {
             if (other.phase != .translate) continue;
@@ -3273,7 +3272,7 @@ pub const QueryValue = struct {
 };
 
 /// Where one value in `route`'s result comes from in the request.
-const RouteValue = union(enum) {
+pub const RouteValue = union(enum) {
     /// Not a shape the scanner follows.
     unknown,
     /// `req.params.name`, where `name` is in the route pattern.
@@ -3300,7 +3299,7 @@ pub const RouteTrace = struct {
         /// `route` built its `data`, field by field.
         fields: []const Field,
     };
-    const Field = struct { name: []const u8, value: RouteValue };
+    pub const Field = struct { name: []const u8, value: RouteValue };
 
     pub const unknown: RouteTrace = .{ .id = .unknown, .body = .unknown };
 
@@ -3955,11 +3954,11 @@ fn route_trace_for(
 // Prefetch SQL extraction — for 1-RT dispatch
 // =====================================================================
 
-const max_prefetch_queries = protocol.queries_ahead_max;
-const max_prefetch_params = 8;
+pub const max_prefetch_queries = protocol.queries_ahead_max;
+pub const max_prefetch_params = 8;
 
 /// How the server gets the rows an operation's prefetch asks for.
-const PrefetchPlan = union(enum) {
+pub const PrefetchPlan = union(enum) {
     /// The server runs these queries itself, before it calls the
     /// sidecar. Empty for a prefetch that asks for nothing.
     one_trip: []const PrefetchQuery,
@@ -3979,6 +3978,11 @@ pub const TwoTrips = enum {
     /// argument, which `annotation_sql.calls_check` refuses as well
     /// (`sql_not_literal`, `prefetch_sql_not_select`).
     sql_built,
+    /// Of a Zig prefetch (`annotation_zig_plan.zig`): a query a branch or an
+    /// early return may leave out.
+    sometimes,
+    /// Of a Zig prefetch: its storage is given to a function, or renamed.
+    database_given,
     /// More queries than the server runs ahead of a handler.
     queries_many,
     /// A parameter that is not one the server can take from the request
@@ -3999,6 +4003,9 @@ pub const TwoTrips = enum {
             .loop => "a loop (`for`): how many queries it makes is known only when it runs",
             .sql_built => "a query's SQL is not one SELECT written out, the SQL the build " ++
                 "reads",
+            .sometimes => "a query is not asked on every way through it, as far as the build reads",
+            .database_given => "its storage is given to other code, whose queries the build " ++
+                "does not read",
             .queries_many => std.fmt.comptimePrint(
                 "more than {d} queries, the most the server runs ahead of a handler",
                 .{max_prefetch_queries},
@@ -5168,14 +5175,15 @@ pub fn manifest_text(
         // works out from this list what `route`'s result calls for and
         // refuses the server's rows if the two differ. Absent when the
         // operation takes two round trips.
-        if (ann.phase == .prefetch and adapter.runtime == .sidecar and ann.two_trips == null) {
+        const beside = adapter.runtime == .sidecar or ann.zig_in_process;
+        if (ann.phase == .prefetch and beside and ann.two_trips == null) {
             try emit_manifest_queries(w, ann.prefetch_queries);
         }
 
         // The names a sidecar handler's prefetch returns its queries
         // under, in the order it makes them: how the sidecar names the
         // row sets it is given, whoever ran the queries.
-        if (ann.phase == .prefetch and (adapter.runtime == .sidecar or ann.zig_in_process)) {
+        if (ann.phase == .prefetch and beside) {
             try w.writeAll(", \"keys\": [");
             for (ann.prefetch_keys, 0..) |key, key_index| {
                 if (key_index > 0) try w.writeAll(", ");
@@ -6134,17 +6142,14 @@ fn emit_prefetch_section(
         }
 
         const name = maybe_name.?;
-        const zig: ?Annotation = for (annotations) |ann| {
-            if (ann.phase != .execute) continue;
+        // A native handler prefetches for itself, in the server.
+        const native = for (annotations) |ann| {
+            if (ann.phase != .execute or ann.zig_in_process) continue;
             if (!std.mem.eql(u8, ann.operation, name)) continue;
-            break if (std.mem.endsWith(u8, ann.file, ".zig")) ann else null;
-        } else null;
-        if (zig) |ann| {
-            // A native handler prefetches for itself, in process. The
-            // build reads no SQL of Zig that runs in a program of its
-            // own, which declares its queries: two round trips.
-            const why = if (ann.zig_in_process) "2-RT, Zig in a process" else "native";
-            try w.print("        null, // .{s} — {s}\n", .{ name, why });
+            break std.mem.endsWith(u8, ann.file, ".zig");
+        } else false;
+        if (native) {
+            try w.print("        null, // .{s} — native\n", .{name});
             continue;
         }
         const prefetch_ann: ?Annotation = for (annotations) |ann| {

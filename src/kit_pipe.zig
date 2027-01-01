@@ -478,8 +478,9 @@ const Pipe = struct {
     /// scanner writes `project.generated.zig` for any language: the
     /// operations, their statuses and routes, the queries the server runs
     /// itself. It names no file and no language, so two copies that are
-    /// the same app give the same bytes; the kit keeps them once
-    /// (`kept_project`) and every adapter is held to them.
+    /// the same app give the same bytes, but for the last line
+    /// (`tree_text`); the kit keeps them once (`kept_project`) and every
+    /// adapter is held to them.
     ///
     /// An adapter whose language cannot write the action that leaves a text
     /// behind is held to what the build reads of the same app without it
@@ -547,7 +548,7 @@ const Pipe = struct {
         // A build that wrote nothing would equal nothing.
         assert(made.len > 0);
         const kept = try pipe.kept_read(kept_name, made, write);
-        const line = line_differs(made, kept) orelse return .{
+        const line = line_differs(tree_text(made), tree_text(kept)) orelse return .{
             .verdict = .met,
             .words = "what the build reads out of its copy of the app (operations, statuses, " ++
                 "routes, the server's queries) is what the kit keeps, app/" ++ kept_name,
@@ -2736,6 +2737,15 @@ const behaviour_requests = 64;
 const kept_answers = "answers.txt";
 const kept_project = "project.txt";
 const kept_project_without = "project_without_leave_behind.txt";
+
+/// What is compared of a project file: all but the digest it ends with,
+/// which is of the manifest too. The manifest names the app's files, which
+/// end differently in each language.
+fn tree_text(project: []const u8) []const u8 {
+    const digest = "pub const build_digest: u128 = ";
+    const end = std.mem.lastIndexOf(u8, project, digest) orelse project.len;
+    return project[0..end];
+}
 
 /// Whether a run that keeps (`Options.keep_write`) writes this file too.
 const KeptWrite = enum { keep, compare };

@@ -813,6 +813,21 @@ pub fn SimulationType(comptime Driver: type) type {
             }
         }
 
+        /// The reference of the operation whose CALL the handlers were given
+        /// last, when they have not answered it: null when none waits.
+        pub fn call_held(sim: *const Simulation) ?u128 {
+            if (!sim.handlers_asked) return null;
+            for (sim.server.pipeline_slots) |*slot| {
+                switch (slot.stage) {
+                    .route_prefetch_pending => if (sim.call_operation != null) continue,
+                    .handle_pending => if (slot.sidecar.operation != sim.call_operation) continue,
+                    else => continue,
+                }
+                return slot.reference;
+            }
+            return null;
+        }
+
         /// The action a CALL names: every CALL but a `route_prefetch`,
         /// whose route is still to say it (`sidecar_dispatch.zig`).
         fn operation_of(frame: []const u8) ?App.Operation {
