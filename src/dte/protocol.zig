@@ -2257,10 +2257,15 @@ pub const QueryPayload = struct {
     query_id: u16,
     sql: []const u8,
     mode: WorkerQueryMode,
+    /// Exactly `param_count` values, and nothing after them.
     params_buf: []const u8,
     param_count: u8,
 };
 
+/// Null: not a QUERY. A frame is exactly as long as its fields say: one
+/// that is shorter, or has bytes left over after its last parameter,
+/// cannot be read. Refused here and not where the values are bound:
+/// that takes `param_count` of them and never looks past the last.
 pub fn parse_query_payload(payload: []const u8) ?QueryPayload {
     var pos: usize = 0;
     // query_id: u16 BE — identifies this query within the CALL.
@@ -2280,6 +2285,8 @@ pub fn parse_query_payload(payload: []const u8) ?QueryPayload {
     if (pos >= payload.len) return null;
     const param_count = payload[pos];
     pos += 1;
+    const params_end = skip_params(payload, pos, param_count) orelse return null;
+    if (params_end != payload.len) return null;
     return .{
         .query_id = query_id,
         .sql = sql,
@@ -3719,6 +3726,53 @@ test "parse_query_payload rejects truncated" {
     std.mem.writeInt(u16, short[0..2], 0, .big); // query_id
     std.mem.writeInt(u16, short[2..4], 100, .big); // sql_len = 100 (way past end)
     try std.testing.expect(parse_query_payload(&short) == null);
+}
+
+test "parse_query_payload takes a payload exactly as long as its fields, and no other" {
+    const values = [_][]const Value{
+        &.{},
+        &.{.{ .integer = -7 }},
+        &.{.{ .float = 1.5 }},
+        &.{.{ .text = "hi" }},
+        &.{.{ .text = "" }},
+        &.{.{ .blob = "\x00\xff" }},
+        &.{.null},
+        &.{ .{ .text = "a" }, .null, .{ .integer = 1 } },
+    };
+    const sql = "SELECT 1";
+    for (std.enums.values(WorkerQueryMode)) |mode| {
+        for (values) |params| {
+            var buf: [64]u8 = undefined;
+            std.mem.writeInt(u16, buf[0..2], 3, .big); // query_id
+            std.mem.writeInt(u16, buf[2..4], sql.len, .big);
+            stdx.copy_disjoint(.exact, u8, buf[4..][0..sql.len], sql);
+            buf[4 + sql.len] = @intFromEnum(mode);
+            buf[5 + sql.len] = @intCast(params.len);
+            const params_start = 6 + sql.len;
+            var len: usize = params_start;
+            for (params) |value| len = write_value(&buf, len, value).?;
+
+            const query = parse_query_payload(buf[0..len]).?;
+            try std.testing.expectEqual(mode, query.mode);
+            try std.testing.expectEqual(params.len, query.param_count);
+            try std.testing.expectEqualSlices(u8, buf[params_start..len], query.params_buf);
+            // Cut at every byte.
+            for (0..len) |cut| {
+                try std.testing.expect(parse_query_payload(buf[0..cut]) == null);
+            }
+            // Bytes left over: one of any value, whole parameters among
+            // them (a null is one byte), and several.
+            for (0..256) |byte| {
+                buf[len] = @intCast(byte);
+                try std.testing.expect(parse_query_payload(buf[0 .. len + 1]) == null);
+            }
+            const over = write_value(&buf, len, .{ .integer = 9 }).?;
+            try std.testing.expect(parse_query_payload(buf[0..over]) == null);
+            // A count of one parameter more than there are.
+            buf[5 + sql.len] += 1;
+            try std.testing.expect(parse_query_payload(buf[0..len]) == null);
+        }
+    }
 }
 
 test "skip_params valid round-trip" {

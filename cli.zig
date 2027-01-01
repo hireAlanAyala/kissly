@@ -2869,6 +2869,7 @@ const guide_pages = pages: {
         "on-the-internet.md",
         "outside-services.md",
         "pagination.md",
+        "plugins.md",
         "reference-cli.md",
         "reference-limits.md",
         "rules.md",

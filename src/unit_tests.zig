@@ -114,6 +114,9 @@ comptime {
     _ = @import("start_runs.zig");
     _ = @import("trace_file.zig");
     _ = @import("write_ledger.zig");
+    _ = @import("kit_forms.zig");
+    _ = @import("kit_pipe.zig");
+    _ = @import("protocol_page_test.zig");
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");
     _ = @import("database_guarantees.zig");
@@ -495,6 +498,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_reasons.zig",
     "src/project_tests_places.zig",
     "src/project_tests_sign_out.zig",
+    "src/project_tests_two_tabs.zig",
     "src/project_tests_said_once.zig",
     "src/project_tests_write_places.zig",
     "src/project_tests_one_processor.zig",

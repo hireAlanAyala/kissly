@@ -8,7 +8,7 @@ export function route(req: RouteRequest): RouteResult | null {
   const { name, hour_cents, capacity } = sent ?? {};
   if (typeof name !== "string") return null;
   if (!Number.isSafeInteger(hour_cents) || !Number.isSafeInteger(capacity)) return null;
-  return { id: req.params.id, data: { name: name.replace(/[\x00-\x1f<>&]/g, " ").trim(), hour_cents, capacity } };
+  return { id: req.params.id, data: { name: name.replace(/[\x00-\x1f\x7f<>&]/g, " ").trim(), hour_cents, capacity } };
 }
 
 // [prefetch] .add_room

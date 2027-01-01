@@ -703,7 +703,7 @@ test "client_build cases: a server value alone is a signal's first value" {
     try testing.expect(std.mem.indexOf(
         u8,
         copy,
-        "${__k_signal_value(ctx.note.body, \"body\")}",
+        "${__k_signal_value((ctx.note.body), \"body\")}",
     ) != null);
 }
 
@@ -761,6 +761,33 @@ test "client_build cases: a server value inside a signal's first value" {
         "\"${esc(ctx.note.body)}\";</script></div>`;\n" ++
         "}";
     try refused_at("h/a.ts", source, .client_sig_not_a_value, "\"${esc", 1);
+}
+
+test "client_build cases: a signal's first value of several parts is one value to the encoder" {
+    // `a, b` is JavaScript's comma: its value is `b`. Written bare in the
+    // call it would be two arguments, and the page would get `a`.
+    const source = "export function render(ctx) {\n" ++
+        "  return `<p><script type=\"kissly\">sig last = ${ctx.a, ctx.b};\n" ++
+        "sig noted = ${ctx.c // the count\n" ++
+        "};</script>{{last}}{{noted}}</p>`;\n}\n";
+    const result = try built(&.{.{ .path = "h/a.ts", .content = source }}, &.{});
+    defer build_done(result);
+
+    try testing.expectEqual(@as(u32, 0), result.list.errors_total);
+    const copy = result.output.copies[0];
+    try testing.expect(std.mem.indexOf(
+        u8,
+        copy,
+        "${__k_signal_value((ctx.a, ctx.b), \"last\")}",
+    ) != null);
+    // A line comment after the value stays after the call, and ends at
+    // its own line break.
+    try testing.expect(std.mem.indexOf(
+        u8,
+        copy,
+        "${__k_signal_value((ctx.c), \"noted\") // the count\n}",
+    ) != null);
+    try testing.expectEqual(std.mem.count(u8, source, "\n"), std.mem.count(u8, copy, "\n"));
 }
 
 test "client_build cases: the encoder is imported once, before a file's first code" {
@@ -1859,7 +1886,7 @@ test "client_build cases: 3/10 controls and attributes: literal and server first
     // its entry of the table and holds the one value the server sends.
     try expect_pattern(
         copy[std.mem.indexOf(u8, copy, "<body>").? + "<body>".len ..],
-        "<script type=application/json data-k-s=#>[${__k_signal_value(ctx.hv, \"hv\")}]" ++
+        "<script type=application/json data-k-s=#>[${__k_signal_value((ctx.hv), \"hv\")}]" ++
             "</script>",
     );
     try testing.expect(std.mem.indexOf(u8, copy, "sig ") == null);

@@ -857,6 +857,7 @@ comptime {
     _ = @import("project_tests_reasons.zig");
     _ = @import("project_tests_places.zig");
     _ = @import("project_tests_sign_out.zig");
+    _ = @import("project_tests_two_tabs.zig");
     _ = @import("project_tests_said_once.zig");
     _ = @import("project_tests_handoff.zig");
     _ = @import("project_tests_write_places.zig");

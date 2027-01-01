@@ -2342,6 +2342,8 @@ const DeadFilesDetector = struct {
             "sidecar_core_planted.zig",
             "transfer_driver.zig",
             "archive_names.zig",
+            // The adapter kit's runner (`build_kit` in build.zig).
+            "kit_runner.zig",
             // Benchmark binaries — each is its own build.addExecutable root.
             "aegis_checksum_benchmark.zig",
             "bridge_benchmark.zig",
@@ -2480,9 +2482,34 @@ test "tidy ci workflow" {
     try std.testing.expectEqual(null, ci_workflow_mistake(text));
 }
 
+// Our addition: each name in the list of test-project's longest tests is a
+// test's. One that was renamed would be run in its turn, late, and unsaid.
+test "tidy longest tests" {
+    const gpa = std.testing.allocator;
+    const text = try fs.cwd().readFileAlloc(gpa, "src/project_tests_longest.txt", 1 * MiB);
+    defer gpa.free(text);
+
+    var lines = mem.tokenizeScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line[0] == '#') continue;
+        errdefer std.debug.print("src/project_tests_longest.txt: no such test: {s}\n", .{line});
+        const module, const name = stdx.cut(line, ".test.") orelse return error.NotATest;
+        const path = try std.fmt.allocPrint(gpa, "src/{s}.zig", .{module});
+        defer gpa.free(path);
+
+        const source = try fs.cwd().readFileAlloc(gpa, path, 1 * MiB);
+        defer gpa.free(source);
+
+        const declared = try std.fmt.allocPrint(gpa, "\ntest \"{s}\" {{\n", .{name});
+        defer gpa.free(declared);
+
+        if (mem.count(u8, source, declared) != 1) return error.NoSuchTest;
+    }
+}
+
 /// What is wrong with the workflow, or null.
 fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
-    // The parts, `part: ['1/4', '2/4', '3/4', '4/4']`: one such list, each
+    // The parts, `part: ['1/8', '2/8', ...]`: one such list, each
     // of its parts there once, in order.
     const parts_begin = "\n        part: [";
     _, const parts_after = stdx.cut(text, parts_begin) orelse return "no list of parts";
@@ -2498,22 +2525,23 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         if (part.number != number) return "a part is missing, twice, or out of order";
     }
     if (number != parts_count) return "the parts are not divided by a comma and a space";
+    // Each part on the oldest version of Node and on the newest
+    // (docs/internal/decision-adapter-versions.md, rule 2).
     const part_run = "zig build test-project -Dtest-project-part=${{ matrix.part }}\n";
-    if (mem.count(u8, text, part_run) != 1) return "the parts are not what test-project is given";
+    if (mem.count(u8, text, part_run) != 2) return "the parts are not what test-project is given";
+    inline for (.{ "22", "26" }) |node| {
+        const steps = "        with: { node-version: '" ++ node ++ "' }\n" ++
+            "      - run: bash src/scripts/retry.sh npm ci\n      - run: ./zig/" ++ part_run;
+        if (mem.count(u8, text, steps) != 1) return "the parts do not run on both versions of Node";
+    }
 
     // The rest of `ci -- clients`.
     if (mem.count(u8, text, "zig build ci -- examples\n") != 1) return "no `ci -- examples`";
 
-    // Node's oldest version and its newest, both: every part of
-    // test-project, the example's build, and on the newest the adapter's
-    // own tests, which the oldest runs in `ci -- test-sim`
-    // (docs/internal/decision-adapter-versions.md, rule 2).
-    if (mem.count(u8, text, "\n        node: ['22', '26']\n") != 1 or
-        mem.count(u8, text, "with: { node-version: '${{ matrix.node }}' }\n") != 2)
-    {
-        return "test-project does not run on both versions of Node";
-    }
-    if (mem.count(u8, text, "\n          - { os: 'ubuntu-latest', node: '22' }\n") != 1 or
+    // On both versions too: the example's build, and on the newest the
+    // adapter's own tests, which the oldest runs in `ci -- test-sim`.
+    if (mem.count(u8, text, "with: { node-version: '${{ matrix.node }}' }\n") != 1 or
+        mem.count(u8, text, "\n          - { os: 'ubuntu-latest', node: '22' }\n") != 1 or
         mem.count(u8, text, "\n          - { os: 'ubuntu-latest', node: '26' }\n") != 1)
     {
         return "the example is not built on both versions of Node";
@@ -2574,8 +2602,7 @@ const ci_workflow_jobs = [_][2][]const u8{
         "needs.changes.outputs.suite == 'short' || needs.changes.outputs.suite == 'full'",
     },
     .{ "test-arm64", "needs.changes.outputs.suite == 'full'" },
-    .{ "test-arm64-core", "needs.changes.outputs.suite == 'full'" },
-    .{ "rust", "needs.changes.outputs.suite == 'full'" },
+    .{ "core", "needs.changes.outputs.suite == 'full'" },
     .{ "handoff", "needs.changes.outputs.suite == 'full'" },
     .{ "clients", "needs.changes.outputs.suite == 'full'" },
     .{ "test-project", "needs.changes.outputs.suite == 'full'" },
@@ -2715,16 +2742,15 @@ test "tidy ci workflow: a lost part is seen" {
 
     const retried = "      - run: bash src/scripts/retry.sh ";
     for ([_][2][]const u8{
-        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4']" },
-        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4', '3/4']" },
-        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4', '4/5']" },
-        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4', '5/4']" },
-        .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/4" },
+        .{ ", '8/8']", "]" },
+        .{ "'8/8']", "'7/8']" },
+        .{ "'8/8']", "'8/9']" },
+        .{ "'8/8']", "'9/8']" },
+        .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/8" },
         .{ "half: [test-unit, test-sim]", "half: [test-unit]" },
-        .{ "node: ['22', '26']", "node: ['22']" },
         .{
-            "node-version: '${{ matrix.node }}' }\n" ++ retried ++ "npm ci\n      # `kissly",
-            "node-version: '22' }\n" ++ retried ++ "npm ci\n      # `kissly",
+            "node-version: '26' }\n" ++ retried ++ "npm ci\n      - run: ./zig/zig build test-pr",
+            "node-version: '22' }\n" ++ retried ++ "npm ci\n      - run: ./zig/zig build test-pr",
         },
         .{ "- { os: 'ubuntu-latest', node: '26' }\n", "" },
         .{ "run: ./zig/zig build test-adapter\n", "run: true\n" },
@@ -2750,7 +2776,7 @@ test "tidy ci workflow: a lost part is seen" {
         // What a landing waits for, and what may stop it.
         .{ "test-project, dry-run]", "test-project]" },
         .{ "needs: [changes, smoke, test, test-arm64, ", "needs: [changes, smoke, test, " },
-        .{ "test-arm64, test-arm64-core, ", "test-arm64, " },
+        .{ "test-arm64, core, ", "test-arm64, " },
         .{ "of: [coverage, devhub]", "of: [devhub]" },
         .{ "'failure') || contains", "'cancelled') || contains" },
         .{ "suite != 'words' }}\n        run: exit 1", "suite != 'words' }}\n" },

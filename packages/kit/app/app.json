@@ -1,0 +1,102 @@
+{
+  "throws": "throw_at",
+  "leaves": "leave_behind",
+  "limits": "at_limit",
+  "ids": "by_id",
+  "actions": [
+    {
+      "name": "get_item",
+      "method": "get",
+      "path": "/items/:id",
+      "query": [],
+      "body": {},
+      "rows": [
+        {
+          "key": "item",
+          "all": 0,
+          "columns": [
+            { "name": "name", "kind": "text" },
+            { "name": "price_cents", "kind": "integer" },
+            { "name": "weight", "kind": "float_or_null" },
+            { "name": "sold_out", "kind": "boolean" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "add_note",
+      "method": "post",
+      "path": "/notes",
+      "query": ["pinned"],
+      "body": { "name": "text" },
+      "rows": [
+        {
+          "key": "notes",
+          "all": 4,
+          "columns": [
+            { "name": "id", "kind": "id" },
+            { "name": "name", "kind": "text" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sign_in",
+      "method": "post",
+      "path": "/sign-in",
+      "query": [],
+      "body": { "code": "code" },
+      "rows": [
+        { "key": "account", "all": 0, "columns": [{ "name": "email", "kind": "text" }] },
+        {
+          "key": "code",
+          "all": 0,
+          "columns": [
+            { "name": "user_id", "kind": "id" },
+            { "name": "sent_at", "kind": "integer" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "throw_at",
+      "method": "post",
+      "path": "/throw",
+      "query": [],
+      "body": { "at": "phase" },
+      "rows": [
+        { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
+      ]
+    },
+    {
+      "name": "leave_behind",
+      "method": "post",
+      "path": "/leave",
+      "query": [],
+      "body": { "on": "place", "text": "text" },
+      "rows": [
+        { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
+      ]
+    },
+    {
+      "name": "at_limit",
+      "method": "post",
+      "path": "/limit",
+      "query": [],
+      "body": { "what": "limit", "n": "count", "text": "text" },
+      "rows": [
+        { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
+      ]
+    },
+    {
+      "name": "by_id",
+      "method": "post",
+      "path": "/by-id",
+      "query": [],
+      "body": { "id": "id" },
+      "rows": [
+        { "key": "item", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
+      ]
+    }
+  ]
+}

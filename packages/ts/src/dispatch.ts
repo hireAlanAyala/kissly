@@ -525,29 +525,34 @@ function dbExecute(sql: string, parameters: readonly unknown[], options: WriteOp
   if (refused !== null) throw thrownAt(new Error(`db.execute: ${refused}`), dbExecute);
   writeRecord(_writes, "db.execute", dbExecute, sql, parameters.slice(), options.rows);
 }
-const _emptyRows: any[] = [];
-const _emptyParams: Record<string, string> = {};
+const _emptyRows: any[] = Object.freeze([]) as any;
+const _emptyParams: Record<string, string> = Object.freeze({});
 // The operation's randomness, every phase's `random`: one object, given
 // each CALL's seed before any phase runs (random.ts).
-const _random = new HandlerRandom();
+const _random = Object.seal(new HandlerRandom());
 const _noPackNames: readonly string[] = Object.freeze([]);
-const _handleCtx: any = {
+// The contexts of `handle` and of `render` are one object each for the
+// life of the process, their fields set again for each CALL: a field an
+// action added would still be there for the next visitor's request. They
+// are sealed, as `random` and `db` are, so the line that adds one throws
+// (`givenNote` says what to do instead).
+const _handleCtx: any = Object.seal({
   action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, call: null,
   data: {}, packs: packsNone,
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
-};
-const _writeDb: WriteDb = { execute: dbExecute };
+});
+const _writeDb: WriteDb = Object.freeze({ execute: dbExecute });
 
 // A render that is not run has no items.
 const _noItems: readonly RenderItem[] = Object.freeze([]);
 
-const _renderCtx: any = {
+const _renderCtx: any = Object.seal({
   action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, call: null,
   status: "", data: {},
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
-};
+});
 
 // Reverse map: operation int value → operation name.
 const reverseOpMap: Record<number, string> = {};
@@ -677,18 +682,30 @@ function buildResult(requestId: bigint, flag: number, data: Uint8Array): Uint8Ar
 // all SQL declarations. The server executes the SQL and sends
 // rows back in the handle_render CALL (second half).
 
+/// A route_prefetch CALL whose bytes after the context are not exactly
+/// what its lengths say: `part` is what they do not hold.
+function routePrefetchUnreadable(length: number, part: string): Error {
+  return unreadableError(new Error(
+    `a route_prefetch CALL of ${length} bytes after its context does not hold exactly ${part}`));
+}
+
 function dispatchRoutePrefetch(
   requestId: bigint, context: RequestContext, args: Uint8Array,
 ): Uint8Array {
   // A request: it has a visitor (answer.ts, operationContextRead).
   if (context.visitor === null) return failureResult(requestId, "route_prefetch: no visitor");
   // After the context: [method:1][path_len:2 BE][path][body_len:2 BE][body]
+  // Every byte is accounted for. A CALL cut short would otherwise be read
+  // as a shorter path or body, and answered as if it were the request.
   const dv = new DataView(args.buffer, args.byteOffset, args.byteLength);
   let pos = 0;
+  if (args.length < 1 + 2) throw routePrefetchUnreadable(args.length, "its method and path");
   const method = args[pos]; pos += 1;
   const pathLen = dv.getUint16(pos, false); pos += 2;
+  if (args.length < pos + pathLen + 2) throw routePrefetchUnreadable(args.length, "its path");
   const path = _decoder.decode(args.subarray(pos, pos + pathLen)); pos += pathLen;
   const bodyLen = dv.getUint16(pos, false); pos += 2;
+  if (args.length !== pos + bodyLen) throw routePrefetchUnreadable(args.length, "its body");
   const body = _decoder.decode(args.subarray(pos, pos + bodyLen));
 
   const methodStr = methodNames[method];
@@ -816,6 +833,15 @@ function _budgetReport() {
   );
 }
 
+/// A handle_render CALL holds `bytes` more at `pos`, or it cannot be read:
+/// `part` is what would be missing. A CALL cut short is not read as a
+/// shorter one.
+function handleRenderHolds(args: Uint8Array, pos: number, bytes: number, part: string): void {
+  if (pos + bytes <= args.length) return;
+  throw unreadableError(new Error(
+    `a handle_render CALL of ${args.length} bytes after its context ends before ${part}`));
+}
+
 function dispatchHandleRender(
   requestId: bigint, context: RequestContext, args: Uint8Array,
 ): Uint8Array {
@@ -827,6 +853,7 @@ function dispatchHandleRender(
   // Parse, after the context: [operation:2 BE][id:16 LE][route_len:2 BE]
   //   [method:1][path][params_len:2 BE][params][body_len:2 BE][body]
   //   [packs_len:2 BE][packs][row_set_count:1][row_sets...]
+  handleRenderHolds(args, pos, 2 + 16 + 2, "its action, id and route");
   const opValue = dv.getUint16(pos, false); pos += 2;
   const opName = reverseOpMap[opValue];
   if (!opName) {
@@ -855,6 +882,7 @@ function dispatchHandleRender(
   // it would have been given on 2-RT. Absent (route_len 0) when `route`
   // already ran: id and data are final.
   const routeLen = dv.getUint16(pos, false); pos += 2;
+  handleRenderHolds(args, pos, routeLen + 2, "its route and parameters");
   // A request has a visitor. A cron's run and an operation a worker
   // submitted have no browser, and no request: no route section.
   const browser = context.visitor !== null;
@@ -869,16 +897,19 @@ function dispatchHandleRender(
   // before `route` could say what the id and data are. Empty when
   // there is no route section.
   const paramsLen = dv.getUint16(pos, false); pos += 2;
+  handleRenderHolds(args, pos, paramsLen + 2, "its parameters and body");
   const serverParams = args.subarray(pos, pos + paramsLen);
   pos += paramsLen;
 
   const bodyLen = dv.getUint16(pos, false); pos += 2;
+  handleRenderHolds(args, pos, bodyLen + 2, "its body and packed files");
   const bodyStr = bodyLen > 0 ? _decoder.decode(args.subarray(pos, pos + bodyLen)) : "";
   pos += bodyLen;
 
   // The fields of the body that are packed files of this server: said by
   // the server, which alone can tell (packs.ts).
   const packsLen = dv.getUint16(pos, false); pos += 2;
+  handleRenderHolds(args, pos, packsLen, "its packed files");
   const packNames = packsLen > 0 ? packNamesRead(args, pos, packsLen) : _noPackNames;
   pos += packsLen;
 
@@ -1068,6 +1099,21 @@ function rowMissingNote(e: any, prefetched: Record<string, unknown>): string {
   return `. Found no row: ${missing.map((key) => `\`${key}\``).join(", ")}${listMeant(name)}`;
 }
 
+/// An action puts a field on an object that takes none: the engine names
+/// the field, and this what to write if the object is one a phase is
+/// given. It may be the developer's own frozen object, which the engine's
+/// words do not tell apart, so the note says "if". Empty for anything else
+/// thrown, and for a field that is an index: that is a list added to (the
+/// empty rows, or a list of theirs), and there is no name to pass.
+function givenNote(e: any): string {
+  if (!(e instanceof TypeError)) return "";
+  const name = /^Cannot add property (.+), object is not extensible$/.exec(e.message)?.[1];
+  if (name === undefined || /^\d+$/.test(name)) return "";
+  return `. If this is \`ctx\`, \`random\` or \`db\`: what a phase is given takes no field ` +
+    `of yours, because it would still be there for the next visitor's request. Pass ` +
+    `\`${name}\` to the function that needs it, or work it out again from the rows`;
+}
+
 /// Run `handle` (and `render`, for a request) and build the RESULT. A
 /// submitted operation's and a cron's carry no page: the server refuses
 /// one.
@@ -1105,7 +1151,7 @@ function handleRender(
     // (ambient.ts), as every phase is.
     r = phaseRun("handle", runHandle, scope, handle, ctx, _writeDb);
   } catch (e: any) {
-    throw phaseError("handle", opName, e, rowMissingNote(e, prefetched));
+    throw phaseError("handle", opName, e, rowMissingNote(e, prefetched) + givenNote(e));
   }
   // Not "ok": the request fails as if handle had thrown, and nothing
   // it wrote is sent.
@@ -1158,7 +1204,7 @@ function handleRender(
       returned = phaseRun("render", renderFn, rc, page);
     } catch (e: any) {
       pageSealQuiet(page);
-      throw phaseError("render", opName, e, rowMissingNote(e, prefetched));
+      throw phaseError("render", opName, e, rowMissingNote(e, prefetched) + givenNote(e));
     }
     if (thenable(returned)) {
       settleIgnored(returned);

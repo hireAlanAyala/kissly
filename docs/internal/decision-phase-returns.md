@@ -58,7 +58,7 @@ that something went wrong.
   (`answerFieldsCheck`, `packages/ts/src/answer.ts`).
 - [x] A script's first value is written as it is, `sig name = ${product.name};`.
   The build writes the encoder round it, since it knows the place: in the copy
-  that runs it is `${__k_signal_value(product.name, "name")}`, the encoder
+  that runs it is `${__k_signal_value((product.name), "name")}`, the encoder
   imported on the copy's first line from `kissly/build`, which no developer
   imports. `value(...)` is gone from the TypeScript SDK, and the build refuses a
   call of it there with the line to write (`client_sig_value_call`). The part

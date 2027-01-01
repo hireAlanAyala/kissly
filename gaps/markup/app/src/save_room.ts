@@ -6,7 +6,7 @@ export function route(req: RouteRequest): RouteResult | null {
   let sent;
   try { sent = JSON.parse(req.body); } catch { return null; }
   const { name } = sent ?? {};
-  const text = String(name ?? "").replace(/[\x00-\x1f]/g, " ").trim();
+  const text = String(name ?? "").replace(/[\x00-\x1f\x7f]/g, " ").trim();
   return { id: req.params.id, data: { name: text } };
 }
 

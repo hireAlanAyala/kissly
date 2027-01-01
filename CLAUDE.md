@@ -177,6 +177,7 @@ kissly replay kept/             # every text in a folder, by name; 1 when any di
 # test — prove the code is correct
 ./zig/zig build unit-test    # unit tests (message, state_machine, http, marks, codec)
 ./zig/zig build test-project # scaffold a project with the CLI, compile its server, run it end to end
+./zig/zig build test-kit     # the adapter kit: an adapter held to packages/kit/rules.json, its report compared with the kept one
 ./zig/zig build test-client  # the browser engine: its arrival model, then headless Chromium, then headless Firefox, then built pages in parse5
 ./zig/zig build test-rust    # the Rust SDK on the pinned toolchain: cargo fmt --check, clippy -D warnings, cargo test,
                              # cargo doc -D warnings (offline, locked); refuses another rustc.
@@ -226,7 +227,7 @@ python3 site/build.py        # the whole of site/out (kissly.dev) from its sourc
 # side by side; test-project's tests are shared over several processes
 # (-Dtest-project-processes=1: one; -Dtest-project-filter="...": only the
 # tests whose names hold it, which a failed one says for itself;
-# -Dtest-project-part=2/3: one part, as each of CI's four machines).
+# -Dtest-project-part=2/3: one part, as each of CI's eight machines).
 # The gates: ci -- smoke (fmt,
 # check of both projects, tidy with docs-check, scripts --help), ci -- scan (canonical
 # scan + freshness of generated/, of the build errors' page, of the reference pages and

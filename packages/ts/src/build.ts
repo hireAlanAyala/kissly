@@ -8,5 +8,5 @@
 // given (`packages/vectors/surface.json` lists the index).
 
 // The encoder of a signal's first value: `sig name = ${x};` runs as
-// `${__k_signal_value(x, "name")}`.
+// `${__k_signal_value((x), "name")}`.
 export { signalValue } from "./items.js";

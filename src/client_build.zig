@@ -3203,8 +3203,8 @@ test "client_build: a signals script is taken out; its server values stay as a J
     // Each value is in the call of the encoder, with its signal's name,
     // and the encoder is imported on the first line, before what was
     // there.
-    try testing.expectEqualStrings("[${__k_signal_value(ctx.a, \"a\")}," ++
-        "${ __k_signal_value(ctx.c, \"c\") /* the count */ }]", list);
+    try testing.expectEqualStrings("[${__k_signal_value((ctx.a), \"a\")}," ++
+        "${ __k_signal_value((ctx.c), \"c\") /* the count */ }]", list);
     try testing.expect(std.mem.startsWith(u8, copy, "import { signalValue as " ++
         "__k_signal_value } from \"kissly/build\"; // The page.\n"));
     try testing.expectEqual(1, std.mem.count(u8, copy, "kissly/build"));

@@ -87,10 +87,12 @@ const function_word = "function ";
 
 /// `Literal.encoder` of every string and template: the call of the SDK's
 /// encoder (`packages/ts/src/items.ts`, `signalValue`), given the value
-/// and the signal's name, under the name `prelude_text` imports it by.
+/// and the signal's name, under the name `prelude_text` imports it by. The
+/// value is in brackets of its own: `${a, b}` is one value, its last, and
+/// without them its parts would be the call's arguments.
 const encoder: Encoder = .{
-    .before = "__k_signal_value(",
-    .between = ", \"",
+    .before = "__k_signal_value((",
+    .between = "), \"",
     .after = "\")",
 };
 

@@ -1,5 +1,5 @@
 //! The root of every test program: Zig 0.14.1's own runner
-//! (`zig/lib/compiler/test_runner.zig`), with six things of ours, each
+//! (`zig/lib/compiler/test_runner.zig`), with seven things of ours, each
 //! marked "(ours)" where it is. `test_add` in `build.zig` gives it to
 //! every test program.
 //!
@@ -20,6 +20,9 @@
 //!     down what it ran, for the build to check (`test_shared` in
 //!     `build.zig`). And they can be given one part of the tests
 //!     (`--part=2/3`), the rest being for other machines.
+//!   - The tests a file names are run first (`--longest=`), so that no
+//!     long one is begun when the others are done, and the parts take
+//!     about as long as each other.
 //!
 //! Left out of Zig's: the coverage-guided fuzzing of `std.testing.fuzz`,
 //! which no test uses (the fuzzers are programs of their own,
@@ -63,6 +66,10 @@ var shared_record: std.fs.File = undefined;
 /// The tests this program is for: the others are another machine's (ours).
 var part: stdx.Part = .whole;
 
+/// The tests by their number in `builtin.test_functions`, in the order the
+/// build is told of them: the program's own but for `--longest=` (ours).
+var order: []u32 = &.{};
+
 /// Set by what a test may leave behind when it fails and the next test
 /// is not to find: `dte/marks.zig` (ours).
 pub var after_failure: ?*const fn () void = null;
@@ -90,6 +97,9 @@ pub fn main() void {
         @panic("unable to parse command line args");
 
     var listen = false;
+    order = std.heap.page_allocator.alloc(u32, builtin.test_functions.len) catch
+        @panic("out of memory");
+    for (order, 0..) |*index, at| index.* = @intCast(at);
 
     for (args[1..]) |arg| {
         if (std.mem.eql(u8, arg, "--listen=-")) {
@@ -112,6 +122,9 @@ pub fn main() void {
         } else if (std.mem.startsWith(u8, arg, "--part=")) {
             part = stdx.Part.parse(arg["--part=".len..]) orelse
                 @panic("--part: a number and how many, as 2/3");
+        } else if (std.mem.startsWith(u8, arg, "--longest=")) {
+            order_longest(arg["--longest=".len..]) catch
+                @panic("--longest: the file of names could not be read");
         } else {
             @panic("unrecognized command line argument");
         }
@@ -137,6 +150,25 @@ fn shared_open(path: []const u8) !void {
         .exclusive = true,
     });
     try shared_record.writer().print("{d} tests\n", .{builtin.test_functions.len});
+}
+
+/// Put the tests that the file at `path` names, one on a line, before the
+/// others, as it has them. A name this program does not have is passed
+/// over: it may be compiled with a part of its tests (`--test-filter`).
+/// That each is some test's is tidy's to say ("tidy longest tests")
+/// (ours).
+fn order_longest(path: []const u8) !void {
+    const text = try std.fs.cwd().readFileAlloc(std.heap.page_allocator, path, 64 * 1024);
+    var placed: usize = 0;
+    var lines = std.mem.tokenizeScalar(u8, text, '\n');
+    while (lines.next()) |name| {
+        for (order[placed..], placed..) |index, at| {
+            if (!std.mem.eql(u8, builtin.test_functions[index].name, name)) continue;
+            std.mem.rotate(u32, order[placed .. at + 1], at - placed);
+            placed += 1;
+            break;
+        }
+    }
 }
 
 /// Whether test `index` is this process's to run: it is the first to make
@@ -220,7 +252,8 @@ fn mainServer() !void {
                 const expected_panic_msgs = try testing.allocator.alloc(u32, test_fns.len);
                 defer testing.allocator.free(expected_panic_msgs);
 
-                for (test_fns, names, expected_panic_msgs) |test_fn, *name, *expected_panic_msg| {
+                for (order, names, expected_panic_msgs) |at, *name, *expected_panic_msg| {
+                    const test_fn = test_fns[at];
                     name.* = @as(u32, @intCast(string_bytes.items.len));
                     try string_bytes.ensureUnusedCapacity(testing.allocator, test_fn.name.len + 1);
                     string_bytes.appendSliceAssumeCapacity(test_fn.name);
@@ -252,7 +285,7 @@ fn mainServer() !void {
                     continue;
                 }
                 var timer = try std.time.Timer.start();
-                const test_fn = builtin.test_functions[index];
+                const test_fn = builtin.test_functions[order[index]];
                 var fail = false;
                 var skip = false;
                 test_run(test_fn) catch |err| switch (err) {
@@ -300,7 +333,6 @@ fn mainTerminal() void {
     @disableInstrumentation();
     // The build's to ask for, and to check afterwards (ours).
     if (shared_dir != null) @panic("--shared: only with --listen=-");
-    if (part.count > 1) @panic("--part: only with --listen=-");
     const test_fn_list = builtin.test_functions;
     var ok_count: usize = 0;
     var skip_count: usize = 0;
@@ -313,6 +345,8 @@ fn mainTerminal() void {
 
     var leaks: usize = 0;
     for (test_fn_list, 0..) |test_fn, i| {
+        // Another process's (ours): `scripts/coverage.zig` starts them all.
+        if (!part.holds(i)) continue;
         testing.allocator_instance = .{};
         defer {
             if (testing.allocator_instance.deinit() == .leak) {

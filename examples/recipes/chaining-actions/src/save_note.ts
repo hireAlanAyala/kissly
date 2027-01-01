@@ -9,7 +9,7 @@ export function route(req: RouteRequest) {
   const { text } = sent ?? {};
   if (typeof text !== "string") return null;
   // Pasted text can hold control characters, which no page may.
-  const clean = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, " ");
+  const clean = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ");
   return { id: req.params.id, data: { text: clean } };
 }
 
