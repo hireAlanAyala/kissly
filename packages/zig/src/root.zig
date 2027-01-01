@@ -3,6 +3,8 @@
 //! for the tests. An action's file is not given this module and cannot
 //! name it.
 
+const assert = @import("std").debug.assert;
+
 pub const AdapterType = @import("adapter.zig").AdapterType;
 pub const context = @import("context.zig");
 pub const encode = @import("encode.zig");
@@ -13,3 +15,12 @@ pub const replay_pipe = @import("replay_pipe.zig");
 pub const Rows = @import("rows.zig").Rows;
 pub const statement = @import("statement.zig");
 pub const storage = @import("storage.zig");
+
+/// Which code the actions are, as the build hashed it
+/// (`packages/zig/fingerprint.zig`): what both READYs say.
+pub const handlers_fingerprint: u128 = @import("fingerprint").handlers_fingerprint;
+
+comptime {
+    // 0 is how "unknown" is said.
+    assert(handlers_fingerprint != 0);
+}

@@ -1,9 +1,10 @@
 //! The program that runs a project's Zig actions beside its server.
-//! Working, not official: it answers over a pipe, which `replay` and
-//! `check` use, and does not serve a server yet.
+//! Working, not official. `serve` answers a running server's CALLs, and
+//! `replay` those of a pipe, which `kissly replay` and `kissly check` use.
 
 const std = @import("std");
 const adapter = @import("adapter");
+const serve = @import("serve.zig").serve;
 const stdx = @import("stdx");
 
 const Adapter = adapter.AdapterType(@import("actions").actions);
@@ -17,12 +18,15 @@ pub fn main() u8 {
     var args = std.process.args();
     _ = args.skip();
     const command = args.next() orelse "";
-    if (!std.mem.eql(u8, command, "replay") or args.next() != null) {
-        std.debug.print("usage: <this program> replay\n" ++
-            "It answers CALLs over a pipe. Serving a server is not built in the Zig " ++
-            "sidecar.\n", .{});
-        return 2;
-    }
+    const alone = args.next() == null;
+    if (alone and std.mem.eql(u8, command, "serve")) return serve(Adapter);
+    if (alone and std.mem.eql(u8, command, "replay")) return replay();
+    std.debug.print("usage: <this program> serve | replay\n" ++
+        "serve answers the server that started it, replay the CALLs of a pipe.\n", .{});
+    return 2;
+}
+
+fn replay() u8 {
     const name = adapter.replay_pipe.answers_variable;
     const number = std.posix.getenv(name) orelse "";
     // Below 3 are the input and the two the developer reads.

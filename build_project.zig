@@ -168,6 +168,56 @@ pub fn server_add(b: *std.Build, options: struct {
     return exe;
 }
 
+/// How the core is always built: with its checks, and never Debug. It stops
+/// a process whose server broke the protocol, which a build without safety
+/// would compile away.
+pub const core_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
+
+const CoreOptions = struct {
+    target: std.Build.ResolvedTarget,
+    stdx_module: *std.Build.Module,
+    build_options: *std.Build.Step.Options,
+};
+
+/// The core under every sidecar (`src/sidecar_core.zig`), or the one with
+/// faults planted in it, as a library.
+pub fn core_add(
+    b: *std.Build,
+    name: []const u8,
+    options: CoreOptions,
+) *std.Build.Step.Compile {
+    const library = b.addStaticLibrary(.{
+        .name = name,
+        .root_source_file = b.path(b.fmt("src/{s}.zig", .{name})),
+        .target = options.target,
+        .optimize = core_optimize,
+        // It is linked into whatever a language's runtime is: a
+        // shared object as often as a program.
+        .pic = true,
+    });
+    library.root_module.addImport("stdx", options.stdx_module);
+    library.root_module.addOptions("build_options", options.build_options);
+    // The archive shows the program it is linked into the
+    // `sidecar_*` functions and no other name
+    // (`src/archive_names.zig` counts them). The compiler's support
+    // code is therefore not in it: bundled, it gave every host
+    // program a `memcpy`, a `sin` and a stack guard of the
+    // archive's in place of its C library's. The core needs none of
+    // it but the stack probe, and makes no frame a probe is for (it
+    // holds no buffer on the stack), so that is off.
+    library.bundle_compiler_rt = false;
+    library.root_module.stack_check = false;
+    return library;
+}
+
+/// Give a program the core and its header, and the C library the core
+/// takes four names from.
+pub fn core_link(b: *std.Build, program: *std.Build.Step.Compile, options: CoreOptions) void {
+    program.linkLibrary(core_add(b, "sidecar_core", options));
+    program.addIncludePath(b.path("packages/core"));
+    program.linkLibC();
+}
+
 /// Installs a program that is handed out, without the folders of whoever
 /// built it (`src/neutral_paths.zig`): the framework's source, the
 /// compiler, the caches, and what else is in their home. Not for a Debug

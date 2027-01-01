@@ -267,12 +267,12 @@ test "the program ends when its input is no CALL, and says so" {
 }
 
 test "the program started without its command or its descriptor" {
-    const usage = "usage: <this program> replay\n" ++
-        "It answers CALLs over a pipe. Serving a server is not built in the Zig sidecar.\n";
+    const usage = "usage: <this program> serve | replay\n" ++
+        "serve answers the server that started it, replay the CALLs of a pipe.\n";
     const descriptor = "FRAMEWORK_REPLAY_FD";
     for ([_]struct { []const []const u8, ?[2][]const u8, []const u8 }{
         .{ &.{program}, null, usage },
-        .{ &.{ program, "serve" }, null, usage },
+        .{ &.{ program, "serve", "more" }, null, usage },
         .{ &.{ program, "replay", "more" }, .{ descriptor, "9" }, usage },
         .{ &.{ program, "replay" }, null, "replay: FRAMEWORK_REPLAY_FD is ``: it names the " ++
             "file descriptor answers go to\n" },

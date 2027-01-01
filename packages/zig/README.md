@@ -6,15 +6,15 @@ action imports one thing, `const t = @import("kissly");`, and is compiled into t
 program: a phase of another shape does not compile, and the error names the action
 and the phase.
 
-What it does today: over a pipe, it answers both CALLs of a request of two trips
-(`route_prefetch`, then `handle_render`), and the one CALL of a request of one trip,
-with `rerouted` when the rows it was sent were read for other parameters.
+What it does today: beside a running server and over a pipe, it answers both CALLs of a
+request of two trips (`route_prefetch`, then `handle_render`), and the one CALL of a
+request of one trip, with `rerouted` when the rows it was sent were read for other
+parameters.
 
 What is missing, each answered with a failure that says so, or not offered by the
 types:
 
-- serving a running server (shared memory, the core, the control socket), so no
-  project can be run with it, and `kissly new`, `build` and `dev` do not know it;
+- `kissly new`, `build` and `dev` for a project of Zig;
 - workers, crons, and the actions a worker submits (`submitted_prefetch`);
 - packed files, `ctx.call`, `ctx.action`, `keep` beside a refusal, and revoking a user;
 - the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and
@@ -93,6 +93,18 @@ together, `std.debug.assert`.
   with no status does not compile. No build check looks for an error caught in silence.
 
 ## The two commands
+
+Serving a running server, which starts the program itself:
+
+    <program> serve
+
+It reads where the server is from its environment (`SHM`, `SOCK`, `FRAMEWORK_ROLE`,
+`FRAMEWORK_PROCESS`), as the TypeScript adapter does, and everything about the shared
+memory and the socket is the core's (`packages/core/sidecar_core.h`). It is one process and
+answers one CALL at a time. With nothing to do it sleeps, as long as the core says. It ends
+with 1 when the server closes its socket; a worker's process is refused. A CALL cut inside
+its header gets no answer and the process goes on, as in TypeScript: that one request fails.
+A failure's reason goes to the server, which logs it, and is not printed here.
 
 Replay over the pipe. The program is given CALLs on standard input and writes its
 READY and its answers to the descriptor named by `FRAMEWORK_REPLAY_FD`, 3 or above:

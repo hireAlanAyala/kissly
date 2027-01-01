@@ -12,7 +12,7 @@
   "hand_off": "core",
   "built": [],
   "commands": {
-    "serve": "",
+    "serve": "framework/bin/actions serve",
     "replay": "framework/bin/actions replay",
     "worker": "",
     "benchmark": ""
@@ -20,10 +20,10 @@
   "app": {
     "folder": "kit_app",
     "build": "app=\"$PWD\" && cd \"$KIT_ORIGIN/../..\" && ./zig/zig build zig-adapter-app -Dadapter-app=\"$app\" -Dadapter-app-scan=\"$app/$KIT_BUILD\" --prefix \"$app/$KIT_BUILD\"",
-    "replay": "exec \"$KIT_BUILD/bin/actions\" replay"
+    "replay": "exec \"$KIT_BUILD/bin/actions\" replay",
+    "serve": "exec \"$KIT_BUILD/bin/actions\" serve"
   },
   "absent": {
-    "serve": "not built yet: it answers over a pipe and serves no server",
     "worker": "not built yet: it runs no worker",
     "benchmark": "not written yet",
     "leave_behind": "not run, because a Zig struct takes no field at run time, and nothing a lifecycle is given can be written through: the text could only go in the file's own variable (test/leave_test.zig)"
@@ -47,8 +47,7 @@
       "answer": "no"
     },
     "one-core": {
-      "answer": "no",
-      "not": "the adapter does not link the core yet"
+      "answer": "enforced"
     },
     "nothing-added": {
       "answer": "partly",

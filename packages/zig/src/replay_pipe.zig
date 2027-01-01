@@ -15,14 +15,7 @@ const protocol = @import("protocol");
 
 const encode = @import("encode.zig");
 
-/// Which code the actions are, as the build hashed it
-/// (`packages/zig/fingerprint.zig`).
-const handlers_fingerprint = @import("fingerprint").handlers_fingerprint;
-
-comptime {
-    // 0 is how "unknown" is said.
-    assert(handlers_fingerprint != 0);
-}
+const handlers_fingerprint = @import("root.zig").handlers_fingerprint;
 
 const wire = protocol.wire;
 

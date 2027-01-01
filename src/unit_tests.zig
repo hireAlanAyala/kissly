@@ -470,6 +470,9 @@ const excluded_files = [_][]const u8{
     // The cross-language replay: a binary of its own, run by
     // `zig build test-adapter-replay`.
     "src/adapter_replay.zig",
+    // The Zig adapter beside a server's shared memory: a binary of its own,
+    // run by `zig build test-zig-adapter`.
+    "src/adapter_serve_test.zig",
     // Imported by project_tests.zig, in its binary.
     "src/project_tests_fingerprint.zig",
     "src/project_tests_call_text.zig",

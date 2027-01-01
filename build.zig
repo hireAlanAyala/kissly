@@ -1790,33 +1790,15 @@ fn build_core(
     if (!project_is_reference(b)) return;
     if (options.target.result.os.tag != .linux) return;
 
-    // Always with its checks, and never Debug: the core stops a process
-    // whose server broke the protocol, which a build without safety
-    // would compile away; and the test is of the library as it ships.
-    const library_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
+    // The test is of the library as it ships.
+    const library_optimize = build_project.core_optimize;
     var libraries: [2]*std.Build.Step.Compile = undefined;
     for (&libraries, [_][]const u8{ "sidecar_core", "sidecar_core_planted" }) |*library, name| {
-        library.* = b.addStaticLibrary(.{
-            .name = name,
-            .root_source_file = b.path(b.fmt("src/{s}.zig", .{name})),
+        library.* = build_project.core_add(b, name, .{
             .target = options.target,
-            .optimize = library_optimize,
-            // It is linked into whatever a language's runtime is: a
-            // shared object as often as a program.
-            .pic = true,
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
         });
-        library.*.root_module.addImport("stdx", options.stdx_module);
-        library.*.root_module.addOptions("build_options", options.build_options);
-        // The archive shows the program it is linked into the
-        // `sidecar_*` functions and no other name
-        // (`src/archive_names.zig` counts them). The compiler's support
-        // code is therefore not in it: bundled, it gave every host
-        // program a `memcpy`, a `sin` and a stack guard of the
-        // archive's in place of its C library's. The core needs none of
-        // it but the stack probe, and makes no frame a probe is for (it
-        // holds no buffer on the stack), so that is off.
-        library.*.bundle_compiler_rt = false;
-        library.*.root_module.stack_check = false;
     }
     libraries[0].installHeader(b.path("packages/core/sidecar_core.h"), "sidecar_core.h");
     steps.install.dependOn(&b.addInstallArtifact(libraries[0], .{}).step);
@@ -2619,8 +2601,8 @@ fn integration_packs_exe(b: *std.Build, options: struct {
 /// The adapter whose actions are compiled into its program
 /// (`packages/zig/`): its test project scanned as one that runs beside
 /// its server, the program compiled against it, and the adapter's tests,
-/// which start that program too. Working, not official: it answers over
-/// a pipe and serves no server yet.
+/// which start that program too. Working, not official: what is missing
+/// is in `packages/zig/README.md`.
 fn build_zig_adapter(
     b: *std.Build,
     steps: struct {
@@ -2727,6 +2709,24 @@ fn build_zig_adapter(
     tests.root_module.addOptions("paths", paths);
     tests.root_module.addImport("fingerprint", app.fingerprint);
     steps.test_zig_adapter.dependOn(&test_run(b, tests, "test-zig-adapter").step);
+
+    // The program beside a server: the test is the server's side.
+    const serve_tests = test_add(b, .{
+        .name = "adapter-serve-test",
+        .root_source_file = b.path("src/adapter_serve_test.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+        // Its own: it imports the server's files for their code.
+        .filters = &.{"serve:"},
+    });
+    serve_tests.root_module.addImport("stdx", options.stdx_module);
+    serve_tests.root_module.addOptions("build_options", options.build_options);
+    serve_tests.root_module.addOptions("paths", paths);
+    serve_tests.root_module.addImport("project", app.project);
+    serve_tests.root_module.addImport("fingerprint", app.fingerprint);
+    serve_tests.linkLibC();
+    const serve_run = test_run(b, serve_tests, "test-zig-adapter");
+    steps.test_zig_adapter.dependOn(&serve_run.step);
 
     // The kit's app, asked what the kit asks of it. Its registry is the
     // kit's own, copied here until `packages/kit/app` is in this branch:
@@ -3098,6 +3098,11 @@ fn adapter_program(
         .optimize = options.optimize,
     });
     app.imports_add(program.root_module, options.stdx_module);
+    build_project.core_link(b, program, .{
+        .target = options.target,
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+    });
     return program;
 }
 

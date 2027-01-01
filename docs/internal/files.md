@@ -51,7 +51,9 @@ what no document said. `zig build test-zig-adapter` runs its tests.
 | File | Role |
 |---|---|
 | `packages/zig/src/sdk.zig` | What an action imports as `kissly`, and all it imports: a closed list of names |
-| `packages/zig/src/main.zig`, `replay_pipe.zig` | The program, and its one loop so far: CALLs from standard input, READY and the answers on `FRAMEWORK_REPLAY_FD` |
+| `packages/zig/src/main.zig`, `replay_pipe.zig` | The program, and its loop over a pipe: CALLs from standard input, READY and the answers on `FRAMEWORK_REPLAY_FD` |
+| `packages/zig/src/serve.zig` | Its loop beside a running server, over the shared core's header and nothing else: a CALL taken, answered by the function the pipe uses, finished; asleep when there is none, as long as the core says; ended with 1 when the server closes its socket |
+| `src/adapter_serve_test.zig` | That loop's test, the server's side with the server's own code (`zig build test-zig-adapter`): READY, an answer, its processor time over three idle seconds, an answer after them, its end with the socket; and a panic, which ends it with words, a stack and no answer |
 | `packages/zig/src/adapter.zig` | `answer`: one CALL to one RESULT with a project's actions, for either trip count. What a CALL holds is refused with a failure's answer, never asserted on |
 | `packages/zig/src/action_check.zig` | An action's four functions held to their shapes when it is compiled, in words that name the action |
 | `packages/zig/src/context.zig`, `storage.zig`, `page.zig`, `random.zig` | What an action is given: the context and message, a prefetch's reads and a handle's writes, the page a render writes on, randomness by name |

@@ -107,6 +107,7 @@ const actions = struct {
     pub const add_note = app.add_note;
     pub const sign_in = app.sign_in;
     pub const list_notes = app.list_notes;
+    pub const leap = app.leap;
 };
 
 const mistakes = struct {

@@ -2368,6 +2368,8 @@ const DeadFilesDetector = struct {
             "fingerprint.zig",
             // The cross-language replay: a test root (`build_adapter_replay`).
             "adapter_replay.zig",
+            // The server's side of the Zig adapter's live loop: a test root.
+            "adapter_serve_test.zig",
             // The scan of the replay's Zig application, a program of its own
             // (`adapter_app_pages`).
             "adapter_scan.zig",
