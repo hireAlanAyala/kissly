@@ -96,9 +96,11 @@ const annotation_binding = @import("annotation_binding.zig");
 const annotation_code = @import("annotation_code.zig");
 const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_database_use = @import("annotation_database_use.zig");
+const annotation_folders = @import("annotation_folders.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
 const annotation_query_limit = @import("annotation_query_limit.zig");
 const annotation_placement = @import("annotation_placement.zig");
+const annotation_plugins = @import("annotation_plugins.zig");
 const annotation_size = @import("annotation_size.zig");
 const annotation_audit = @import("annotation_audit.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
@@ -2033,6 +2035,9 @@ pub fn operations_check(
 /// Options for the scanner — used both by main() and by in-process callers (cli.zig).
 pub const ScanOptions = struct {
     scan_dir: []const u8,
+    /// The folder of the project's plugins (`annotation_plugins.zig`), read
+    /// after `scan_dir` into the same lists. Null: the scan asks for none.
+    plugins_dir: ?[]const u8 = null,
     /// Where the project's Zig actions run (`annotation_placement.zig`).
     zig: annotation_placement.ZigPlacement,
     /// The Zig sidecar's table of actions (`actions_write`), with the
@@ -2116,6 +2121,9 @@ pub fn main() !u8 {
                 std.debug.print("--zig is `server` or `process`\n", .{});
                 return 1;
             };
+        } else {
+            std.debug.print("error[argument_unknown]: the scanner has no flag {s}\n", .{arg});
+            return 1;
         }
     }
 
@@ -2175,140 +2183,19 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     var diagnostics: Diagnostics = .{};
     var errors: u32 = 0;
 
-    // Scan all files recursively.
-    {
-        var dir = std.fs.cwd().openDir(scan_dir, .{ .iterate = true }) catch |err| {
-            switch (err) {
-                error.NotDir => try command_error.write(stderr, .src_is_file, "{s} is a file, " ++
-                    "and the folder of actions is asked for\n" ++
-                    "  = help: give the folder it is in\n", .{scan_dir}),
-                else => try command_error.write(stderr, .folder_unread, "the folder {s} cannot " ++
-                    "be opened\n" ++
-                    "  = cause: {s}\n" ++
-                    "  = help: `ls -ld` says whose it is: let your user read it\n", .{
-                    scan_dir, mistakes.error_words(err),
-                }),
-            }
-            return error.BuildRefused;
-        };
-        defer dir.close();
-
-        // Strip trailing slash from scan_dir to avoid double-slash in paths.
-        const dir_name = if (scan_dir.len > 0 and scan_dir[scan_dir.len - 1] == '/')
-            scan_dir[0 .. scan_dir.len - 1]
-        else
-            scan_dir;
-
-        // The files in order of their paths, not in the order the file
-        // system lists them (which differs from one machine to another):
-        // what the build says, and where, is the same everywhere. A check
-        // that names "the first" of several (the first worker, an
-        // operation's first annotation) names the same one.
-        var walker = try dir.walk(allocator);
-        defer walker.deinit();
-
-        var entries = std.ArrayList([]const u8).init(allocator);
-        defer entries.deinit();
-
-        while (walker.next() catch |err| {
-            const at = walker.name_buffer.items;
-            try command_error.write(stderr, .folder_unread, "the folder {s}/{s} cannot be read\n" ++
-                "  = cause: {s}\n" ++
-                "  = help: `ls -ld` says whose it is: let your user read it\n", .{
-                dir_name, at, mistakes.error_words(err),
-            });
-            return error.BuildRefused;
-        }) |entry| {
-            if (entry.kind != .file) continue;
-            if (comment_prefix(entry.basename) == null) {
-                if (!mistakes.file_kind_near(entry.basename)) continue;
-                const text = dir.readFileAlloc(
-                    allocator,
-                    entry.path,
-                    diagnostic.file_size_max,
-                ) catch continue;
-                const line = mistakes.annotation_first_line(text) orelse continue;
-                try command_error.write(stderr, .annotation_unread, "{s}/{s}:{d}: an " ++
-                    "annotation in a file the build does not read\n" ++
-                    "  = help: name the file `{s}.ts`; a page is text in backticks, not " ++
-                    "JSX\n", .{
-                    dir_name, entry.path, line, std.fs.path.stem(entry.basename),
-                });
-                errors += 1;
-                continue;
-            }
-            if (mistakes.path_character(entry.path)) |char| {
-                try command_error.write(stderr, .file_name, "{s}/{}: a file's name has the " ++
-                    "character `{}` in it\n" ++
-                    "  = help: letters, digits, `.`, `_` and `-`\n", .{
-                    dir_name,                     std.zig.fmtEscapes(entry.path),
-                    std.zig.fmtEscapes(&.{char}),
-                });
-                return error.BuildRefused;
-            }
-            // The walker reuses its buffer: the path is copied.
-            try entries.append(try allocator.dupe(u8, entry.path));
-        }
-        std.mem.sort([]const u8, entries.items, {}, string_less);
-
-        for (entries.items) |entry_path| {
-            const prefix = comment_prefix(std.fs.path.basename(entry_path)).?;
-
-            const path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ dir_name, entry_path });
-
-            const content = dir.readFileAlloc(
-                allocator,
-                entry_path,
-                diagnostic.file_size_max,
-            ) catch |err| {
-                switch (err) {
-                    error.FileTooBig => try command_error.write(stderr, .file_large, "{s} is " ++
-                        "larger than {d} KiB, the most a file under {s} may be\n" ++
-                        "  = help: move some of its actions to a file of their own, and data to " ++
-                        "the database, or read it in a [worker]\n", .{
-                        path, diagnostic.file_size_max / 1024, dir_name,
-                    }),
-                    else => try command_error.write(stderr, .file_unread, "{s} cannot be read\n" ++
-                        "  = cause: {s}\n" ++
-                        "  = help: `ls -l` says whose it is: let your user read it\n", .{
-                        path, mistakes.error_words(err),
-                    }),
-                }
-                errors += 1;
-                continue;
-            };
-
-            if (files.items.len == diagnostic.files_max) {
-                try command_error.write(stderr, .files_many, "there are more than {d} files of " ++
-                    "actions in {s}\n" ++
-                    "  = why: the build reads each of them, and no more than that\n" ++
-                    "  = help: put several actions of one subject into a file\n", .{
-                    diagnostic.files_max, scan_dir,
-                });
-                return error.BuildRefused;
-            }
-            try files.append(.{ .path = path, .content = content });
-            const record = try annotation_code.code_read(allocator, path, content);
-            try codes.append(record);
-            assert(codes.items.len == files.items.len);
-            const file_index: u16 = @intCast(files.items.len - 1);
-            if (mistakes.utf8_ends(content)) |at| {
-                diagnostics.add(diagnostic.make(.file_not_utf8, file_index, at, .{
-                    .annotation = null,
-                }));
-                continue;
-            }
-
-            _ = try scan_file_content(
-                allocator,
-                &diagnostics,
-                file_index,
-                record.code,
-                prefix,
-                path,
-                &annotations,
-            );
-        }
+    const folders: annotation_folders.Reader = .{
+        .allocator = allocator,
+        .stderr = stderr,
+        .diagnostics = &diagnostics,
+        .annotations = &annotations,
+        .files = &files,
+        .codes = &codes,
+        .errors = &errors,
+    };
+    try folders.actions_read(scan_dir);
+    if (opts.plugins_dir) |plugins_dir| {
+        try folders.plugins_read(plugins_dir, opts.zig == .process);
+        annotation_plugins.check(&diagnostics, annotations.items, plugins_dir);
     }
 
     try mistakes.names_join(allocator, &diagnostics, annotations.items, files.items);
@@ -2903,7 +2790,10 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             const client_options = opts.client.?;
             try annotation_client.write(
                 allocator,
-                scan_dir,
+                .{
+                    .actions = scan_dir,
+                    .plugins = if (opts.zig == .process) opts.plugins_dir else null,
+                },
                 annotations.items,
                 codes.items,
                 files.items,
@@ -4597,7 +4487,7 @@ fn operation_name_valid(name: []const u8) bool {
 /// Lowercase letters, digits and `_`, not beginning with a digit, and
 /// at most `diagnostic.operation_name_size_max` long: what an
 /// operation's and a status's name is.
-fn snake_case_valid(name: []const u8) bool {
+pub fn snake_case_valid(name: []const u8) bool {
     if (name.len == 0) return false;
     if (name.len > diagnostic.operation_name_size_max) return false;
     if (std.ascii.isDigit(name[0])) return false;
@@ -4871,7 +4761,8 @@ pub fn operation_may_write(
         if (std.mem.eql(u8, file.path, handle.file)) break file.code;
     } else return true;
     const line_comment = comment_prefix(handle.file) orelse return true;
-    return handle_may_write(function.body.text(content), line_comment);
+    const header = function.header.text(content);
+    return handle_may_write(header, function.body.text(content), line_comment);
 }
 
 fn registry_checksum(allocator: std.mem.Allocator, registry: []const OperationEntry) !u32 {

@@ -23,6 +23,43 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A write that does not say its rows is shown again as you wrote it, with the option added.
   - A misspelt status is one error, at the word in the handle, with the place of the render's.
 
+- [#266](https://github.com/hireAlanAyala/kissly/pull/266)
+
+  What writing the Rust adapter found missing, for whoever writes the next one.
+
+  - `packages/kit/ADAPTER.md` says where to begin, what each field of `adapter.json` is for and
+    what the kit gives a command.
+  - `packages/core/serve.c` is an adapter's whole loop in C, for requests and for a worker. The
+    transfer test runs it as it is.
+  - The kit names no language any more: an adapter lists the flags its language's build needs of
+    the scanner (`app.scan`).
+  - A `bool` is a value in Rust too: a parameter is 1 or 0, and a column read as a `bool` takes 0
+    or 1 and refuses the rest. Shared vectors hold every language to it.
+  - What to do about a failed request is said in words for any language. It showed every project
+    TypeScript's spelling.
+  - A handle in Zig or Rust that calls its `db` by another name is built as the write it is. It
+    was built as a read, in silence, and its saves were refused when it ran.
+
+- [#265](https://github.com/hireAlanAyala/kissly/pull/265)
+
+  A project in Zig can take in a plugin: a whole feature, its actions, tables and tests,
+  copied into `plugins/<name>/` (`docs/guide/plugins.md`). There is nothing to register and
+  no new command. To take it out, delete the folder.
+
+  - `build`, `start`, `create` and `dev` read `plugins/` as they read `src/`. Workers, crons
+    and packed files of a plugin work as the project's own, and an error names the plugin's
+    file and line.
+  - `check` plays each plugin's tests after the project's, and plays one of them by its path.
+    A project's test can play a plugin's list of steps.
+  - Refused: an action, worker or cron that does not begin with its plugin's name; a folder's
+    name that cannot begin one; an action in `plugins/` outside a plugin's folder; an action
+    of a plugin in another language than Zig; any plugin in a project that is not in Zig; two
+    lists of steps of one name.
+  - A plugin asks for what is the project's in a file `yours.zig`. Until it is written, the
+    build stops and says which file to write.
+  - Work of a worker that was taken out is named at the next start only when it never ended.
+    The start used to name runs that were done too.
+
 - [#264](https://github.com/hireAlanAyala/kissly/pull/264)
 
   The build's errors speak the language of the file they are about, and a newcomer's commonest
@@ -148,7 +185,6 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     name a file with all of it, kept a day.
   - Still NOT CHECKED, and deferred: memory over a long run, the app's shared tests, two
     languages' builds compared, workers and live pages in the app, the one list of names.
-
 
 - [#251](https://github.com/hireAlanAyala/kissly/pull/251)
 

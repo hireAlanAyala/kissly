@@ -187,6 +187,8 @@ const Act = enum(u8) {
     descriptor = 13,
     corrupt_query = 14,
     ready_wrong = 15,
+    serve = 16,
+    serve_stopped = 17,
 };
 
 const Expect = union(enum) {
@@ -229,6 +231,8 @@ const Scenario = struct {
         gives_again,
         takes_away,
         takes_away_stops,
+        /// Within the rules: a run's `cancel`, as at its deadline.
+        stops_run,
         call_byte,
         rows_byte,
     } = .nothing,
@@ -264,6 +268,24 @@ const scenarios = [_]Scenario{
             "READY, and open the core by the region's name",
         .act = .region,
         .pause_every = 25,
+        .expect = .passes,
+    },
+    .{
+        .name = "loop-shown",
+        .what = "nothing: the processes run the loop an adapter's author is shown " ++
+            "(packages/core/serve.c), for requests and for workers",
+        .act = .serve,
+        .messages = 2000,
+        .pause_every = 25,
+        .expect = .passes,
+    },
+    .{
+        .name = "loop-stopped",
+        .what = "nothing: the same loop, a run the server stops while its QUERY stands: it " ++
+            "finishes, waits until the server has the slot back, and exits",
+        .act = .serve_stopped,
+        .roles = .workers,
+        .breaks = .stops_run,
         .expect = .passes,
     },
     .{
@@ -971,7 +993,7 @@ const Run = struct {
 
         const header = &run.bus.region.?.slots[0].header;
         switch (scenario.breaks) {
-            .call_byte, .rows_byte => unreachable,
+            .call_byte, .rows_byte, .stops_run => unreachable,
             .nothing => {
                 run.bus.release(0);
                 run.requests_out -= 1;
@@ -1051,6 +1073,41 @@ const Run = struct {
             .status = client.exited.?,
             .stderr = client.stderr.items,
         } });
+    }
+
+    /// A run's process waits for the answer to its first QUERY, which is
+    /// never given: the server stops the run, as it does at its deadline.
+    /// The process hands the slot back and exits by itself, 0.
+    fn run_stopped(run: *Run) void {
+        assert(run.scenario.breaks == .stops_run);
+        const client = run.client_of(.worker, 0);
+        run.worker_dispatch(client.process);
+        if (!run.wait_until(struct {
+            fn done(r: *Run) bool {
+                const turn = @atomicLoad(u64, &r.workers.region.?.slots[0].header.turn, .seq_cst);
+                return turn == shm_layout.exchange(r.workers.assignments[0], 1);
+            }
+        }.done)) return;
+        const entry = run.workers.entry_of(client.process).?;
+        run.workers.stop(entry, run.tick, std.math.maxInt(u16));
+        // A process that is gone before the server took its slot back
+        // died holding it, as far as the server can tell.
+        if (!run.wait_until(struct {
+            fn done(r: *Run) bool {
+                const storage: Storage = .{};
+                r.workers.poll_completions(&storage, r.tick);
+                return r.workers.assignments[0] == 0;
+            }
+        }.done)) return;
+        assert(run.queries_seen == 0);
+        assert(run.workers.take_settled().? == entry);
+        run.workers.release(entry);
+        if (!run.wait_until(struct {
+            fn done(r: *Run) bool {
+                return r.client_of(.worker, 0).exited != null;
+            }
+        }.done)) return;
+        run.compared += 1;
     }
 
     /// Look until `done`, a client's exit or the stall limit. False when
@@ -1222,6 +1279,7 @@ fn scenario_run(
         switch (scenario.act) {
             .hold, .hold_blind => run.hold(),
             .run_query, .run_finish => run.run_taken(),
+            .serve_stopped => run.run_stopped(),
             else => run.transfer(messages),
         }
     }

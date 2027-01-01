@@ -311,6 +311,54 @@ error[zig_beside_typescript]: a project's actions are written in Zig and in Type
   = help: write the project's actions in one language
 ```
 
+## `plugin_action_name`
+
+an action of a plugin does not begin with the plugin's name.
+
+```
+error[plugin_action_name]: an action of a plugin does not begin with the plugin's name
+ --> plugins/login/ask.zig:1:4
+  |
+1 | // [route] .ask
+  |    ^^^^^^^^^^^^ does not begin with `login_`
+  |
+  = in: [route] .ask
+  = why: the names of a plugin's actions begin with its folder's, so that a plugin copied in takes no name of yours, or of another plugin
+  = help: begin the name with `login_`, here and wherever the action is called; an action that is no part of the plugin goes in src/
+```
+
+## `plugin_folder_name`
+
+the folder of a plugin has a name that no action can begin with.
+
+```
+error[plugin_folder_name]: the folder of a plugin has a name that no action can begin with
+ --> plugins/sign-in/ask.zig:1:4
+  |
+1 | // [route] .sign_in_ask
+  |    ^^^^^^^^^^^^^^^^^^^^ in the folder `sign-in`
+  |
+  = in: [route] .sign_in_ask
+  = why: the names of a plugin's actions begin with its folder's, and an action's name is small letters, digits and `_`, with no digit first
+  = help: rename the folder, as `sign_in` for `sign-in`
+```
+
+## `plugin_apart`
+
+an action is in plugins/ itself, and in no plugin.
+
+```
+error[plugin_apart]: an action is in plugins/ itself, and in no plugin
+ --> plugins/ask.zig:1:4
+  |
+1 | // [route] .login_ask
+  |    ^^^^^^^^^^^^^^^^^^ of no plugin
+  |
+  = in: [route] .login_ask
+  = why: each plugin is a folder in plugins/, which the names of its actions begin with
+  = help: move the file into its plugin's folder, as plugins/login/ask.zig; an action of your own goes in src/
+```
+
 ## `prefetch_struct_unread`
 
 a Zig [prefetch] returns no struct that the build can read.
@@ -3481,7 +3529,7 @@ error[client_import_not_found]: an import of a file that is not there
   |
   = why: the build tried the names the loader tries (the path as written, `x.ts` for `x.js`, `.ts` and `.js` added to a path without one, a directory's `index`) and none is a file
   = help: check the path against the file's name; an import is relative to the file it is written in
-In a Zig file the help is: check the path against the file's name
+In a Zig file the help is: write that file, or check the path against the file's name; a file that a plugin asks for and does not bring, its `yours.zig`, is yours to write, and the plugin's `PLUGIN.md` says what goes in it
 ```
 
 ## `client_import_no_grammar`

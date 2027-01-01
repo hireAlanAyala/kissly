@@ -189,6 +189,11 @@ test "native sql: a write in Zig replaces no rows, and is a write" {
 
         try refusals_expect("src/a.zig", source, &.{.{ .write_replace, replaces }});
     }
+    // The handle's own name for its database.
+    const named = "// [handle] .a\npub fn handle(ctx: C, storage: *t.Db) t.HandleResult {\n" ++
+        "    storage.execute(";
+    const replace = "\"INSERT OR REPLACE INTO a VALUES (1)\"";
+    try refusals_expect("src/a.zig", named ++ replace ++ tail, &.{.{ .write_replace, replace }});
     const read = "const read = \"SELECT 1\";\n" ++ head ++ "read" ++ tail;
     try refusals_expect("src/a.zig", read, &.{.{ .handle_sql_not_write, "read" }});
     // Said where the string stands, and not here again.

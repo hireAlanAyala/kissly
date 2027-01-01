@@ -1465,7 +1465,8 @@ pub const guarantees = [_]Guarantee{
                         .file = "src/dte/storage.zig",
                         .text = "self.raw_failed(.several_rows, \"query_raw\", " ++
                             "\"a query for one row, \" ++\n                            " ++
-                            "\"found a second (read a list with queryAll)\", .{});\n" ++
+                            "\"found a second (read a list with the query for all rows)\", " ++
+                            ".{});\n" ++
                             "                        return null;",
                         .wrong = "break;",
                         .fails = .{

@@ -2263,6 +2263,12 @@ const DeadFilesDetector = struct {
             if (!std.mem.startsWith(u8, file.path, folder)) continue;
             (try detector.file_state(file.path)).import_count += 1;
         }
+        // A plugin as it is handed out: a project's build finds its files,
+        // and it asks for one that whoever takes it in writes.
+        if (std.mem.startsWith(u8, file.path, "src/testdata/plugin_hello/")) {
+            (try detector.file_state(file.path)).import_count += 1;
+            return;
+        }
 
         var rest: []const u8 = file.text;
         for (0..1024) |_| {
@@ -3183,10 +3189,16 @@ fn check_ts_imports(file: SourceFile, errors: *Errors) !void {
     }
 }
 
+/// Every file of the repository, and the new ones git does not know yet
+/// and does not ignore. TigerBeetle's lists the first alone: a new file's
+/// long line then passes here and fails after `git add`.
 fn list_file_paths(shell: *Shell) ![]const []const u8 {
     var result = std.ArrayList([]const u8).init(shell.arena.allocator());
 
-    const files = try shell.exec_stdout("git ls-files -z", .{});
+    const files = try shell.exec_stdout(
+        "git ls-files -z --cached --others --exclude-standard",
+        .{},
+    );
     assert(files.len > 0);
     assert(files[files.len - 1] == 0);
     var lines = std.mem.splitScalar(u8, files[0 .. files.len - 1], 0);

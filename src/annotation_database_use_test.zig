@@ -311,4 +311,9 @@ test "db use: what follows from the mistake is not said beside it" {
         .{ .kind = .get_writes, .name = "db.execute", .at = "db.execute(" },
         .{ .kind = .db_not_called, .name = "given to a function", .at = "db);" },
     });
+    // One whose `db` has another name: its name first, and then the write.
+    const renamed = "// [route] .t\n// match GET /t\nexport function route() {}\n" ++
+        "// [handle] .t\nexport function handle(ctx, store) {\n" ++
+        "  store.execute(\"DELETE\");\n}\n";
+    try test_check(renamed, &.{}, &.{.{ .kind = .db_not_named, .at = "store) {" }});
 }

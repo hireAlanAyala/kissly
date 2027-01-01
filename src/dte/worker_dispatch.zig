@@ -1116,7 +1116,7 @@ pub fn WorkerDispatchOrderedType(
                 const row_count = row_set_count(rows);
                 if (row_count > 1) {
                     failure.set(.several_rows, "a query for one row, found {d} (read a list " ++
-                        "with queryAll)", .{row_count});
+                        "with the query for all rows)", .{row_count});
                     return null;
                 }
             }

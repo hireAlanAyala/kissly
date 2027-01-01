@@ -57,7 +57,8 @@ pub const Filter = struct {
             return false;
         }
         if (filter.under_references and std.mem.startsWith(u8, plain, "    ")) {
-            return std.mem.indexOf(u8, words, ": src/") != null;
+            return std.mem.indexOf(u8, words, ": src/") != null or
+                std.mem.indexOf(u8, words, ": plugins/") != null;
         }
         filter.under_references = false;
         filter.references = null;
@@ -184,11 +185,13 @@ test "compiler said: where the developer's own code comes to it, colours kept" {
         "referenced by:\n" ++
         "    print: /home/a/zig/lib/std/io.zig:3:4\n" ++
         "    render: src/a.zig:87:36\n" ++
+        "    ask: plugins/login/ask.zig:9:1\n" ++
         "    12 reference(s) hidden; use '-freference-trace=14' to see all references\n" ++
         "src/a.zig:1:2: error: b\n" ++ after, "\x1b[1m/home/a/zig/lib/std/fmt.zig:492:5: " ++
         "\x1b[31;1merror: \x1b[0mno {s}\n" ++
         "referenced by:\n" ++
         "    render: src/a.zig:87:36\n" ++
+        "    ask: plugins/login/ask.zig:9:1\n" ++
         "src/a.zig:1:2: error: b\n" ++
         "\nerror: the build stopped: 2 errors, in the words of Zig's compiler\n");
 }

@@ -1,5 +1,6 @@
 // The transfer test's process: a sidecar in C over sidecar_core.h and
-// nothing else, as an adapter in any language is. The driver
+// nothing else, as an adapter in any language is (and, with act_serve,
+// over the loop an adapter's author is shown, ../serve.c). The driver
 // (src/transfer_driver.zig) is the server's real code; it gives this
 // process CALLs whose every byte both sides compute from the CALL's
 // request id, and compares what comes back.
@@ -85,6 +86,12 @@ enum act {
   act_corrupt_query = 14,
   // act_region, with a READY whose fingerprint is not the handlers'.
   act_ready_wrong = 15,
+  // No loop of this file's: ../serve.c's, which this file gives the three
+  // functions an adapter writes.
+  act_serve = 16,
+  // The same, with a run of two queries whatever its request id says: the
+  // server stops it while the first stands.
+  act_serve_stopped = 17,
 };
 
 static uint64_t seed;
@@ -426,6 +433,57 @@ static uint32_t result_build(uint8_t *out, uint64_t request_id) {
   return 28 + len;
 }
 
+// --- The loop shown to an adapter's author (../serve.c): the three
+// functions it asks of an adapter, over the same content. ---
+
+#include "serve.c"
+
+static void ready_fill(sidecar_ready_options *ready) {
+  ready->registry_checksum = 0x01020304;
+  for (int byte = 0; byte < 16; byte++) {
+    ready->handlers_fingerprint[byte] = (uint8_t)(0xA0 + byte);
+    ready->build_digest[byte] = (uint8_t)(0xB0 + byte);
+  }
+}
+
+void adapter_load(sidecar_ready_options *ready) { ready_fill(ready); }
+
+uint32_t adapter_answer(const sidecar_call *call, const uint8_t *frame, uint8_t *out) {
+  call_check(frame, call, SIDECAR_FRAME_MAX - 11 - 1);
+  return answer_build(out, call->request_id);
+}
+
+// [tag][id][query id][rows follow][rows]
+static void reply_check(const uint8_t *bytes, uint32_t len, uint64_t request_id, uint32_t query) {
+  uint64_t base = content_base(request_id, kind_rows, query);
+  uint32_t rows = content_size(base, SIDECAR_FRAME_MAX - 12);
+  if (len != 12 + rows || bytes[0] != tag_query_result || bytes[11] != query_answer_rows) {
+    fail("request %llu: query %u: its answer is %u bytes", (unsigned long long)request_id, query,
+         len);
+  }
+  content_check(bytes + 12, rows, base, request_id, "the QUERY_RESULT");
+  tail_check(bytes, len);
+}
+
+static int run_was_stopped;
+
+uint32_t adapter_run(const sidecar_call *call, const uint8_t *frame, serve_run *run,
+                     uint8_t *out) {
+  uint32_t queries = act == act_serve_stopped ? 2 : queries_of(call->request_id);
+  for (uint32_t query = 0; query < queries; query++) {
+    uint32_t len = serve_ask(run, out, query_build(out, call->request_id, query));
+    if (len == 0) {
+      run_was_stopped = 1;
+      return 0;
+    }
+    if (act == act_serve_stopped) fail("a run that was stopped was given its rows");
+    reply_check(run->reply_bytes, len, call->request_id, query);
+  }
+  // The CALL is the run's until it ends: no reply was copied over it.
+  call_check(frame, call, 4096);
+  return result_build(out, call->request_id);
+}
+
 static void workers_run(void) {
   uint8_t *bytes;
   uint8_t *out = malloc(SIDECAR_FRAME_MAX);
@@ -490,16 +548,7 @@ static void workers_run(void) {
         if (act == act_loop && idle(1)) fail("the server ended under a QUERY");
       }
       expect(status, SIDECAR_OK, "reply");
-      // [tag][id][query id][rows follow][rows]
-      uint64_t base = content_base(request_id, kind_rows, query);
-      uint32_t rows = content_size(base, SIDECAR_FRAME_MAX - 12);
-      if (reply_len != 12 + rows || bytes[0] != tag_query_result ||
-          bytes[11] != query_answer_rows) {
-        fail("request %llu: query %u: its answer is %u bytes", (unsigned long long)request_id,
-             query, reply_len);
-      }
-      content_check(bytes + 12, rows, base, request_id, "the QUERY_RESULT");
-      tail_check(bytes, reply_len);
+      reply_check(bytes, reply_len, request_id, query);
     }
     uint32_t result_len = result_build(out, request_id);
     if (act == act_corrupt) out[result_len - 1] ^= 1;
@@ -799,6 +848,13 @@ int main(int argc, char **argv) {
   const char *role = getenv("FRAMEWORK_ROLE");
   int worker = role != NULL && strcmp(role, "worker") == 0;
   if (sched_getaffinity(0, sizeof(processors), &processors) != 0) fail("sched_getaffinity");
+  if (act == act_serve || act == act_serve_stopped) {
+    enum serve_end end = serve();
+    // Of act_serve_stopped's two processes one is given the run.
+    enum serve_end right = run_was_stopped ? serve_stopped : serve_ended;
+    if (end != right) fail("serve.c ended as %d, expected %d", (int)end, (int)right);
+    return 0;
+  }
   own_start = act == act_region || act == act_ready_wrong;
   if (own_start) {
     region_start(worker, strtoull(getenv("FRAMEWORK_PROCESS"), NULL, 10));
@@ -857,11 +913,8 @@ int main(int argc, char **argv) {
   expect(sidecar_wait_descriptor(core, &descriptor), SIDECAR_OUT_OF_ORDER,
          "wait_descriptor, before ready");
 
-  sidecar_ready_options ready = {0x01020304, {0}, {0}};
-  for (int byte = 0; byte < 16; byte++) {
-    ready.handlers_fingerprint[byte] = (uint8_t)(0xA0 + byte);
-    ready.build_digest[byte] = (uint8_t)(0xB0 + byte);
-  }
+  sidecar_ready_options ready = {0, {0}, {0}};
+  ready_fill(&ready);
   expect(sidecar_ready(core, &ready), SIDECAR_OK, "ready");
   expect(sidecar_ready(core, &ready), SIDECAR_OUT_OF_ORDER, "ready, a second time");
   expect(sidecar_wait(core, SIDECAR_WAIT_MS_MAX + 1), SIDECAR_INVALID, "wait, too long");

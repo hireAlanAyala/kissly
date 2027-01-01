@@ -555,6 +555,65 @@ test "recovery: each of the four entries that end a dispatch resolves it, once (
     for (found) |version| try testing.expectEqual(wal_mod.format_version, version);
 }
 
+/// The same project with its worker taken out: as a build is once a
+/// plugin's folder is deleted.
+const OperationWithout = enum(u16) {
+    root = 0,
+    create_order = 1,
+
+    pub fn from_string(name: []const u8) ?OperationWithout {
+        return std.meta.stringToEnum(OperationWithout, name);
+    }
+
+    pub fn is_mutation(operation: OperationWithout) bool {
+        return operation != .root;
+    }
+
+    pub fn is_worker(_: OperationWithout) bool {
+        return false;
+    }
+};
+
+test "recovery: of a worker that was taken out, only the work that never ended is said" {
+    const WalWithout = wal_mod.WalType(OperationWithout);
+    const said = "Skipped: it can never complete";
+    var f: Fixture = undefined;
+    try f.init();
+    defer f.deinit();
+
+    {
+        var wal = try f.start();
+        defer wal.deinit();
+
+        f.complete(&wal, f.dispatch(&wal));
+        f.resolve(&wal, f.dispatch(&wal), .run_named_none);
+    }
+    var pending: WalWithout.PendingIndex = .{};
+    {
+        // All of it ended, and the start has nothing to say.
+        const mark = marks.check(said);
+        var wal = try WalWithout.init(f.path, &pending, f.marker.identity());
+        defer wal.deinit();
+
+        try mark.expect_not_hit();
+        try testing.expectEqual(0, pending.len);
+    }
+    {
+        var wal = try f.start();
+        defer wal.deinit();
+
+        _ = f.dispatch(&wal);
+    }
+    const mark = marks.check(said);
+    var wal = try WalWithout.init(f.path, &pending, f.marker.identity());
+    defer wal.deinit();
+
+    try mark.expect_hit();
+    try testing.expectEqual(0, pending.len);
+    // Skipped, and nothing set aside: the log is kept as it is.
+    try testing.expectEqual(@as(u64, 0), wal.recovery.aside_bytes);
+}
+
 test "recovery: a second resolve of one dispatch, and one of none, are counted (I1)" {
     var f: Fixture = undefined;
     try f.init();

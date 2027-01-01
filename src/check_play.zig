@@ -11,6 +11,7 @@ const assert = std.debug.assert;
 const App = @import("app.zig");
 const check_before = @import("check_before.zig");
 const check_failure = @import("check_failure.zig");
+const check_folders = @import("check_folders.zig");
 const check_lists = @import("check_lists.zig");
 const check_names = @import("check_names.zig");
 const check_notes = @import("check_notes.zig");
@@ -18,6 +19,7 @@ const check_refusal = @import("check_refusal.zig");
 const check_run = @import("check_run.zig");
 const check_shown = @import("check_shown.zig");
 const check_steps = @import("check_steps.zig");
+const command_error = @import("command_error.zig");
 const data_folder = @import("data_folder.zig");
 const replay = @import("replay_command.zig");
 
@@ -145,33 +147,20 @@ pub fn failure_write(
     try stdout.flush();
 }
 
-/// Where a project's written tests are, from its directory: the files
-/// of it, and of no directory in it, that end in `.test`.
-pub const tests_path = "tests";
-
-fn path_before(_: void, a: []const u8, b: []const u8) bool {
-    return std.mem.lessThan(u8, a, b);
+/// The project's written tests, and then each plugin's
+/// (`check_folders.zig`), by path.
+pub fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
+    return files_list(arena, ".test", check_steps.tests_max) catch |err| switch (err) {
+        error.FilesTooMany => error.TestsTooMany,
+        else => err,
+    };
 }
 
-/// The project's written tests, by path, in the order of their names:
-/// the directory's own order is another on another machine.
-pub fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
-    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch |err| switch (err) {
-        // A project with no written test.
-        error.FileNotFound => return &.{},
-        else => return err,
-    };
-    defer dir.close();
-
+fn files_list(arena: std.mem.Allocator, ending: []const u8, count_max: u32) ![]const []const u8 {
     var paths: std.ArrayListUnmanaged([]const u8) = .empty;
-    var entries = dir.iterate();
-    while (try entries.next()) |entry| {
-        if (entry.kind == .directory) continue;
-        if (!std.mem.endsWith(u8, entry.name, ".test")) continue;
-        if (paths.items.len == check_steps.tests_max) return error.TestsTooMany;
-        try paths.append(arena, try std.fs.path.join(arena, &.{ tests_path, entry.name }));
+    for (try check_folders.list(arena)) |folder| {
+        try check_folders.files_add(arena, &paths, folder, ending, count_max);
     }
-    std.mem.sort([]const u8, paths.items, {}, path_before);
     return paths.items;
 }
 
@@ -195,27 +184,19 @@ pub fn shown_read(
     return shown;
 }
 
-/// The project's lists of steps, by the order of their names, each
-/// checked against the project.
-pub fn lists_read(arena: std.mem.Allocator, storage: *App.Storage) ![]check_lists.List {
-    var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch |err| switch (err) {
-        error.FileNotFound => return &.{},
+/// The project's lists of steps, and then each plugin's, by path, each
+/// checked against the project. Any test plays any of them, by its name:
+/// the application's tests sign in with a plugin's list. Null when two
+/// have one name, which is said.
+pub fn lists_read(arena: std.mem.Allocator, storage: *App.Storage) !?[]check_lists.List {
+    const paths = files_list(arena, lists_suffix, check_steps.lists_max) catch |err| switch (err) {
+        error.FilesTooMany => return error.ListsTooMany,
         else => return err,
     };
-    defer dir.close();
+    if (try list_twice_say(std.io.getStdErr().writer(), paths)) return null;
 
-    var paths: std.ArrayListUnmanaged([]const u8) = .empty;
-    var entries = dir.iterate();
-    while (try entries.next()) |entry| {
-        if (entry.kind == .directory) continue;
-        if (!std.mem.endsWith(u8, entry.name, lists_suffix)) continue;
-        if (paths.items.len == check_steps.lists_max) return error.ListsTooMany;
-        try paths.append(arena, try std.fs.path.join(arena, &.{ tests_path, entry.name }));
-    }
-    std.mem.sort([]const u8, paths.items, {}, path_before);
-
-    const lists = try arena.alloc(check_lists.List, paths.items.len);
-    for (lists, paths.items) |*list, path| {
+    const lists = try arena.alloc(check_lists.List, paths.len);
+    for (lists, paths) |*list, path| {
         const base = std.fs.path.basename(path);
         list.* = .{
             .name = base[0 .. base.len - lists_suffix.len],
@@ -248,6 +229,43 @@ pub fn lists_read(arena: std.mem.Allocator, storage: *App.Storage) ![]check_list
 }
 
 const lists_suffix = ".steps";
+
+/// Say that two lists have one name, when two have. A folder cannot hold
+/// two of a name: one of them at least is a plugin's.
+fn list_twice_say(stderr: anytype, paths: []const []const u8) !bool {
+    for (paths, 0..) |path, index| {
+        for (paths[0..index]) |other| {
+            const name = std.fs.path.stem(path);
+            if (!std.mem.eql(u8, std.fs.path.stem(other), name)) continue;
+            assert(check_folders.plugin_of(path) != null);
+            try command_error.write(stderr, .list_twice, "{s} and {s} have one name\n" ++
+                "  = why: a test plays a list by its name, `ann plays {s}`, and it would play " ++
+                "either\n" ++
+                "  = help: name a plugin's list with the plugin's name first, `{s}_{s}.steps`, " ++
+                "there and in the tests that play it\n", .{
+                other, path, name, check_folders.plugin_of(path).?, name,
+            });
+            return true;
+        }
+    }
+    return false;
+}
+
+test "check play: two lists of one name are refused, whoever's they are" {
+    var said: std.ArrayListUnmanaged(u8) = .empty;
+    defer said.deinit(std.testing.allocator);
+
+    const writer = said.writer(std.testing.allocator);
+    const mine = "tests/sign_in.steps";
+    const theirs = "plugins/login/tests/login_sign_in.steps";
+    try std.testing.expect(!try list_twice_say(writer, &.{ mine, theirs }));
+    try std.testing.expectEqual(0, said.items.len);
+    const same = "plugins/login/tests/sign_in.steps";
+    try std.testing.expect(try list_twice_say(writer, &.{ mine, theirs, same }));
+    try std.testing.expectStringStartsWith(said.items, "error[list_twice]: " ++ mine ++ " and " ++
+        same ++ " have one name\n");
+    try std.testing.expect(std.mem.indexOf(u8, said.items, "`login_sign_in.steps`") != null);
+}
 
 /// A test's file, or as much of a longer one as shows that it is: the
 /// parser refuses it, by its size.

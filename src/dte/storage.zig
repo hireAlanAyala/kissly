@@ -2538,7 +2538,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 switch (step) {
                     .row => if (mode == .query and row_count == 1) {
                         self.raw_failed(.several_rows, "query_raw", "a query for one row, " ++
-                            "found a second (read a list with queryAll)", .{});
+                            "found a second (read a list with the query for all rows)", .{});
                         return null;
                     },
                     .done => break,
