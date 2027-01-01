@@ -774,6 +774,26 @@ On rented machines, generated projects up to 1,000 actions. First findings:
 - [ ] **`kissly check` slows with tests times actions.** At 1,000 actions 200 tests take
   185 seconds, in the check program itself. Profile it, then mend it.
 
+## Zig: SQL that no one file writes out is not held to the tables (2027-01-01)
+
+SQL in a Zig project is known when it is compiled (`statement.sql_known`), and the
+build reads what a file writes out, in an action and in a helper
+(`src/annotation_zig_helpers.zig`). Three forms compile and are not read, so a table
+that does not exist is found when the action runs:
+
+- SQL given to a helper: `fn save(db: *t.Db, comptime sql: []const u8)`. The build sees
+  the helper's `db.execute(sql, ...)` and not the texts its callers give.
+- A part that is in a constant of another file.
+- A call on a database that is `anytype`.
+
+- [ ] Ask the compiler, which has every text whole: each call could leave its SQL in the
+  program, in a section of its own, and the build prepare what it finds there. That
+  covers all three with one reader, for no reader of ours follows Zig across files. Its
+  cost is one small function compiled for each statement: measure a project of 1,000
+  actions first.
+- [ ] A write in a Zig helper that can miss and says no rows, `.{}`, is not refused
+  (`write_rows_unstated`), nor is a refusal after such a write. An action's own is.
+
 ## Small ones, found while building (2027-01-01)
 
 - [ ] **Kissly's cache on a user's computer never shrinks**: 42 GB in `~/.cache/kissly`

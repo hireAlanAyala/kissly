@@ -6,6 +6,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  In Zig, SQL is known before an action runs.
+
+  - May stop a build that passed, in Zig: SQL made while an action runs, in any call that takes
+    SQL, in a helper too. Nothing a visitor types can become part of a statement. The error says
+    what to write: the SQL as text, each value as a parameter, `comptime sql: []const u8` in a
+    helper that is given SQL.
+  - May stop a build that passed, in Zig: the SQL in a helper is held to your tables and to the
+    other rules on SQL, as an action's own is. A helper is any function given a `*t.Storage`, a
+    `*t.Db` or a `*t.ReadDb`.
+
 - [#268](https://github.com/hireAlanAyala/kissly/pull/268)
 
   The build refuses in a Zig project what it refuses in TypeScript, and a failure's words are

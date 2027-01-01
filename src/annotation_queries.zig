@@ -41,6 +41,7 @@ const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const migrations = @import("dte/migrations.zig");
 const native_sql = @import("annotation_native_sql.zig");
+const zig_helpers = @import("annotation_zig_helpers.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql_calls = @import("annotation_sql.zig");
 const sqlite = @import("dte/sqlite.zig");
@@ -129,6 +130,24 @@ pub fn check(
                 .translate, .cron => {},
             },
         }
+    }
+    for (try zig_helpers.helpers_read(arena, annotations, codes)) |*helper| {
+        try helper_check(&checker, helper, codes[helper.as.file_index].code);
+    }
+}
+
+/// The statements of a Zig function that is given a lifecycle's database:
+/// what is wrong in one is said as in that lifecycle's own.
+fn helper_check(checker: *Checker, helper: *const zig_helpers.Helper, content: []const u8) !void {
+    checker.by = if (helper.as.phase == .worker) .worker else .handler;
+    for (helper.calls) |*call| {
+        if (!call.plain) {
+            try joined_check(checker, helper.as, call);
+            continue;
+        }
+        const end = helper.as.binding.function.body.end;
+        const start = call.argument.start;
+        try literal_check(checker, helper.as, content, start, end, values_of(call));
     }
 }
 
