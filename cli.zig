@@ -248,7 +248,7 @@ fn project_enter() void {
 
 /// The commands that run a project's actions in a way its Zig program does
 /// not do yet.
-const commands_zig_unready = [_][]const u8{ "check", "repl", "replay", "benchmark" };
+const commands_zig_unready = [_][]const u8{ "check", "repl", "benchmark" };
 
 /// Whether the command is one of those, in a project of Zig: then that is
 /// said. Its help is printed as for any project.
@@ -387,6 +387,13 @@ const replay_handlers_typescript =
 const check_handlers_typescript =
     "export FRAMEWORK_LEFT_PROMISE_FAILS=1; " ++ replay_handlers_typescript;
 
+/// The same of a project of Zig: the program of its actions, the one
+/// `build_lock.copy_actions` copied, which is in the variable's folder.
+/// It ends with the CALL's answer whatever an action left: an action in
+/// Zig leaves no promise behind.
+const replay_handlers_zig =
+    "exec \"$" ++ build_lock.copy_variable ++ "/" ++ build_lock.actions_name ++ "\" replay";
+
 /// How `check` runs a TypeScript project's workers on their own code
 /// (`packages/ts/src/bin/framework-worker-run.ts`), from the project's
 /// directory, in a process `check` holds (`src/check_worker_code.zig`).
@@ -479,7 +486,7 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     const handlers_add = replay and !handlers_given;
     var handlers_buffer: [512]u8 = undefined;
     const handlers = if (handlers_add)
-        try replay_handlers(replay_built.?.copy, check_record(argv), &handlers_buffer)
+        try replay_handlers(&replay_built.?, check_record(argv), &handlers_buffer)
     else
         "";
 
@@ -551,6 +558,8 @@ const ReplayBuild = struct {
     program: []const u8,
     /// The copy's folder.
     copy: []const u8,
+    /// The project's actions are Zig.
+    zig: bool,
 };
 
 fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) !ReplayBuild {
@@ -582,30 +591,43 @@ fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) !ReplayBuild {
     const lock = try project_generate_quiet(gpa, null, client_development(gpa), null);
     errdefer lock.release();
 
-    const program = try replay_program(gpa, of_check);
-    if (!try build_lock.copy(gpa, replay.path)) unreachable; // Just built.
+    const zig = actions_zig(gpa);
+    const program = try replay_program(gpa, of_check, zig);
+    if (zig) {
+        // Beside the program, as every build puts it.
+        try build_lock.copy_actions(std.fs.path.dirname(program).?, replay.path);
+    } else {
+        if (!try build_lock.copy(gpa, replay.path)) unreachable; // Just built.
+    }
     try replay.lock.keep();
-    return .{ .program = program, .copy = replay.path };
+    return .{ .program = program, .copy = replay.path, .zig = zig };
 }
 
-fn replay_program(gpa: std.mem.Allocator, of_check: bool) ![]const u8 {
+fn replay_program(gpa: std.mem.Allocator, of_check: bool, zig: bool) ![]const u8 {
     if (of_check) {
         try server_compile(gpa, .check, .Debug, .baseline);
         return check_program_path;
     }
     // The server that ships is only used: when it is another build's,
     // `dev`'s is compiled, in seconds, and `start` keeps the one it had.
-    if (server_current(gpa)) return server_release_path;
+    // Of Zig the digest does not say it: what an action does is compiled
+    // into the program beside the server, and is in no scan.
+    if (!zig and server_current(gpa)) return server_release_path;
     try server_compile(gpa, .server, .Debug, .baseline);
     return server_dev_path;
 }
 
 /// The flag that gives `replay` its handlers' command, run from the copy.
-fn replay_handlers(copy: []const u8, record_checks: bool, buffer: []u8) ![]const u8 {
+fn replay_handlers(built: *const ReplayBuild, record_checks: bool, buffer: []u8) ![]const u8 {
     return std.fmt.bufPrint(buffer, "--handlers=export {s}={s}; {s}", .{
         build_lock.copy_variable,
-        copy,
-        if (record_checks) check_handlers_typescript else replay_handlers_typescript,
+        built.copy,
+        if (built.zig)
+            replay_handlers_zig
+        else if (record_checks)
+            check_handlers_typescript
+        else
+            replay_handlers_typescript,
     });
 }
 
@@ -1218,7 +1240,7 @@ fn server_compile_into(
         framework_source_id,
     );
     try std.fs.cwd().makePath(prefix);
-    const actions: ?[]const u8 = if (kind.program == .server and actions_zig(gpa))
+    const actions: ?[]const u8 = if (actions_zig(gpa))
         try std.fs.cwd().realpathAlloc(arena, std.fs.path.dirname(project_file).?)
     else
         null;

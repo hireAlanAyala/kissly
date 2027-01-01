@@ -14,8 +14,8 @@ parameters.
 What is missing, each answered with a failure that says so, or not offered by the
 types:
 
-- `kissly new`, `check`, `repl`, `replay` and `benchmark` for a project of Zig (`build`, `dev`
-  and `start` work: `examples/first-app-zig` with a `.framework` beside its `src/`);
+- `kissly new`, `check`, `repl` and `benchmark` for a project of Zig (`build`, `dev`, `start`
+  and `replay` work: `examples/first-app-zig` with a `.framework` beside its `src/`);
 - workers, crons, and the actions a worker submits (`submitted_prefetch`);
 - packed files, `ctx.call`, `ctx.action`, `keep` beside a refusal, and revoking a user;
 - the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and
@@ -117,8 +117,12 @@ READY and its answers to the descriptor named by `FRAMEWORK_REPLAY_FD`, 3 or abo
 
 It ends with 0 when its input ends, 1 when the input is no CALL or a pipe is broken,
 and 2 when it was started another way. A failure's reason is on standard error too.
-No command installs the program yet: `build_zig_adapter` in `build.zig` compiles it
-from `src/main.zig`, the scanner's project file and its table of actions
+
+Every build of a project leaves the program beside that build's server: `kissly build` as
+`framework/bin/actions`, `kissly dev` as `framework/dev/bin/actions`. `kissly replay`
+compiles it from the source as it is now and runs a copy of it, as a `dev` beside it may
+put another in its place. In this repository `build_zig_adapter` in `build.zig` compiles
+it from `src/main.zig`, the scanner's project file and its table of actions
 (`--zig=process --project-zig=<file> --actions-zig=<file>`).
 
 The adapter's own tests, over the project in `app/`:
