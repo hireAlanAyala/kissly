@@ -439,6 +439,12 @@ did not write"). What the rulings left open, the owner's to change:
   and no ending is written for the person (2026-12-28).
 - **A call answered otherwise when it is asked again** is a mistake in a
   written test too.
+- **A handler that ends its process hides no other mistake** (2026-12-31).
+  What a run answered before its end is asked again too. A mistake that one
+  run does not make a second time is looked for in the others that made it,
+  up to eight, before it is said to have come once. And a test is played on
+  a new process before it is written: shortened on one that remembers, it
+  could lack the requests the mistake needs.
 - **Not mistakes**: what the framework had no room or time for.
 
 Measured on the shop with twelve faults planted in it at once, ten seeds:
