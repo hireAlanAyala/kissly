@@ -627,6 +627,12 @@ fn crons_and_actions_a_worker_names() {
     let cron = handle_render(1, project::SWEEP_VALUE, false, "{}", &[]);
     let read = handled(&answer(&project::TABLE, &cron));
     assert!(read.status == b"ok" && read.items.is_empty() && read.writes.len() == 1);
+    // The server gives a cron's run no data: no byte of it.
+    let bare = handle_render(1, project::SWEEP_VALUE, false, "", &[]);
+    assert!(answer(&project::TABLE, &bare) == answer(&project::TABLE, &cron));
+    let asked = answer(&project::TABLE, &submitted(project::SWEEP_VALUE, ""));
+    let (_, flag, data) = wire::result_read(&asked).unwrap();
+    assert!(flag == ResultFlag::Success && data == [0, 0]);
     // A cron's run with a visitor, a request with none: not CALLs to run.
     let browsed = handle_render(1, project::SWEEP_VALUE, true, "{}", &[]);
     let (class, text) = failure(&answer(&project::TABLE, &browsed));

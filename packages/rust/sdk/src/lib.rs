@@ -26,6 +26,7 @@
 //! And the loop that runs them: a request process's CALLs answered
 //! (`dispatch`: the capture and its check, the one-trip check, handle
 //! and render), a worker's runs (`worker_host`), replay's (`replay`),
+//! those of a test's steps (`worker_run`),
 //! each phase inside the failure boundary (`boundary`).
 //!
 //! And the program: what the `main` the build writes calls (`program`),
@@ -86,6 +87,7 @@ mod signal;
 pub mod value;
 pub mod worker;
 mod worker_host;
+mod worker_run;
 
 // Where a unit test reads the server's vectors from, as the tests of
 // tests/ do.
@@ -143,5 +145,5 @@ pub mod __sdk_glue {
     pub use crate::route::Route;
     pub use crate::rows::{CellType, Cells};
     pub use crate::signal::signal_value;
-    pub use crate::worker_host::{Ended, Stopped, Turns, WorkerEntry, WorkerProcess, WorkerTable};
+    pub use crate::worker_host::{Ended, Turns, Unserved, WorkerEntry, WorkerProcess, WorkerTable};
 }

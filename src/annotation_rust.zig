@@ -25,6 +25,7 @@ const assert = std.debug.assert;
 
 const diagnostic = @import("build_diagnostic.zig");
 const scanner = @import("annotation_scanner.zig");
+const workers = @import("annotation_rust_workers.zig");
 
 const Annotation = scanner.Annotation;
 const ParamSpec = scanner.ParamSpec;
@@ -642,9 +643,10 @@ fn function_of(ann: *const Annotation) ?@FieldType(@TypeOf(ann.binding), "functi
 // =====================================================================
 
 /// Mark every annotation of a Rust file as one that runs beside the
-/// server, and give each prefetch the names of its reads: the fields, in
-/// their order, of the struct it returns, each an `Option` of a row or a
-/// `Vec` of rows.
+/// server, hold each file to the rules of workers
+/// (`annotation_rust_workers.zig`), and give each prefetch the names of
+/// its reads: the fields, in their order, of the struct it returns, each
+/// an `Option` of a row or a `Vec` of rows.
 pub fn place(
     arena: std.mem.Allocator,
     diagnostics: *diagnostic.List,
@@ -655,6 +657,9 @@ pub fn place(
         if (!rust_file(ann.file)) continue;
         assert(!ann.zig_in_process);
         ann.zig_in_process = true;
+        if (ann.phase == .worker) {
+            try workers.reads_check(arena, diagnostics, ann, files[ann.file_index].code);
+        }
         if (ann.phase != .prefetch) continue;
         assert(ann.prefetch_keys.len == 0);
         const function = function_of(ann) orelse continue;
@@ -685,6 +690,11 @@ pub fn place(
             }
             key.* = .{ .key = field.name, .mode = if (one) .query else .query_all };
         } else ann.prefetch_keys = keys;
+    }
+    // Helpers too: a worker is started in no file but its handle's.
+    for (files, 0..) |file, index| {
+        if (!rust_file(file.path)) continue;
+        try workers.uses_check(arena, diagnostics, @intCast(index), file, annotations);
     }
 }
 

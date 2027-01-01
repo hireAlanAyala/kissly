@@ -11,7 +11,10 @@
 //! - `src/<file>.glue.rs`: the glue of that file's actions: the readers and
 //!   writers of their types, the reads the build found in each prefetch,
 //!   and a function that hands the lifecycles to the SDK;
-//! - `src/main.rs`: the modules, the table of actions, and `main`;
+//! - `src/main.rs`: the modules, the table of actions and of workers,
+//!   `main`, and two modules of names, `worker` with a constant for each
+//!   worker and `action` with one for each action a worker names
+//!   (`annotation_rust_workers.zig`);
 //! - `Cargo.toml`, which names the SDK as the folder `sdk` beside it: who
 //!   runs the compiler puts it there.
 //!
@@ -28,6 +31,7 @@ const http = @import("dte/http.zig");
 const product = @import("product.zig");
 const rust = @import("annotation_rust.zig");
 const route_table = @import("dte/route_table.zig");
+const rust_workers = @import("annotation_rust_workers.zig");
 const scanner = @import("annotation_scanner.zig");
 
 const Annotation = scanner.Annotation;
@@ -72,7 +76,12 @@ pub fn write(
 
     var modules = std.ArrayList([]const u8).init(arena);
     var assertions = std.ArrayList(u8).init(arena);
-    var operations = std.ArrayList(u8).init(arena);
+    var program: Program = .{
+        .operations = std.ArrayList(u8).init(arena),
+        .workers = std.ArrayList(u8).init(arena),
+        .worker_names = std.ArrayList(u8).init(arena),
+        .action_names = std.ArrayList(u8).init(arena),
+    };
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
     for (codes, files[0..codes.len], 0..) |code, source, index| {
         assert(std.mem.eql(u8, code.path, source.path));
@@ -100,7 +109,7 @@ pub fn write(
             .annotations = annotations,
             .registry = registry,
             .targets = targets,
-            .operations = &operations,
+            .program = &program,
         });
         const glue_name = try std.fmt.allocPrint(arena, "{s}.glue.rs", .{
             std.fs.path.basename(module),
@@ -129,7 +138,7 @@ pub fn write(
     const main = try main_text(arena, .{
         .modules = modules.items,
         .assertions = assertions.items,
-        .operations = operations.items,
+        .program = &program,
         .annotations = annotations,
         .registry = registry,
         .body_max = options.body_max orelse http.body_max,
@@ -222,8 +231,20 @@ const GlueOptions = struct {
     annotations: []const Annotation,
     registry: []const scanner.OperationEntry,
     targets: []const scanner.WorkerTarget,
-    /// The table's entries, which each action of the file adds its own to.
-    operations: *std.ArrayList(u8),
+    program: *Program,
+};
+
+/// What `main.rs` has of every file: each action and each worker adds its
+/// own as its glue is written, so that one the build could not read has
+/// no entry that names glue there is none of.
+const Program = struct {
+    /// The table's operations.
+    operations: std.ArrayList(u8),
+    /// The workers' table's entries.
+    workers: std.ArrayList(u8),
+    /// What the module `worker` holds, and the module `action`.
+    worker_names: std.ArrayList(u8),
+    action_names: std.ArrayList(u8),
 };
 
 const Glue = struct {
@@ -351,28 +372,136 @@ const Glue = struct {
         return true;
     }
 
+    /// The file as a path of modules of the program: `crate::orders::list`.
+    fn module_path(glue: *const Glue) ![]const u8 {
+        return std.mem.replaceOwned(u8, glue.arena, glue.options.module, "/", "::");
+    }
+
+    /// The type of data named `data` as the glue writes it.
+    fn data_type(glue: *const Glue, data: ?[]const u8) ![]const u8 {
+        const name = data orelse return "glue::NoData";
+        return std.fmt.allocPrint(glue.arena, "super::{s}", .{name});
+    }
+
+    /// The constant a handle or a worker names `operation` by, and its
+    /// place in the module of its kind.
+    fn name_write(
+        glue: *Glue,
+        operation: []const u8,
+        data: ?[]const u8,
+        comptime kind: enum { worker, action },
+    ) !void {
+        const constant = if (kind == .worker) "WORKER" else "ACTION";
+        const sdk_type = if (kind == .worker) "Worker" else "Action";
+        const writer = if (data) |name|
+            try std.fmt.allocPrint(glue.arena, "write_{s}", .{name})
+        else
+            "glue::no_data_write";
+        try glue.print("pub const " ++ constant ++ "_{s}: " ++ product.package ++ "::" ++
+            sdk_type ++ "<{s}> =\n    glue::" ++ @tagName(kind) ++ "_name(\"{s}\", {s});\n", .{
+            operation, try glue.data_type(data), operation, writer,
+        });
+        const program = glue.options.program;
+        const names = if (kind == .worker) &program.worker_names else &program.action_names;
+        try names.writer().print(
+            "    pub use crate::{s}::__sdk::" ++ constant ++ "_{s} as {s};\n",
+            .{ try glue.module_path(), operation, operation },
+        );
+    }
+
+    /// The struct of the file a context names as its data; the outer null
+    /// when it is none the build reads, the inner one for `NoData`.
+    fn data_named(glue: *Glue, context: Range) !??[]const u8 {
+        const file = glue.options.file;
+        const name = file.named(context) orelse return null;
+        if (std.mem.eql(u8, name, "NoData") and file.struct_find(name) == null) {
+            return @as(?[]const u8, null);
+        }
+        if (!try glue.data_write(name)) return null;
+        return name;
+    }
+
+    /// One worker's glue, and its entry in the workers' table.
+    fn worker_write(glue: *Glue, worker: *const Annotation) !void {
+        const file = glue.options.file;
+        const arena = glue.arena;
+        // Refused where it was bound.
+        if (worker.binding != .function) return;
+        const function = worker.binding.function;
+        const header = try rust.header_read(arena, file, function.header) orelse
+            return glue.refuse(worker, "its declaration cannot be read");
+        const types = if (header.parameters.len == 2)
+            try rust.type_arguments(arena, file, header.parameters[0].type)
+        else
+            &[_]Range{};
+        if (types.len != 1) return glue.refuse(worker, "a worker is given two things, `ctx: " ++
+            "&WorkerCtx<Data>`, which names the worker's data, and `db: &mut WorkerDb`");
+        const data = try glue.data_named(types[0]) orelse return glue.refuse(worker, "the data " ++
+            "its context names is a struct of this file with named fields, or `NoData`");
+        for (try rust_workers.reads_of(arena, file, worker)) |read| {
+            const row = read.row orelse return glue.refuse(worker, "a read names its row's " ++
+                "struct in the call: `db.query::<Row>(..)`, `db.query_all::<Row>(..)`");
+            const name = file.named(row) orelse "";
+            if (!try glue.row_write(name)) return glue.refuse(worker, "a read gives rows of a " ++
+                "struct of this file with named fields");
+        }
+
+        const operation = worker.operation;
+        const timeout_ms = scanner.worker_timeout_ms(worker.*);
+        const reader = if (data) |name|
+            try std.fmt.allocPrint(arena, "read_{s}", .{name})
+        else
+            "glue::no_data_read";
+        try glue.print(
+            "static GLUE_{s}: glue::WorkerGlue<{s}> = glue::WorkerGlue {{\n" ++
+                "    worker: \"{s}\",\n    timeout_ms: {d},\n    data_read: {s},\n}};\n" ++
+                "pub fn {s}(call: &mut glue::Call) {{\n" ++
+                "    glue::worker(call, &GLUE_{s}, super::{s})\n}}\n",
+            .{
+                operation, try glue.data_type(data), operation, timeout_ms,
+                reader,    operation,                operation, function.name,
+            },
+        );
+        try glue.name_write(operation, data, .worker);
+        try glue.options.program.workers.writer().print(
+            "            WorkerEntry {{ name: \"{s}\", run: crate::{s}::__sdk::{s} }},\n",
+            .{ operation, try glue.module_path(), operation },
+        );
+    }
+
+    /// Whether a worker names the action, and whether by its own code: a
+    /// `// failed` names it for the server alone.
+    fn named_by_workers(glue: *const Glue, operation: []const u8) struct { any: bool, code: bool } {
+        var any = false;
+        var code = false;
+        for (glue.options.targets) |target| {
+            if (!std.mem.eql(u8, target.operation, operation)) continue;
+            any = true;
+            if (!target.failure) code = true;
+        }
+        assert(any or !code);
+        return .{ .any = any, .code = code };
+    }
+
     /// One action's glue, and its entry in the table.
     fn action_write(glue: *Glue, entry: scanner.OperationEntry) !void {
         const file = glue.options.file;
         const arena = glue.arena;
         const operation = entry.name;
+        if (glue.phase(operation, .worker)) |worker| return glue.worker_write(worker);
         const handle = glue.phase(operation, .execute) orelse return;
         const options = glue.options;
         const kind = binding.operation_kind(options.annotations, options.targets, operation);
-        if (kind != .request) {
-            return glue.refuse(handle, "the build reads a request's action in Rust, and no " ++
-                "worker, cron or action a worker names yet");
-        }
+        assert(kind != .worker);
         const route = glue.phase(operation, .translate);
         const prefetch = glue.phase(operation, .prefetch);
         const render = glue.phase(operation, .render);
-        if (route == null or prefetch == null or render == null) {
-            return glue.refuse(handle, "its route, prefetch, handle and render are read in " ++
-                "one file");
+        if (prefetch == null or (kind == .request and (route == null or render == null))) {
+            return glue.refuse(handle, "its lifecycles are read in one file");
         }
-        for ([_]*const Annotation{ route.?, prefetch.?, handle, render.? }) |ann| {
+        for ([_]?*const Annotation{ route, prefetch, handle, render }) |found| {
             // Refused where it was bound: the build stops before this is compiled.
-            if (ann.binding != .function) return;
+            if (found) |ann| if (ann.binding != .function) return;
         }
 
         const header = try rust.header_read(arena, file, handle.binding.function.header) orelse
@@ -384,8 +513,6 @@ const Glue = struct {
         if (types.len != 2) return glue.refuse(handle, "its first parameter is " ++
             "`&HandleCtx<Data, Prefetched>`, which names the action's data and its " ++
             "prefetch's struct");
-        const data = file.named(types[0]) orelse return glue.refuse(handle, "the data its " ++
-            "context names is a struct of this file, or `NoData`");
         const prefetched = file.named(types[1]) orelse return glue.refuse(handle, "the " ++
             "prefetch's struct its context names is a struct of this file");
         const status = rust.status_enum(file, header) orelse return glue.refuse(handle, "it " ++
@@ -393,9 +520,10 @@ const Glue = struct {
         const variants = status.variants orelse return glue.refuse(handle, "a variant of " ++
             "its statuses' enum holds a value: a status is a name alone");
 
-        const no_data = std.mem.eql(u8, data, "NoData") and file.struct_find(data) == null;
-        if (!no_data and !try glue.data_write(data)) return glue.refuse(handle, "the data " ++
+        const data = try glue.data_named(types[0]) orelse return glue.refuse(handle, "the data " ++
             "its context names is a struct of this file with named fields, or `NoData`");
+        if (kind == .cron and data != null) return glue.refuse(handle, "nobody asks for a " ++
+            "cron's run, so its data is `NoData`");
 
         const reads = try rust.prefetch_reads(arena, file, prefetch.?) orelse
             return glue.refuse(prefetch.?, "a prefetch's body is the struct it returns, " ++
@@ -424,22 +552,17 @@ const Glue = struct {
         for (variants) |variant| try glue.print("        super::{s}::{s} => \"{s}\",\n", .{
             status.name, variant, try rust.status_name(arena, variant),
         });
-        const data_type = if (no_data) "glue::NoData" else try std.fmt.allocPrint(
-            arena,
-            "super::{s}",
-            .{data},
-        );
         try glue.print("    }}\n}}\n" ++
             "static GLUE_{s}: glue::Glue<{s}, super::{s}, super::{s}> = glue::Glue {{\n" ++
             "    action: \"{s}\",\n", .{
-            operation, data_type, prefetched, status.name, operation,
+            operation, try glue.data_type(data), prefetched, status.name, operation,
         });
-        if (no_data) {
+        if (data) |name| {
+            try glue.print("    data_read: read_{s},\n", .{name});
+            try glue.print("    data_write: write_{s},\n", .{name});
+        } else {
             try glue.print("    data_read: glue::no_data_read,\n" ++
                 "    data_write: glue::no_data_write,\n", .{});
-        } else {
-            try glue.print("    data_read: read_{s},\n", .{data});
-            try glue.print("    data_write: write_{s},\n", .{data});
         }
         try glue.print("    keys: &[\n", .{});
         for (keys, reads) |key, read| {
@@ -463,26 +586,38 @@ const Glue = struct {
         for (variants, 0..) |variant, index| try glue.print("{s}\"{s}\"", .{
             if (index == 0) "" else ", ", try rust.status_name(arena, variant),
         });
-        const live = route.?.live;
+        const live = if (route) |ann| ann.live else false;
+        const run = switch (kind) {
+            .request => if (live) "live" else "request",
+            .cron, .submitted => "submitted",
+            .worker => unreachable,
+        };
         try glue.print("],\n}};\n" ++
-            "pub fn {s}(call: &mut glue::Call) {{\n" ++
-            "    glue::{s}(call, &GLUE_{s}, super::{s}, super::{s}, super::{s}, super::{s})\n" ++
-            "}}\n", .{
-            operation,
-            if (live) "live" else "request",
-            operation,
-            route.?.binding.function.name,
-            prefetch.?.binding.function.name,
-            handle.binding.function.name,
-            render.?.binding.function.name,
+            "pub fn {s}(call: &mut glue::Call) {{\n    glue::{s}(call, &GLUE_{s}", .{
+            operation, run, operation,
         });
+        for ([_]?*const Annotation{ route, prefetch, handle, render }) |found| {
+            if (found) |ann| try glue.print(", super::{s}", .{ann.binding.function.name});
+        }
+        try glue.print(")\n}}\n", .{});
 
-        const module = try std.mem.replaceOwned(u8, arena, glue.options.module, "/", "::");
-        try glue.options.operations.writer().print(
+        const named = glue.named_by_workers(operation);
+        if (named.code) try glue.name_write(operation, data, .action);
+        try options.program.operations.writer().print(
             "            Operation {{ name: \"{s}\", value: {d}, kind: Kind::{s},\n" ++
-                "                named: false,\n" ++
+                "                named: {},\n" ++
                 "                run: crate::{s}::__sdk::{s} }},\n",
-            .{ operation, entry.value, if (live) "Live" else "Request", module, operation },
+            .{
+                operation, entry.value,
+                switch (kind) {
+                    .request => if (live) "Live" else "Request",
+                    .cron => "Cron",
+                    .submitted => "Submitted",
+                    .worker => unreachable,
+                },
+                named.any, try glue.module_path(),
+                operation,
+            },
         );
     }
 };
@@ -499,9 +634,10 @@ fn glue_text(arena: std.mem.Allocator, options: GlueOptions) ![]const u8 {
         "// Written by the build from src/{s}: do not edit.\n" ++
             "//\n" ++
             "// The glue of the file's actions: what the SDK needs of their types,\n" ++
-            "// the reads the build found in each prefetch, and for each action a\n" ++
-            "// function that hands its lifecycles to the SDK.\n" ++
+            "// the reads the build found in each prefetch, and for each action and\n" ++
+            "// worker a function that hands its lifecycles to the SDK.\n" ++
             "#![allow(dead_code, non_snake_case, non_upper_case_globals, unused_variables)]\n" ++
+            "#![allow(private_interfaces)]\n" ++
             "\n" ++
             "#[allow(unused_imports)]\n" ++
             "use " ++ glue_path ++ " as glue;\n\n",
@@ -518,7 +654,7 @@ fn glue_text(arena: std.mem.Allocator, options: GlueOptions) ![]const u8 {
 const MainOptions = struct {
     modules: []const []const u8,
     assertions: []const u8,
-    operations: []const u8,
+    program: *const Program,
     annotations: []const Annotation,
     registry: []const scanner.OperationEntry,
     body_max: u32,
@@ -543,6 +679,8 @@ fn main_text(arena: std.mem.Allocator, options: MainOptions) ![]const u8 {
         "// as a module, the table of its actions, and `main`, which serves a\n" ++
         "// running server or answers recorded CALLs.\n\n");
     try modules_write(arena, w, options.modules, "", 0);
+    try names_write(w, options.modules, rust_workers.worker_module, options.program.worker_names);
+    try names_write(w, options.modules, rust_workers.action_module, options.program.action_names);
 
     var routes = std.ArrayList(Route).init(arena);
     for (options.annotations) |ann| {
@@ -556,14 +694,15 @@ fn main_text(arena: std.mem.Allocator, options: MainOptions) ![]const u8 {
     try w.writeAll("\n#[doc(hidden)]\nmod __sdk {\n" ++
         "    #[allow(unused_imports)]\n" ++
         "    use " ++ glue_path ++ "::{\n" ++
-        "        Assertions, Kind, Operation, Route, Table, TableRoute, WorkerTable,\n" ++
+        "        Assertions, Kind, Operation, Route, Table, TableRoute, WorkerEntry, " ++
+        "WorkerTable,\n" ++
         "    };\n" ++
         "    #[allow(unused_imports)]\n" ++
         "    use " ++ product.package ++ "::Method;\n\n" ++
         "    static ASSERTIONS: &[Assertions] = &[\n");
     try w.writeAll(options.assertions);
     try w.writeAll("    ];\n    pub static TABLE: Table = Table {\n        operations: &[\n");
-    try w.writeAll(options.operations);
+    try w.writeAll(options.program.operations.items);
     try w.writeAll("        ],\n        routes: &[\n");
     for (routes.items) |route| {
         const method = @tagName(route.match.method);
@@ -581,8 +720,10 @@ fn main_text(arena: std.mem.Allocator, options: MainOptions) ![]const u8 {
     }
     try w.print("        ],\n        body_max: {d},\n        assertions: ASSERTIONS,\n" ++
         "        dependencies: false,\n    }};\n" ++
-        "    pub static WORKERS: WorkerTable = WorkerTable {{\n        workers: &[],\n" ++
-        "        registry: &[\n", .{options.body_max});
+        "    pub static WORKERS: WorkerTable = WorkerTable {{\n        workers: &[\n{s}" ++
+        "        ],\n        registry: &[\n", .{
+        options.body_max, options.program.workers.items,
+    });
     for (options.registry) |entry| {
         try w.print("            (\"{s}\", {d}),\n", .{ entry.name, entry.value });
     }
@@ -593,6 +734,26 @@ fn main_text(arena: std.mem.Allocator, options: MainOptions) ![]const u8 {
         "        handlers_fingerprint: 0x{x:0>32},\n        build_digest: 0x{x:0>32},\n" ++
         "    }})\n}}\n", .{ options.fingerprint, options.build_digest });
     return text.items;
+}
+
+/// The module `name` of the names handles and workers write. None for a
+/// project that has none of them, which may then call a file so.
+fn names_write(
+    w: anytype,
+    modules: []const []const u8,
+    comptime name: []const u8,
+    names: std.ArrayList(u8),
+) !void {
+    if (names.items.len == 0) return;
+    for (modules) |module| {
+        const first = module[0 .. std.mem.indexOfScalar(u8, module, '/') orelse module.len];
+        if (!std.mem.eql(u8, first, name)) continue;
+        return w.print("\ncompile_error!(\"src/{s}: `crate::" ++ name ++ "` is where the build " ++
+            "puts the project's " ++ name ++ "s by name: give it another name\");\n", .{
+            if (first.len == module.len) name ++ ".rs" else name ++ "/",
+        });
+    }
+    try w.print("\n#[allow(unused_imports)]\npub mod " ++ name ++ " {{\n{s}}}\n", .{names.items});
 }
 
 /// `pub mod name;` for each module under `prefix`, a folder's as a module

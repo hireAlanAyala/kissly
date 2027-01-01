@@ -475,6 +475,26 @@ test "queries: a Zig worker's read is held to the tables, as a handle's SQL is" 
     try testing.expect(std.mem.indexOf(u8, text, "orders") != null);
 }
 
+test "queries: a Rust worker's read is held to the tables, its row named in the call" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const before = "// [worker] .send\n// timeout 30s\n// failed .gone\n" ++
+        "pub fn send(ctx: &WorkerCtx<Order>, db: &mut WorkerDb) -> Named {\n";
+    for ([_][]const u8{
+        "    db.query::<Order>(\"SELECT id FROM ordrs WHERE id = ?1\", params![ctx.id]);\n",
+        "    db.query_all::<Order>(\"SELECT id FROM ordrs\", params![]);\n",
+    }) |read| {
+        const source = try std.mem.concat(arena, u8, &.{ before, read, "    Named::none()\n}\n" });
+        var built = try build(arena, .{ .path = "src/send.rs", .source = source });
+        const text = try built.text(arena);
+        errdefer std.debug.print("{s}", .{text});
+        try testing.expectEqual(@as(u32, 1), built.diagnostics.errors_total);
+        try testing.expect(std.mem.indexOf(u8, text, " --> src/send.rs:5:") != null);
+    }
+}
+
 test "queries: Zig SQL of several pieces, lines or a constant is held to the tables" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

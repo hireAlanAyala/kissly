@@ -185,9 +185,7 @@ impl<'q> WorkerDb<'q> {
         each: &mut dyn FnMut(&RowSet<'_>) -> Result<(), ReadError>,
     ) -> Result<(), QueryError> {
         if self.made == WORKER_QUERIES_MAX {
-            refuse(Refusal::limit(format!(
-                "a worker makes at most {WORKER_QUERIES_MAX} queries a run (worker_queries_max)"
-            )));
+            refuse(queries_spent());
         }
         if let Err(refusal) = statement_check(sql, parameters) {
             refuse(refusal);
@@ -211,6 +209,13 @@ impl<'q> WorkerDb<'q> {
         }
         Ok(())
     }
+}
+
+/// What a run that asks past its last query is told.
+pub(crate) fn queries_spent() -> Refusal {
+    Refusal::limit(format!(
+        "a worker makes at most {WORKER_QUERIES_MAX} queries a run (worker_queries_max)"
+    ))
 }
 
 fn cell_error(error: crate::rows::CellError) -> ReadError {

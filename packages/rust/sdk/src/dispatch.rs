@@ -410,8 +410,9 @@ impl Process {
             )));
         }
         let given = given(operation.name, call.id, call.context);
-        let declarations =
-            with_phases(operation, |phases| self.capture(phases, &given, call.body))?;
+        let declarations = with_phases(operation, |phases| {
+            self.capture(phases, &given, data_given(call.body))
+        })?;
         answer::declarations(&mut self.out, request_id, &declarations)
             .map_err(|refusal| refusal.within(&format!(".{}", operation.name)))
     }
@@ -425,9 +426,10 @@ impl Process {
         let given = given(operation.name, call.id, call.context);
         let submitted = !browser && operation.kind != Kind::Cron;
         let Some(section) = &call.route else {
+            let data = data_given(call.body);
             let (handled, handle) = with_phases(operation, |phases| {
                 let sets = &call.row_sets;
-                self.handle(phases, &given, call.body, sets, browser, submitted)
+                self.handle(phases, &given, data, sets, browser, submitted)
             })?;
             return self.handle_result(request_id, operation, &handled, &handle);
         };
@@ -534,6 +536,12 @@ fn given(action: &'static str, id: Option<Id>, context: Context) -> Given {
         id,
         context,
     }
+}
+
+/// The data of a CALL with no request: a cron's run carries none at all,
+/// which its lifecycles are given as an object with no member.
+fn data_given(body: &str) -> &str {
+    if body.is_empty() { "{}" } else { body }
 }
 
 /// Why a `handle_render` of `operation` cannot be run, after its name,

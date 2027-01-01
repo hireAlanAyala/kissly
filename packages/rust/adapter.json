@@ -14,7 +14,7 @@
   "commands": {
     "serve": "framework/bin/actions serve",
     "replay": "framework/bin/actions replay",
-    "worker": "",
+    "worker": "framework/bin/actions worker-run",
     "benchmark": ""
   },
   "app": {
@@ -25,8 +25,7 @@
   },
   "absent": {
     "benchmark": "not written yet",
-    "leave_behind": "not run, because safe Rust gives a lifecycle nothing to write through: its context is borrowed unchanged, and a file's own variable that can be written needs `unsafe` or a lock, which is the state the rule is about",
-    "worker": "not written yet: the build reads a request's action in Rust, and no worker"
+    "leave_behind": "not run, because safe Rust gives a lifecycle nothing to write through: its context is borrowed unchanged, and a file's own variable that can be written needs `unsafe` or a lock, which is the state the rule is about"
   },
   "refused": {
     "says-route": {

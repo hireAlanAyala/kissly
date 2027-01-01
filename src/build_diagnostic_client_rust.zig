@@ -2,7 +2,8 @@
 //! `client_` and `asset` kinds (`build_diagnostic_client.zig`,
 //! `build_diagnostic_assets.zig`) name what only TypeScript has: a
 //! template literal and its `${}`, `npx tsc`. A kind that is not here says
-//! the same in both languages. Every kind a Rust file can come to says
+//! the same in both languages. A prefetch's and a worker's kinds whose help
+//! shows a declaration or a call are here too, in Rust's. Every kind a Rust file can come to says
 //! nothing of TypeScript (the test in `client_rust_test.zig`).
 //!
 //! Working, not official.
@@ -259,5 +260,90 @@ pub const texts = .{
         "write each file's path whole, as a string of its own, and choose among the " ++
             "strings: `if dark { \"/assets/dark.css\" } else { \"/assets/light.css\" }`; a " ++
             "string that is a whole path is rewritten wherever it is used",
+    ),
+    // A prefetch's, a worker's and what it names, in Rust's words.
+    .prefetch_struct_unread = error_text(
+        "a [prefetch] returns no struct that the build can read",
+        "its return type names no `struct Name { ... }` of this file",
+        "the fields of that struct are the names of the prefetch's reads, and the " ++
+            "build writes them down for the server, which names a CALL's rows by them",
+        "declare the struct in the action's file, with a named field for each read",
+    ),
+    .prefetch_field_unread = error_text(
+        "a field of a [prefetch]'s struct is no read",
+        "no read gives `{name}` this type",
+        "each field of that struct is filled by a read of its own: one row, or a list of them",
+        "write `Option<Row>` for one row, or `Vec<Row>` for a list, `Row` a struct with a " ++
+            "field for each column; a value that is no row belongs in the route's data",
+    ),
+    .worker_sql_not_literal = error_text(
+        "a worker reads with SQL that is not written out",
+        "not one string literal",
+        "the build reads every statement a worker can run, so its SQL is one string " ++
+            "literal",
+        "write the SQL out and pass values as parameters: " ++
+            "`db.query::<Row>(\"SELECT ... WHERE id = ?1\", params![ctx.id])`",
+    ),
+    .worker_used_outside_handle = error_text(
+        "`worker::` is used outside the body of a [handle]",
+        "outside a [handle]",
+        "a dispatch is committed with its handle's writes, so only a [handle] dispatches, " ++
+            "itself",
+        "dispatch from the [handle]'s own body: " ++
+            "`db.dispatch(worker::charge_payment, id, &data);`",
+    ),
+    .worker_not_called = error_text(
+        "a worker's name is taken out of `worker`, or `worker` is given another name",
+        "not `worker::<name>`",
+        "the build reads every dispatch as `worker::<name>` written out in a [handle]",
+        "bring the module in, `use crate::worker;`, and write the two names where you " ++
+            "dispatch: `db.dispatch(worker::charge_payment, id, &data);`",
+    ),
+    .action_used_outside_worker = error_text(
+        "`action::` is used outside the body of a [worker]",
+        "outside a [worker]",
+        "only a worker names the action that records its run, and it does so itself",
+        "name it in the [worker]'s own body: `Named::action(action::payment_done, ctx.id, data)`",
+    ),
+    .action_not_called = error_text(
+        "an action's name is taken out of `action`, or `action` is given another name",
+        "not `action::<name>`",
+        "the build reads every action a worker names as `action::<name>` written out in the " ++
+            "[worker]",
+        "bring the module in, `use crate::action;`, and write the two names in the worker: " ++
+            "`Named::action(action::payment_done, ctx.id, data)`",
+    ),
+    .worker_calls_failure_action = Text{
+        .title = "a worker calls an action that runs when a worker fails",
+        .label = "`.{name}` runs when a worker fails",
+        .related = "named here, by a worker's `// failed`",
+        .why = "the framework submits a worker's failure action itself, when a run of that " ++
+            "worker fails",
+        .help = "to fail, panic: the framework then submits the action this worker's " ++
+            "`// failed` names",
+    },
+    .worker_names_worker = error_text(
+        "a worker names another worker as the action that records its run",
+        "`.{name}` is a worker",
+        "the action that records a run has a [prefetch] and a [handle], and a worker " ++
+            "has neither",
+        "name an action with a [prefetch] and a [handle]; to start `.{name}`, " ++
+            "dispatch it from a [handle] with `db.dispatch(worker::{name}, id, &data)`",
+    ),
+    .worker_has_phase = error_text(
+        "a worker has a lifecycle a worker cannot have",
+        "a worker has no [{name}]",
+        "a worker is one function, run for a dispatch: the action it names has the " ++
+            "[prefetch] and [handle] that record its run",
+        "remove the [{name}], or give it to an action of its own that the worker " ++
+            "names with `Named::action(action::<name>, id, data)`",
+    ),
+    .action_without_route = error_text(
+        "an action that nothing calls",
+        "`.{name}` has no [route] and no [render], and no worker names it",
+        "an action is called by a page, a form or a link, which its [route] says, or by a " ++
+            "worker, which names it",
+        "for a page, write its `// [route]` and `// [render]`; for a worker, name it in the " ++
+            "worker: `Named::action(action::{name}, ctx.id, data)`",
     ),
 };

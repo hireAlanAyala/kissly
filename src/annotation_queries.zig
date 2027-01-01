@@ -204,10 +204,21 @@ const NativeLiterals = struct {
             const runs_sql = for ([_][]const u8{ "query", "query_all", "execute" }) |name| {
                 if (std.mem.eql(u8, word, name)) break true;
             } else false;
-            if (!runs_sql or token.end == code.len or code[token.end] != '(') continue;
-            if (literals.argument_find(token.end + 1)) |start| return start;
+            if (!runs_sql) continue;
+            const open = call_open(code, token.end) orelse continue;
+            if (literals.argument_find(open + 1)) |start| return start;
         }
         return null;
+    }
+
+    /// The `(` of a call whose name ends at `end`. A worker in Rust names
+    /// its row between them: `db.query::<Row>(`.
+    fn call_open(code: []const u8, end: usize) ?usize {
+        if (end == code.len) return null;
+        if (code[end] == '(') return end;
+        if (!std.mem.startsWith(u8, code[end..], "::<")) return null;
+        const open = std.mem.indexOfScalarPos(u8, code, end, '(') orelse return null;
+        return if (code[open - 1] == '>') open else null;
     }
 
     /// The first argument from `from` that is a string and nothing else.
