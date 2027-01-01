@@ -1,4 +1,7 @@
-# Active plans
+# Backlog, in detail
+
+**What is open and in which order: `roadmap.md`.** This page is the detail behind
+many of its lines, and a store of small things found on the way.
 
 **2026-12-25: Datastar was deleted from the framework; the project's own
 browser engine replaced it.** An item below about its requests or events
@@ -426,10 +429,9 @@ signals it").
    Defer until a second adapter is added (Rust: owner, 2026-12-05;
    the Python adapter was dropped).
 
-10. **E2e test handler failures** — 8 handler logic bugs
-   update/search/dashboard rendering failures in sidecar mode.
-   Not transport issues — handler TS code needs fixes.
-   See: `examples/ecommerce-ts/test.ts` (67/75 pass).
+10. **E2e test handler failures**: gone. The test it named
+   (`examples/ecommerce-ts/test.ts`) is not there any more, and the shop's own
+   tests took its place.
 
 11. **Supervisor integration test** — real spawn/waitpid/restart cycle
    The supervisor state machine (backoff, restart) is unit tested, but
@@ -450,19 +452,8 @@ signals it").
    Bounded, auto-named, size limit enforced, RunState struct (no globals).
    Budget assertions in benchmark (smoke mode, ~10x actual values).
 
-13. **Delete legacy storage methods** — cleanup, prerequisite for query cache
-   All native handlers use query()/query_all()/execute(). Legacy methods
-   (get/put/update/delete/list/search + per-entity variants) have zero
-   external callers — only storage.zig's own tests use them. Delete:
-   - 24 prepared statement fields + init + finalize (~170 lines)
-   - 20 legacy methods (~500 lines)
-   - 5 legacy helpers (bind_uuid, bind_ok, read_product, read_collection,
-     read_order_item) (~90 lines)
-   - 3 dead tests (roundtrip max u32, list filters, order insertion order)
-   - 10 ReadView delegation methods (~40 lines)
-   Total: ~800 lines deleted. Compiler-driven — remove fields, fix errors.
-   After: storage has 3 read methods (query, query_all, query_raw) and
-   1 write method (execute, execute_raw). Cache wraps these uniformly.
+13. **Delete legacy storage methods**: done. None of them is in
+   `src/dte/storage.zig`.
 
 14. **Event-driven resume_suspended** — optimization
    resume_suspended is called unconditionally every tick. TB calls
@@ -654,8 +645,9 @@ TypeScript (`zig_beside_typescript`).
 
 - [ ] Found while designing it: any `.zig` file in `src/`, a helper with no action
   included, makes the build take a TypeScript project for a Zig one.
-- [ ] Plugins come after it: a Zig plugin beside a TypeScript application is then
-  nothing special.
+- [ ] On hold (the owner, later the same day): the foundation for plugins comes
+  first, for applications in Zig only. A Zig plugin beside a TypeScript
+  application needs this, and is then nothing special.
 
 ## Docs for each language, with code that is right (owner, 2027-01-01)
 
@@ -703,7 +695,7 @@ framework, and what it does on each is compared and written up.
   what differs in how it thinks: what it takes as given, what it has to read,
   where it cannot see? Somebody else judges.
 - [ ] Later on the same pair: a change asked of both, and what the
-  repair application is for in `mvp-map.md`, "Experiment 3".
+  repair application is for in `roadmap.md`, "Experiments and trials".
 - [ ] A fixed shape for all of them: the question, what counts as success
   written before the first run, what it cannot show, the numbers, and where
   Kissly is the worse of the two.
@@ -762,24 +754,24 @@ refused to judge, as it should; the failures themselves are not explained.
 a bit too deep for my liking still. Let's recalibrate." So the Zig sidecar
 and the kit are stopped where they are, and one small thing comes next.
 
-**Next, Zig, and nothing more:** `kissly dev` on the first app in Zig, with a
-page, a form and a button that work in a browser. The branch is `zig-sidecar`:
-it gives the answers TypeScript gives to 378 recorded CALLs, and the server
-cannot start it yet. Left: the loop that serves live, main taken in, the three
-commands (`build`, `dev`, `start`), and the try in a browser.
+**Zig is in** (#256, 2027-01-01): a whole project, with requests, sessions, live
+pages, workers, crons, packed files, `new`, `dev`, `check`, `repl` and `replay`
+(`../guide/zig.md`). It works and is not official.
 
-**Later, each when somebody needs it:**
+**Later, each when somebody needs it** (not checked again after #256, but where
+said):
 
-- [ ] Zig: live pages, workers, crons, packed files, revoking a user, an
-  action that runs another, the line of a failure, `kissly new` and `check`.
+- [ ] Zig: a stand-in clock for a worker under `check`, and a packed file there
+  (the changelog says both are missing).
 - [ ] Zig: compiler messages and stacks that name the developer's own file;
   `.zon` imports, `@embedFile` outside `src/`, and a print whose text is in
   another file.
-- [ ] The kit: `everything`, an app that uses each thing once.
+- [ ] The kit: `everything`, an app that uses each thing once, and its `benchmark`
+  rule for Zig.
 - [ ] TypeScript: a route parameter that is not in the match line is refused
   by the build, as in Zig.
 
-**After Zig's first page, and before another language: smaller adapters**
+**Smaller adapters**
 (the owner, 2026-12-31: worried that each one is 10,000 more lines).
 TypeScript's is 10,500 lines and Rust's 12,100, without their tests. Each
 writes again what is the same in all: reading a CALL, writing an answer, JSON,
@@ -1347,7 +1339,8 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   handle** (owner, 2026-12-11: a missing feature, to be built after the
   MVP; not a design that was dropped). A handle declares the columns it
   alone may write, or the columns it writes with others, and the build
-  refuses any other writer. Designed in
+  refuses any other writer. When it comes is not ruled since (`roadmap.md`).
+  Designed in
   `docs/plans/draft_handle-write-ownership.md` (2026-04-30); nothing of
   it is in the scanner, and no other list named it until now.
 - [ ] **Live updates: a live operation with a Zig handler** (2026-12-11,
@@ -1453,9 +1446,9 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   transaction that ordered it. Decide what is promised and say it in
   the guide. The restore of a log beside a newer database is modelled
   and its fix designed, not built.
-- [ ] **A way to stop a server for a deploy** (the chat): the server
-  is killed today. With live connections a deploy cuts every stream.
-  Decide what a stop does (no new work, finish what is in flight).
+- [x] **A way to stop a server for a deploy** (the chat). Built: SIGTERM lets
+  the server answer the requests it holds, and then it ends
+  (`../internal/decision-stop.md`).
 - [x] **A sidecar's answer read leniently**: an unknown status became
   `storage_error` with a warning (`sidecar_answer.zig`). Built
   2026-12-25: it fails the operation, nothing saved, the cause
@@ -2991,7 +2984,7 @@ passes can review them alongside TB's existing skips.
 ## TigerBeetle: their larger new pieces, and what else to borrow (owner, 2026-12-30)
 
 Later, not before the first person. The faults they mended are apart from
-this: `mvp-map.md`, "The order now", item 4. Neither part is begun.
+this: `roadmap.md`, "TigerBeetle's faults". Neither part is begun.
 
 **Bring in the larger pieces they made since we copied their code**
 (their commit 5d934474e of 2026-02-21). Each is decided on its own:
@@ -3081,23 +3074,6 @@ reading it cannot miss one. `#own` and `#other-handler` have the same
 broken address, so Firefox may have told only one of the two: not proved.
 If it is seen again, give each image an address of its own and count the
 error events with a listener of the test's.
-
-## A button that calls a function of another file's page (2026-12-28)
-
-Found while the guide's first page was written. A render in one file writes a
-button whose `onclick` calls a function that the page's `<script type="kissly">`
-defines in another file. The build accepts it, and pressing the button fails.
-The build knows both sides, so it should refuse it, naming the function and the
-file that has it. Until then `your-first-app.md` says to keep the two together.
-
-## A save in a project of many actions
-
-What a save costs before any compile grows faster than the number of actions:
-0.6 s at 102, 1.2 s at 402, 6.2 s at 902 (`../internal/decision-project-compile.md`).
-The cause is found: `request_said` in `src/annotation_binding.zig` compares the
-name of every action with every annotation's, also for actions that lack
-nothing. Returning early there, five lines, takes 902 actions from 5.9 s to
-1.2 s, and the generated file stays the same. To land with the next change.
 
 ## A notice stays after a live part follows again (2026-12-30)
 

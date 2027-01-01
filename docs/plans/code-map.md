@@ -54,7 +54,7 @@ both are to be designed: the build's facts, and a line for each step.
 **Which kind it would be: a proposal, not ruled.** `plugins.md` has actions copied
 into the application, and those run in the site that visitors use. The map is for the
 developer, and reads the project's files, which no action does. The nearer form is a
-program beside `kissly` (`mvp-map.md`, "The order now", item 6): `kissly NAME` starts
+program beside `kissly` (`roadmap.md`, "A program beside `kissly`"): `kissly NAME` starts
 `kissly-NAME`, with releases of its own. Its name and its place in the order beyond
 "once that system is done" are open too.
 

@@ -1,11 +1,13 @@
 # Plan: `kissly check`, the application's own simulator
 
-Where it stands in the whole: `mvp-2.md`.
+**Built, 2026-12-27 to 28**, but for what "The order" still has open: a step that
+`audit.txt` does not have, `maybe`, and runs that go on until stopped. What is open in
+the whole: `roadmap.md`. For a developer: `../guide/testing-check.md`.
 
 What a developer gets to test their business rules without writing test
 code: the framework plays users against their handlers, and their rules
 are SQL queries that must return no rows. Why it is owed:
-`docs/internal/decision-correctness-tools.md`. Not built.
+`docs/internal/decision-correctness-tools.md`.
 
 Designed 2026-12-25 in a session of its own, reviewed by TigerBeetle's
 reader and by the architecture chat; both said build, with changes.

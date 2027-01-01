@@ -44,8 +44,8 @@ about the framework is read by the sorter all the same.
 The round above builds an application and attacks it. The ruling says what
 it cannot show ("Grade the years, not the first build"): a first build has
 no old rule to break and no data to carry over, and most of our tools are
-for the time after. So there is a second kind of round, experiment 1b of
-`../plans/mvp-map.md`: a finished application gets one wanted change after
+for the time after. So there is a second kind of round, experiment 1b
+(`decision-grading-tools.md`): a finished application gets one wanted change after
 another, each made by a new agent that has never seen it.
 
 It is being designed, and this page does not design it. What it shares
@@ -57,8 +57,8 @@ they are settled.
 
 ## When to start one
 
-- **A whole round** (steps 1 to 7): at the end of each stage of
-  `../plans/mvp-map.md`, with the application that stage names. A new kind
+- **A whole round** (steps 1 to 7): with each experiment that
+  `../plans/roadmap.md` names, on that experiment's application. A new kind
   of application finds more than the same one built again.
 - **A short round** (steps 2 and 4 to 7, on an application of an earlier
   round moved to the tool as it is now): after a change that closes a

@@ -2,7 +2,7 @@
 
 2026-12-29. From the 49 real mistakes of the booking applications, the year of
 changes, `our-gaps.md` and the five promises. Left out: everything on
-`mvp-map.md` or in `ideas-kept-and-dropped.md`. No line
+`roadmap.md` or in `ideas-kept-and-dropped.md`. No line
 knows a business rule: each shows what the code does.
 
 **Promise E has the least under it** ("change a rule years later, and see what

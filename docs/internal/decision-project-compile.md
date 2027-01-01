@@ -171,8 +171,11 @@ does to throughput has to be measured first.
 
 What every save pays, compiled or not (scan, generate, restart to the first
 page), with a `kissly` built for release: 0.5 s for 3 actions, 0.6 s for 102,
-1.2 s for 402, 6.2 s for 902. That part grows faster than the actions do, by one
-fault that is found (`todo.md`, "A save in a project of many actions").
+1.2 s for 402, 6.2 s for 902. That part grew faster than the actions, by one fault,
+mended since: the name of every action was compared with every annotation's, also for
+actions that lack nothing (`request_said` in `src/annotation_binding.zig`). With the mend
+902 actions took 1.2 s in place of 5.9 s in the scan; the whole save was not measured
+again.
 
 ## The dev loop
 

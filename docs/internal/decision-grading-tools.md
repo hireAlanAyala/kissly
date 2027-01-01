@@ -51,6 +51,44 @@ every application, ours; depends on the business, theirs.
 6. **What a tool costs counts too**: its time, what an agent has to read,
    its false alarms. A tool can still be found not worth it.
 
+## How an experiment runs, and why there are four
+
+Four stages of work, each ended by an experiment (owner, 2026-12-27). **What an
+experiment finds is mended before the next stage starts.** Which are open:
+`../plans/roadmap.md`, "Experiments and trials". A round in full, with the words for
+each agent: `gap-loop.md`.
+
+1. A new agent builds the application from our documents alone.
+2. A second agent, who knows the business rules, attacks it.
+3. What got through is mended, and it is attacked again: three turns at most. When
+   complaints fall on one part twice, its rules are written again as a whole.
+
+The same numbers are written down each time: the share of the effort spent on Kissly and
+not on the business (the aim is under 10%), the faults of ours that an attack found, and
+the faults that a mending made.
+
+**Experiment 1, the booking application built a second time**, 2026-12-28:
+
+| | First build | Second |
+|---|---|---|
+| Effort on Kissly, two readers | 23.2%, 20.9% | 16.3%, 14.7% |
+| Faults the first attacker found | 14 | 10 |
+| Planted faults caught | 64 of 88 | 80 of 116 |
+
+Not under 10%, and one run: the gain is about the size of the method's error. None of
+the faults was a double booking, a double charge or a lost save. Mending made faults of
+its own in every turn after the first, and five of the last eight came from writing the
+worst part again as a whole. So the loop stops at three turns, and a fourth is not
+bought.
+
+**Experiment 1b, a year of changes**, was parked by the owner after request 4 of 9 (2026-12-28).
+No booking or payment of before was lost and every hidden test passed; one button on the
+booking page broke, and the agent that checks found it. When it is taken up: requests 5
+to 9 once each, on the Kissly of that day, and the three tries with a card made early
+once more, to stand beside request 9. **What they are for is the missing pieces of Kissly
+they show**; what they cost comes second. The comparison with Next.js gives both
+applications the same year.
+
 ## Grade the years, not the first build
 
 The owner, 2026-12-28: "First build is always the easiest object to write. I

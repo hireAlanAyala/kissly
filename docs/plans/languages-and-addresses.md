@@ -31,7 +31,11 @@ Steps:
   address still answers.
 - [ ] The language `/` sends to is one value in one place.
 
-## An adapter for Blood or Rattle
+## An adapter for Blood
+
+**Owner, 2027-01-01: Blood, after Rust and the foundation for plugins**
+(`roadmap.md`). The day before it was one of two, both to be tried and one chosen;
+that is the text below. The trial of Blood itself is still the first step.
 
 Owner, 2026-12-31: one of the two, with a home page of its own that `/` can send
 to. It comes after Zig in the sidecar, whose adapter kit it has to pass

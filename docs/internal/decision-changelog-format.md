@@ -1,6 +1,6 @@
 # Decision: CHANGELOG.md Format and Release Cadence
 
-Mirrors TigerBeetle's CHANGELOG.md format and release-engineering discipline. Locked 2026-05-06 as part of Roadmap v1 Phase 1 (`docs/plans/release.md`).
+Mirrors TigerBeetle's CHANGELOG.md format and release-engineering discipline. Locked 2026-05-06 with the release work, before there was a release.
 
 ## Format
 

@@ -1,5 +1,10 @@
 # Plugins in Zig: how a project holds them
 
+**Next after Rust, for applications in Zig only** (owner, 2027-01-01, the newest word).
+The part of this design that puts a Zig plugin beside TypeScript waits with
+`many-languages.md`. So every "both programs" below is for later: with one language
+there is one program.
+
 Design only, 2027-01-01. Nothing here is built. Read at `plugins-folder`
 (`95a783c9`). Rests on `RULED-2027-01-01.md` (points 1, 2 and 4; point 3 is on
 hold, so every request's action writes route, prefetch, handle and render) and
@@ -308,12 +313,12 @@ By us, small and cheap to change; the owner is told:
 5. The folder is the prefix: `plugins/login/`.
 6. Pending work of a deleted plugin is dropped with the start's warning.
 
-**To correct before building:** a Zig action's reads in one round trip have
-landed since this was written, so "a plugin's own requests take two round
-trips" and the item under "Left for later" no longer hold.
+**Changed since:** a Zig action's reads take one round trip when the build can
+read what it asks (#256).
 
-**Order:** after the Rust adapter's build work, which makes an action's
-language one of several. First several languages in one project, then plugins.
+**Order:** after the Rust adapter. Several languages in one project came first in
+an earlier order of the same day; it is on hold, and plugins do not wait for it
+(`roadmap.md`).
 
 ## Not checked
 

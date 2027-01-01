@@ -60,3 +60,19 @@ memory, whether the answer was right.
 the annotations, then ids that were made used again, then each save read back and
 compared. The first two are in `check`'s own requests. The third is not built: which
 fields a save should have changed is not in the annotations, so it would be a guess.
+
+## How much care a project asks for
+
+**The person chooses: Sketch, Growing or Serious** (owner, 2026-12-29). It is one word near
+the top of a project's `AGENTS.md`, with a history under it. Before, every project was
+asked for the whole loop of rules, tests, attack and mending, whatever it was for, and the
+person had no say in what correctness costs them.
+
+- `kissly new` leaves it `not chosen` and says so; the agent asks
+  (`../guide/level-choosing.md`). With nobody to ask it works as Growing and says so first.
+- **Money and signing in keep some care at every level** (`../guide/level-floor.md`). A
+  person may leave out their tests and their attack, never the rest.
+- **Going up is a step of its own**: the rules nobody wrote are written from the code and
+  tested, and for Serious it is then attacked (`../guide/level-going-up.md`).
+- The costs it names are rough or not measured. Experiment 2 is to measure them: what a
+  sketch saved, and what going up cost later.

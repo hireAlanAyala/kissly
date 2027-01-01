@@ -14,7 +14,11 @@ and a page of words, and no command.** The build already told of a missing table
 a missing file, and an action, address or table whose name is taken. Five rules
 for the author do the rest:
 
-1. Every file begins with the plugin's name, so that a copy writes over nothing.
+1. ~~Every file begins with the plugin's name~~, so that a copy writes over nothing.
+   **Since 2027-01-01 (owner): a plugin is a folder, `plugins/<name>/`, and its actions
+   begin with its name, which the build holds.** The files inside need no prefix, and
+   its actions are written as the application's are (`plugins-in-zig.md`). What is
+   below about files in `src/` is how it was before.
 2. What is the application's is one file that the plugin asks for and does not
    bring, so that the build refuses until it is written.
 3. A choice that matters has no value until the person writes one.
@@ -102,18 +106,20 @@ comments or a blog, is what a plugin is for.
 
 ## The order it is built in
 
-Each waits for the one above.
+Each waits for the one above. **Where it stands in the whole: `roadmap.md`** (owner,
+2027-01-01: after Rust, the foundation, for applications in Zig only; then Blood).
 
 - [x] Actions written in Zig make pages and save.
-- [ ] They run in a live server, and the process that runs them **sleeps when it
-  has nothing to do**. Today's trial process uses a whole core while idle.
-  Nobody is given it before that is mended and measured.
+- [x] They run in a live server, in a process of their own that **sleeps when it
+  has nothing to do** (#256).
 - [x] Workers and crons in Zig.
-- [ ] The adapter kit passes on Zig. Every adapter is held to the same rule about
+- [ ] A plugin is a folder the build finds: the foundation (`plugins-in-zig.md`).
+- [ ] The adapter kit passes on Zig. All but the benchmark rule and "everything". Every adapter is held to the same rule about
   sleeping: with no work it uses next to no processor, and still answers the
   next call.
 - [ ] **A Zig plugin inside a TypeScript application**, tried from end to end. It
-  should work, as said below, and nobody has done it.
+  waits for many languages in one project, which is on hold
+  (`many-languages.md`).
 - [ ] Sign-in with a mailed code: the first official plugin.
 - [ ] Sign-in with a passkey, and with Google.
 - [ ] Checkout, as designed below.
