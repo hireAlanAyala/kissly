@@ -78,6 +78,7 @@ const assert = std.debug.assert;
 const product = @import("product.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const html = @import("client_html.zig");
+const js = @import("client_js.zig");
 const literals_reader = @import("client_literals.zig");
 
 const Span = diagnostic.Span;
@@ -350,15 +351,21 @@ fn placeholders_check(pass: *Pass, literal: *const Literal, tokens: *const html.
     }
 }
 
-/// A name in one pair of braces that a print leaves in the page's text:
+/// The most `}` tried for the end of one expression in one pair of
+/// braces: an object in an object in a call is three. Each is one parse
+/// of what is before it, so a page of nothing but braces costs so many
+/// parses a brace; what closes later is taken as text.
+const expression_ends_max = 8;
+
+/// An expression in one pair of braces that a print leaves in the page:
 /// `{{name}}` in its format, meant as a binding. What is said is only
 /// what a visitor would read: not in a script, a style, a comment or a
 /// handler.
 ///
-/// The rule: a `{` that is no part of a `{{ }}` of the page, up to the
-/// next `}`, on one line and with no value printed in it; between them,
-/// spaces aside, it begins as an expression does (a letter, `_`, `$`, `!`
-/// or `(`) and is no `name:`, as an object's first field is.
+/// The rule: a `{` that is no part of a `{{ }}` of the page, and a `}`
+/// after it with no value printed between them, where the text between is
+/// an expression to the reader of a `{{ }}` (`js.binding_read`). Any other
+/// text (`{see below}`, `{ }`) is what its writer meant to be read.
 fn names_left_check(pass: *Pass, literal: *const Literal, tokens: *const html.Tokens) !void {
     assert(literal.format == .print);
     const text = literal.text;
@@ -372,24 +379,35 @@ fn names_left_check(pass: *Pass, literal: *const Literal, tokens: *const html.To
             at = close + 2;
             continue;
         }
-        const close = std.mem.indexOfScalarPos(u8, text, open, '}') orelse return;
-        if (hole_in(literal, @intCast(open), @intCast(close)) != null) continue;
-        const inner = std.mem.trim(u8, text[open + 1 .. close], " ");
-        if (!expression_begins(inner)) continue;
+        const close = try expression_end(pass, literal, open) orelse continue;
+        const inner = std.mem.trim(u8, text[open + 1 .. close], &std.ascii.whitespace);
         const span = span_of(literal, open, close + 1);
         return pass.refuse(.client_print_name_left, span, inner);
     }
 }
 
-fn expression_begins(text: []const u8) bool {
-    if (text.len == 0 or std.mem.indexOfAny(u8, text, "{\n") != null) return false;
-    const first = std.ascii.isAlphabetic(text[0]) or
-        std.mem.indexOfScalar(u8, "_$!(", text[0]) != null;
-    if (!first) return false;
-    var end: usize = 0;
-    while (end < text.len and (word_char(text[end]) or text[end] == '-')) end += 1;
-    while (end < text.len and text[end] == ' ') end += 1;
-    return end == text.len or text[end] != ':';
+/// The `}` that closes the expression after the `{` at `open`. The first
+/// `}` that makes one of the text before it: an expression may hold braces
+/// of its own, `{pick({ a: 1 })}`.
+fn expression_end(pass: *Pass, literal: *const Literal, open: usize) !?usize {
+    const text = literal.text;
+    assert(text[open] == '{');
+    var close = open;
+    for (0..expression_ends_max) |_| {
+        close = std.mem.indexOfScalarPos(u8, text, close + 1, '}') orelse return null;
+        // A binding with a server's value in it is refused, so none.
+        if (hole_in(literal, @intCast(open), @intCast(close)) != null) return null;
+        const inner = switch (try html.decode(
+            pass.arena,
+            text[open + 1 .. close],
+            literal.offsets[open + 1 .. close],
+        )) {
+            .text => |decoded| decoded.text,
+            .refused => continue,
+        };
+        if (try js.binding_read(pass.arena, inner) == .expression) return close;
+    }
+    return null;
 }
 
 fn in_script(tokens: *const html.Tokens, at: u32) bool {

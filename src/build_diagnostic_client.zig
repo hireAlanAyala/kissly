@@ -280,21 +280,22 @@ pub const texts_place = .{
             "in a comment; in a string or in JSON, write the `<` as `\\u003c`",
     ),
     .client_print_name_left = error_text(
-        "a name in one pair of braces, where a print writes the page's text",
+        "an expression in one pair of braces, where a print writes the page's text",
         "a visitor reads `{{name}}`",
         "a print writes `{{` as one `{`, and `}}` as one `}`: a `{{ }}` in its text is one " ++
             "pair of braces on the page, which shows no signal",
         "to show a signal in a print, write each brace twice, `{{{{{name}}}}}`, or write " ++
-            "this part of the page in a plain string, where `{{{name}}}` is as it is. For a " ++
-            "brace a visitor is to read, write `&#123;`",
+            "this part of the page in a plain string, where `{{{name}}}` is as it is. If the " ++
+            "braces are meant to be seen, print them as a value: `{s}` here, and " ++
+            "`\"{{name}}\"` among the print's values",
     ),
     .client_placeholder_not_printed = error_text(
         "a print's braces, in a page's text that no print is seen to take",
         "`{name}` is only text here",
         "the build checks where a print puts each value in a page. It sees that a text is a " ++
-            "print's when the text is written at the call, in a `const` of the same file, " ++
-            "or as a `++` of those; here it sees no print, so either the page shows these " ++
-            "braces or a value goes where nothing checked its place",
+            "print's when the text is written at the call, in a `const` of this file or of one " ++
+            "it imports, or as a `++` of those; here it sees no print, so either the page " ++
+            "shows these braces or a value goes where nothing checked its place",
         "put the text at the print: `writer.print(\"<p>{s}</p>\", .{text})`. In a text that " ++
             "is not printed, a signal is shown with two braces, `{{count}}`",
     ),

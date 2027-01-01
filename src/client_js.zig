@@ -283,6 +283,57 @@ fn field_of(name: ?[:0]const u8) Field {
     return .other;
 }
 
+/// What stands between the two braces of a `{{ }}`, read.
+pub const Binding = union(enum) {
+    /// One expression: `code` is it in brackets, one byte before it, and
+    /// `tree` is the code's.
+    expression: struct { code: []const u8, tree: Tree },
+    /// Where the code stops being JavaScript, in `code`.
+    syntax_error: u32,
+    too_deep: u32,
+    /// Code, and not one expression: two of them, or a statement.
+    not_one,
+};
+
+/// The one reader of a `{{ }}`: what it takes is an expression of the
+/// page, and what it refuses is not one, to the pass that compiles it and
+/// to the one that looks for a pair of braces a print took off
+/// (`client_markup.zig`).
+pub fn binding_read(arena: std.mem.Allocator, text: []const u8) !Binding {
+    const code = try std.mem.concat(arena, u8, &.{ "(", text, ")" });
+    const tree = switch (try parse(arena, code)) {
+        .tree => |tree| tree,
+        .syntax_error => |at| return .{ .syntax_error = at },
+        .too_deep => |at| return .{ .too_deep = at },
+    };
+    if (!one_expression(&tree, code.len)) return .not_one;
+    return .{ .expression = .{ .code = code, .tree = tree } };
+}
+
+/// The program is one parenthesized expression spanning `length` bytes.
+fn one_expression(tree: *const Tree, length: usize) bool {
+    const statement = only_child(tree, tree.root, .expression_statement) orelse return false;
+    const parenthesized = only_child(
+        tree,
+        statement,
+        .parenthesized_expression,
+    ) orelse return false;
+    const node = tree.node(parenthesized);
+    return node.start == 0 and node.end == length;
+}
+
+/// The one named child of `index`, when it is of `kind`.
+pub fn only_child(tree: *const Tree, index: u32, kind: Kind) ?u32 {
+    var found: ?u32 = null;
+    for (tree.children_of(index)) |child| {
+        const child_kind = tree.node(child).kind;
+        if (child_kind == .token) continue;
+        if (found != null or child_kind != kind) return null;
+        found = child;
+    }
+    return found;
+}
+
 // =====================================================================
 // Names, and the scopes that bind them
 // =====================================================================

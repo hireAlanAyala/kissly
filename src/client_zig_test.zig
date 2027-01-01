@@ -1,11 +1,12 @@
 //! The client build on a page written in Zig (`client_literals_zig.zig`):
-//! the finder, both passes of the compiler and the copy that runs, for
-//! one file. Working, not official: no project's build reads one yet.
+//! the finder, both passes of the compiler and the copy that runs, for one
+//! file and for a project of several. Working, not official.
 
 const std = @import("std");
 const testing = std.testing;
 
 const client_build = @import("client_build.zig");
+const client_closure = @import("client_closure.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const literals = @import("client_literals.zig");
 
@@ -214,8 +215,38 @@ test "client_zig: a binding in a print has each brace twice, and is one in a pla
     );
 }
 
-test "client_zig: a name a print leaves in the page's text is refused" {
+test "client_zig: an expression a print leaves in one pair of braces is refused" {
     const kind: Kind = .client_print_name_left;
+    // What the reader of a `{{ }}` takes, and only that.
+    for ([_][]const u8{
+        "n",        " n ",                   "n + 1", "!open", "a.b",  "n > 0 ? 'x' : 'y'",
+        "label(n)", "pick({{ a: 1 }})",      "(n)",   "1",     "1, 2", "caf\u{e9}",
+        "a &lt; b", "[1, 2].map(x => x)[0]",
+    }) |inner| {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+
+        const braces = try std.fmt.allocPrint(arena.allocator(), "{{{{{s}}}}}", .{inner});
+        const source = try std.fmt.allocPrint(
+            arena.allocator(),
+            "const a = w.print(\"<p>{s}</p>{{s}}\", .{{b}});\n",
+            .{braces},
+        );
+        try refused(source, kind, braces);
+    }
+    for ([_][]const u8{
+        "see below", "", " ", "a:1", "1,", "+", "n;", "n; n", "if (n) n", "&amp", "a b c",
+    }) |inner| {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+
+        const source = try std.fmt.allocPrint(
+            arena.allocator(),
+            "const a = w.print(\"<p>{{{{{s}}}}} of {{{{ }}}}</p>{{s}}\", .{{b}});\n",
+            .{inner},
+        );
+        try testing.expectEqualStrings(source, try accepted(arena.allocator(), source));
+    }
     // Declared or not, in text, a quoted value or a textarea.
     try refused(printed(signal ++ "<p>{{n}}</p>{s}"), kind, "{{n}}");
     try refused(printed("<p>{{absent}}</p>{s}"), kind, "{{absent}}");
@@ -239,7 +270,8 @@ test "client_zig: a name a print leaves in the page's text is refused" {
         printed("<p data-a='{{open: 1}}'>{s}</p>"),
         printed("<p data-a='{{}}'>{s}</p>"),
         printed("<p>{{{s}}}</p>"),
-        printed("<p>{{1}}</p>{s}"),
+        // The cure for braces that are meant: a value, which no print reads.
+        printed_with("<p>{s}</p>", ".{\"{n}\"}"),
         printed("<!-- {{n}} --><p>{s}</p>"),
     }) |source| {
         try testing.expectEqualStrings(source, try accepted(arena.allocator(), source));
@@ -429,20 +461,22 @@ test "client_zig: a page in lines keeps every line where it was" {
     const output = try page_build(arena.allocator(), &list, source);
     try testing.expectEqual(@as(u32, 0), list.errors_total);
     const copy = output.copies[0];
-    var lines_source = std.mem.splitScalar(u8, source, '\n');
-    var lines_copy = std.mem.splitScalar(u8, copy, '\n');
-    while (lines_source.next()) |line| {
-        const copied = lines_copy.next().?;
-        for ([_][]const u8{ "const page", ";", "const after" }) |begins| {
-            if (!std.mem.startsWith(u8, line, begins)) continue;
-            try testing.expectEqualStrings(line, copied);
-        }
-        const written = std.mem.trimLeft(u8, copied, " ");
-        if (std.mem.startsWith(u8, std.mem.trimLeft(u8, line, " "), "\\\\")) {
-            try testing.expect(std.mem.startsWith(u8, written, "\\\\"));
-        }
-    }
-    try testing.expectEqual(null, lines_copy.next());
+    try testing.expectEqualStrings(
+        \\const page =
+        \\    (\\<script type=application/json data-k-s=0>[]</script>
+        \\
+        \\
+        \\++ \\
+        \\    \\<p><!--k:0-->1<!--/k-->
+        \\
+        \\++ \\</p>
+        \\    \\<button data-k-h-click="0
+        \\
+        \\++ \\">x</button>
+        \\);
+        \\const after = 1;
+        \\
+    , copy);
     // It is Zig still, and the browser is given the code as written.
     const again = try read(arena.allocator(), copy);
     try testing.expectEqual(null, again.failure);
@@ -530,17 +564,13 @@ test "client_zig: a file that does not parse, and one nested too deep" {
 }
 
 /// The kinds a Zig file cannot come to: what they refuse is a template's
-/// tag function, the SDK's `value`, an escape the language drops, a value
-/// a render returns, or an import, which this build does not follow in Zig.
+/// tag function, the SDK's `value`, an escape the language drops, an import
+/// whose path is made as the code runs, or the loader's configuration.
 fn typescript_only(kind: Kind) bool {
     return switch (kind) {
         .client_tagged_template,
         .client_value_outside_sig,
         .client_backslash,
-        .client_import_leaves_project,
-        .client_import_alias,
-        .client_import_not_found,
-        .client_import_no_grammar,
         .client_import_not_literal,
         .client_tsconfig_paths,
         => true,
@@ -708,4 +738,261 @@ test "client_zig: a page from plain strings and the same page from a print are t
     try testing.expect(std.mem.indexOf(u8, result.stdout, "data-k-h-click=\"0\"") != null);
     try testing.expect(std.mem.indexOf(u8, result.stdout, "<style>p { margin: 0 }</style>") !=
         null);
+}
+
+// =====================================================================
+// A project of several files
+// =====================================================================
+
+const project_files = [_]diagnostic.File{
+    .{ .path = "src/list.zig", .content = "const std = @import(\"std\");\n" ++
+        "const parts = @import(\"views/parts.zig\");\n" ++
+        \\const close = parts.deep.close;
+        \\
+        \\// [render] .list
+        \\pub fn render(w: anytype, name: []const u8) !void {
+        \\    try w.writeAll(parts.head);
+        \\    try w.print(parts.row, .{name});
+        \\    try w.print("<p>{s}" ++ close, .{ name, name });
+        \\    try w.print("{d} {d}", .{ parts.text_size, @src().line });
+        \\}
+        \\
+    },
+    .{ .path = "src/views/parts.zig", .content = "" ++
+        "pub const deep = @import(\"../../lib/deep.zig\");\n" ++
+        \\
+        \\pub const head =
+        \\    \\<!DOCTYPE html><html><head><title>List</title></head><body>
+        \\    \\<script type="kissly">
+        \\    \\sig n = 1;
+        \\    \\</script>
+        \\    \\
+        \\;
+        \\pub const row =
+        \\    \\<li title="{s}"
+        \\    \\    onclick="n++;
+        \\    \\      n++;">{{{{n}}}}</li>
+        \\;
+        \\/// What stands beside a string of lines is of all of it, compiled too.
+        \\pub const text_size =
+        \\    \\<b onclick="n++;
+        \\    \\n--">x</b>
+        \\.len + deep.none;
+        \\
+    },
+    .{ .path = "lib/deep.zig", .content = "pub const close = \" and {s}</p>\\n\";\n" ++
+        "pub const none = @import(\"plain.zig\").none;\n" },
+    .{ .path = "lib/plain.zig", .content = "pub const none = 0;\n" },
+};
+
+fn project_build(
+    arena: std.mem.Allocator,
+    list: *diagnostic.List,
+    files: *std.ArrayList(diagnostic.File),
+    on_disk: []const diagnostic.File,
+) !client_build.Closed {
+    try files.append(on_disk[0]);
+    var test_tree: client_closure.TestTree = .{ .files = on_disk };
+    return client_build.build_closed(
+        arena,
+        list,
+        files,
+        &.{.{ .file = 0, .page = true }},
+        test_tree.tree(),
+        .{ .operations = &.{}, .renders = &.{}, .development = true },
+        std.io.null_writer,
+    );
+}
+
+test "client_zig: a project's files are followed from its imports, and its copy runs" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    var list: diagnostic.List = .{};
+    var files = std.ArrayList(diagnostic.File).init(arena);
+    const closed = try project_build(arena, &list, &files, &project_files);
+    for (list.errors_slice()) |*found| {
+        try diagnostic.diagnostic_write(std.io.getStdErr().writer(), files.items, found);
+    }
+    try testing.expectEqual(0, list.errors_total);
+    try testing.expectEqual(project_files.len, closed.members.len);
+    try testing.expectEqual(project_files.len, closed.sources.len);
+
+    var directory = testing.tmpDir(.{});
+    defer directory.cleanup();
+
+    for (closed.members, closed.output.copies, project_files) |member, copy, file| {
+        try testing.expectEqualStrings(file.path, member.project_path);
+        try testing.expectEqual(
+            std.mem.count(u8, file.content, "\n"),
+            std.mem.count(u8, copy, "\n"),
+        );
+        // Each piece is compiled where its text is, and no other file.
+        const parts = std.mem.endsWith(u8, file.path, "parts.zig");
+        try testing.expectEqual(parts, !std.mem.eql(u8, file.content, copy));
+        try directory.dir.makePath(std.fs.path.dirname(file.path).?);
+        try directory.dir.writeFile(.{ .sub_path = file.path, .data = copy });
+    }
+
+    const zig_exe = std.process.getEnvVarOwned(arena, "ZIG_EXE") catch return error.SkipZigTest;
+    try directory.dir.writeFile(.{ .sub_path = "main.zig", .data = "" ++
+        "const std = @import(\"std\");\n" ++
+        "pub fn main() !void {\n" ++
+        "    try @import(\"src/list.zig\").render(std.io.getStdOut().writer(), \"a\");\n}\n" });
+    const main_path = try directory.dir.realpathAlloc(arena, "main.zig");
+    const result = try std.process.Child.run(.{
+        .allocator = arena,
+        .argv = &.{ zig_exe, "run", main_path },
+        .max_output_bytes = 1 << 20,
+    });
+    errdefer std.debug.print("{s}\n", .{result.stderr});
+    try testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, result.term);
+    // No line that keeps the copy's lines is in the page, and a line the
+    // program says of itself is the developer's.
+    const engine = try client_build.engine_tag(arena, closed.output.digest);
+    const page = try std.mem.concat(arena, u8, &.{
+        "<!DOCTYPE html><html><head>",
+        engine,
+        "<title>List</title></head><body>\n" ++
+            "<script type=application/json data-k-s=0>[]</script>\n" ++
+            "<li title=\"a\"\n    data-k-h-click=\"0\"><!--k:0-->1<!--/k--></li>" ++
+            "<p>a and a</p>\n",
+        try std.fmt.allocPrint(arena, "{d} 10", .{"<b data-k-h-click=\"0\">x</b>".len}),
+    });
+    try testing.expectEqualStrings(page, result.stdout);
+}
+
+test "client_zig: a text in another file is a print's, wherever it is named from" {
+    const names = [_]struct { file_a: []const u8, second: []const u8 }{
+        .{ .file_a = "const a = w.print(@import(\"b.zig\").row, .{c});\n", .second = "" },
+        .{
+            .file_a = "const row = @import(\"b.zig\").row;\nconst a = w.print(row, .{c});\n",
+            .second = "",
+        },
+        .{
+            .file_a = "const b = @import(\"b.zig\");\nconst a = w.print(b.whole, .{c});\n",
+            .second = "pub const whole = \"<div>\" ++ row ++ \"</div>\";\n",
+        },
+        // Two files that name one another.
+        .{
+            .file_a = "pub const b = @import(\"b.zig\");\n" ++
+                "const a = w.print(b.again.b.row, .{c});\n",
+            .second = "pub const again = @import(\"a.zig\");\n",
+        },
+    };
+    for (names) |source| {
+        const second = "const row = \"<p title={s}>x</p>\";\n";
+        try project_refused(source.file_a, source.second, second, .client_hole_unquoted, "{s}");
+        const good = "const row = \"<p title='{s}'>x</p>\";\n";
+        try project_refused(source.file_a, source.second, good, null, "");
+    }
+    // One that is not there, and one that names itself.
+    for ([_][]const u8{ "b.absent", "b.itself", "b.row.len", "b.b" }) |name| {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+
+        const file_a = try std.fmt.allocPrint(
+            arena.allocator(),
+            "const b = @import(\"b.zig\");\nconst a = w.print({s}, .{{c}});\n",
+            .{name},
+        );
+        const second = "const row = \"<p title='{s}'>x</p>\";\nconst itself = itself;\n";
+        try project_refused(file_a, "", second, .client_placeholder_not_printed, "{s}");
+    }
+}
+
+/// A project of two files, the second in two parts, is refused at `at` in
+/// the second, or built.
+fn project_refused(
+    file_a: []const u8,
+    second_start: []const u8,
+    second_end: []const u8,
+    kind: ?Kind,
+    at: []const u8,
+) !void {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    errdefer std.debug.print("of:\n{s}\n{s}{s}\n", .{ file_a, second_start, second_end });
+    const second = try std.mem.concat(arena, u8, &.{ second_start, second_end });
+    var list: diagnostic.List = .{};
+    var files = std.ArrayList(diagnostic.File).init(arena);
+    _ = try project_build(arena, &list, &files, &.{
+        .{ .path = "src/a.zig", .content = file_a },
+        .{ .path = "src/b.zig", .content = second },
+    });
+    const wanted = kind orelse return testing.expectEqual(0, list.errors_total);
+    try testing.expectEqual(1, list.errors_total);
+    const found = list.errors_slice()[0];
+    try testing.expectEqual(wanted, found.kind);
+    try testing.expectEqualStrings("src/b.zig", files.items[found.file].path);
+    try testing.expectEqualStrings(at, second[found.span.start..found.span.end]);
+}
+
+test "client_zig: a value for a text of another file is given to it, and not followed" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    var list: diagnostic.List = .{};
+    var files = std.ArrayList(diagnostic.File).init(arena);
+    const closed = try project_build(arena, &list, &files, &.{
+        .{ .path = "src/a.zig", .content = "const b = @import(\"b.zig\");\n" ++
+            "const x = w.print(b.row, .{if (c) \"<i>\" else \"\"});\n" },
+        .{ .path = "src/b.zig", .content = "pub const row = \"<p>{s}</p>\";\n" ++
+            "const y = w.print(row, .{if (c) \"d\" else \"\"});\n" },
+    });
+    try testing.expectEqual(0, list.errors_total);
+    const holes = closed.members[1].read.items[0].holes;
+    try testing.expectEqual(1, holes.len);
+    try testing.expectEqual(2, holes[0].arguments.len);
+    try testing.expect(holes[0].arguments[0] == .call);
+    try testing.expect(holes[0].arguments[1] == .expression);
+    // It chooses between texts for one of the prints alone.
+    try testing.expect(!holes[0].choice);
+    // The same when the print that chooses is the first that is read.
+    const both = try read(arena, "const row = \"<p>{s}</p>\";\n" ++
+        "const x = w.print(row, .{if (c) \"d\" else \"\"});\nconst y = w.print(row, given);\n");
+    try testing.expectEqual(2, both.items[0].holes[0].arguments.len);
+    try testing.expect(!both.items[0].holes[0].choice);
+}
+
+test "client_zig: which imports are the project's, and which are refused" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    var test_tree: client_closure.TestTree = .{ .files = &.{
+        .{ .path = "src/a.zig", .content = "" },
+        .{ .path = "src/b.ts", .content = "" },
+        .{ .path = "lib/b.zig", .content = "" },
+        .{ .path = "lib/data.zon", .content = "" },
+        .{ .path = "framework/run/src/a.zig", .content = "" },
+    } };
+    const Case = struct { []const u8, ?Kind };
+    for ([_]Case{
+        .{ "../../b.zig", .client_import_leaves_project },
+        .{ "../framework/run/src/a.zig", .client_import_leaves_project },
+        .{ "/etc/b.zig", .client_import_alias },
+        .{ "b.zig", .client_import_not_found },
+        .{ "../lib/data.zon", .client_import_no_grammar },
+        .{ "std", null },
+        .{ "kissly", null },
+        .{ "b.ts", null },
+    }) |case| {
+        const found =
+            try client_closure.resolve(arena, test_tree.tree(), "src/a.zig", case[0]);
+        errdefer std.debug.print("of {s}\n", .{case[0]});
+        if (case[1]) |kind| {
+            try testing.expectEqual(kind, found.refused.kind);
+        } else {
+            try testing.expect(found == .package);
+        }
+    }
+    const there = try client_closure.resolve(arena, test_tree.tree(), "src/a.zig", "../lib/b.zig");
+    try testing.expectEqualStrings("lib/b.zig", there.file);
+    const beside = try client_closure.resolve(arena, test_tree.tree(), "lib/b.zig", "./b.zig");
+    try testing.expectEqualStrings("lib/b.zig", beside.file);
 }

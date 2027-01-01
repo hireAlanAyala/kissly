@@ -3276,10 +3276,10 @@ error[client_script_comment_open]: `<!--` inside a script
 
 ## `client_print_name_left`
 
-a name in one pair of braces, where a print writes the page's text.
+an expression in one pair of braces, where a print writes the page's text.
 
 ```
-error[client_print_name_left]: a name in one pair of braces, where a print writes the page's text
+error[client_print_name_left]: an expression in one pair of braces, where a print writes the page's text
  --> src/notes.zig:2:69
   |
 1 | pub fn render(ctx: Context, page: *t.Page) !void {
@@ -3287,7 +3287,7 @@ error[client_print_name_left]: a name in one pair of braces, where a print write
   |                                                                     ^^^^^^^^^ a visitor reads `{count}`
   |
   = why: a print writes `{{` as one `{`, and `}}` as one `}`: a `{{ }}` in its text is one pair of braces on the page, which shows no signal
-  = help: to show a signal in a print, write each brace twice, `{{{{count}}}}`, or write this part of the page in a plain string, where `{{count}}` is as it is. For a brace a visitor is to read, write `&#123;`
+  = help: to show a signal in a print, write each brace twice, `{{{{count}}}}`, or write this part of the page in a plain string, where `{{count}}` is as it is. If the braces are meant to be seen, print them as a value: `{s}` here, and `"{count}"` among the print's values
 ```
 
 ## `client_placeholder_not_printed`
@@ -3301,7 +3301,7 @@ error[client_placeholder_not_printed]: a print's braces, in a page's text that n
 1 | const row = "<li>{s}</li>";
   |                  ^^^ `{s}` is only text here
   |
-  = why: the build checks where a print puts each value in a page. It sees that a text is a print's when the text is written at the call, in a `const` of the same file, or as a `++` of those; here it sees no print, so either the page shows these braces or a value goes where nothing checked its place
+  = why: the build checks where a print puts each value in a page. It sees that a text is a print's when the text is written at the call, in a `const` of this file or of one it imports, or as a `++` of those; here it sees no print, so either the page shows these braces or a value goes where nothing checked its place
   = help: put the text at the print: `writer.print("<p>{s}</p>", .{text})`. In a text that is not printed, a signal is shown with two braces, `{{count}}`; in the text of a print, every brace of these is written twice
 ```
 

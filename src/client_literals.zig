@@ -185,6 +185,13 @@ pub const Literal = struct {
     /// in it: what a rewrite writes for each it replaced. It adds nothing
     /// to the value, but in a `raw` literal.
     line_break: []const u8,
+    /// What a rewrite writes after the last of those: in a language whose
+    /// string ends with its line, the join to a string of the rest.
+    line_resume: []const u8 = "",
+    /// Where the brackets go when a rewrite made such a sum of the
+    /// literal, so that what is written round it is of all of it: `(` at
+    /// the start, `)` at the end.
+    brackets: ?Span = null,
     /// The characters a backslash may stand before in client code in the
     /// literal, each of which the client code gets as it is. Before any
     /// other the server's language would read an escape and the browser

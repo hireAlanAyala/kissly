@@ -1,8 +1,8 @@
 //! A Zig action's file, as the client build reads it: what
 //! `client_literals.zig` finds in a TypeScript file, found in a Zig one.
 //! The compiler of a page's client code (`client_markup.zig`,
-//! `client_build.zig`) is one for both. Working, not official: no build of
-//! a project gives it a Zig file yet.
+//! `client_build.zig`) is one for both. Working, not official: the one
+//! project built so is the replay's (`adapter_scan.zig`).
 //!
 //! The file is parsed by the language's own parser (`std.zig.Ast`), and
 //! every string of it is a literal, `"..."` and `\\` alike, wherever it
@@ -11,7 +11,8 @@
 //! Zig prints a value into text by a format, so a hole is a placeholder,
 //! `{s}`, of a string that is the format of a print (`print_of` lists the
 //! calls). The format is followed from the call to a string written there,
-//! to a `const` of the same file, and through `a ++ b` of those. A format
+//! to a `const` of the same file or of another of the project's that the
+//! file imports (`files_link`), and through `a ++ b` of those. A format
 //! is read as the text the print writes: `{{` is one `{`, one more escape
 //! of the string. In any other string a brace is a brace; what a print
 //! would take for a placeholder is told (`Literal.placeholders`), and the
@@ -42,18 +43,46 @@ const Literals = literals.Literals;
 /// that is its own value among it.
 const format_steps_max = 1024;
 
-/// A `\\` string's line break as the file writes it: the next line begins
-/// with two backslashes. It is always part of the text.
-const line_break = "\n\\\\";
+/// How a rewrite keeps the lines of a `\\` string. A line break between two
+/// of its lines is part of the text, so none can be left in it; the string
+/// is ended there instead, and joined to one of the rest of its text:
+///
+///     (\\<p>
+///
+///     ++ \\</p>
+///     )
+///
+/// In brackets, as what stands beside the string was written of all of it.
+const line_break = "\n";
+const line_resume = "++ \\\\";
 
 const words_arguments = "its values are not written at the call, `.{ ... }`";
 const words_fewer = "the call gives it fewer values than its text takes";
-const words_format = "a part of its text is not written in this file";
+const words_format = "a part of its text is written where the build does not follow it";
+const words_other_file = "its text is in another file than the print";
 
 /// Every string of `content`, a literal whose hole holds another before
 /// that one, else in the order they begin. Allocates in `arena`, which
-/// owns the result.
+/// owns the result. Of a file alone: what it imports is not known.
 pub fn read(arena: std.mem.Allocator, content: []const u8) error{OutOfMemory}!Literals {
+    const reader = switch (try file_open(arena, content)) {
+        .reader => |reader| reader,
+        .failed => |literals_none| return literals_none,
+    };
+    try files_link(&.{reader});
+    return reader.result.?;
+}
+
+pub const Opened = union(enum) {
+    reader: *Reader,
+    /// The file was not read.
+    failed: Literals,
+};
+
+/// The first half of `read`: the file by itself, and what it imports
+/// (`Reader.imports`). The caller finds those files, opens them, tells the
+/// reader (`Reader.neighbours`) and links them all.
+pub fn file_open(arena: std.mem.Allocator, content: []const u8) error{OutOfMemory}!Opened {
     const tree = try arena.create(Ast);
     tree.* = try Ast.parse(arena, try arena.dupeZ(u8, content), .zig);
     if (tree.errors.len > 0) {
@@ -61,13 +90,35 @@ pub fn read(arena: std.mem.Allocator, content: []const u8) error{OutOfMemory}!Li
         // What is missing after a token is said at the token's last byte.
         const past = tree.errorOffset(first) - @intFromBool(first.token_is_prev);
         const offset = tree.tokens.items(.start)[first.token] + past;
-        return failed(.syntax, @min(offset, @as(u32, @intCast(content.len))));
+        return .{ .failed = failed(.syntax, @min(offset, @as(u32, @intCast(content.len)))) };
     }
-    var reader: Reader = .{ .arena = arena, .content = content, .tree = tree };
-    return reader.file_read() catch |err| switch (err) {
-        error.Stop => failed(reader.failure.?.reason, reader.failure.?.offset),
-        error.OutOfMemory => error.OutOfMemory,
+    const reader = try arena.create(Reader);
+    reader.* = .{ .arena = arena, .content = content, .tree = tree };
+    reader.file_read() catch |err| switch (err) {
+        error.Stop => return .{ .failed = reader.stopped() },
+        error.OutOfMemory => return error.OutOfMemory,
     };
+    return .{ .reader = reader };
+}
+
+/// The other half: each print's format is followed to its strings,
+/// whichever of the files they are in, before the strings of any are read
+/// as formats or text. Every file of `readers` has its `result` then.
+pub fn files_link(readers: []const *Reader) error{OutOfMemory}!void {
+    for (readers) |reader| assert(reader.result == null);
+    for (readers) |reader| try reader.formats_follow();
+    for (readers) |reader| try reader.formats_read();
+    for (readers) |reader| {
+        for (reader.prints.items, reader.pieces) |print, *found| {
+            try reader.arguments_read(print, found);
+        }
+    }
+    for (readers) |reader| {
+        reader.result = reader.finished() catch |err| switch (err) {
+            error.Stop => reader.stopped(),
+            error.OutOfMemory => return error.OutOfMemory,
+        };
+    }
 }
 
 fn failed(reason: @FieldType(literals.Failure, "reason"), offset: u32) Literals {
@@ -121,16 +172,38 @@ const Print = struct {
 
 /// The strings a print's format is put together from, in its order.
 const Pieces = struct {
-    items: std.ArrayListUnmanaged(u32) = .{},
+    items: std.ArrayListUnmanaged(Piece) = .{},
     /// Every part of it was found.
     whole: bool = true,
     steps: u32 = 0,
 };
 
+/// A string, by the file it is in.
+const Piece = struct {
+    reader: *Reader,
+    index: u32,
+
+    fn item(piece: Piece) *Item {
+        return &piece.reader.items.items[piece.index];
+    }
+};
+
+/// A file that one imports, by the path it writes.
+pub const Neighbour = struct { specifier: []const u8, reader: *Reader };
+
 /// The expression a print is given for a hole, for the literals in it.
 const Given = struct { span: Span, parent: literals.Parent };
 
-const Reader = struct {
+pub const Reader = struct {
+    /// The project's files this one imports, but for those that were not
+    /// read: given before `files_link`.
+    neighbours: []const Neighbour = &.{},
+    /// In the order of their nodes.
+    imports: std.ArrayListUnmanaged(literals.Import) = .{},
+    /// What `files_link` made of the file.
+    result: ?Literals = null,
+
+    // The rest is this file's own.
     arena: std.mem.Allocator,
     content: []const u8,
     tree: *const Ast,
@@ -140,8 +213,9 @@ const Reader = struct {
     of_node: std.AutoHashMapUnmanaged(Node.Index, u32) = .{},
     calls: std.ArrayListUnmanaged(literals.Call) = .{},
     selectors: std.ArrayListUnmanaged(literals.Selector) = .{},
-    imports: std.ArrayListUnmanaged(literals.Import) = .{},
     prints: std.ArrayListUnmanaged(Print) = .{},
+    /// Of each print, in their order (`formats_follow`).
+    pieces: []Pieces = &.{},
     given: std.ArrayListUnmanaged(Given) = .{},
     /// The calls that run SQL.
     sql: std.ArrayListUnmanaged(Span) = .{},
@@ -158,7 +232,12 @@ const Reader = struct {
         return error.Stop;
     }
 
-    fn file_read(reader: *Reader) Error!Literals {
+    fn stopped(reader: *const Reader) Literals {
+        const failure = reader.failure.?;
+        return failed(failure.reason, failure.offset);
+    }
+
+    fn file_read(reader: *Reader) Error!void {
         try reader.strings_read();
         const tags = reader.tree.nodes.items(.tag);
         for (0..tags.len) |index| {
@@ -171,16 +250,22 @@ const Reader = struct {
                 else => {},
             }
         }
-        const pieces = try reader.arena.alloc(Pieces, reader.prints.items.len);
-        for (reader.prints.items, pieces) |print, *found| {
+    }
+
+    fn formats_follow(reader: *Reader) error{OutOfMemory}!void {
+        reader.pieces = try reader.arena.alloc(Pieces, reader.prints.items.len);
+        for (reader.prints.items, reader.pieces) |print, *found| {
             found.* = .{};
             try reader.format_follow(print.format, found);
-            for (found.items.items) |index| {
-                const item = &reader.items.items[index];
-                item.literal.format = .print;
-                item.literal.lone = item.literal.lone or print.log;
+            for (found.items.items) |piece| {
+                const literal = &piece.item().literal;
+                literal.format = .print;
+                literal.lone = literal.lone or print.log;
             }
         }
+    }
+
+    fn formats_read(reader: *Reader) error{OutOfMemory}!void {
         for (reader.items.items) |*item| {
             if (item.literal.format == .print) {
                 try reader.format_read(item);
@@ -188,9 +273,9 @@ const Reader = struct {
                 item.literal.placeholders = try placeholders_of(reader.arena, item.literal.text);
             }
         }
-        for (reader.prints.items, pieces) |print, *found| {
-            try reader.arguments_read(print, found);
-        }
+    }
+
+    fn finished(reader: *Reader) Error!Literals {
         try reader.places_read();
         // The nodes are not in the file's order.
         std.mem.sort(literals.Call, reader.calls.items, {}, struct {
@@ -276,7 +361,7 @@ const Reader = struct {
             try offsets.appendNTimes(reader.arena, offset, written);
         }
         if (at != bytes.len - 1) return reader.stop(.unreadable, span.start);
-        return literal_of(span, span.end - 1, text.items, offsets.items, false);
+        return literal_of(span, span.end - 1, text.items, offsets.items, null);
     }
 
     /// A string of `\\` lines: each line as it is, a line break between
@@ -307,8 +392,16 @@ const Reader = struct {
             end,
             text.items,
             offsets.items,
-            true,
+            if (data.rhs > data.lhs) reader.brackets_of(start, end) else null,
         );
+    }
+
+    /// Where the brackets of a string of lines go: what is after its last
+    /// line is on a line below it.
+    fn brackets_of(reader: *const Reader, start: u32, end: u32) Span {
+        const below = std.mem.indexOfScalarPos(u8, reader.content, end, '\n') orelse
+            reader.content.len - 1;
+        return .{ .start = start, .end = @intCast(below + 1) };
     }
 
     // -----------------------------------------------------------------
@@ -360,7 +453,12 @@ const Reader = struct {
             // at the call.
             var pieces: Pieces = .{};
             try reader.format_follow(given[0], &pieces);
-            if (pieces.whole and pieces.items.items.len == 1) literal = pieces.items.items[0];
+            if (pieces.whole and pieces.items.items.len == 1) {
+                const piece = pieces.items.items[0];
+                // No file knows another yet.
+                assert(piece.reader == reader);
+                literal = piece.index;
+            }
         }
         if (literal) |index| reader.items.items[index].literal.js_code = true;
         const values: ?Node.Index = switch (name) {
@@ -466,6 +564,7 @@ const Reader = struct {
         if (!std.mem.eql(u8, reader.text_of(token), "@import")) return;
         const first = tree.nodes.items(.data)[node].lhs;
         if (first == 0) return;
+        // The compiler takes nothing there but a string.
         const index = reader.of_node.get(first) orelse return;
         const literal = &reader.items.items[index].literal;
         literal.specifier = true;
@@ -536,7 +635,8 @@ const Reader = struct {
         const data = tree.nodes.items(.data)[node];
         switch (tree.nodes.items(.tag)[node]) {
             .string_literal, .multiline_string_literal => {
-                try pieces.items.append(reader.arena, reader.of_node.get(node).?);
+                const index = reader.of_node.get(node).?;
+                try pieces.items.append(reader.arena, .{ .reader = reader, .index = index });
             },
             .array_cat => {
                 try reader.format_follow(data.lhs, pieces);
@@ -550,8 +650,65 @@ const Reader = struct {
             } else {
                 pieces.whole = false;
             },
+            // `parts.row`: a `const` of the file that `parts` is.
+            .field_access => {
+                const file = reader.file_of(data.lhs, pieces) orelse {
+                    pieces.whole = false;
+                    return;
+                };
+                if (file.declared(reader.text_of(data.rhs))) |value| {
+                    try file.format_follow(value, pieces);
+                } else {
+                    pieces.whole = false;
+                }
+            },
             else => pieces.whole = false,
         }
+    }
+
+    /// The file `node` is: an `@import` of one, or a `const` that is one,
+    /// here or in a file this one names. Its steps are the print's.
+    fn file_of(reader: *Reader, node: Node.Index, pieces: *Pieces) ?*Reader {
+        if (pieces.steps == format_steps_max) return null;
+        pieces.steps += 1;
+        const tree = reader.tree;
+        const data = tree.nodes.items(.data)[node];
+        switch (tree.nodes.items(.tag)[node]) {
+            .builtin_call_two, .builtin_call_two_comma => {
+                const token = tree.nodes.items(.main_token)[node];
+                if (!std.mem.eql(u8, reader.text_of(token), "@import")) return null;
+                const index = reader.of_node.get(data.lhs) orelse return null;
+                const specifier = reader.items.items[index].literal.text;
+                for (reader.neighbours) |neighbour| {
+                    if (std.mem.eql(u8, neighbour.specifier, specifier)) return neighbour.reader;
+                }
+                return null;
+            },
+            .grouped_expression => return reader.file_of(data.lhs, pieces),
+            .identifier => {
+                const value = reader.constant_of(node) orelse return null;
+                return reader.file_of(value, pieces);
+            },
+            .field_access => {
+                const file = reader.file_of(data.lhs, pieces) orelse return null;
+                const value = file.declared(reader.text_of(data.rhs)) orelse return null;
+                return file.file_of(value, pieces);
+            },
+            else => return null,
+        }
+    }
+
+    /// The value of the file's own `const` of that name.
+    fn declared(reader: *const Reader, name: []const u8) ?Node.Index {
+        const tree = reader.tree;
+        for (tree.rootDecls()) |node| {
+            const variable = tree.fullVarDecl(node) orelse continue;
+            const mutability = variable.ast.mut_token;
+            if (tree.tokens.items(.tag)[mutability] != .keyword_const) continue;
+            if (!std.mem.eql(u8, reader.text_of(mutability + 1), name)) continue;
+            return if (variable.ast.init_node == 0) null else variable.ast.init_node;
+        }
+        return null;
     }
 
     /// The value of the `const` that the name `node` is: of those with the
@@ -611,7 +768,7 @@ const Reader = struct {
     /// and each placeholder a hole, as `std.fmt.format` reads it. A brace
     /// that is neither is the edge of a part (`"{" ++ "s}"`): kept as text,
     /// and the format is not known whole.
-    fn format_read(reader: *Reader, item: *Item) Error!void {
+    fn format_read(reader: *Reader, item: *Item) error{OutOfMemory}!void {
         const arena = reader.arena;
         const from = &item.literal;
         var text: std.ArrayListUnmanaged(u8) = .{};
@@ -655,7 +812,7 @@ const Reader = struct {
         open: usize,
         close: usize,
         start: u32,
-    ) Error!Hole {
+    ) error{OutOfMemory}!Hole {
         assert(open < close);
         const name = try std.fmt.allocPrint(reader.arena, "__kh{d}__", .{reader.holes_named});
         reader.holes_named += 1;
@@ -672,11 +829,15 @@ const Reader = struct {
     }
 
     /// What the print gives for each hole of its format.
-    fn arguments_read(reader: *Reader, print: Print, pieces: *const Pieces) Error!void {
+    fn arguments_read(
+        reader: *Reader,
+        print: Print,
+        pieces: *const Pieces,
+    ) error{OutOfMemory}!void {
         var whole = pieces.whole;
         var named: ?[]const u8 = null;
-        for (pieces.items.items) |index| {
-            const item = &reader.items.items[index];
+        for (pieces.items.items) |piece| {
+            const item = piece.item();
             whole = whole and item.whole;
             for (item.specs) |spec| {
                 if (spec.named() and named == null) named = spec.text;
@@ -684,22 +845,30 @@ const Reader = struct {
         }
         const values = try reader.tuple_of(print.arguments);
         var next: usize = 0;
-        for (pieces.items.items) |index| {
-            const item = &reader.items.items[index];
+        for (pieces.items.items) |piece| {
+            const item = piece.item();
+            const here = piece.reader == reader;
             const holes = try reader.arena.dupe(Hole, item.literal.holes);
             for (holes, item.specs, 0..) |*hole, spec, hole_index| {
                 const value = if (values != null and next < values.?.len) values.?[next] else null;
                 next += 1;
-                const argument = try reader.argument_of(spec, named, whole, values != null, value);
+                var argument = try reader.argument_of(spec, named, whole, values != null, value);
+                // A value's place is one of the file its text is in.
+                if (!here and argument == .expression) argument = .{ .call = words_other_file };
                 hole.arguments = try std.mem.concat(reader.arena, literals.Argument, &.{
                     hole.arguments, &.{argument},
                 });
-                if (named != null or !whole or value == null) continue;
+                // A value of another file's print is read there, as text of
+                // its own: nothing says here what it chooses between.
+                if (named != null or !whole or value == null or !here) {
+                    hole.choice = false;
+                    continue;
+                }
                 hole.choice = (hole.choice or hole.arguments.len == 1) and
                     reader.choice(value.?);
                 try reader.given.append(reader.arena, .{
                     .span = reader.span_of(value.?),
-                    .parent = .{ .literal = index, .hole = @intCast(hole_index) },
+                    .parent = .{ .literal = piece.index, .hole = @intCast(hole_index) },
                 });
             }
             item.literal.holes = holes;
@@ -713,7 +882,7 @@ const Reader = struct {
         whole: bool,
         tuple: bool,
         value: ?Node.Index,
-    ) Error!literals.Argument {
+    ) error{OutOfMemory}!literals.Argument {
         if (named) |text| return .{ .placeholder = try std.fmt.allocPrint(
             reader.arena,
             "`{{{s}}}` in this print takes a value by its number or its name",
@@ -889,7 +1058,8 @@ fn literal_of(
     end_offset: u32,
     text: []const u8,
     offsets: []const u32,
-    lines: bool,
+    /// Of a string of more lines than one.
+    brackets: ?Span,
 ) Literal {
     assert(text.len == offsets.len);
     return .{
@@ -900,9 +1070,10 @@ fn literal_of(
         .end_offset = end_offset,
         .holes = &.{},
         .tagged = false,
-        .raw = lines,
-        // A `"..."` string has none in it, and a rewrite of it writes none.
+        // A string of one line has none in it, and a rewrite writes none.
         .line_break = line_break,
+        .line_resume = line_resume,
+        .brackets = brackets,
         .backslash_before = null,
         .format = .plain,
         .js_code = false,

@@ -5,7 +5,8 @@
 //! not here says the same in both languages. Every kind a Zig file can
 //! come to says nothing of TypeScript (the test in `client_zig_test.zig`).
 //!
-//! Working, not official: no build of a project reads a page in Zig yet.
+//! Working, not official: the one project whose pages in Zig are read is
+//! the replay's (`adapter_scan.zig`).
 
 const diagnostic = @import("build_diagnostic.zig");
 
@@ -255,6 +256,38 @@ pub const texts = .{
             "first, and a string in quotes cannot hold one",
         "write the page in `\\\\` lines, where `\\n` reaches the browser as it is written, " ++
             "or `\\\\n` here",
+    ),
+    .client_import_leaves_project = error_text(
+        "an import of a file that is not the project's own",
+        "{name}",
+        "the build reads every file the actions import, and their program is compiled from " ++
+            "a copy, under `framework/run/`, of exactly the files it read; a file outside " ++
+            "the project's directory, in `node_modules/` or in `framework/` is not one of " ++
+            "them, and the copy would not compile",
+        "keep the file inside the project's directory",
+    ),
+    .client_import_alias = error_text(
+        "an import the build cannot follow",
+        "{name}",
+        "the build follows each import to the file and reads it, so that every page's code " ++
+            "is code it checked, and compiles a copy of the project: a path from the file " ++
+            "system's root names a file outside it",
+        "import the project's own file by its path from this one, " ++
+            "`@import(\"layout.zig\")`",
+    ),
+    .client_import_not_found = error_text(
+        "an import of a file that is not there",
+        "no file `{name}`",
+        "an `@import` of a name that ends in `.zig` is a path from the folder of the file " ++
+            "it is written in, and it is tried as it is written",
+        "check the path against the file's name",
+    ),
+    .client_import_no_grammar = error_text(
+        "an import of a file the build does not read",
+        "`{name}`",
+        "the build reads `.zig` files and compiles a copy of what it read; text from any " ++
+            "other file would reach a page unchecked",
+        "write what it holds as a `pub const` of a `.zig` file, or read it from the database",
     ),
     .asset_path_built = error_text(
         "a path under /assets/ put together when the page is made",

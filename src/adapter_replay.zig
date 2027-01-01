@@ -6,25 +6,22 @@
 //! adapter's language. The TypeScript one runs on a real server that
 //! records every CALL, and is sent the application's own test and then
 //! random requests: signed in or not, good input and bad. Then each CALL
-//! is given to both adapters' replay commands, and two things are held:
+//! is given to the adapter's replay command, whose answer is the recorded
+//! one, byte for byte: what the server was answered. No action is left
+//! out, and there is no list of those that may differ.
 //!
-//! 1. The adapter's answer is the TypeScript adapter's, byte for byte,
-//!    when that one runs the actions as they are written.
-//! 2. That answer is the recorded one, so what is compared with is what
-//!    the server was answered. One thing makes it another: the build's
-//!    page step (`client_build.zig`), which compiles the client code in a
-//!    page of a TypeScript action and adds the engine to it. The actions
-//!    whose pages it rewrote are written down, and those that differ are
-//!    exactly these.
-//!
-//! The build has no page step for another language yet: a page of the
-//! adapter's is sent to the browser as it is written, and its client code
-//! does not run. The adapter is held here, and that step is owed.
+//! That holds the build's page step (`client_build.zig`) for the adapter's
+//! language too, which compiles the client code in a page and adds the
+//! engine to it: a page is recorded as the step left it, engine and all
+//! (`pages_say`), and an application whose program was compiled from its
+//! actions as they are written differs at each.
 //!
 //! A CALL of one trip says which parameters its reads were given, and
-//! not their SQL. So the request in each is asked again of both, as the
-//! first of two trips, whose answer holds the route's data and every
+//! not their SQL. So the request in each is asked again of both adapters,
+//! as the first of two trips, whose answer holds the route's data and every
 //! read whole; and once more with other parameters, which reroutes it.
+//! None of these was recorded: the TypeScript adapter's own replay answers
+//! them, and it is held to the recorded answers first.
 //!
 //! The adapter is data: the folder with its `adapter.json`, and the
 //! folder of this application as it was built for that adapter, where
@@ -66,13 +63,9 @@ const requests_random = 300;
 const file_size_max = 4 * 1024 * 1024;
 
 /// The adapter whose answers were recorded, `reference.json`: the
-/// command that answers its CALLs, where the build wrote the actions it
-/// runs, from the application's folder, and the actions whose pages the
-/// build rewrote there.
+/// command that answers its CALLs, run in the application's folder.
 const Reference = struct {
     replay: []const u8,
-    run: []const u8,
-    pages_rewritten: []const []const u8,
 
     fn read(arena: std.mem.Allocator) !Reference {
         const path = actions_more ++ "/reference.json";
@@ -151,9 +144,9 @@ test "adapter replay: every CALL the TypeScript application answered, answered t
     try coverage_check(shell, project, records);
 
     try std.testing.expect(records.len > 0);
-    try as_written(shell, project, &reference);
     try records_compare(shell, project, &reference, command, records);
     counts_say(records);
+    try pages_say(records);
 }
 
 // =====================================================================
@@ -609,33 +602,9 @@ fn coverage_check(shell: *Shell, project: []const u8, records: []const Recorded)
 // The comparison
 // =====================================================================
 
-/// The actions as the developer wrote them, in the place of those the
-/// build wrote for the reference adapter to run: the server that ran the
-/// build's is stopped.
-fn as_written(shell: *Shell, project: []const u8, reference: *const Reference) !void {
-    var source = try std.fs.openDirAbsolute(try shell.fmt("{s}/src", .{project}), .{
-        .iterate = true,
-    });
-    defer source.close();
-
-    const run = try shell.fmt("{s}/{s}", .{ project, reference.run });
-    var target = try std.fs.openDirAbsolute(run, .{});
-    defer target.close();
-
-    var copied: u32 = 0;
-    var entries = source.iterate();
-    while (try entries.next()) |entry| {
-        // One the build did not write there is run from another place.
-        try target.access(entry.name, .{});
-        try source.copyFile(entry.name, target, entry.name, .{});
-        copied += 1;
-    }
-    try std.testing.expect(copied > 0);
-}
-
-/// Give each CALL to both, and hold the two answers to each other and
-/// the reference's to what was recorded. Every difference is counted, and
-/// the first of them shown.
+/// Give each CALL to both, and hold each answer to what was recorded, or
+/// where nothing was, the adapter's to the reference's. Every difference
+/// is counted and shown.
 fn records_compare(
     shell: *Shell,
     project: []const u8,
@@ -644,59 +613,39 @@ fn records_compare(
     records: []const Recorded,
 ) !void {
     const arena = shell.arena.allocator();
-    var written = try Answerer.start(shell, project, reference.replay);
-    defer written.stop();
+    var recorder = try Answerer.start(shell, project, reference.replay);
+    defer recorder.stop();
 
     var adapter = try Answerer.start(shell, adapter_app, command);
     defer adapter.stop();
 
     // Of one application, and one protocol.
-    try std.testing.expectEqual(written.registry_checksum, adapter.registry_checksum);
+    try std.testing.expectEqual(recorder.registry_checksum, adapter.registry_checksum);
 
     var asked_again: u32 = 0;
     var rerouted_count: u32 = 0;
     var different: u32 = 0;
-    // By action, the CALLs the reference answers otherwise than recorded.
-    var rewritten = std.StringArrayHashMap(u32).init(arena);
+    // Of the reference's own replay, from what was recorded.
+    var other: u32 = 0;
     for (records) |*record| {
-        const expected = try written.answer(record.call());
-        different += try answers_same(arena, record, record.call(), expected, &adapter);
-        if (!std.mem.eql(u8, expected, record.answer())) {
-            const count = try rewritten.getOrPutValue(record.action, 0);
-            count.value_ptr.* += 1;
-        }
+        const call = record.call();
+        different += try answers_same(arena, record, call, record.answer(), &adapter);
+        other += try answers_same(arena, record, call, record.answer(), &recorder);
         if (record.kind != .one_trip) continue;
         const again = try first_trip_of(arena, record.call());
-        different += try answers_same(arena, record, again, try written.answer(again), &adapter);
+        different += try answers_same(arena, record, again, try recorder.answer(again), &adapter);
         asked_again += 1;
         const other_params = try params_changed(arena, record.call());
-        const rerouted = try written.answer(other_params);
+        const rerouted = try recorder.answer(other_params);
         different += try answers_same(arena, record, other_params, rerouted, &adapter);
         rerouted_count += @intFromBool(rerouted[0] == @intFromEnum(protocol.CallTag.result) and
             rerouted[9] == @intFromEnum(protocol.ResultFlag.rerouted));
     }
-    std.debug.print("the adapter's answers and the reference's, actions as written: " ++
-        "{d} CALLs, {d} asked again as the first of two trips, {d} rerouted for other " ++
+    std.debug.print("the adapter's answers and the recorded ones: {d} CALLs, and the " ++
+        "reference's: {d} asked again as the first of two trips, {d} rerouted for other " ++
         "parameters; {d} different\n", .{ records.len, asked_again, rerouted_count, different });
     try std.testing.expect(rerouted_count > 0);
 
-    var other: u32 = 0;
-    for (rewritten.keys(), rewritten.values()) |action, count| {
-        const known = for (reference.pages_rewritten) |page| {
-            if (std.mem.eql(u8, page, action)) break true;
-        } else false;
-        std.debug.print("as written and as recorded differ: {d: >4}  {s}{s}\n", .{
-            count, action, if (known) ": the build rewrote its page" else ": NOT WRITTEN DOWN",
-        });
-        if (!known) other += 1;
-    }
-    for (reference.pages_rewritten) |page| {
-        if (rewritten.contains(page)) continue;
-        std.debug.print("written down as rewritten, and the same as recorded: {s}\n", .{page});
-        other += 1;
-    }
-    std.debug.print("the build has no page step for the adapter's language: its pages are sent " ++
-        "as written, and their client code does not run in a browser\n", .{});
     try std.testing.expectEqual(0, different);
     try std.testing.expectEqual(0, other);
 }
@@ -839,6 +788,26 @@ fn counts_say(records: []const Recorded) void {
         });
     }
     std.debug.print("compared {d} CALLs, all the same\n", .{records.len});
+}
+
+/// The page step is done for the adapter's language: of the recorded
+/// answers, now known to be the adapter's too, those that hold a page have
+/// the engine in its head. None at all would prove nothing.
+fn pages_say(records: []const Recorded) !void {
+    const engine = "<head><script src=/engine-";
+    var pages: u32 = 0;
+    for (records, 0..) |*record, index| {
+        if (std.mem.indexOf(u8, record.answer(), "<head>") == null) continue;
+        try std.testing.expect(std.mem.indexOf(u8, record.answer(), engine) != null);
+        pages += 1;
+        const earlier = for (records[0..index]) |*other| {
+            if (alike(record, other)) break true;
+        } else false;
+        if (!earlier) std.debug.print("a page with the engine: {s}\n", .{record.action});
+    }
+    try std.testing.expect(pages > 0);
+    std.debug.print("the build's page step is done for this adapter: its {d} pages are the " ++
+        "recorded ones, compiled client code and engine included\n", .{pages});
 }
 
 fn alike(a: *const Recorded, b: *const Recorded) bool {
