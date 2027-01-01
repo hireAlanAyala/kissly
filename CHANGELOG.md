@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#251](https://github.com/hireAlanAyala/kissly/pull/251)
 
   A submission Linux refuses for now no longer stops the server for good. When
   `io_uring_enter` answers EAGAIN (no memory for the request) or EBUSY (completions it could
@@ -17,7 +17,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   there and tries again, after 1 ms when there were none, and panics after 5 s of that, so
   that it is started again (`flush_submissions`, `src/dte/io/linux.zig`).
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#251](https://github.com/hireAlanAyala/kissly/pull/251)
 
   Answers that are ready together leave together. An answer is no longer sent by a call of its
   own: its send is queued on the ring, and the server gives Linux what it queued when a look or
