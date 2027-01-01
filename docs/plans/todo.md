@@ -685,6 +685,48 @@ refused to judge, as it should; the failures themselves are not explained.
   find the cause. A failure of the server's under load would matter far more
   than the benchmark.
 
+## Sidecars: one that can be used first, then finished (owner, 2026-12-31)
+
+"Can we get some MVP and defer the thorough", and then: "Finish the kit and
+Zig. Just go easier on the attackers." So each part gets its tests and one or
+two planted faults, and no attacker until someone uses a sidecar. The MVP: `kissly dev` on the
+first app in Zig; its pages, a form and a button work in a browser; the
+process sleeps when idle; the kit is run on it once.
+
+**Next, Zig,** in this order:
+
+- [ ] Live pages; workers (their shape goes to the owner first); crons.
+- [ ] An action's file that refuses the start when a setting is missing.
+- [ ] Compiler messages and stacks that name the developer's own file, in
+  this repository's builds too.
+- [ ] `.zon` imports, `@embedFile` outside `src/`, and a print whose text is
+  in another file.
+
+**Next, the kit.** Its report says NOT CHECKED for each until then:
+
+- [ ] `memory`: 60,000 requests, and the process's own memory and swap must
+  settle; counted in requests and not in time; two apps that leak must fail.
+- [ ] `behaviour`, `tree`, `everything`, `one-list`.
+
+**Problems found on the way, not mended:**
+
+- [ ] An idle TypeScript process uses 3 to 4% of a processor: it looks for
+  work every millisecond. `one-core.md` has the mend and its aim.
+- [ ] Under attack, good visitors waited 1 to 5 seconds in about one round of
+  five, with and without answers sent together. Suspected, not shown: each
+  refused large page writes a log line and a failure record from the
+  server's loop, and the disk was busy. On a quiet rented machine the longest
+  was 9 ms in 20 rounds, and 77 ms with the disk kept busy: a slow disk does
+  reach visitors, the seconds did not come back.
+- [ ] `db.execute`: options given as a variable on a plain INSERT skip the
+  count of parameters; `db.execute(sql, [], {}).expectRows(1)` gets two
+  errors, and so does a write with two arguments whose SQL is no literal.
+- [ ] A signal given an object or a list is no longer shown in the editor;
+  the build or the page's render says it.
+- [ ] The quick gates do not run the end-to-end tests, so a change to what a
+  developer writes can pass them and fail on GitHub (twice on 2026-12-31).
+- [ ] Rust owes TypeScript's five changes of #250.
+
 ## The scanner stopped once in `test-kit`, and nobody knows why (2026-12-31)
 
 One run of `test-kit`, on a computer under heavy load, failed because the
