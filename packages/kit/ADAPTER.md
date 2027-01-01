@@ -10,6 +10,37 @@ author. It runs the adapter's code, with your rights. Without
 `-Dkit-report=print` it also compares the report with the one kept in
 `packages/kit/reports/`, and a new adapter has none yet.
 
+## Before the rules: whose code it is
+
+**We don't own a language's syntax. We provide the primitives we are
+responsible for, and they have to work with it.** (The owner, 2027-01-01.)
+
+Inside a handler, the code belongs to the developer and their language: its
+loops, helpers, libraries, errors, how it builds HTML, and how it is split
+into files. We check what goes in and what comes out. We refuse a way of
+writing something only when allowing it would break a promise we make, and
+the error says which promise.
+
+The right output is not the whole test. Some code answers well today and
+still breaks a promise:
+
+- It reads the clock, a random number or the network while it decides: the
+  request, replayed later, answers something else.
+- Its SQL cannot be read by the build: the query works, and nobody checked
+  it before it ran.
+- It changes data by another way than `db`: the change is not saved, or
+  undone, with the rest.
+
+Ask of every refusal, yours and ours:
+
+1. Which promise breaks without it? If none does, take it out.
+2. Can the result be checked instead of the code? Then check that.
+3. If the code must be held, is it held as little as can be, and does the
+   error say why?
+
+**The rule doesn't mean adding helpers for every language's habits. We
+allow more, but we don't provide more.**
+
 ## Where to begin
 
 | What | Where |

@@ -112,9 +112,11 @@ the adapter's types, or now by the build (`annotation_native_sql.zig`,
   lifecycle reads and another wrote. Room for a page's text is one too, and
   right, so it is not refused
   (`../internal/decision-handler-determinism.md`, "Not caught").
-- In Zig and Rust: SQL that is a constant of another file, and a call that
-  a helper makes. Neither is read, where TypeScript's `sql_not_literal`
-  refuses the first.
+- In Zig and Rust: SQL that is a constant of another file is not held to the
+  tables. TypeScript's `sql_not_literal` refuses it.
+- In Rust: a call that a helper makes is not read. In Zig it is
+  (`annotation_zig_helpers.zig`), but for SQL the helper is given
+  (`todo.md`, "Zig: SQL that no one file writes out").
 - In Zig and Rust: the line of a write that failed is not said
   (`annotation_write_places.zig` reads TypeScript), and the audit does not
   list a status that saves (`statuses_kept`).

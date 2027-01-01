@@ -218,12 +218,17 @@ pub const ReadDb = struct {
     /// One row, or null when there is none, and for nothing else. A read
     /// that failed ends the run there, as failed: the worker's code does
     /// not go on after it.
-    pub fn query(
+    pub inline fn query(
         _: *ReadDb,
         comptime Row: type,
         sql: []const u8,
         parameters: anytype,
     ) ?Row {
+        statement.sql_known("db.query", sql);
+        return row_read(Row, sql, parameters);
+    }
+
+    fn row_read(comptime Row: type, sql: []const u8, parameters: anytype) ?Row {
         comptime storage.row_check(Row);
         defer read_settle();
 
@@ -238,8 +243,18 @@ pub const ReadDb = struct {
     /// Every row, at most `max` of them: one more fails the run, so the
     /// SQL has a LIMIT of no more than `max`. A read that failed ends the
     /// run there, as `query`'s does.
-    pub fn query_all(
+    pub inline fn query_all(
         _: *ReadDb,
+        comptime Row: type,
+        comptime max: u32,
+        sql: []const u8,
+        parameters: anytype,
+    ) []const Row {
+        statement.sql_known("db.query_all", sql);
+        return list_read(Row, max, sql, parameters);
+    }
+
+    fn list_read(
         comptime Row: type,
         comptime max: u32,
         sql: []const u8,

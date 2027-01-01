@@ -2119,14 +2119,48 @@ test "worker: with no worker process idle a dispatch waits; its deadline counts 
     try std.testing.expect(h.worker_lifecycle_settles());
 }
 
-test "worker: after a failed run its process is given no run until the IO passed; one gone, never" {
+test "worker: a process that leaves keeps its run's failure, however long it takes to store it" {
+    // The process says it is leaving and is then held up, as on a loaded
+    // machine: the IO passes, and the server looks at the slot, before
+    // the failure is stored. The failure still arrives in its own words.
+    // Then its end: the server reads the close before it looks at the
+    // slot, or looks first.
+    for ([_]bool{ true, false }) |close_first| {
+        var h: TestHarness = undefined;
+        try h.init_options(.{ .wal = true });
+        defer h.deinit();
+
+        try h.failures_record(8, false);
+        h.connect_sidecar();
+        h.connect_http();
+        _ = try h.dispatch_worker();
+        const index = h.worker_in_flight_index().?;
+        const process = worker_process_of(&h, index);
+        const request_id = h.server.worker_dispatch.entries[index].request_id;
+
+        h.worker_process_leave(process);
+        for (0..3) |_| h.tick_server();
+        h.worker_answer_call(index, request_id, .{ .threw = "db.query: integer overflow" });
+        if (close_first) h.worker_process_close_read(process) else h.server.poll();
+        h.kills_take();
+        h.run_until(submitted_settled);
+
+        const record = h.failure_newest().?;
+        const failed = @intFromEnum(failure_record.Cause.worker_failed);
+        try std.testing.expectEqual(failed, record.cause);
+        try std.testing.expectEqualStrings("db.query: integer overflow", record.text());
+        try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
+        try std.testing.expectEqual(@as(usize, 1), h.kills().len);
+    }
+}
+
+test "worker: after a failed run a process that leaves is given no run; one that stays, the next" {
     // Two runs are out and a third dispatch waits for a process. One run
     // fails. A process that leaves after it (the Zig adapter, when a
-    // read of the run failed) shut its socket down before it stored the
-    // failure: the look that takes the failure gives it nothing, the
-    // IO's next pass reads the close, and the run that waited goes to
-    // the process started in its place, and completes. A process that
-    // stays (TypeScript's) is given the waiting run after that pass.
+    // read of the run failed) says so with the failure: the look that
+    // takes the failure gives it nothing, and the run that waited goes
+    // to the process started in its place, and completes. A process that
+    // stays (TypeScript's) is given the waiting run in that same look.
     const third: App.Operation = comptime for (std.enums.values(App.Operation)) |operation| {
         if (!operation.is_worker()) continue;
         if (operation == worker_operation) continue;
@@ -2164,12 +2198,16 @@ test "worker: after a failed run its process is given no run until the IO passed
         if (leaves) h.worker_process_leave(process);
         h.worker_answer_call(index, request_id, .{ .threw = "a read failed" });
 
-        // The look that takes the failure, before the IO passes again:
-        // the process holds nothing, and is given nothing.
+        // The look that takes the failure.
         h.server.poll();
-        try std.testing.expect(h.server.worker_dispatch.idle(process));
-        try std.testing.expect(h.server.pending_index.find(waiting).?.state == .pending);
-        try std.testing.expectEqual(@as(u8, 0), h.worker_calls_of(waiting));
+        h.kills_take();
+        try std.testing.expectEqual(leaves, h.server.worker_dispatch.idle(process));
+        const state = h.server.pending_index.find(waiting).?.state;
+        if (leaves) {
+            try std.testing.expect(state == .pending);
+        } else {
+            try std.testing.expect(state == .running);
+        }
 
         if (leaves) {
             h.worker_process_close(process);

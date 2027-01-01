@@ -150,8 +150,11 @@ pub const HandoffSlotHeader = extern struct {
     /// The frame in the answer area: stored by the process while it
     /// holds the slot.
     response_len: u32 = 0,
-    /// Zero, as the one above.
-    _response_reserved: u32 = 0,
+    /// 1 when the process takes no CALL after this one: it exits once
+    /// `done` is stored. Stored by the process with each answer, before
+    /// `done`, so the server learns of both in one look. (The CRC of the
+    /// answer until protocol 32.)
+    response_last: u32 = 0,
     _block: [handoff_block_size - 64]u8 = @splat(0),
 
     comptime {
@@ -165,7 +168,7 @@ pub const HandoffSlotHeader = extern struct {
         assert(@offsetOf(@This(), "request_len") == 48);
         assert(@offsetOf(@This(), "_request_reserved") == 52);
         assert(@offsetOf(@This(), "response_len") == 56);
-        assert(@offsetOf(@This(), "_response_reserved") == 60);
+        assert(@offsetOf(@This(), "response_last") == 60);
     }
 };
 
@@ -472,11 +475,18 @@ fn layout_json(writer: anytype) !void {
         });
     }
     try writer.print("      }},\n      \"reserved\": {{ \"description\": \"Zero, stored by " ++
-        "neither side and read by neither: the frames' CRCs until protocol 32.\", " ++
-        "\"offsets\": [{d}, {d}], \"size\": {d} }}\n    }},\n", .{
+        "neither side and read by neither: the CALL's CRC until protocol 32.\", " ++
+        "\"offsets\": [{d}], \"size\": {d} }},\n", .{
         @offsetOf(HandoffSlotHeader, "_request_reserved"),
-        @offsetOf(HandoffSlotHeader, "_response_reserved"),
         @sizeOf(@FieldType(HandoffSlotHeader, "_request_reserved")),
+    });
+    // The core's alone, and no adapter's: beside the words they name.
+    try writer.print("      \"response_last\": {{ \"offset\": {d}, \"size\": {d}, \"type\": " ++
+        "\"u32 LE\", \"stored_by\": \"process\", \"description\": \"1 when the process takes " ++
+        "no CALL after this one and exits, else 0. Stored by the core with each answer, before " ++
+        "done.\" }}\n    }},\n", .{
+        @offsetOf(HandoffSlotHeader, "response_last"),
+        @sizeOf(@FieldType(HandoffSlotHeader, "response_last")),
     });
     try writer.print("    \"request_area_offset\": {d},\n", .{@offsetOf(Slot, "request")});
     try writer.writeAll("    \"response_area_offset_formula\": \"block_size + frame_max\",\n");

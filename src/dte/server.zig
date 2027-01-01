@@ -4547,8 +4547,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// Called when the sidecar bus connection closes.
         ///
-        /// Every request waiting on the sidecar is answered with the
-        /// failure page, nothing applied: none of them has committed.
+        /// Every request waiting on the sidecar is answered: as its
+        /// process answered it, if that stands whole
+        /// (`sidecar_answers_take`), or with the failure page, nothing
+        /// applied: none of those has committed.
         /// The stages that write and render (`.execute_writes`,
         /// `.render`) begin and end in one dispatch, so no request is
         /// between its commit and its page when a connection closes.
@@ -4576,6 +4578,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .{ connection_index, @tagName(reason) },
             );
 
+            Processes.sidecar_answers_take(server, connection_index);
             // Its kill is asked first, while its id is known.
             const ended = server.processes.sidecar_process_closed(connection_index);
             defer server.processes.sidecar_close_end(connection_index);
@@ -4704,6 +4707,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         "given up {d} ticks ago: its process is killed, and the slot held " ++
                         "until its reap", .{ bus_index, process, sidecar_response_timeout_ticks });
                 }
+                Processes.sidecar_answers_take(server, connection_index);
                 Processes.terminate_sidecar_connection(server, connection_index);
                 return;
             }

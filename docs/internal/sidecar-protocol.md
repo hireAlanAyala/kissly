@@ -182,7 +182,8 @@ Slot[slot_count]:
     _reserved:    u32 LE @ 52  — zero, written and read by nobody.
     response_len: u32 LE @ 56  — the answer's length; 0: finished with nothing.
                                   Process, while it holds the slot.
-    _reserved:    u32 LE @ 60  — zero, written and read by nobody.
+    response_last: u32 LE @ 60 — 1: the process takes no CALL after this one and
+                                  exits. Process, with each answer, before done.
     zero to the end of the block.
 
   request[frame_max]   — the server writes CALL frames here (and, in the
@@ -201,8 +202,8 @@ the region header and every request area again in place from the
 read-only one. Writing into a request area then crashes the process,
 and `mprotect` cannot make it writable again.
 
-The two reserved words held a checksum of each frame until protocol 32.
-Their places are kept, so every other offset is what it was. A process of
+The reserved word and `response_last` held a checksum of each frame until
+protocol 32, and every other offset is what it was. A process of
 version 31 is refused at READY, before it is given a CALL. Its READY is
 still read, since the socket's frame did not change: the server says which
 version it asked for.
@@ -450,18 +451,23 @@ the process there, as a finish into such a slot does.
 
 `leave` is for a worker process that will exit after a run that failed
 (the Zig adapter, when a read of the run failed: no code of the worker
-may run after it, and a function is left only by the process's end). It
-shuts the server's socket down, and only then is the failure finished.
-The server gives a worker process no run after a failed one until its
-IO has passed once more (`Workers.run_failed_hold`), and that pass reads
-the close, which came first: the run that waits goes to another
-process. Without `leave`, the look that takes the failure could give
-the leaving process the next run, which would end with it, never
-started and never run again. A process that stays after a failed run
-(TypeScript's, Rust's) calls nothing, and is given its next run one
-pass later, within a tick. What remains: if the server reads the close
-before the failure is stored, that run, which had failed, is said as
-one whose process ended, without its words.
+may run after it, and a function is left only by the process's end).
+The answer it then finishes with says it is the last (`response_last`,
+stored before `done`), so the server learns in one look what the run came
+to and that the process is to be given no other, and replaces it. The
+core shuts the socket down only once that answer is stored. Until
+2027-01-01 it did so first, and a server that read the close in between
+ended the run as one whose process had died, and killed the process
+before it could say why. A process that stays after a failed run
+(TypeScript's, Rust's) calls nothing, and may be given its next run in the
+same look.
+
+An answer stored whole (`done = g`) is taken also when its process has
+ended since, whichever the server learns of first: a run's
+(`WorkerDispatch.lost_answer_take`) and a request's
+(`Processes.sidecar_answers_take`). One the process had not finished is
+never read. Not taken either is what else a process had answered when it
+broke the protocol.
 
 ## The core as a library
 
@@ -485,7 +491,7 @@ that tells a forked child from its parent.
 | `sidecar_frame_open` | any | makes a frame of a buffer of the adapter's, which `take` and `reply` copy into |
 | `sidecar_take` | owning | `take`; with nothing found, `idle_ms` says how long to wait, 0 for not at all |
 | `sidecar_finish`, `sidecar_stopped`, `sidecar_query`, `sidecar_reply`, `sidecar_collected` | any | the calls above |
-| `sidecar_leave` | owning | a worker process says it is leaving, before its last finish: the socket is shut down, `take` and the waits say `ENDED` from then on |
+| `sidecar_leave` | owning | a worker process says it is leaving, before its last finish, which then says so; `take` and the waits say `ENDED` from then on, and the socket is shut down once nothing is held |
 | `sidecar_wait` | owning | sleeps up to the milliseconds given, never with 0; says `ENDED` when the server closed the socket |
 | `sidecar_wait_arm`, `sidecar_wait_descriptor` | owning; the descriptor is polled from any | for an adapter with an event loop of its own: whether to sleep and how long, and the descriptor the sleep ends on |
 | `sidecar_info_read`, `sidecar_counters_read` | any | the region's size, its slots, the process and its role; the looks that gave the processor up |
