@@ -1,5 +1,5 @@
 import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
-import { pack } from "kissly";
+import { packDelete } from "kissly";
 
 // [route] .remove_contract
 // match DELETE /contracts/:id
@@ -19,7 +19,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   const { contract } = ctx.prefetched;
   if (!contract || contract.visitor !== ctx.visitor) return "not_found";
   db.execute("DELETE FROM contracts WHERE id = ?1", [ctx.id], { rows: 1 });
-  pack.delete(contract.file, {});
+  packDelete(contract.file, {});
   return "ok";
 }
 

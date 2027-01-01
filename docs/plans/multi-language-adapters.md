@@ -1,11 +1,15 @@
 # Plan: Multi-Language Adapter Implementation
 
-**Status:** active.
+**Status:** under way: Rust is the first in the order (owner, 2027-01-01,
+`roadmap.md`). Zig is in (#256).
 **Goal:** implement the spec in `docs/internal/decision-multi-language-sidecar.md` across the existing TS adapter and prepare for Rust as the next.
 **Sequencing principle:** wire-format unification first (smallest, language-agnostic), then TS adapter cleanup, then a second-language adapter to prove the spec under real strict-typing pressure. Don't add languages 3-6 until Rust has shipped — first contact will surface spec gaps that need to be fixed once.
 
 **How each adapter is developed and tested** (one app, one set of tests, what
 "official" means), and a known hole in the hand-off: `adapter-kit.md`.
+
+**Blood is to have an adapter** (owner, 2027-01-01; "Blood or Rattle" the day before), and each language its
+own address on the site: `languages-and-addresses.md`.
 
 ## First: the database's side (owner, 2026-12-27)
 

@@ -1,5 +1,5 @@
 //! The packed files that are fields of a call's data
-//! (`docs/plans/files-for-good-design.md`, "`ctx.packs`"): what the server
+//! (`docs/internal/decision-pack.md`): what the server
 //! vouches for in a handle's CALL, so that a handle need not judge a name by
 //! its letters.
 //!
@@ -57,7 +57,7 @@ const pack_name = @import("pack_name.zig");
 /// `packages/vectors/primitives.json`; `write` here.
 pub const fields_max = 8;
 
-/// The most files one handle deletes (`pack.delete`).
+/// The most files one handle deletes (`packDelete`).
 /// What it bounds: a handle's deletions, and the part of its log entry
 /// that names them (`wal.zig`, `EntryHeader.pack_deletes_size`).
 /// Why 16: fewer than a handle's 21 writes (`protocol.writes_max`), so a

@@ -1100,7 +1100,7 @@ error[pack_unused]: --pack-delete-days is given, and this application deletes no
   = saved: nothing was changed
   = help: leave --pack-delete-days out, or build the application that does
 
-error[pack_delete_days_missing]: this application deletes files (pack.delete), and nothing says how long their bytes are kept
+error[pack_delete_days_missing]: this application deletes files (packDelete), and nothing says how long their bytes are kept
   = saved: nothing was changed
   = why: a deleted file is shown no more at once. Its bytes stay in the bucket for the days said here, so that a database put back from a backup still finds the files its rows name
   = help: --pack-delete-days=<days>, at least the age of the oldest backup you would put back. 0 erases them within ten minutes
@@ -1109,7 +1109,7 @@ error[pack_delete_days_missing]: this application deletes files (pack.delete), a
 error[argument_value]: --pack-delete-days is {d}, and may be at most {d}
   = saved: nothing was changed
   = help: give the age of the oldest backup you would put back, in days
-  = help: to keep every file for good, take pack.delete out of your handles
+  = help: to keep every file for good, take packDelete out of your handles
 
 error[pack_unused]: {s} is given, and this application packs no files
   = saved: nothing was changed

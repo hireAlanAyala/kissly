@@ -54,7 +54,7 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
 [handlers_fingerprint: u128 BE][build_digest: u128 BE][role: u8]
 ```
 
-- `version` is `protocol_version` (32: a frame in shared memory has no checksum; 31: the packed files a handle deletes, `pack.delete`, in
+- `version` is `protocol_version` (32: a frame in shared memory has no checksum; 31: the packed files a handle deletes, `packDelete`, in
   its answer after its dispatches and before its items; 30: the files among the fields of a handle's data, vouched
   for in its CALL; 29: a render that answers with a file; 28: a failure's place, why a
   worker's query did not run, and how a route declined; since 27, the

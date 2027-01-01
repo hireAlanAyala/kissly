@@ -1,6 +1,6 @@
 //! A GET only reads: a route whose match is GET, and whose `[handle]`
 //! writes, dispatches a worker or changes the session, is refused
-//! (`get_writes`; `docs/plans/audit-build-1.md`, section 4). A browser
+//! (`get_writes`; `docs/internal/decision-sessions.md`). A browser
 //! sends a GET by itself (a link followed, a tab restored, a preview, a
 //! retry), another site can make it send one with the user's cookie (the
 //! server's cross-site refusal lets a GET through), and a live page's

@@ -30,4 +30,4 @@ What follows from it:
 - No other part gets an acronym.
 
 In the code the server is still `src/dte`. It becomes `src/dots` in one change of its
-own, when no branch is open (`../plans/mvp-map.md`).
+own, when no branch is open (`../plans/roadmap.md`).

@@ -1,5 +1,5 @@
-//! The server refuses a cross-site write (`docs/plans/audit-build-1.md`,
-//! section 4; the owner's verdict on piece 7 of the syntax audit).
+//! The server refuses a cross-site write (`docs/internal/decision-sessions.md`;
+//! the owner's verdict on piece 7 of the syntax audit).
 //!
 //! `SameSite=Lax` keeps the cookie off a form another site posts to the
 //! server, and that is not enough: a request without the cookie is a new

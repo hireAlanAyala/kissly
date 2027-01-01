@@ -24,7 +24,7 @@ answer was 200 with an empty body.
    learn whether the order was placed.
 2. **Nothing lists the actions for a caller**, with what each takes. MCP asks for a
    description of the inputs. The owner turned down schemas in comments
-   (`input-limits.md`), so the first thing to try is what is already written:
+   (`../internal/decision-new-primitives.md`), so the first thing to try is what is already written:
    the action's name, its statuses, and the requests of its tests as examples.
 3. **Code has no way to sign in.** There is the browser's cookie and nothing
    else. A key for a program needs its own rules: whose it is, what it may do,

@@ -1,7 +1,7 @@
 # Random requests that go further and let time pass
 
-Designed and measured 2026-12-28. Accepted for stage 3 of `mvp-map.md`, before
-experiment 3; not built. The gain is modest: read the numbers kept aside.
+Designed and measured 2026-12-28. Accepted, to be built before
+experiment 3 (`roadmap.md`); not built. The gain is modest: read the numbers kept aside.
 
 ## In short
 

@@ -2,7 +2,7 @@
 //! knows of the project: a path no action has, an action the path does
 //! not reach, a status it never answers, a worker or an ending it does
 //! not have, SQL that does not prepare on its database, a `$name` with
-//! no value (`docs/plans/action-tests.md`). Such a test could only fail,
+//! no value (`docs/internal/decision-test-format.md`). Such a test could only fail,
 //! or pass for a reason that is not the one it states.
 //!
 //! What a request's body holds is not checked: that is the application's

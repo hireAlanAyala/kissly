@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs";
 import { packNamesRead, packsNone, packsOf } from "../src/packs.ts";
-import { pack } from "../src/pack.ts";
+import { packDelete } from "../src/pack.ts";
 import { DispatchScope, runHandle } from "../src/worker.ts";
 import { handleAnswerEncode } from "../src/answer.ts";
 import { pack_deletes_max, pack_fields_max, pack_name_max } from "../src/protocol_generated.ts";
@@ -116,7 +116,7 @@ function section(names: string[]): Uint8Array {
   }
 }
 
-// --- `pack.delete(name, {})` (pack.ts): a handle's, recorded in its scope
+// --- `packDelete(name, {})` (pack.ts): a handle's, recorded in its scope
 // for the answer, each name once, at most `pack_deletes_max`.
 {
   const [first, second] = known.map((entry) => entry.name);
@@ -126,21 +126,21 @@ function section(names: string[]): Uint8Array {
     return scope;
   };
   let scope = deleting(() => {
-    check(pack.delete(first, {}) === undefined, "pack.delete returns nothing");
-    pack.delete(second, {});
-    pack.delete(first, {});
+    check(packDelete(first, {}) === undefined, "packDelete returns nothing");
+    packDelete(second, {});
+    packDelete(first, {});
   });
   check(JSON.stringify(scope.deletes) === JSON.stringify([first, second]),
     "the names, each once, in the order of the calls", scope.deletes);
   scope = deleting(() => {});
   check(scope.deletes.length === 0, "a handle that deletes nothing");
 
-  throws(() => pack.delete(first, {}), "only a [handle] can delete a file",
+  throws(() => packDelete(first, {}), "only a [handle] can delete a file",
     "outside a handle: refused");
   // From a promise the handle started, which keeps its scope.
   let late = "";
   deleting(() => {
-    Promise.resolve().then(() => pack.delete(first, {})).catch((e) => { late = String(e?.message); });
+    Promise.resolve().then(() => packDelete(first, {})).catch((e) => { late = String(e?.message); });
   });
   await new Promise((resolve) => setImmediate(resolve));
   check(late.includes("the [handle] of .delete_photo has already returned"),
@@ -148,19 +148,19 @@ function section(names: string[]): Uint8Array {
   const refused = (run: () => void, words: string, msg: string): void => {
     throws(() => deleting(run), words, msg);
   };
-  refused(() => (pack.delete as any)(first), "last argument is left out", "options left out");
-  refused(() => pack.delete(first, { soon: true } as any), `options has "soon"`, "no option");
-  refused(() => pack.delete(null as any, {}), "name is null; it is a file's name as a row holds it",
+  refused(() => (packDelete as any)(first), "last argument is left out", "options left out");
+  refused(() => packDelete(first, { soon: true } as any), `options has "soon"`, "no option");
+  refused(() => packDelete(null as any, {}), "name is null; it is a file's name as a row holds it",
     "a row with no file");
-  refused(() => pack.delete("/photos/cat.jpg", {}), `name is "/photos/cat.jpg"`, "no name");
-  refused(() => pack.delete(`see ${first}`, {}), "it is a file's name as a row holds it",
+  refused(() => packDelete("/photos/cat.jpg", {}), `name is "/photos/cat.jpg"`, "no name");
+  refused(() => packDelete(`see ${first}`, {}), "it is a file's name as a row holds it",
     "a name inside a longer text");
   // The limit: as many as the server takes, and the next is refused.
   const many = Array.from({ length: pack_deletes_max + 1 }, (_, i) =>
     first.replace(/-[0-9a-f]{32}-/, `-${i.toString(16).padStart(32, "0")}-`));
-  scope = deleting(() => { for (const name of many.slice(0, pack_deletes_max)) pack.delete(name, {}); });
+  scope = deleting(() => { for (const name of many.slice(0, pack_deletes_max)) packDelete(name, {}); });
   check(scope.deletes.length === pack_deletes_max, "as many as a handle deletes");
-  refused(() => { for (const name of many) pack.delete(name, {}); },
+  refused(() => { for (const name of many) packDelete(name, {}); },
     `a handle deletes at most ${pack_deletes_max} files`, "one more is refused");
 
   // In the answer: [delete_count:1] then [name_len:1][name] each, after

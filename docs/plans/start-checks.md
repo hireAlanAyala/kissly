@@ -1,6 +1,9 @@
 # A command checks what it needs first, and says all of it
 
-2026-12-28. A design, accepted; not built. "Today" is main at `c051ee35`
+2026-12-28. A design, accepted; **mostly not built**, read in the
+code on 2027-01-01: `start` says the folder, the address, the key and the bucket
+together, and the packages and Node in words, as before. Deliveries 1, 2, 3 and 6
+are not there; 4 and 5 were not checked. "Today" is main at `c051ee35`
 (the clone `/mnt/ssd/replaceable/tiger_web-site-clone`); "-98" and "-99" are the two branches in
 flight (`fresh-machines`, `start-order`). Every file:line below was read.
 

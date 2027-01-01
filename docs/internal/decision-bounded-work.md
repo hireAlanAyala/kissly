@@ -168,3 +168,50 @@ throughput from a chart. Here the mistake went three weeks unseen.
   allocation to be found.
 - **`compare` on a rented machine**: it waits until a second person needs
   the verdict.
+
+## Limits: each one named, and nothing is cut
+
+Owner, 2026-12-07 ("i like the limits"), in the code since 2026-12-09. The numbers:
+`../guide/reference-limits.md`. Why each is what it is stands beside its constant,
+most of them in `src/dte/protocol.zig`.
+
+**What a buffer inside can hold is at least everything Kissly says is valid. Every
+limit a developer can meet has a name, is checked where their code went over it, and
+again by the server. Nothing is ever cut to fit.**
+
+*Why.* A prefetch's queries were copied into a buffer sized by accident for something
+else, cut in silence, and read past their end: a long search stopped the server.
+Looking for its like found more: a value over 4 KB read from the database, a page over
+64 KB, a page the SDK cut to fit, a statement that names `?256`, rows the sidecar could
+not read and that reached a handler as missing.
+
+- **An action's answer has one budget** for its status, writes, workers and page,
+  with no fixed share for each.
+- **A route's data is held to the project's `body_max`**, one number the developer
+  sets, and not sized for the worst case: an address of 8 KB could make up to 49 KB of
+  JSON. A project that takes long input raises it.
+- **A page over 64 KB borrows a 128 KB buffer**, one of 8. Every connection with a larger
+  buffer of its own was turned down (`decision-send-buffer-size.md`). 16 was
+  proposed, and the owner kept 8 until a send had a deadline; it has one now
+  (`send-stall-findings.md`) and 8 stays. Share of large pages refused, by how many
+  buffers there are, measured 2026-12-09:
+
+  | Slow clients (8 KB window, 20 KB a second) | 1 | 4 | 8 | 16 | 32 |
+  |---|---|---|---|---|---|
+  | 4, near | 11% | 1 to 2.6% | 0 | 0 | 0 |
+  | 16, near | 38% | 5 to 7% | 0.9 to 3.7% | 0.1 to 1.5% | 0 |
+  | 4, a 20 ms round trip | 99% | 43 to 44% | 0 | 0 | 0 |
+  | 16, a 20 ms round trip | 99.9% | 98% | 71% | 43% | 0 |
+
+  Fast clients never held one long, and small pages were never refused. The clients
+  were simulated, asked again at once, and every page was 100 KB. As many stalled
+  clients as there are buffers can hold them all, whatever the number.
+- **What an answer over a limit gets**: `decision-sidecar-fault-model.md`.
+
+Left, and small:
+
+- **Zig handlers in the server are held to other limits.** Their page is at most the
+  connection's 64 KB, and one past its render buffer stops the server; a read
+  cuts a text longer than its field, with a warning; `queries_max` does not bind them.
+- The buffer for a prefetch's queries, 128 KB a slot, is used only when a request takes
+  two trips. It could share the answer's buffer: the two are never needed at once.

@@ -1,10 +1,10 @@
 # MVP 2.0: what is in progress, next, loose and put off
 
-**The map, in order and under simple names: `mvp-map.md`.** This page is
-the detail behind it.
+**What is open and in which order: `roadmap.md`.** This page is the detail
+behind it, as of 26 to 28 December 2026.
 
-2026-12-26. The one list of what is left before someone else runs Kissly
-on their own computer, with tools that show their application is right.
+What was left then before someone else runs Kissly on their own computer,
+with tools that show their application is right.
 What it is all for: `../internal/mission.md`.
 Each line points to where the thing is worked out. A line that says
 "found" was seen and not acted on: it is here so that it is not lost.
@@ -17,7 +17,7 @@ Each line points to where the thing is worked out. A line that says
   merged 2026-12-26.
 - [x] Nobody holds a connection without making progress: #131, merged
   2026-12-26. No speed lost.
-- [x] Written tests, `tests/*.test` (`action-tests.md`): #135, merged
+- [x] Written tests, `tests/*.test` (`../internal/decision-test-format.md`): #135, merged
   2026-12-26.
 - [x] Every call takes the same arguments, in every language
   (`../internal/decision-one-call-shape.md`): #143, merged 2026-12-27.
@@ -30,7 +30,7 @@ Each line points to where the thing is worked out. A line that says
   machine: a flaky test of its own failed, and on ARM a failing test
   program can loop for ever while it prints its trace. Not the server.
   Merged: #134.
-- [x] What belongs in `server.zig` (`server-split.md`): all five steps,
+- [x] What belongs in `server.zig` (`../internal/decision-what-belongs-in-server.md`): all five steps,
   #138 and #147, merged 2026-12-27. No speed lost in TypeScript, 0.8% in
   Zig, which SQLite without its locks for threads is to give back.
 - [x] A written test says what a worker was told, `given {...}`: #150,
@@ -44,7 +44,7 @@ Each line points to where the thing is worked out. A line that says
 - [x] A site's data in a folder, one server on it by any name: #159.
 - [x] The list an auditor reads, `audit.txt` (`check.md`): #162.
 - [x] Backup, restore, and saves rescued when the database's file is
-  replaced or deleted (`keep-the-data.md`, step 4): #163.
+  replaced or deleted (`../internal/decision-database.md`): #163.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Merged 2026-12-27 in #141: the
   frame checksum, reading a browser's headers, the check of a page for
@@ -58,7 +58,7 @@ Each line points to where the thing is worked out. A line that says
   TypeScript handler without it, so writing it back changed the data:
   found 2026-12-26, fixed in #141, merged 2026-12-27.
 - [x] The two measurements before `pack` is built, made 2026-12-26
-  (`pack-measure.md`), and the limited loop after them. They led to the
+  (`../internal/decision-pack.md`), and the limited loop after them. They led to the
   owner's choice: a bucket for a real site, a folder for development only.
 - [x] The server looks only at the places for live pages that are in
   use: #136, merged 2026-12-26.
@@ -67,7 +67,7 @@ Each line points to where the thing is worked out. A line that says
   accepted orders went from 5,054 to 11,082 a second, refused ones from
   19,291 to 25,957, stock transfers from 13,696 to 16,543; reads the same.
 
-## The order after that (owner)
+## The order after that (owner, 2026-12-26; `roadmap.md` has the newer one)
 
 1. `kissly check`'s own random requests, its report (with the page an
    auditor reads: the rules, the steps, who changes what), a failing run
@@ -79,8 +79,8 @@ Each line points to where the thing is worked out. A line that says
 4. The shared core for the language adapters, then Rust on it
    (`multi-language-adapters.md`, "The shared core"). After SQL has one
    reader, the database's (the same plan, "First"). It does not hold
-   up the rest. The Rust work was stopped by the owner on 2026-12-26;
-   when it starts again it follows the two decisions named there.
+   up the rest. The owner stopped the Rust work on 2026-12-26 and
+   took it up again since; on 2027-01-01 it is the first in the order.
 5. Proof: an agent builds a small application from the documents alone,
    in isolation. The owner, 2026-12-26: a booking application, begun
    when the written tests, their guide page and the one call shape are
@@ -115,7 +115,7 @@ What it asks of Kissly, most important first:
    charged for one hour instead of four passed all 71 tests; so did a
    worker that used a new key for each try of a refund, which pays twice.
    Ruled by the owner, 2026-12-27: `given {...}` under the worker's end
-   (`action-tests.md`). Merged: #150.
+   (`../internal/decision-test-format.md`). Merged: #150.
    - [ ] **The worker's own code runs in no test**, so the second of the
      two is still unseen. No design yet; it needs one of its own.
      `given` states what a worker was asked for, `check`'s workers' ends
@@ -182,7 +182,7 @@ between two runs means nothing. The costliest left, in this order:
   writes, conditions or lists within lists; every step says its status;
   only the person's cookie and the database carry over; a failure shows the
   step and the line that played it. Approved by the owner, 2026-12-27, and
-  built (`action-tests.md`). In the booking application the lines of the
+  built (`../internal/decision-test-format.md`). In the booking application the lines of the
   tests went from 6,552 to 4,995.
 - [x] The 16 places all workers shared: each has its own now, fair workers.
 - [x] What the guide did not say, found by experiment: how an application
@@ -321,12 +321,15 @@ each: `../internal/client-heavy-pages.md`):
   older value on the page. The guide is to teach the two ways out: answer
   with only what was written, or keep one call away at a time.
   A line for a page's saves was designed, tried and parked
-  (`saves-in-order.md`): the guide teaches it.
+  (`../internal/decision-order-and-repeats.md`): the guide teaches it.
 - [x] Write the three pages again, and count the lines and the mistakes:
   `../internal/client-heavy-pages.md`, "Written again".
 - [ ] A handler written in a file that does not declare the signal it sets
-  builds, and throws in the browser: `held is not defined`. The build
-  knows a signal in the file that declares it. It is to refuse the name.
+  builds, and throws in the browser: `held is not defined`. Part built: the build
+  refuses a *call* of a function that nothing in the file defines
+  (`client_function_unknown`) and a `page.sig` of a signal nobody declares
+  (`client_signal_unknown`). A name that is only read or set still passes
+  (read in `src/client_unknown.zig`).
   Found writing the recipe "One source of truth".
 - [ ] A value typed again while its first save is away is lost, with no
   word, when every cell holds an input the answer draws.
@@ -380,7 +383,7 @@ same application code whatever the store, one flow shaped by the cloud,
 and a real cloud account tried first. A real site keeps its files in a
 bucket; a folder is for `dev` and tests only (the owner, the same day).
 
-- [x] The trial on a real Cloudflare bucket, 2026-12-26 (`pack-r2.md`): it
+- [x] The trial on a real Cloudflare bucket, 2026-12-26 (`../internal/decision-pack.md`): it
   carries the design. AWS, Safari and a real outage were not tried.
 - [ ] Next: the store's contract and the faulty memory store.
 
@@ -446,8 +449,8 @@ From `syntax-audit.md` unless said otherwise.
   CALL as text (piece 16).
 - [ ] A route's `null` only for a request no page sends: the shop does
   so with #130.
-- [ ] `// writes:` on a handle (`draft_handle-write-ownership.md`): after
-  the MVP.
+- [ ] `// writes:` on a handle (`draft_handle-write-ownership.md`): when is
+  not ruled (`roadmap.md`).
 
 ## Errors, and the untried parts of running an application
 
@@ -456,7 +459,7 @@ The owner, 2026-12-27. What an error owes its reader:
 
 - [ ] **The system that keeps errors clear** (`errors.md`): decided
   2026-12-27. One shape everywhere, a name for each, a test that causes
-  each. Begun when #155 and the first half of `keep-the-data.md` are in.
+  each. Begun.
 - [ ] The 114 bad errors of the build and of everyday development: being
   fixed.
 - [ ] **What running an application does to its data.** Tried on a clean
@@ -474,9 +477,8 @@ The owner, 2026-12-27. What an error owes its reader:
      damages it, sometimes in silence.
   4. A database under a second name (a link) gets a second server.
   5. One save while the clock is years ahead dates every later one so.
-  Decided: `keep-the-data.md`, six steps; the first three are built
-  (2026-12-27): 2 and 4 are gone, and of 1 the server refuses a folder
-  inside the project.
+  Mended, all five: `../internal/decision-database.md`, "What was weighed for
+  a site's data".
 - [ ] **The server's own log goes**: one durable thing, the database.
   Decided: `one-durable-thing.md`. After the first four steps above, with
   the workers' rows.
@@ -676,9 +678,9 @@ developer writes (`assert`, constraints, `.expectRows`, `maybe`).
 - Being built: written tests.
 - Planned: `maybe`, random requests, simulated trouble, shortening, the
   report of what was reached, runs until stopped (`check.md`).
-- Not usable: `kissly benchmark` refuses every project but the Zig
-  shop (`ProjectHasNoBenchmarkLoad`), though the reference lists it.
-- Not planned: a guard against an application getting slower.
+- Built since: `kissly benchmark`, for any project. It runs an earlier version
+  and this one side by side, which is also the guard against an application
+  getting slower (`../internal/decision-user-benchmark.md`).
 
 Not covered by any of them. Proposed, none ruled; each is an ability of
 a command there is, not a new one:
@@ -810,7 +812,7 @@ faults were business rules. What could have pointed at them:
       2026-12-28). The claim: every action has the same steps, the deciding
       step gets all it needs handed to it, and outside calls are in workers
       only, so an agent can judge one part by itself. With the Next.js
-      comparison of stage 3: the same readers on both applications, the same
+      comparison: the same readers on both applications, the same
       faults planted in both, three runs each. Count the real findings, the
       false alarms, the time and the tokens. Count apart the rules that span
       several actions, where the split may work against us. Nothing is said

@@ -155,7 +155,7 @@ is no sign of it: a checkpoint leaves that too.
 
 ## A server that takes no saves
 
-Built 2026-12-27 (`docs/plans/keep-the-data.md`, steps 5 and 6). Before,
+Built 2026-12-27. Before,
 a disk that was full stopped the server at each save, and it was started
 again to be stopped by the next.
 
@@ -316,6 +316,32 @@ the rescue share, `src/dte/database_copy.zig`.
   `waits`), and that a trial runs no cron and no worker but the ones its
   start names ("A trial runs nothing", below). Not the same as whose
   data it is (`framework_data`, above): a trial is a site's data too.
+
+## What was weighed for a site's data
+
+Designed 2026-12-27, after a trial on a clean machine lost saves in five ways: a
+deployment that replaced the folder, a full disk whose advice was to delete a file, a
+backup copied over a running database, a second server by another name, a clock years
+ahead. Four rules came of it. A request that succeeds pays nothing. Nobody needs to know
+which files there are, and no message says to delete, move or copy one: our own advice
+had lost rows. A server that cannot keep its word stops giving it. After trouble a start
+refuses, says why, and names one command.
+
+Where the two reviewers and the design differed:
+
+| Question | Chosen | Why |
+|---|---|---|
+| Once the files are gone, go on answering reads? | No | One state less, and a site that is down is noticed |
+| A default place, `/var/lib`? Both reviewers wanted one | No, `--data` is required | It needs root, and in a container it is lost with the container. Which disk, and what is backed up, is the person's question |
+| Backup as a rewrite (`VACUUM INTO`), or SQLite's own? | Its own, in one step | One moment, and saves go on beside it |
+| Hold the old time when the clock jumps ahead? One reviewer: yes | No, it is said in the log | A machine that was paused jumps ahead and is right, and that is the common case |
+| The last save's time in the database? | Yes, when the server's own log goes (`../plans/one-durable-thing.md`) | Until then the log has it |
+
+What stays possible: a server killed before its copy is whole; a file as large written
+over the database between two ticks; two machines on one shared disk that we do not know
+as one; rows saved with a wrong time; all since the last backup when the disk is lost.
+
+Not tried: the lock (`flock`) beside SQLite's own on btrfs and xfs.
 
 ## A trial runs nothing
 

@@ -1,4 +1,7 @@
-# Put off: finding mistakes in a worker's own code
+# Finding mistakes in a worker's own code
+
+**Part built** (2026-12-29, "As built" below); the rest waits for the owner's words.
+How it came to that:
 
 **Not next (owner, 2026-12-27).** Workers are to be small enough that
 there is little in them to test: a worker carries, an action decides
@@ -6,7 +9,7 @@ there is little in them to test: a worker carries, an action decides
 show that such workers still go wrong. What follows is the design as it
 was.
 
-**Back on the map** (owner, 2026-12-29, stage 3): of 49 real mistakes in the
+**Back on the map** (owner, 2026-12-29): of 49 real mistakes in the
 booking applications, 11 came from a service that was slow, late or failed
 (`ideas-kept-and-dropped.md`).
 

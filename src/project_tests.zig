@@ -53,6 +53,9 @@ pub const zig_exe: []const u8 = @import("test_options").zig_exe;
 /// each up to this long (two minutes).
 const ready_poll_interval_ms = 100;
 const ready_poll_count_max = 1200;
+/// What a server's stdout may hold before its port is read: the port, and
+/// what the handlers print as they load.
+const port_file_max = 64 * 1024;
 
 /// `dev` listens only when it has compiled the server, and the largest
 /// project's (`project_tests_size.zig`) takes 30 s of a core in Debug on
@@ -4811,7 +4814,10 @@ pub const ProjectServer = struct {
 
         const port_path = try shell.fmt("{s}/port.txt", .{project});
         for (0..ready_poll_count_max) |_| {
-            const text = std.fs.cwd().readFileAlloc(arena, port_path, 16) catch "";
+            // The first line alone is the port's: a handler file that prints
+            // as it loads writes here too (`emit_port` in `main.zig`), so
+            // the file is not held to the length of a port.
+            const text = std.fs.cwd().readFileAlloc(arena, port_path, port_file_max) catch "";
             if (std.mem.indexOfScalar(u8, text, '\n')) |line_end| {
                 server.port = try std.fmt.parseInt(u16, text[0..line_end], 10);
                 break;
@@ -4819,6 +4825,13 @@ pub const ProjectServer = struct {
             std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
         } else {
             server.wait_ended_say("the built server to listen", ready_poll_count_max);
+            if (std.fs.cwd().readFileAlloc(arena, port_path, port_file_max)) |text| {
+                std.debug.print("its stdout, whose first line is the port: \"{}\"\n", .{
+                    std.zig.fmtEscapes(text),
+                });
+            } else |err| {
+                std.debug.print("its stdout could not be read: {s}\n", .{@errorName(err)});
+            }
             return error.BuiltServerNeverListened;
         }
         assert(server.port != 0);

@@ -36,7 +36,7 @@
     },
     {
       "kind": "missing",
-      "calls": ["pack.delete(name, options)"],
+      "calls": ["pack_delete(name, options)"],
       "reason": "Owed (docs/plans/multi-language-adapters.md): a handle deletes a file. The word for empty options is the owner's to approve."
     },
     {

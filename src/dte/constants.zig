@@ -70,7 +70,7 @@ comptime {
 /// many responses with a page over a connection's own send buffer can
 /// be in flight at once.
 ///
-/// Why 8: measured 2026-12-09 (`docs/plans/limits.md`), with 4 slots
+/// Why 8: measured 2026-12-09 (`docs/internal/decision-bounded-work.md`), with 4 slots
 /// and the send within the call. Fast clients never hold a buffer
 /// long: no large page was refused at any count from 1 to 32. Since
 /// 2026-12-31 a send holds its buffer until its completion is run and

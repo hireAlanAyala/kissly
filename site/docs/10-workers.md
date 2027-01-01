@@ -6,26 +6,11 @@ Workers are Kissly's escape hatch. Anything that doesn't fit in a pure phase, li
 
 A handle asks for a worker once the data is saved:
 
-```rust
-// [handle] .share_todo
-pub fn handle(ctx: &HandleCtx, db: &mut WriteDb) -> Status {
-    db.execute("INSERT INTO shares (todo, email) VALUES (?1, ?2)", (ctx.id, &ctx.data.email));
-    worker::send_share_email(ctx.id, ShareEmail { to: ctx.data.email.clone() });
-    Status::Ok
-}
-```
+<!--CODE workers_ask-->
 
 The worker does the outside work, then hands its result to an ordinary action:
 
-```rust
-// [worker] .send_share_email
-// timeout 30s
-// failed .share_failed
-pub async fn send_share_email(ctx: WorkerCtx<ShareEmail>) -> Result<()> {
-    let receipt = email::send(&ctx.data.to).await?;
-    action::share_sent(ctx.id, Sent { receipt: receipt.id })
-}
-```
+<!--CODE workers_carry-->
 
 That action, `.share_sent`, saves the result with its own prefetch and handle. So the outcome of the outside work is saved, recorded and played back like everything else.
 
