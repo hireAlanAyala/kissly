@@ -190,7 +190,7 @@ fn document_write(buffer: []u8, items: []const ItemRow) ![]const u8 {
 - **A value Kissly cannot take**, such as a signal that is null, or more rows than
   a list may hold: that request fails, by name, and the process goes on.
 
-`kissly check` plays `tests/*.test` as [testing](testing.md) says. A plain
+`kissly check` plays `tests/*.test`, and then each plugin's, as [testing](testing.md) says. A plain
 function's own test is a `test` in its file, and `.framework` names the command:
 `unit_tests = zig test src/price.zig`.
 
@@ -255,4 +255,4 @@ pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
 | Missing | Until then |
 |---|---|
 | In `audit.txt`, the asserts, and SQL that a helper makes | A test for each rule |
-| A package of somebody else's | Its source, in your `src/` |
+| A package of somebody else's | Its source, in your `src/`. A whole feature, with its pages and tables, is [a plugin](plugins.md) |

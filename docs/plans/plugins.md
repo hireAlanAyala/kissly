@@ -93,6 +93,26 @@ copy is the project's code: an AI rewrites its SQL.
 Turned down: a layer that hides which database it is, and a rule that authors
 write only SQL that other databases take too. Nothing could check such a rule.
 
+## The folder (built 2027-01-01)
+
+**A plugin is a folder in the project's `plugins/`, and the build reads it as it
+reads `src/`.** For a project in Zig. Nothing is registered, and no command was
+added. It replaces the `src/` and `yours/` folders of 2026-12-29 above: a
+plugin's actions are in the folder itself, and the file the person writes is
+`yours.zig` beside them.
+
+- Every action, worker and cron begins with the folder's name. The build refuses
+  any other (`src/annotation_plugins.zig`).
+- `check` plays `plugins/<name>/tests/` after `tests/` (`src/check_folders.zig`).
+- A list of steps is played by its name, whichever folder it is in: an
+  application's test signs in with the plugin's. Two of one name are refused.
+- Work that was never done when a plugin is deleted is named by the next start,
+  and skipped. Work that was done is not mentioned.
+- The reference is `src/testdata/plugin_hello/`, which
+  `src/project_tests_plugins.zig` takes into a project and out again.
+
+Plugins in an application of another language wait (owner, 2027-01-01).
+
 ## What they are for (owner, 2026-12-31)
 
 **"Need a function? Use a package. Need a service? Use its API. Want a whole feature you
