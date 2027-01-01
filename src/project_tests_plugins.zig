@@ -182,3 +182,89 @@ test "plugin: dev builds a plugin that is copied in, and a file of it that is sa
     try project_tests.handler_edit(shell, tmp.dir, yours, "Guests", "Visitors");
     try dev.wait_until_body(.GET, "/hello", "<h1>Visitors</h1>");
 }
+
+const guest_a = "/hello/000000000000000000000000000000a1";
+const guest_b = "/hello/000000000000000000000000000000a2";
+const guest_c = "/hello/000000000000000000000000000000a3";
+
+// What a plugin brings runs as the application's own does: a worker that
+// packs a file and the action it names, the action a failed run is given
+// to, and a cron. Its calls are played again from their records.
+test "plugin: its worker, its packed file, its cron, and its calls again" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const project = try project_make(shell, &tmp);
+    try yours_write(tmp.dir);
+    {
+        var dev = try ProjectServer.start(shell, project);
+        defer dev.stop();
+
+        const left = try dev.request(.POST, guest_a, "{\"name\":\"Ada\"}");
+        try said(left.body, "Hello!");
+        try dev.wait_until_body(.GET, "/hello", "<li>Ada seen=1 card=/engine-pack/p");
+        const page = try dev.request(.GET, "/hello", null);
+        const start = std.mem.indexOf(u8, page.body, "/engine-pack/p").?;
+        const end = std.mem.indexOfScalarPos(u8, page.body, start, ' ').?;
+        const card = try dev.request(.GET, page.body[start..end], null);
+        try std.testing.expectEqualStrings("Hello, Ada!", card.body);
+
+        try (try dev.request(.POST, guest_b, "{\"name\":\"Nobody\"}")).expect_ok();
+        try dev.wait_until_body(
+            .GET,
+            "/hello",
+            "<li>Nobody seen=0 card= failed=the worker returned error.NobodyThere</li>",
+        );
+    }
+    const again = try run(shell, project, &.{ "replay", "--all" });
+    try project_tests.replay_expect(again, 0, &.{" 0 different; skipped "}, &.{});
+}
+
+// The folder deleted while its worker had work: the next start names the
+// worker, skips what it was asked, and serves the rest.
+test "plugin: taken out while its worker had work, the start says so and goes on" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const project = try project_make(shell, &tmp);
+    try yours_write(tmp.dir);
+    try project_tests.handler_edit(
+        shell,
+        tmp.dir,
+        "plugins/hello/leave.zig",
+        "    var buffer: [64]u8 = undefined;\n",
+        "    std.time.sleep(9 * std.time.ns_per_s);\n    var buffer: [64]u8 = undefined;\n",
+    );
+    {
+        var dev = try ProjectServer.start(shell, project);
+        defer dev.stop();
+
+        try (try dev.request(.POST, guest_c, "{\"name\":\"Ada\"}")).expect_ok();
+        // Killed at once: one that is asked to stop waits for its workers.
+        const server = (try dev.dev_server_pid()).?;
+        try std.posix.kill(server, std.posix.SIG.KILL);
+    }
+    try tmp.dir.deleteTree("plugins");
+
+    var dev = try ProjectServer.start(shell, project);
+    defer dev.stop();
+
+    try said(
+        try dev.log_read(),
+        "dispatches 'hello_card', which is not a worker of this project. Skipped: it can never " ++
+            "complete",
+    );
+    try said((try dev.request(.GET, "/", null)).body, "<h1>Items");
+    const gone = try dev.request(.GET, "/hello", null);
+    try std.testing.expect(std.mem.indexOf(u8, gone.body, "Guests") == null);
+}
