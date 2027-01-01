@@ -602,7 +602,10 @@ const TestPair = struct {
     trusted: std.crypto.Certificate.Bundle,
     store: Cloud,
 
-    const Limits = struct { small: pack_call.Limits = .small, file: pack_call.Limits = .file };
+    /// Unless a test is of the limits: far over the server's, which are
+    /// seconds, and which kcov passed on CI by holding a program.
+    const held: pack_call.Limits = .{ .attempt_ms = 60_000, .wait_ms = 60_000 };
+    const Limits = struct { small: pack_call.Limits = held, file: pack_call.Limits = held };
 
     fn start(pair: *TestPair, limits: Limits) !void {
         // Another in each run, as the names are.

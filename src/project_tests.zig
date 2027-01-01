@@ -854,6 +854,7 @@ comptime {
     _ = @import("project_tests_reasons.zig");
     _ = @import("project_tests_places.zig");
     _ = @import("project_tests_sign_out.zig");
+    _ = @import("project_tests_two_tabs.zig");
     _ = @import("project_tests_said_once.zig");
     _ = @import("project_tests_handoff.zig");
     _ = @import("project_tests_write_places.zig");
@@ -2874,7 +2875,7 @@ test "example shop: a benchmark of visitors who share a product says a rate at o
     try project_tests_benchmark_rates.check_shared(shell, project);
 }
 
-test "example shop: a benchmark says SLOWER of the action that was made slower, and of a rate" {
+test "example shop: a benchmark against the last commit judges each action and the reads" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);

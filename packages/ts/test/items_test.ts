@@ -15,6 +15,7 @@ import { handleAnswerEncode } from "../src/answer.ts";
 import {
   ItemKind, items_max, json_depth_max, page_max, selector_max,
 } from "../src/protocol_generated.ts";
+import { vectorPath } from "./vectors_folder.ts";
 
 let passed = 0;
 
@@ -364,7 +365,7 @@ throws(() => one((page) => { page.pack(packed, {}); page.pack(packed, {}); }),
 // signals item the server's reader takes).
 {
   const vectors = JSON.parse(readFileSync(
-    new URL("../../vectors/json_vectors.json", import.meta.url), "utf-8"));
+    vectorPath("json_vectors.json"), "utf-8"));
   for (const row of vectors.canonical) {
     check(value(row.string) === row.written, `json vector: ${row.name}`, value(row.string));
   }

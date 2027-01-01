@@ -19,12 +19,12 @@ for the author do the rest:
    bring, so that the build refuses until it is written.
 3. A choice that matters has no value until the person writes one.
 4. Its tests come with it.
-5. The first line of each file says its origin and version, and the author keeps
-   a list of faults by version.
+5. The first line of each file says its origin and version, and the database it
+   is written for, which is SQLite. The author keeps a list of faults by version.
 
 Approved with it: the files `PLUGIN.md`, `FAULTS.md`, `tables.sql`, `src/`,
 `tests/`, `yours/`, and the first line `// from: activity-log 1, for Kissly
-0.1.0, 2026-12-29`. Sign-in with a mailed code is the first official one, once
+0.1.0, SQLite, 2026-12-29`. Sign-in with a mailed code is the first official one, once
 the shop's is mended.
 
 **Asked by the owner: a phase that sets a plugin up?** Recommended against, not
@@ -70,6 +70,143 @@ from it.
   expects them to look like the rest of the application.
 - **What TigerBeetle does better is copied from it, the file as it is, and then
   changed in small edits** (said of the processes; it holds for all of the core).
+
+## Written for SQLite (owner, 2026-12-31)
+
+**A plugin is written for SQLite. Whoever uses another database changes their own
+copy.** SQLite is what a Kissly project has unless it chooses another, and the
+copy is the project's code: an AI rewrites its SQL.
+
+- **For the author:** write the SQL that is best in SQLite. Do not hold back for
+  a database you do not use, and bring no second version of `tables.sql` or of a
+  query. The word `SQLite` in each file's first line tells whoever changes the copy
+  what it is changed from.
+- **For whoever changes a copy:** the plugin's tests come with it, and say what
+  still has to be true. Those that read a table hold SQL too, and change with it.
+- **For us, once there is a second database:** a plugin rests on what Kissly
+  promises, not on its SQL alone: saves go one at a time, and an action that
+  fails saves nothing. "At most ten codes an hour" is a count and then an insert:
+  if two saves ran at once, both would pass the count, and the tests might not
+  show it. So every database adapter has to keep those promises, and prove it
+  (`../internal/decision-database-adapter.md`).
+
+Turned down: a layer that hides which database it is, and a rule that authors
+write only SQL that other databases take too. Nothing could check such a rule.
+
+## What they are for (owner, 2026-12-31)
+
+**"Need a function? Use a package. Need a service? Use its API. Want a whole feature you
+can change? Copy a plugin."** Plugins are optional: people always have their language's
+packages and any API. A feature that needs its own tables and its own pages, such as
+comments or a blog, is what a plugin is for.
+
+## The order it is built in
+
+Each waits for the one above.
+
+- [ ] Actions written in Zig make pages and save (being built).
+- [ ] They run in a live server, and the process that runs them **sleeps when it
+  has nothing to do**. Today's trial process uses a whole core while idle.
+  Nobody is given it before that is mended and measured.
+- [ ] Workers and crons in Zig.
+- [ ] The adapter kit passes on Zig. Every adapter is held to the same rule about
+  sleeping: with no work it uses next to no processor, and still answers the
+  next call.
+- [ ] **A Zig plugin inside a TypeScript application**, tried from end to end. It
+  should work, as said below, and nobody has done it.
+- [ ] Sign-in with a mailed code: the first official plugin.
+- [ ] Sign-in with a passkey, and with Google.
+- [ ] Checkout, as designed below.
+- [x] The guide's page, for whoever copies one in and whoever writes one
+  (`../guide/plugins.md`). It grows with the first official plugin.
+
+**When the Zig process starts.** Proposed: only when the project has an action
+written in Zig. It is light enough for everybody to have (0.7 MB of its own when
+idle, where Node has 34 MB), but a process that is not there cannot fail.
+
+## How a plugin meets the application
+
+**Through its addresses, its actions and its tables; never through a function
+that both call.** The build finds a copied action as it finds any other: the
+person registers nothing. A page of the application shows a plugin's part by
+asking for it:
+
+```html
+<body onload="action.comments_show(${post.id}, {})">
+  <div id="comments"></div>
+```
+
+This is what should let a plugin in Zig serve an application in TypeScript.
+
+A plugin that has to touch every action, such as an activity log or teams,
+cannot do so from outside. It brings a test that lists the actions it does not
+cover yet.
+
+**Every plugin's guide has one shape**, on one page: what it needs; copy it in;
+make the choices; connect it to your pages; see it work; what it does not do.
+
+**What is copied and what is not** (proposed). A feature is copied, as people
+want to change it. A hard and stable part, such as encryption or reading an
+image, is not: nobody should edit their own copy of that. The weak side of
+copying is a security fault that nobody hears of. Later, once people do share
+plugins, `kissly check` could hold each file's first line against the author's
+list of faults, and warn.
+
+## Checkout: the design of the first version
+
+One payment for one order, on Stripe's own page. Written down 2026-12-31, not
+built.
+
+**What the person fills in:** the currency, and a view that says what an order costs,
+read from their own tables. The key and the site's address are given to the server. Stripe's check of a business takes the longest; a test key works
+before it.
+
+**What happens:**
+
+1. An action saves the payment as `opening`, with its price fixed. An order has
+   one open payment at most.
+2. A worker asks Stripe for a payment page, with a key that makes asking twice
+   the same as asking once.
+3. The buyer pays there and comes back.
+4. A worker asks Stripe. **Only Stripe's answer makes a payment `paid`**, never
+   the buyer's return.
+5. A cron asks about every payment still open, for buyers who never come back.
+
+**What it must get right:**
+
+- [ ] No answer from Stripe is shown as "we do not know yet", not as a failure.
+- [ ] A bank payment that takes days stays `waiting`: a finished page is not
+  a paid one.
+- [ ] Paid after the order was cancelled: shown to the staff as money owed back.
+- [ ] A live key together with a `localhost` address stops the start.
+- [ ] With a test key, every page of it says TEST in large letters.
+
+**Not in it:** subscriptions, which are a plugin of their own, and refunds, which
+the staff make at Stripe.
+
+**The webhook follows our recipe "Ask, don't trust"** (owner, 2026-12-31;
+`site/docs/recipes/ask-dont-trust.md`). The plugin brings the action that receives
+Stripe's message. The message is only a reason to ask Stripe, so it needs no
+signature. Connecting it at Stripe is optional: the cron finds every payment
+without it, only later. Stripe's own guide says webhooks are required, and
+`PLUGIN.md` says why this one works without. Kissly answers 200 even when an action
+failed, so Stripe would not send again; the cron covers that too.
+
+**What Stripe asks of a plugin** (read 2026-12-31, in their
+[page on plugins](https://docs.stripe.com/stripe-apps/plugins/decide-migration)):
+
+- [ ] It may not ask for the account's secret key. Ours takes a restricted key
+  (`rk_`), which the person makes with only the rights it needs, and refuses `sk_`.
+- [ ] Stripe would rather have such a key come from an app of its own, a "Stripe
+  App", and allows one made by hand where an app does not fit. Which one a copied
+  plugin needs is to be asked of Stripe before it is official.
+- [ ] Its name does not hold the word Stripe.
+
+**A gap it shows:** an action cannot know its own site's address, so the person
+gives it to the server beside the key.
+
+**Others imagined, to try the shape on:** comments, team invites, an activity
+log.
 
 ## What follows
 

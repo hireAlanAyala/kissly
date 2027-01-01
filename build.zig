@@ -289,8 +289,9 @@ const SharedCheck = struct {
     part: Part,
 
     /// How many of the longest tests are said, so that every log shows
-    /// what a run waits for.
-    const longest_said = 5;
+    /// what a run waits for, and `src/project_tests_longest.txt` can be
+    /// written from the logs of all the parts.
+    const longest_said = 20;
 
     const Test = struct {
         index: u32,
@@ -633,11 +634,22 @@ pub fn build(b: *std.Build) void {
     const project_part = if (b.option(
         []const u8,
         "test-project-part",
-        "Only one part of test-project's tests, as 2/3: every third, from the second",
+        "Only one part of test-project's tests, as 2/3: a third of them, the second",
     )) |text| Part.parse(text) orelse std.debug.panic(
         "-Dtest-project-part: a number and how many, as 2/3 (at most {d})",
         .{Part.count_max},
     ) else Part.whole;
+
+    const kit_adapter = b.option(
+        []const u8,
+        "adapter",
+        "The folder of the adapter test-kit judges (default: packages/ts)",
+    ) orelse "packages/ts";
+    const kit_report = b.option(
+        enum { check, write, print },
+        "kit-report",
+        "test-kit: check the report kept beside the adapter (default), write it, or only print",
+    ) orelse .check;
 
     const test_filter = b.option(
         []const u8,
@@ -732,6 +744,10 @@ pub fn build(b: *std.Build) void {
         .test_transfer_full = b.step(
             "test-transfer-full",
             "Run the core's transfer test with five million messages",
+        ),
+        .test_kit = b.step(
+            "test-kit",
+            "Run the adapter kit on its controls, then on -Dadapter (packages/ts)",
         ),
         .test_project = b.step(
             "test-project",
@@ -884,10 +900,17 @@ pub fn build(b: *std.Build) void {
         .stdx_module = stdx_module,
         .build_options = main_options,
     });
-    build_scanner(b, .{ .install = steps.install, .scan = steps.scan }, .{
+    const scanner = build_scanner(b, .{ .install = steps.install, .scan = steps.scan }, .{
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
+    });
+    build_kit(b, .{ .test_kit = steps.test_kit, .native_addon = native_addon_step }, .{
+        .target = target,
+        .stdx_module = stdx_module,
+        .scanner = scanner,
+        .adapter = kit_adapter,
+        .report = @tagName(kit_report),
     });
     build_build_errors(b, .{ .build_errors = steps.build_errors }, .{
         .target = target,
@@ -966,7 +989,7 @@ pub fn build(b: *std.Build) void {
         .test_filter = test_filter,
     });
     build_project_tests(b, .{
-        .install = steps.install,
+        .cli = steps.cli,
         .test_project = steps.test_project,
         .test_production = steps.test_production,
     }, .{
@@ -1483,12 +1506,13 @@ fn project_processes_for_machine() u32 {
 /// Project tests scaffold a project with the installed `kissly` CLI and
 /// run it with the real sidecar. Same shape as
 /// `build_integration_tests`, but the binary under test is the CLI a
-/// user runs, so the step depends on `install` and uses the installed
-/// path rather than one executable's emitted bin.
+/// user runs, so the step depends on `cli`, which installs it and builds
+/// nothing else, and uses the installed path rather than one executable's
+/// emitted bin.
 fn build_project_tests(
     b: *std.Build,
     steps: struct {
-        install: *std.Build.Step,
+        cli: *std.Build.Step,
         test_project: *std.Build.Step,
         test_production: *std.Build.Step,
     },
@@ -1544,7 +1568,8 @@ fn build_project_tests(
         // Twice the runner's own: one of these builds a project more than
         // once, and gives each thing it waits for two minutes.
         run_process.addArg("--time-limit-s=600");
-        run_process.step.dependOn(steps.install);
+        run_process.addPrefixedFileArg("--longest=", b.path("src/project_tests_longest.txt"));
+        run_process.step.dependOn(steps.cli);
     }
     steps.test_project.dependOn(shared.check);
 
@@ -1552,7 +1577,9 @@ fn build_project_tests(
     // (`src/sim_production.zig`): a binary of its own, because a server
     // is compiled into it, with the example's project and the options
     // the CLI builds its server with. Before the others, not beside
-    // them: it takes seconds, and needs a machine that answers.
+    // them: it needs a machine that answers. Not before one part of the
+    // tests: CI runs it in `ci -- examples`, which has compiled the
+    // example's server, most of its time.
     const production = test_add(b, .{
         .name = "test-production",
         .root_source_file = b.path("src/sim_production.zig"),
@@ -1568,8 +1595,10 @@ fn build_project_tests(
     const run_production = test_run(b, production, "test-production");
     run_production.has_side_effects = true;
     run_production.setCwd(b.path("."));
-    run_production.step.dependOn(steps.install);
-    for (shared.runs) |run_process| run_process.step.dependOn(&run_production.step);
+    run_production.step.dependOn(steps.cli);
+    if (options.project_part.count == 1) {
+        for (shared.runs) |run_process| run_process.step.dependOn(&run_production.step);
+    }
     steps.test_production.dependOn(&run_production.step);
 }
 
@@ -1836,6 +1865,53 @@ fn build_core(
     }
 }
 
+/// The adapter kit (`src/kit_runner.zig`; `docs/plans/adapter-kit.md`): one
+/// adapter's folder judged from outside against `packages/kit/rules.json`,
+/// after the kit has failed its own broken adapters
+/// (`packages/kit/controls/`). The runner imports nothing of the server. It
+/// waits for the native addon because TypeScript's commands load it; an
+/// adapter that needs none loses a few seconds.
+fn build_kit(
+    b: *std.Build,
+    steps: struct { test_kit: *std.Build.Step, native_addon: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        stdx_module: *std.Build.Module,
+        /// The build's scanner: the kit has it read each adapter's copy of
+        /// the kit's app, as a project's build would.
+        scanner: *std.Build.Step.Compile,
+        adapter: []const u8,
+        report: []const u8,
+    },
+) void {
+    if (!project_is_reference(b)) return;
+    const runner = b.addExecutable(.{
+        .name = "kit-runner",
+        .root_source_file = b.path("src/kit_runner.zig"),
+        .target = options.target,
+        // Always with its checks: it starts processes and reads files, and
+        // its speed is theirs.
+        .optimize = .Debug,
+    });
+    runner.root_module.addImport("stdx", options.stdx_module);
+    const tmp = b.cache_root.join(b.allocator, &.{ "tmp", "kit" }) catch @panic("OOM");
+    const run = b.addRunArtifact(runner);
+    run.setCwd(b.path("."));
+    run.addArgs(&.{
+        "--kit=packages/kit",
+        "--vectors=packages/vectors",
+        "--controls",
+        b.fmt("--adapter={s}", .{options.adapter}),
+        b.fmt("--report={s}", .{options.report}),
+        b.fmt("--tmp={s}", .{tmp}),
+    });
+    run.addPrefixedFileArg("--scanner=", options.scanner.getEmittedBin());
+    run.step.dependOn(steps.native_addon);
+    // It runs processes and reads folders no cache knows of.
+    run.has_side_effects = true;
+    steps.test_kit.dependOn(&run.step);
+}
+
 /// `scripts` binary + populates `scripts` step. Always Debug —
 /// CI orchestration; perf irrelevant. Returned for use by build_ci().
 fn build_scripts(
@@ -1875,7 +1951,7 @@ fn build_scanner(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
     },
-) void {
+) *std.Build.Step.Compile {
     const exe = b.addExecutable(.{
         .name = "annotation-scanner",
         .root_source_file = b.path("src/annotation_scanner.zig"),
@@ -1895,6 +1971,7 @@ fn build_scanner(
         cmd.addArg("examples/ecommerce-zig/handlers/");
     }
     steps.scan.dependOn(&cmd.step);
+    return exe;
 }
 
 /// The page of the build's errors and their golden file, written from
@@ -2793,8 +2870,8 @@ fn build_ci(
         @"test", // Main test suite: scan, unit tests, sim tests, fuzz smoke.
         // `test` in two halves of about as long, each for a machine of
         // its own in CI. Each step of `test` is in one of the two.
-        @"test-unit", // The scan and what is generated, unit tests, bench.
-        @"test-sim", // The simulations, adapter tests, fuzz smoke.
+        @"test-unit", // The scan and what is generated, unit tests.
+        @"test-sim", // The simulations, adapter tests, fuzz smoke, bench.
         fuzz, // Fuzz smoke + commit-SHA seeded fuzz run.
         clients, // Example project tests (adapter + integration), the browser engine.
         // `clients` without test-project, which CI divides over machines
@@ -2973,13 +3050,6 @@ fn build_ci(
         // The core as a library, between separate processes
         // (`build_core`): the everyday count, and every planted fault.
         build_ci_step(b, step_ci, &.{"test-transfer"});
-        // Benchmark pipeline probe — runs every primitive + pipeline
-        // bench end-to-end on the CI runner. NOT a regression gate
-        // (assert_budget fires only in smoke mode, inside unit-test);
-        // this confirms the bench pipeline builds and executes on
-        // ubuntu-22.04. Phase F recalibrates budgets against output
-        // from this exact runner class.
-        build_ci_step(b, step_ci, &.{"bench"});
     }
 
     if (test_sim) {
@@ -2999,6 +3069,14 @@ fn build_ci(
         build_ci_step(b, step_ci, &.{ "fuzz", "--", "smoke" });
         // Scripts help (verifies scripts compile).
         build_ci_script(b, step_ci, options.scripts, &.{"--help"}, options.zig_exe);
+        // Benchmark pipeline probe — runs every primitive + pipeline
+        // bench end-to-end on the CI runner. NOT a regression gate
+        // (assert_budget fires only in smoke mode, inside unit-test);
+        // this confirms the bench pipeline builds and executes on
+        // ubuntu-22.04. Phase F recalibrates budgets against output
+        // from this exact runner class. In this half because it is the
+        // shorter one.
+        build_ci_step(b, step_ci, &.{"bench"});
     }
 
     if (all or mode == .fuzz) {
@@ -3029,6 +3107,12 @@ fn build_ci(
         // Ubuntu runner has, and the pages the client's build accepts,
         // read by parse5.
         build_ci_step(b, step_ci, &.{"test-client"});
+    }
+    if (mode == .examples) {
+        // The simulated server beside the production server, on the
+        // example the script above builds. `test-project` has it too,
+        // but not a part of it.
+        build_ci_step(b, step_ci, &.{"test-production"});
     }
 
     if (clients) {

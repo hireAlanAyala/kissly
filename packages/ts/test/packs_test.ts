@@ -12,6 +12,7 @@ import { pack } from "../src/pack.ts";
 import { DispatchScope, runHandle } from "../src/worker.ts";
 import { handleAnswerEncode } from "../src/answer.ts";
 import { pack_deletes_max, pack_fields_max, pack_name_max } from "../src/protocol_generated.ts";
+import { vectorPath } from "./vectors_folder.ts";
 
 let passed = 0;
 
@@ -34,7 +35,7 @@ function throws(run: () => unknown, words: string, msg: string): void {
 }
 
 const vectors = JSON.parse(readFileSync(
-  new URL("../../vectors/pack_name_vectors.json", import.meta.url), "utf8"));
+  vectorPath("pack_name_vectors.json"), "utf8"));
 const known: { name: string; public: boolean; size: number; extension: string }[] = vectors.names;
 check(known.length >= 4, "the vectors have names");
 check(known.every((entry) => entry.name.length <= pack_name_max), "no name is longer than a name");

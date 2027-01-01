@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Rust SDK's gate (packages/rust/sdk/): `zig build test-rust`
-# runs it, the gates run that, and CI's rust job runs it on x86-64 and
+# runs it, the gates run that, and CI's core job runs it on x86-64 and
 # arm64 Linux.
 #
 #   1. The toolchain is the pinned one (packages/rust/rust-toolchain.toml,

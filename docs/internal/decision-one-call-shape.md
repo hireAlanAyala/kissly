@@ -93,7 +93,7 @@ How it is built:
   committed so that every language can be tested against them. Which
   calls there are is a decision, and nothing in the server says it.
 - `src/scripts/surface_check.ts` compares (`zig build test-surface`, a
-  gate, and CI's rust job). It reads each SDK with the language's own
+  gate, and CI's core job). It reads each SDK with the language's own
   compiler: the TypeScript compiler over the package's exports and the
   functions behind them, and rustdoc's JSON on the pinned toolchain.
   Its test plants each violation in each SDK and holds it to what is

@@ -1,0 +1,316 @@
+{
+  "kit": 1,
+  "vectors": [
+    {
+      "file": "frames.json",
+      "cases": [
+        "frames/[]/hex"
+      ]
+    },
+    {
+      "file": "primitives.json",
+      "cases": [
+        "type_tags/",
+        "constants/"
+      ]
+    },
+    {
+      "file": "row_sets.bin",
+      "cases": []
+    },
+    {
+      "file": "param_vectors.json",
+      "cases": [
+        "values/[]/hex",
+        "sources/[]/hex",
+        "lists/[]/hex"
+      ]
+    },
+    {
+      "file": "json_vectors.json",
+      "cases": [
+        "canonical/[]/written"
+      ]
+    },
+    {
+      "file": "random_vectors.json",
+      "cases": [
+        "int/[]/value",
+        "bytes/[]/hex",
+        "id/[]/id"
+      ]
+    },
+    {
+      "file": "registry_checksum.json",
+      "cases": [
+        "checksum"
+      ]
+    },
+    {
+      "file": "route_match_vectors.json",
+      "cases": [
+        "match/[]/params/"
+      ]
+    },
+    {
+      "file": "route_table_vectors.json",
+      "cases": [
+        "requests/[]/action"
+      ]
+    },
+    {
+      "file": "method_vectors.json",
+      "cases": [
+        "methods/[]"
+      ]
+    },
+    {
+      "file": "query_param_vectors.json",
+      "cases": [
+        "vectors/[]/value"
+      ]
+    },
+    {
+      "file": "pack_name_vectors.json",
+      "cases": [
+        "names/[]/size",
+        "names/[]/extension",
+        "names/[]/public"
+      ]
+    },
+    {
+      "file": "worker_result_vectors.json",
+      "cases": [
+        "[]/result/kind",
+        "[]/result/data",
+        "[]/result/class",
+        "[]/result/place"
+      ]
+    }
+  ],
+  "faults": [
+    {
+      "name": "ready-early",
+      "what": "READY sent before the handlers loaded",
+      "rule": "failure"
+    },
+    {
+      "name": "stays-after-close",
+      "what": "the process stays after its socket closed",
+      "rule": "failure"
+    },
+    {
+      "name": "promise-not-awaited",
+      "what": "a promise let through, where the language has them",
+      "rule": "failure"
+    }
+  ],
+  "rules": [
+    {
+      "id": "bytes",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "it decodes every case of every required vector file, with the command it names for each",
+      "planted": "by the kit: one value of one case changed, by seed, several times a file",
+      "tested": true
+    },
+    {
+      "id": "same-answer",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "the same CALL gets the same answer whatever CALLs came before it, and in a fresh process",
+      "planted": "by the kit: a copy of the app whose answer counts its requests",
+      "tested": true
+    },
+    {
+      "id": "no-leak",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "no byte of an earlier visitor's CALL shows up in a later answer",
+      "planted": "by the kit: a copy of the app that shows the last visitor's text",
+      "tested": true
+    },
+    {
+      "id": "after-throw",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a request asked after one that failed, in any phase, is answered as it was before, in whatever way the language has for a phase to fail",
+      "planted": "by the kit: copies of the app that end, or stay broken, after a throw",
+      "tested": true
+    },
+    {
+      "id": "nothing-left",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "nothing a phase leaves behind reaches another request by way of what the framework gives it",
+      "planted": "by the kit: a copy of the app that keeps the text where the next request finds it",
+      "tested": true
+    },
+    {
+      "id": "phase-says",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "every phase says what happens next, by its return or through db and page; a phase that says nothing, or passes an error up, fails its request and nothing is saved",
+      "planted": "by the kit's controls",
+      "tested": false,
+      "owed": "the kit's app has no action whose helper fails and whose phase settles it yet"
+    },
+    {
+      "id": "after-bug",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before",
+      "planted": "by the kit's controls",
+      "tested": false,
+      "owed": "it is built with the share through a real server"
+    },
+    {
+      "id": "limits",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "what an action makes exactly at a limit is carried whole, and one past it is refused as over a limit",
+      "planted": "by the kit: copies of the app that make one less than asked, or never more than the limit",
+      "tested": true
+    },
+    {
+      "id": "malformed",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a CALL that cannot be read is refused as one, never answered as if it were good, and the request after it is answered as before",
+      "planted": "by the kit: adapters whose answer to an unreadable CALL is changed on its way out",
+      "tested": true
+    },
+    {
+      "id": "memory",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "its memory stays flat over a long run of CALLs",
+      "planted": "by the kit's controls",
+      "tested": false,
+      "owed": "the long run that measures memory is not written yet"
+    },
+    {
+      "id": "route-id",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a route that returns an id that is not one (32 lowercase hex digits once its dashes are removed, not all zeros) has declined the request, and the answer names the action and what it returned; an empty text as an id fails the request; an id is carried as it is",
+      "planted": "by the kit: a copy of the app that cuts a long id to 32 digits, one that lowers its case, and one that reads an empty text as no id",
+      "tested": true
+    },
+    {
+      "id": "behaviour",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "the kit's app, written in it, passes the shared tests",
+      "planted": "by the kit's controls",
+      "tested": false,
+      "owed": "the shared tests of the kit's app are not written yet"
+    },
+    {
+      "id": "failure",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "READY only when it can answer; it ends when its socket closes; it leaves nothing behind; killed, the next one starts",
+      "planted": "the author's faults ready-early, stays-after-close, promise-not-awaited",
+      "tested": false,
+      "owed": "the failure kinds are not built yet"
+    },
+    {
+      "id": "hand-off",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "every byte that passes through its own loop arrives whole",
+      "planted": "the transfer test's scenarios",
+      "tested": false,
+      "owed": "the transfer test does not take an adapter's loop yet"
+    },
+    {
+      "id": "served",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a share of the same CALLs, sent through a real server, gets the same answers as over the pipe",
+      "planted": "by the kit's controls",
+      "tested": false,
+      "owed": "the share through a real server is not built yet"
+    },
+    {
+      "id": "tree",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "the build's output for the kit's app equals every other adapter's",
+      "planted": "by the kit: one SQL text changed",
+      "tested": false,
+      "owed": "no second language has built the kit's app yet, and nothing compares two builds"
+    },
+    {
+      "id": "everything",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words",
+      "planted": "by the kit's controls",
+      "tested": false,
+      "owed": "the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet"
+    },
+    {
+      "id": "one-list",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "every name a developer can use is on the one list of all languages (packages/vectors/surface.json); a name on no row is not met",
+      "planted": "by the kit's controls",
+      "tested": false,
+      "owed": "the list does not cover every name yet, and no adapter prints its names"
+    },
+    {
+      "id": "benchmark",
+      "kind": "checked",
+      "class": "quality",
+      "rule": "it has its benchmark, which runs and prints its figures",
+      "planted": "controls benchmark-silent, benchmark-fails, benchmark-absent",
+      "tested": true
+    },
+    {
+      "id": "messages",
+      "kind": "checked",
+      "class": "quality",
+      "rule": "its message for each situation names the developer's file and line",
+      "planted": "by the kit: a message removed",
+      "tested": false,
+      "owed": "the message rules wait until a second language has been through the kit"
+    },
+    {
+      "id": "clock",
+      "kind": "declared",
+      "rule": "an action cannot read the machine's clock in a phase"
+    },
+    {
+      "id": "randomness",
+      "kind": "declared",
+      "rule": "an action cannot draw randomness other than the operation's"
+    },
+    {
+      "id": "outside",
+      "kind": "declared",
+      "rule": "an action cannot reach the network, files, timers or another process in a phase"
+    },
+    {
+      "id": "state",
+      "kind": "declared",
+      "rule": "nothing an action keeps in memory reaches a later CALL"
+    },
+    {
+      "id": "one-core",
+      "kind": "declared",
+      "rule": "the shared core is linked once in a process, and the adapter has no hand-off of its own"
+    },
+    {
+      "id": "nothing-added",
+      "kind": "declared",
+      "rule": "it adds no utility that is not standard in the language"
+    },
+    {
+      "id": "idiomatic",
+      "kind": "declared",
+      "rule": "an action reads as ordinary code of its language"
+    }
+  ]
+}

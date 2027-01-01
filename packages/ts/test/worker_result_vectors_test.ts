@@ -13,6 +13,7 @@ import { failure_place_max, failure_text_max } from "../src/protocol_generated.t
 import { workerResultEncode, type WorkerResult } from "../src/worker_host.ts";
 import { worker_result_max } from "../src/protocol_generated.ts";
 import type { FailureClassName } from "../src/failure.ts";
+import { vectorPath } from "./vectors_folder.ts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -36,7 +37,7 @@ interface Row {
 }
 
 const rows: Row[] = JSON.parse(readFileSync(
-  new URL("../../vectors/worker_result_vectors.json", import.meta.url), "utf-8"));
+  vectorPath("worker_result_vectors.json"), "utf-8"));
 const encoder = new TextEncoder();
 
 /** An id as the vectors write it, 32 hex characters, as the wire carries

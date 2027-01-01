@@ -5,7 +5,7 @@
 # ThreadSanitizer (src/handoff_tsan_test.zig, `zig build unit-test`), and
 # between separate processes (src/transfer_driver.zig, `zig build
 # test-transfer`). CI's handoff job runs `models ruleh litmus`, its
-# x86-64 unit tests `tsan`, and test-arm64 runs `ruleh tsan disasm` on
+# x86-64 unit tests `tsan`, and its core job `ruleh tsan disasm` on
 # aarch64.
 #
 # Usage: bash src/scripts/handoff_checks.sh <check>...

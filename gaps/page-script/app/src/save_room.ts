@@ -6,7 +6,7 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // match POST /rooms/:id
 export function route(req: RouteRequest): RouteResult | null {
   const { name, hour_cents } = JSON.parse(req.body);
-  const text = String(name ?? "").replace(/[\x00-\x1f<>&"']/g, " ").trim();
+  const text = String(name ?? "").replace(/[\x00-\x1f\x7f<>&"']/g, " ").trim();
   return { id: req.params.id, data: { name: text, hour_cents } };
 }
 

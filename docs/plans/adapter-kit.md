@@ -5,6 +5,248 @@ TigerBeetle `5d934474e`. No duration here was measured. What an adapter is made
 of is decided in `../internal/decision-adapter-core.md`; this is how each is
 developed and tested.
 
+## As built, and what was ruled after this page (2026-12-31)
+
+The first piece is built: `zig build test-kit` (`src/kit_runner.zig`,
+`src/kit_forms.zig`, `packages/kit/`). Where this section and the page below
+differ, this section holds.
+
+- **The adapter supplies code; the kit supplies the questions and judges the
+  answers.** Nothing an adapter says of itself counts as evidence.
+- **One list**, `packages/kit/rules.json`: the rules the kit checks, in two
+  classes shown apart (correctness; quality: the benchmark, the messages), and
+  the rules an author only declares (the clock, randomness, the outside, state
+  kept between CALLs, one core). The server's own rules are not on it: they
+  are on the protocol page (`../internal/sidecar-protocol.md`, "What the
+  server refuses, whatever an adapter does").
+- **Words.** "Checked", never "proved". The report counts apart: met, NOT MET
+  (the adapter's fault), NOT CHECKED (the kit has no test yet: ours), not run
+  (this run left it out), and declared by the author.
+- **Vectors are damaged one case at a time, by seed**: one value of one case
+  is changed and the adapter's command for that file must fail. The list
+  names, for each file, the values that are a case's.
+- **New rules, to be tested over the pipe**: the same CALL gets the same
+  answer whatever came before it and in a fresh process; no byte of an earlier
+  visitor's CALL in a later answer; a CALL after one that threw is answered as
+  if nothing happened; a value at each limit is carried and one past it
+  refused; malformed input is refused; memory stays flat. And a share of the
+  same CALLs goes through a real server.
+- **An author plants only what a pipe cannot show**: READY too early, staying
+  after the socket closed, a promise not awaited. A fault file is a text found
+  exactly once and its replacement, not a patch.
+- **Reports.** The kit keeps the reports it made in its own folder
+  (`packages/kit/reports/<name>.txt`), with no digest, so that one changes
+  only when what an adapter meets changes. One that arrives with an adapter
+  never counts. The digest of the folder, the platform, the language's version
+  and the seed are printed after a report and stamped on one that leaves us.
+- **The kit is held to its own controls** (`packages/kit/controls/`): broken
+  adapters it must refuse or fail in fixed words, and an honest one it must
+  pass, before it judges anything.
+- **Rows a language may pass over.** A vector row is passed over only
+  when the vectors mark it (`skip` in `param_vectors.json`): "one number
+  type" for a language whose numbers are of one type (`number_types` in
+  `adapter.json`), "not the one writing" for any. The kit changes every
+  other row, so an adapter that chooses a skip of its own is NOT MET; the
+  report counts the rows left alone.
+- **A query's raw high byte** is read in two steps and never refused; the
+  rule is on the protocol page, its cases are `query_param_vectors.json`.
+  The server's note that Node keeps only the low byte of a raw character
+  beside an escape was not seen on Node 22.23.4.
+- **CI** runs `test-kit` in the job `clients`, on the oldest and the
+  newest Node.
+- **Everything, and nothing of its own** (the owner). An adapter gives a
+  developer everything the framework offers, in their own language: checked,
+  by the kit's app using each thing, and what an adapter lacks is refused in
+  words and shown NOT MET. That it adds nothing of its own is declared, and
+  read by us before an adapter is called official.
+- **The kit's app, and the questions over the pipe** (`src/kit_pipe.zig`,
+  `packages/kit/app/`). The app is four actions so far: one item read, a
+  note added, a sign-in, and one that throws in the phase its request
+  names. What every language's copy shares is in `packages/kit/app/`: the
+  tables, the registry (the operations' numbers are the kit's) and
+  `app.json`, the kit's list of the actions and of the rows it gives each
+  prefetch. An adapter's copy is a folder with a `src/`, named in
+  `adapter.json` with the command that builds it and the command that
+  answers over replay's pipe. The kit copies the folder, has the build's
+  scanner read it, holds the manifest to `app.json`, runs the build
+  command, and then plays the server: 240 requests made up by seed, both
+  CALLs of each, with rows it invents. It opens no database. Three rules
+  are judged by the answers' bytes: the same request has the same answer
+  whatever came before and in a process that answered nothing; no answer
+  holds a text only another visitor's earlier request held; a request
+  asked after one that failed, in each phase, is answered as before it
+  (the failure's class is said, not judged: what "a phase fails" is in a
+  language whose phases return no error is not ruled yet).
+  The READY is held to the protocol's number, the registry and the build.
+- **The kit's controls for those rules** are faults planted in the copy
+  of TypeScript's app (`controls.json`, `fault`): an answer that counts
+  its requests, one that shows the last visitor's text, a process that
+  ends at a throw, one that stays changed after a throw, a route that
+  declines where it must throw, and an adapter with no app. Each must be
+  NOT MET in its own words; the app with no fault must be met. A control
+  is run on the rules it names and no other.
+- **Nothing left behind** (`nothing-left`). A fifth action,
+  `leave_behind`, puts its request's text on what it was given (the
+  context of its handle, of its render, or `random`) and shows what it
+  found there; the kit asks it 60 times of one process, and no answer may
+  hold an earlier request's text. TypeScript failed this before its two
+  contexts were sealed (they are one object each for the life of the
+  process). `db` is not asked: the build already has it used for nothing
+  but its calls. A language that cannot write the action names it in
+  `absent` with the reason, its copy is held to having none, and the
+  report shows the rule as declared, never as met: an author's word is
+  not evidence. The control keeps
+  the text in a variable of the file instead. In a TypeScript project
+  that is not a module the line that adds a field does nothing and says
+  nothing: the field is not kept, and the developer is not told.
+- **Left open on purpose: handle and render of one request share its
+  body and rows**, so a change made in handle is seen in render. It stays
+  inside one request, and closing it would cost every request, so nothing
+  is frozen or copied. Rough figures, taken on a busy development
+  computer and not a measurement: freezing one row under a microsecond,
+  50 rows about 9, 500 rows about 70; a copy for render several times
+  that. To be measured on a rented machine if anyone wants it closed.
+- **Limits** (`limits`). A sixth action, `at_limit`, makes as much of one
+  thing as its request says. The kit asks for each exactly at its limit,
+  where the answer must carry all of it, and one past it, where the
+  request must be refused as over a limit: writes, a value's bytes, a
+  page's bytes, items. The numbers are the vectors' constants. Not asked
+  yet: the limits an action meets nowhere in this app (SQL's length, a
+  selector, a worker's, a packed file's) and a whole number past what a
+  language of one number type holds. Controls: a copy that makes one
+  less than asked, and one that never makes more than the limit.
+- **Unreadable CALLs** (`malformed`). Requests the long process answered
+  are asked of a new one with a CALL damaged in a way the protocol's
+  page says cannot be read: bytes missing from the first CALL or the
+  second, or a value whose type tag is none of the five. Each must be
+  refused as a CALL that cannot be read (class 4), and the same request,
+  whole, is then answered as before. This found two faults in
+  TypeScript, both mended: a first CALL cut short was read as a shorter
+  path or body, and rows cut short were read on into bytes an earlier
+  frame had left in the same buffer. Controls: TypeScript's adapter with
+  that answer changed on its way out, to another class and to a success.
+  Not asked yet: a damaged frame header, and bytes left over after a
+  CALL (TypeScript now refuses them after the row sets; the protocol's
+  page does not say so for a CALL, which is a question for the page).
+- **A route's id** (`route-id`). A seventh action, `by_id`, returns as
+  its id whatever text its request holds. Eight texts that are no id (31
+  digits, 33, 100, upper case, a letter that is no hex digit, an
+  underscore, a sign, 32 zeros) must each be declined as an id that is
+  not one, with the action's number and what was returned, cut to 64
+  bytes; an id, with a UUID's dashes and without, must be carried.
+  An empty text as an id must fail the request, as the protocol's page
+  says of an id written with a value that is nothing. Controls: a copy
+  that cuts a long id to 32 digits, one that lowers its case, and one
+  that reads an empty text as no id. A question for the protocol after
+  Zig: a client's empty id gives a failure record, where any other bad
+  id gives a decline; should it be declined as they are? That changes
+  the wire (a declined route's id text may then be empty).
+- **Not built yet**: memory over a long run,
+  the kept answers (each naming its rule), the failure kinds, an author's
+  three faults, the transfer test through an adapter's loop, the share
+  through a real server. The app does not yet use everything the
+  framework offers, so "everything" stays owed.
+- **Later, after a second language has been through it**: the report a user
+  is shown, the command, the message rules, the build's warning, the page for
+  an author. The rules are not frozen until then.
+
+- **Next: saying what happens next** (`phase-says`; ruled 2026-12-31). The
+  rule is held at run time only, the same in every language, with no
+  build check per language. The kit asks each language four things: a
+  route that gives back nothing is declined as one that returned nothing;
+  a handle that gives back nothing, or an empty status, fails the request
+  and nothing is saved; a render that writes nothing fails; an error that
+  escapes a lifecycle fails, with the class of a thrown error, and nothing
+  is saved. Today only the last is asked, in part, by `after-throw`:
+  that the answer is a failure and the request after it is answered as
+  before. To build: one action that says nothing in the lifecycle its
+  request names, and a control for each case. An empty status is asked of
+  every language. Where a compiler makes a case impossible to write, the
+  report says so as an outcome of its own, "the compiler refuses it",
+  neither met nor not checked; it counts only when the adapter names a
+  test that such an action does not compile, with the compiler's message.
+  A bare declaration stays NOT CHECKED. The owner's word for route,
+  prefetch, handle and render is "lifecycle", in new text; what exists is
+  renamed later in one change.
+
+- **Next: an adapter with nothing to do sleeps** (the owner; ruled
+  2026-12-31). Asked by a run, not declared. The adapter is started,
+  given a few CALLs, then left alone: the processor time of its own
+  processes (user and system, read from `/proc`) over a few seconds is
+  under a loose limit, a twentieth of one processor, so that a loaded
+  machine cannot fail it. Its pair: after that rest the next CALL is
+  answered, and rightly, so nobody passes by sleeping through one. A
+  control for each: one that never rests, one that never wakes. How long
+  an adapter looks before it rests is its own matter and is not asked:
+  that is what speed is made of. An adapter built on the core gets both
+  from the core's wait, and is asked all the same. The replay pipe cannot
+  show it: a process that waits on a pipe sleeps by itself, so an adapter
+  whose real loop never rests would pass there. It belongs with the rules
+  served over shared memory, and prints NOT CHECKED until the kit runs an
+  adapter's own loop. The rule and its reason go in
+  `packages/kit/ADAPTER.md` when it is built.
+
+Built: the rule `bytes` and the rule `benchmark`. Everything else on the list
+prints NOT CHECKED.
+
+## Every fault found, and what holds it now
+
+A mended fault is not done until its row is full: a question the kit asks
+of every language, a small test in the adapter that had it, and both seen
+failing with the fault put back. "Open" says what a row still lacks.
+
+| Fault | The kit's rule | The adapter's test | Seen failing |
+|---|---|---|---|
+| TypeScript: a field put on `ctx` or `random` stayed for the next request | `nothing-left` | `failure_place_test.ts`, "a field put on the context" | both, seals taken off |
+| TypeScript: `db` given to a function that could add to it | the build refuses it (`db_not_called`); the kit does not ask | the build's own | when the kit's action was first written |
+| TypeScript: a first CALL cut short read as a shorter path or body | `malformed` | `call_cut_test.ts`, cut at each byte | both |
+| TypeScript: a second CALL's fields cut short, refused as a throw | `malformed` | `call_cut_test.ts` | both |
+| TypeScript: rows cut inside their last value read on into an earlier frame's bytes | `malformed` | `fuzz_test.ts`, a row set cut at every byte in a buffer that goes on; `call_cut_test.ts`, last value a text and a blob | `fuzz_test.ts` with the reader's check out; `call_cut_test.ts` with both guards out (the reader's check at its end, and each caller's refusal of bytes left over: each alone holds it); the kit by chance of where it cuts |
+| TypeScript: bytes left over after a CALL accepted | `malformed` | `call_cut_test.ts`, 1 byte and 64 | both |
+| TypeScript: a worker's CALL that ends at its id run with no data | open: the kit has no worker | `worker_host_test.ts` | the test |
+| TypeScript: bytes after a query answer's rows accepted, in a worker and under `check` | open: the kit has no worker | `worker_host_test.ts`, `worker_run_test.ts` | both tests |
+| TypeScript: the note on "not extensible" blamed `ctx` for the developer's own frozen object | open: `messages` is not built | `failure_place_test.ts`, "own" | the test |
+| TypeScript: the same note told to pass `0` after a push onto the empty rows | open: `messages` | `failure_place_test.ts`, "pushes" | the test |
+| TypeScript: a project that is not a module drops an added field without a word | `nothing-left` is met; no refusal is built, by ruling | none | not a fault of the rule |
+| Zig: one bad value ended the process | `malformed` (a value with no type's tag), `after-throw` | `packages/zig/test/refusals_test.zig`, on its branch | open: not confirmed by its author yet; the kit when Zig is in it |
+| Zig: READY's fingerprint was not real | open: the kit holds READY to the protocol, registry and build, not the fingerprint | `packages/zig/fingerprint.zig`, on its branch | open: not confirmed by its author yet |
+| Zig: raw bytes of 0x80 and over in a query | `bytes`, by `query_param_vectors.json` | `packages/zig/test/vectors_test.zig`, all 1,088 rows, on its branch | open: not confirmed by its author yet |
+| Zig: its test of the parameter vectors passed over 14 of 15 `sources` rows and every `lists` row | `bytes`: a case of each kind is damaged, and only rows the vectors mark may be passed over | `vectors_test.zig`, "each value, source and list a statement binds" | open: not confirmed by its author yet |
+| Zig: the build let `catch { return; }` through, a catch that says nothing | open: `phase-says` | open: its author mends it next | open |
+| Zig: a page gets no client build step | open: no rule yet ("the same markup gives the same bytes after the build in every language") | open: the build's, on its own branch | open |
+| Server: a worker's QUERY with bytes after its last parameter was run | not the kit's: the server reads it. `parse_query_payload` in `src/dte/protocol.zig` refuses it | "worker: a QUERY with bytes left over after its last parameter is not run: the run fails" in `src/sim_sidecar_workers.zig`; the unit test beside the reader; `fuzz_query_over` in `src/worker_dispatch_fuzz.zig` | the simulation test before the mend; the fuzzer on seed 167 with the check out |
+| Server: a dispatch whose args end at the id, so a worker with no data | not the kit's: the server refuses it where it is dispatched, as a body that is not JSON | "worker: a handle that dispatches no data at all is refused, nothing applied" in `src/sim_sidecar_workers.zig` | open: it passed when written, the refusal was there already |
+| Kit: the kept report held a count that changed with the seed | `controls.json`, `kept-stale`; the report is made again on every run | | when found |
+| Kit: the control for `after-throw` was missed 1 run in 5 | its three controls; 8 runs on new seeds | | when found |
+| Kit: TypeScript's fuzz test gave the row reader a buffer exactly as long as its input, so reading past the end could not show | `call_cut_test.ts` sends a longer CALL before each cut one | | with the guards out |
+| Kit: a test's hand-made CALL was one byte too long, and passed | the reader refuses it now | `failure_place_test.ts` | when the reader was mended |
+| Kit: the simulation skipped a server CALL it could not write as text, so a CALL of the wrong length passed | `calls_as_text_check` stops on one | | a byte planted after a server CALL |
+
+Relatives looked for, by reading every reader of a frame (TypeScript, the
+server, Rust): no other reader goes past its bytes. Rust's readers hold
+every length and refuse what is left over; what Rust lacks is a test that
+cuts at every byte in order. The server's reader of a worker's QUERY was
+the one that did, and is mended. With that mend a QUERY whose parameters
+are cut short or carry an unknown type fails the run; before, it was
+answered as a query that failed. The server's other readers of a
+sidecar's frames refuse what is left over: a handle's answer, a route's
+answer and its declarations, a failure, a declined route, a worker's
+RESULT, READY. The answer to a submitted operation's prefetch is refused
+by the check a route's answer uses; its own test is a case of "worker:
+the operation a run named is refused" in `src/sim_sidecar_workers.zig`,
+seen failing with that check out. A READY of the wrong length has a unit
+test only.
+
+A worker's data is always there, JSON, at the least `null` or `{}`. No
+handle can dispatch without it today: a Zig handle gives a struct, which
+is written as an object, and a sidecar's dispatch that ends at its id is
+refused. A log written before the server took JSON only (log format 5
+and older) could hold a dispatch with no data. Such a log does not stop
+a start, and no CALL is sent for it: the dispatch is ended as one that
+got no answer. What is left is that the body of the operation that
+reports its failure is then not JSON (`"data":` with nothing after it).
+Read, not run; not mended, since no such log is known to exist.
+
 ## The page to read alone
 
 **The owner:** "the adapter have a standardized development and testing
@@ -327,7 +569,7 @@ commit that forgot the vectors. I found no step that regenerates
 
 A stopped adapter is marked so in `adapter.json`, is skipped, and is brought
 up to date when restarted. Today the stopped Rust is still built and compared
-on every change (`ci.yml`, `rust`).
+on every change (`ci.yml`, `core`).
 
 Turned down: a server that speaks two protocol numbers. Nothing is released.
 

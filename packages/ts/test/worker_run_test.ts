@@ -278,6 +278,18 @@ async function play(
   check("an answer of no row is null to the worker", JSON.stringify(said[1]) ===
     '{"end":{"kind":"threw","text":"no such order"}}', JSON.stringify(said));
 }
+for (const [what, rows] of [
+  ["a byte after them", "00000000000000"],
+  ["a digit that is not hex after them", "000000000000zz"],
+] as const) {
+  // No row, as above, and something more: not exactly a row set.
+  const said = await play("reads", "{}", (one, give) => {
+    if ("query" in one) give(JSON.stringify({ answer: { ok: true, rows } }));
+  });
+  const end = said[1] as Extract<Said, { end: unknown }>;
+  check(`rows with ${what} are not read`, end.end.kind === "threw" &&
+    /are not exactly a row set/.test((end.end as any).text), JSON.stringify(said));
+}
 {
   const said = await play("reads", "{}", (one, give) => {
     const refused = { answer: { ok: false, text: "no such table: orders" } };

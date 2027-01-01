@@ -607,15 +607,45 @@ const param_vector_sources = [_]struct { name: []const u8, spec: ParamSpec, valu
     },
 };
 
-const param_vector_lists = [_]struct { name: []const u8, json: []const u8 }{
+/// The rows a language may pass over, and the only ones: an adapter never
+/// chooses a skip of its own. `one_number_type`: a language whose numbers
+/// are of one type cannot give the value (a float that is a whole number,
+/// an integer past 2^53 in a list). `not_the_one_writing`: the list's text
+/// is not the one a writer of JSON gives (an escape or an exponent nobody
+/// must write); the row is there for what SQLite reads from it.
+const skip_one_number_type = "one number type";
+const skip_not_the_one_writing = "not the one writing";
+
+fn param_value_skip(value: ParamValue) ?[]const u8 {
+    return switch (value) {
+        .float => |float| if (@floor(float) == float) skip_one_number_type else null,
+        else => null,
+    };
+}
+
+const ParamVectorList = struct { name: []const u8, json: []const u8, skip: ?[]const u8 = null };
+
+const param_vector_lists = [_]ParamVectorList{
     .{
         .name = "ids, as text",
         .json = "[\"0102030405060708090a0b0c0d0e0f10\",\"00000000000000000000000000000002\"]",
     },
-    .{ .name = "integers", .json = "[1,-2,9007199254740993]" },
-    .{ .name = "floats, and an integer written with an exponent", .json = "[2.5,-0.0,1e3,1.0]" },
+    .{
+        .name = "integers",
+        .json = "[1,-2,9007199254740993]",
+        .skip = skip_one_number_type,
+    },
+    .{
+        .name = "floats, and an integer written with an exponent",
+        .json = "[2.5,-0.0,1e3,1.0]",
+        .skip = skip_not_the_one_writing,
+    },
     .{ .name = "true, false and null", .json = "[true,false,null]" },
-    .{ .name = "text with escapes", .json = "[\"a\\\"b\",\"\\u00e9\",\"\\ud83d\\ude00\",\"\"]" },
+    .{
+        .name = "text with escapes",
+        .json = "[\"a\\\"b\",\"\\u00e9\",\"\\ud83d\\ude00\",\"\"]",
+        .skip = skip_not_the_one_writing,
+    },
     .{ .name = "arrays and objects are their JSON text", .json = "[[1,2],{\"a\":1}]" },
     .{ .name = "empty", .json = "[]" },
 };
@@ -660,15 +690,19 @@ test "param vectors: the bytes of each value, source and list, as committed" {
         "what the server binds for a one-trip prefetch, by where it takes it from, for the " ++
         "request below, and the value the handler's prefetch gives for it: an SDK's " ++
         "parameters must be these bytes. lists: a list is one parameter, its JSON text, read " ++
-        "by SQLite's json_each; each element's type and value as SQLite reads them. Written " ++
-        "by src/dte/prefetch_params.zig.\",\n  \"values\": [");
+        "by SQLite's json_each; each element's type and value as SQLite reads them. skip: a " ++
+        "row a language may pass over, and why (one number type: only a language whose " ++
+        "numbers are of one type; not the one writing: any); a row without it is passed " ++
+        "over by nobody. Written by src/dte/prefetch_params.zig.\",\n  \"values\": [");
     var bytes_buf: [4096]u8 = undefined;
     for (param_vector_values, 0..) |row, index| {
         const len = protocol.write_value(&bytes_buf, 0, row.value.wire()).?;
         const comma = if (index > 0) "," else "";
         try writer.print("{s}\n    {{\"name\": \"{s}\", \"value\": ", .{ comma, row.name });
         try row.value.json(writer);
-        try writer.print(", \"hex\": \"{s}\"}}", .{std.fmt.fmtSliceHexLower(bytes_buf[0..len])});
+        try writer.print(", \"hex\": \"{s}\"", .{std.fmt.fmtSliceHexLower(bytes_buf[0..len])});
+        if (param_value_skip(row.value)) |skip| try writer.print(", \"skip\": \"{s}\"", .{skip});
+        try writer.writeAll("}");
     }
 
     // The one request every source is read from.
@@ -730,6 +764,7 @@ test "param vectors: the bytes of each value, source and list, as committed" {
         const list_hex = std.fmt.fmtSliceHexLower(bytes_buf[0..len]);
         try writer.print(", \"hex\": \"{s}\", \"json_each\": ", .{list_hex});
         try json_each_write(row.json, writer);
+        if (row.skip) |skip| try writer.print(", \"skip\": \"{s}\"", .{skip});
         try writer.writeAll("}");
     }
     try writer.writeAll("\n  ]\n}\n");

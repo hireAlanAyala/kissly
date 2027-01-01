@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#242](https://github.com/hireAlanAyala/kissly/pull/242)
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
 
   A submission Linux refuses for now no longer stops the server for good. When
   `io_uring_enter` answers EAGAIN (no memory for the request) or EBUSY (completions it could
@@ -17,7 +17,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   there and tries again, after 1 ms when there were none, and panics after 5 s of that, so
   that it is started again (`flush_submissions`, `src/dte/io/linux.zig`).
 
-- [#242](https://github.com/hireAlanAyala/kissly/pull/242)
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
 
   Answers that are ready together leave together. An answer is no longer sent by a call of its
   own: its send is queued on the ring, and the server gives Linux what it queued when a look or
@@ -62,6 +62,32 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     is that one pass (`IO.passes`): a buffer whose send is not over after it is a slow
     reader's and is waited for by nobody, so a send that never completes ends one look early,
     once, and holds no answer back. No memory.
+- [#246](https://github.com/hireAlanAyala/kissly/pull/246)
+
+  The adapter kit: one set of rules, one small app and planted faults that every language's
+  adapter is run against, and a report that says what an adapter meets and what it does not
+  (`./zig/zig build test-kit`, `packages/kit/ADAPTER.md`). TypeScript is the first through it.
+
+  - A report counts apart what is met, NOT MET, NOT CHECKED (the kit has no test yet),
+    declared by the author, and not run. What an author says of an adapter is shown as
+    declared, never as met. Every rule the kit checks has a copy of the app or of the adapter
+    with a fault planted, and the kit's own run fails when it misses one.
+  - Checked today: the bytes of the shared vectors, the same answers over the replay pipe on
+    every run, nothing of one visitor reaching the next, a request after one that failed,
+    nothing left behind on a context, the limits and one past each, CALLs that cannot be
+    read, and what a route may return as its id.
+  - The protocol: a CALL is exactly as long as its fields say. One that is shorter, or has
+    bytes left over, cannot be read, and no action runs
+    (`docs/internal/sidecar-protocol.md`). The simulation holds the server's own CALLs to it.
+  - TypeScript: a CALL cut short or with bytes left over is refused as one that cannot be
+    read, in a request's first trip and its second, in a worker's CALL and in the rows a
+    worker's query is answered with. Before, some were answered as if whole.
+  - Breaking, TypeScript: the contexts given to handle and render, `random`, the write `db`
+    and the empty rows are sealed or frozen. A field set on one of them throws in a project
+    that is a module, where it used to stay for the next visitor's request.
+  - The server: a worker's QUERY with bytes after its last parameter is not run, and the run
+    fails. A QUERY whose parameters are cut short or of an unknown type fails the run too,
+    where it was answered as a query that failed.
 
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 

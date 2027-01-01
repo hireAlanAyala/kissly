@@ -237,6 +237,9 @@ test "scaffolded project: a server killed in a migration leaves it to the next, 
         _ = try server.request(.POST, "/", "{\"id\":\"" ++ item_id ++ "\",\"name\":\"anvil\"}");
     }
 
+    // What shows the weights is in this build too, so that the next server
+    // is the same one: a build more is a minute and a half.
+    try built.write("src/list_items.ts", list_weights_source);
     try built.write("schema.sql", schema_2);
     try built.write(migration_2, add_weight ++ slow ++ "UPDATE items SET weight = weight + 1;\n");
     try built.build();
@@ -262,8 +265,6 @@ test "scaffolded project: a server killed in a migration leaves it to the next, 
     try std.testing.expect(std.mem.indexOf(u8, said, "applying migration 2") != null);
     try std.testing.expect(std.mem.indexOf(u8, said, "migration 2 applied") == null);
 
-    try built.write("src/list_items.ts", list_weights_source);
-    try built.build();
     var next = try built.start();
     defer next.stop();
     // Once, not twice and not half.

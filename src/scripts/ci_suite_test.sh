@@ -33,6 +33,7 @@ cat >"$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -eu
 if [ "$1 $2" = "pr close" ]; then echo "$*" >>"$GH_API/closed"; exit 0; fi
+if [ "$1 $2 ${3:-}" = "api --method POST" ]; then echo "$4" >>"$GH_API/posted"; exit 0; fi
 [ "$1" = api ] || exit 1
 file=$GH_API/$(tr '/?&=' '____' <<<"$2")
 [ -f "$file" ] || { echo "gh: no answer for $2" >&2; exit 1; }
@@ -196,6 +197,22 @@ commit_of three code && pull 3
 commit_of four b/four && pull 4
 git checkout --quiet --detach "$first"
 
+# Main's own last run: the newest that was not cancelled.
+main_runs() { # its conclusion
+    jq -n --arg o "$1" '{workflow_runs: [["cancelled", 9], [$o, 8], ["success", 6]]
+        | map({conclusion: .[0], run_number: .[1], id: .[1], html_url: "main/\(.[1])"})}' |
+        answer "repos/$repository/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=20"
+}
+echo '{"jobs": [{"name": "smoke", "conclusion": "success"}, {"name": "coverage",
+    "conclusion": "failure"}, {"name": "pages", "conclusion": "skipped"}]}' |
+    answer "repos/$repository/actions/runs/8/jobs?per_page=100"
+refused "main's runs were not listed: said" "last run could not be read" land prepare 9
+main_runs failure
+refused "main's own job failed: said" "LAST RUN FAILED: coverage: main/8" land prepare 9
+main_runs success
+equal "main passed: nothing said of it" "land: refused: #9 could not be read" \
+    "$(land prepare 9 2>&1 | grep '^land')"
+
 refused "finish before prepare" "nothing was prepared" land finish
 refused "five at once" "more than four" land prepare 1 2 3 4 5
 refused "one twice" "named twice" land prepare 1 1
@@ -232,6 +249,22 @@ equal "the author" "A Writer <5+writer@users.noreply.github.com>" \
 equal "what is checked out is untouched" "$first" "$(git rev-parse HEAD)"
 equal "the first's change" one "$(git show "$tip:a/one")"
 equal "the second's change" two "$(git show "$tip:code" | tail -1)"
+
+[ ! -f "$api/posted" ] || fail "a run was cancelled that nobody listed"
+# A run of each kind: of #1's head one that runs and one that waits, and of
+# them alone. GitHub is asked for one head, and is not taken at its word.
+jq -n --arg h "$(git rev-parse one)" '{workflow_runs: [
+    {id: 11, event: "pull_request", head_sha: $h, status: "in_progress"},
+    {id: 12, event: "pull_request", head_sha: $h, status: "queued"},
+    {id: 13, event: "pull_request", head_sha: $h, status: "completed"},
+    {id: 14, event: "push", head_sha: $h, status: "in_progress"},
+    {id: 15, event: "pull_request", head_sha: "b", status: "in_progress"}]}' |
+    answer "repos/$repository/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$(git rev-parse one)&per_page=100"
+land prepare 1 2 >/dev/null 2>&1
+equal "the pull request's own runs are cancelled, and no other" \
+    "repos/$repository/actions/runs/11/cancel repos/$repository/actions/runs/12/cancel" \
+    "$(paste -sd ' ' "$api/posted")"
+tip=$(remote_ref $landing)
 
 refused "CI has not run" "CI has not passed" land finish
 run_is "$tip" push landing failure $repository failure failure

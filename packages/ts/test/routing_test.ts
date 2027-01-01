@@ -7,9 +7,10 @@
 
 import { matchRoute, routeFind, routeOrder } from "../src/routing.ts";
 import { readFileSync } from "fs";
+import { vectorPath } from "./vectors_folder.ts";
 
 const vectors = JSON.parse(
-  readFileSync(new URL("../../vectors/route_match_vectors.json", import.meta.url), "utf-8"),
+  readFileSync(vectorPath("route_match_vectors.json"), "utf-8"),
 );
 
 let passed = 0;
@@ -63,7 +64,7 @@ for (const v of vectors.no_match) {
 // table, whatever order the routes come in.
 {
   const table = JSON.parse(
-    readFileSync(new URL("../../vectors/route_table_vectors.json", import.meta.url), "utf-8"),
+    readFileSync(vectorPath("route_table_vectors.json"), "utf-8"),
   );
   const routes: { operation: string; method: string; pattern: string }[] = table.routes.map(
     (route: any) => ({ operation: route.action, method: route.method, pattern: route.pattern }));
@@ -101,7 +102,7 @@ for (const v of vectors.no_match) {
 // Verify the method_vectors.json matches what the dispatch uses.
 {
   const methodVectors = JSON.parse(
-    readFileSync(new URL("../../vectors/method_vectors.json", import.meta.url), "utf-8"),
+    readFileSync(vectorPath("method_vectors.json"), "utf-8"),
   );
   const expectedMethods = ["get", "put", "post", "delete"];
   assert(

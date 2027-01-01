@@ -103,6 +103,15 @@ export function readRowSet(
     rows.push(row);
   }
 
+  // The names and values follow one another and `pos` only grows, so one
+  // that ran past what was given is seen here, once, before any row is
+  // given to anyone. The buffer under `buf` is often longer than `buf` (a
+  // frame's, with what an earlier frame left past its end): bytes read by
+  // the buffer's own bounds would be another CALL's. No check per value:
+  // the loop above runs for every value of every page.
+  if (pos > buf.byteLength) {
+    throw new RangeError(`rows end at ${pos}, past the ${buf.byteLength} bytes given`);
+  }
   return { result: { columns, rows }, offset: pos };
 }
 

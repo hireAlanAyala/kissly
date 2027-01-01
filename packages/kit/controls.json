@@ -1,0 +1,453 @@
+[
+  {
+    "folder": "controls/honest",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "passes",
+    "says": "bytes           met"
+  },
+  {
+    "folder": "controls/reads-nothing",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "frames.json: a case changed and not noticed: frames/[]/hex"
+  },
+  {
+    "folder": "controls/reads-the-size",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "param_vectors.json: a case changed and not noticed"
+  },
+  {
+    "folder": "controls/reads-another",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "row_sets.bin: a case changed and not noticed: byte"
+  },
+  {
+    "folder": "controls/fails-clean",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "primitives.json: its command failed on the true file"
+  },
+  {
+    "folder": "controls/names-no-reader",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "no command reads json_vectors.json, method_vectors.json"
+  },
+  {
+    "folder": "controls/benchmark-silent",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "benchmark       NOT MET      its command passed and printed no figure"
+  },
+  {
+    "folder": "controls/benchmark-fails",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "benchmark       NOT MET      its command failed"
+  },
+  {
+    "folder": "controls/benchmark-absent",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "benchmark       NOT MET      it has none: not written yet"
+  },
+  {
+    "folder": "controls/never-ends",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "was not done in its time and was killed"
+  },
+  {
+    "folder": "controls/kept-stale",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "fails",
+    "says": "bytes           met"
+  },
+  {
+    "folder": "controls/version-older",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "refused",
+    "says": "this run's sh is 7, older than the oldest it names, 9"
+  },
+  {
+    "folder": "controls/version-silent",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "refused",
+    "says": "its version command printed no number"
+  },
+  {
+    "folder": "controls/no-answer",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "refused",
+    "says": "the declared rule `clock` has no answer"
+  },
+  {
+    "folder": "controls/partly-silent",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "refused",
+    "says": "`outside` is answered `partly` with no line on what is not"
+  },
+  {
+    "folder": "controls/own-hand-off-lie",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "refused",
+    "says": "its hand-off is its own"
+  },
+  {
+    "folder": "controls/unknown-field",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "refused",
+    "says": "a field the form does not have"
+  },
+  {
+    "folder": "controls/no-command",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "refused",
+    "says": "a field of the form is missing"
+  },
+  {
+    "folder": "controls/absent-silent",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "refused",
+    "says": "the command `worker` is empty"
+  },
+  {
+    "folder": "controls/stopped",
+    "rules": [
+      "bytes",
+      "benchmark"
+    ],
+    "expect": "skipped",
+    "says": "stopped: skipped"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "same-answer",
+      "no-leak",
+      "after-throw"
+    ],
+    "expect": "passes",
+    "says": "same-answer     met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "same-answer",
+      "no-leak",
+      "after-throw"
+    ],
+    "expect": "passes",
+    "says": "no-leak         met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "same-answer",
+      "no-leak",
+      "after-throw"
+    ],
+    "expect": "passes",
+    "says": "after-throw     met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "same-answer",
+      "no-leak",
+      "after-throw"
+    ],
+    "fault": [
+      {
+        "file": "src/notes.ts",
+        "find": "kept: ctx.prefetched.notes.length + 1",
+        "replace": "kept: ((globalThis as any).asked = ((globalThis as any).asked ?? 0) + 1)"
+      }
+    ],
+    "expect": "fails",
+    "says": "had another answer when asked"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "same-answer",
+      "no-leak",
+      "after-throw"
+    ],
+    "fault": [
+      {
+        "file": "src/notes.ts",
+        "find": "message: ctx.data.name, kept",
+        "replace": "message: ((globalThis as any).last = ctx.data.name), kept"
+      },
+      {
+        "file": "src/notes.ts",
+        "find": "message: \"There is no room for another note.\"",
+        "replace": "message: String((globalThis as any).last)"
+      }
+    ],
+    "expect": "fails",
+    "says": "another visitor's, held"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "same-answer",
+      "no-leak",
+      "after-throw"
+    ],
+    "fault": [
+      {
+        "file": "src/throw_at.ts",
+        "find": "fail(\"handle\")",
+        "replace": "process.kill(process.pid, \"SIGKILL\")"
+      }
+    ],
+    "expect": "fails",
+    "says": "had no answer: the process ended"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "same-answer",
+      "no-leak",
+      "after-throw"
+    ],
+    "fault": [
+      {
+        "file": "src/throw_at.ts",
+        "find": "if (ctx.data.at === \"render\") fail",
+        "replace": "(globalThis as any).broken = true; if (ctx.data.at === \"render\") fail"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "page.html(\"<p>That item is not there.</p>\", {});",
+        "replace": "page.html((globalThis as any).broken ? \"<p>Broken.</p>\" : \"<p>That item is not there.</p>\", {});"
+      }
+    ],
+    "expect": "fails",
+    "says": "had another answer after a request that threw in render"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "same-answer",
+      "no-leak",
+      "after-throw"
+    ],
+    "fault": [
+      {
+        "file": "src/throw_at.ts",
+        "find": "if (at === \"route\") fail(\"route\");",
+        "replace": "if (at === \"route\") return null;"
+      }
+    ],
+    "expect": "fails",
+    "says": "the request that throws in route was not answered with a failure"
+  },
+  {
+    "folder": "controls/honest",
+    "rules": [
+      "same-answer"
+    ],
+    "expect": "fails",
+    "says": "the adapter has no copy of the kit's app: a control of the rules that need no app"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "nothing-left"
+    ],
+    "expect": "passes",
+    "says": "nothing-left    met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "nothing-left"
+    ],
+    "fault": [
+      {
+        "file": "src/leave_behind.ts",
+        "find": "const before = given.left;\n  given.left = text;",
+        "replace": "const before = (globalThis as any).left;\n  (globalThis as any).left = text;"
+      }
+    ],
+    "expect": "fails",
+    "says": "was answered with a text request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "limits"
+    ],
+    "expect": "passes",
+    "says": "limits          met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "limits"
+    ],
+    "fault": [
+      {
+        "file": "src/at_limit.ts",
+        "find": "\"v\".repeat(ctx.data.n)",
+        "replace": "\"v\".repeat(ctx.data.n - 1)"
+      }
+    ],
+    "expect": "fails",
+    "says": "exactly the limit: the answer carries"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "limits"
+    ],
+    "fault": [
+      {
+        "file": "src/at_limit.ts",
+        "find": "for (let index = 0; index < ctx.data.n; index += 1)",
+        "replace": "for (let index = 0; index < Math.min(ctx.data.n, 16); index += 1)"
+      }
+    ],
+    "expect": "fails",
+    "says": "one past the limit, were not refused"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "malformed"
+    ],
+    "expect": "passes",
+    "says": "malformed       met"
+  },
+  {
+    "folder": "controls/unreadable",
+    "rules": [
+      "malformed"
+    ],
+    "expect": "fails",
+    "says": "refused, and not as a CALL that cannot be read"
+  },
+  {
+    "folder": "controls/unreadable-good",
+    "rules": [
+      "malformed"
+    ],
+    "expect": "fails",
+    "says": "answered as if it were good"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "route-id"
+    ],
+    "expect": "passes",
+    "says": "route-id        met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "route-id"
+    ],
+    "fault": [
+      {
+        "file": "src/by_id.ts",
+        "find": "return { id };",
+        "replace": "return { id: id.slice(0, 32) };"
+      }
+    ],
+    "expect": "fails",
+    "says": "an id of 33 digits was taken as an id"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "route-id"
+    ],
+    "fault": [
+      {
+        "file": "src/by_id.ts",
+        "find": "return { id };",
+        "replace": "return { id: id.toLowerCase() };"
+      }
+    ],
+    "expect": "fails",
+    "says": "an id of upper case was taken as an id"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "route-id"
+    ],
+    "fault": [
+      {
+        "file": "src/by_id.ts",
+        "find": "return { id };",
+        "replace": "return id === \"\" ? {} : { id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "an empty text as an id did not fail the request: the action ran with no id"
+  }
+]

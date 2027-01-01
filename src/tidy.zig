@@ -2342,6 +2342,8 @@ const DeadFilesDetector = struct {
             "sidecar_core_planted.zig",
             "transfer_driver.zig",
             "archive_names.zig",
+            // The adapter kit's runner (`build_kit` in build.zig).
+            "kit_runner.zig",
             // Benchmark binaries — each is its own build.addExecutable root.
             "aegis_checksum_benchmark.zig",
             "bridge_benchmark.zig",
@@ -2478,12 +2480,42 @@ test "tidy ci workflow" {
     defer gpa.free(text);
 
     try std.testing.expectEqual(null, ci_workflow_mistake(text));
+
+    const apt = try fs.cwd().readFileAlloc(gpa, ".github/actions/apt/action.yml", 1 * MiB);
+    defer gpa.free(apt);
+
+    try std.testing.expectEqual(null, ci_workflow_retry_mistake(apt));
+}
+
+// Our addition: each name in the list of test-project's longest tests is a
+// test's. One that was renamed would be run in its turn, late, and unsaid.
+test "tidy longest tests" {
+    const gpa = std.testing.allocator;
+    const text = try fs.cwd().readFileAlloc(gpa, "src/project_tests_longest.txt", 1 * MiB);
+    defer gpa.free(text);
+
+    var lines = mem.tokenizeScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line[0] == '#') continue;
+        errdefer std.debug.print("src/project_tests_longest.txt: no such test: {s}\n", .{line});
+        const module, const name = stdx.cut(line, ".test.") orelse return error.NotATest;
+        const path = try std.fmt.allocPrint(gpa, "src/{s}.zig", .{module});
+        defer gpa.free(path);
+
+        const source = try fs.cwd().readFileAlloc(gpa, path, 1 * MiB);
+        defer gpa.free(source);
+
+        const declared = try std.fmt.allocPrint(gpa, "\ntest \"{s}\" {{\n", .{name});
+        defer gpa.free(declared);
+
+        if (mem.count(u8, source, declared) != 1) return error.NoSuchTest;
+    }
 }
 
 /// What is wrong with the workflow, or null.
 fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
-    // The parts, `part: ['1/3', '2/3', '3/3']`: one such list, each of its
-    // parts there once, in order.
+    // The parts, `part: ['1/8', '2/8', ...]`: one such list, each
+    // of its parts there once, in order.
     const parts_begin = "\n        part: [";
     _, const parts_after = stdx.cut(text, parts_begin) orelse return "no list of parts";
     if (mem.indexOf(u8, parts_after, parts_begin) != null) return "two lists of parts";
@@ -2498,22 +2530,23 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         if (part.number != number) return "a part is missing, twice, or out of order";
     }
     if (number != parts_count) return "the parts are not divided by a comma and a space";
+    // Each part on the oldest version of Node and on the newest
+    // (docs/internal/decision-adapter-versions.md, rule 2).
     const part_run = "zig build test-project -Dtest-project-part=${{ matrix.part }}\n";
-    if (mem.count(u8, text, part_run) != 1) return "the parts are not what test-project is given";
+    if (mem.count(u8, text, part_run) != 2) return "the parts are not what test-project is given";
+    inline for (.{ "22", "26" }) |node| {
+        const steps = "        with: { node-version: '" ++ node ++ "' }\n" ++
+            "      - run: bash src/scripts/retry.sh npm ci\n      - run: ./zig/" ++ part_run;
+        if (mem.count(u8, text, steps) != 1) return "the parts do not run on both versions of Node";
+    }
 
     // The rest of `ci -- clients`.
     if (mem.count(u8, text, "zig build ci -- examples\n") != 1) return "no `ci -- examples`";
 
-    // Node's oldest version and its newest, both: every part of
-    // test-project, the example's build, and on the newest the adapter's
-    // own tests, which the oldest runs in `ci -- test-sim`
-    // (docs/internal/decision-adapter-versions.md, rule 2).
-    if (mem.count(u8, text, "\n        node: ['22', '26']\n") != 1 or
-        mem.count(u8, text, "with: { node-version: '${{ matrix.node }}' }\n") != 2)
-    {
-        return "test-project does not run on both versions of Node";
-    }
-    if (mem.count(u8, text, "\n          - { os: 'ubuntu-latest', node: '22' }\n") != 1 or
+    // On both versions too: the example's build, and on the newest the
+    // adapter's own tests, which the oldest runs in `ci -- test-sim`.
+    if (mem.count(u8, text, "with: { node-version: '${{ matrix.node }}' }\n") != 1 or
+        mem.count(u8, text, "\n          - { os: 'ubuntu-latest', node: '22' }\n") != 1 or
         mem.count(u8, text, "\n          - { os: 'ubuntu-latest', node: '26' }\n") != 1)
     {
         return "the example is not built on both versions of Node";
@@ -2529,6 +2562,11 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         mem.count(u8, text, "zig build ci -- ${{ matrix.half }}\n") != 2)
     {
         return "a half of `ci -- test` is not run";
+    }
+
+    // The halves of `dry-run`, each a step's.
+    if (mem.count(u8, text, "\n        of: [coverage, devhub]\n") != 1) {
+        return "a half of `dry-run` is not run";
     }
 
     if (ci_workflow_events_mistake(text)) |mistake| return mistake;
@@ -2569,7 +2607,7 @@ const ci_workflow_jobs = [_][2][]const u8{
         "needs.changes.outputs.suite == 'short' || needs.changes.outputs.suite == 'full'",
     },
     .{ "test-arm64", "needs.changes.outputs.suite == 'full'" },
-    .{ "rust", "needs.changes.outputs.suite == 'full'" },
+    .{ "core", "needs.changes.outputs.suite == 'full'" },
     .{ "handoff", "needs.changes.outputs.suite == 'full'" },
     .{ "clients", "needs.changes.outputs.suite == 'full'" },
     .{ "test-project", "needs.changes.outputs.suite == 'full'" },
@@ -2649,7 +2687,6 @@ fn ci_workflow_events_mistake(text: []const u8) ?[]const u8 {
 const ci_workflow_retried = [_][]const u8{
     "sh zig/download.sh",
     "npm ci",
-    "sudo sh -c 'apt-get update && apt-get install -y ",
     "curl --proto '=https' ",
     "sh \"$RUNNER_TEMP/rustup.sh\" ",
     "rustup toolchain install ",
@@ -2671,7 +2708,9 @@ fn ci_workflow_retry_mistake(text: []const u8) ?[]const u8 {
             if (mem.indexOf(u8, line, again) != null) return "a failure that is passed over";
         }
         if (stdx.cut(line, "uses: ")) |uses| {
-            if (!mem.startsWith(u8, uses[1], "actions/")) return "an action not GitHub's";
+            // Or ours, which tries its download again (apt_install.sh).
+            if (!mem.startsWith(u8, uses[1], "actions/") and
+                !mem.eql(u8, uses[1], "./.github/actions/apt")) return "an action not GitHub's";
         }
 
         // shellcheck names the script, and runs nothing.
@@ -2682,11 +2721,8 @@ fn ci_workflow_retry_mistake(text: []const u8) ?[]const u8 {
                 if (mem.startsWith(u8, command, prefix)) break true;
             } else false;
             if (!known) return "a step that is no download is tried again";
-            // Only the one command: what follows it could be a test. (The
-            // `&&` of apt's is inside its quotes.)
-            const joined: usize = if (mem.startsWith(u8, command, "sudo sh -c '")) 1 else 0;
-            if (mem.count(u8, command, "&&") != joined) return "a test is tried with a download";
-            if (mem.indexOfAny(u8, command, ";|") != null) {
+            // Only the one command: what follows it could be a test.
+            if (mem.indexOfAny(u8, command, "&;|") != null) {
                 return "a test is tried with a download";
             }
         } else {
@@ -2709,16 +2745,15 @@ test "tidy ci workflow: a lost part is seen" {
 
     const retried = "      - run: bash src/scripts/retry.sh ";
     for ([_][2][]const u8{
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3']" },
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '2/3']" },
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '3/4']" },
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '4/3']" },
-        .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/3" },
+        .{ ", '8/8']", "]" },
+        .{ "'8/8']", "'7/8']" },
+        .{ "'8/8']", "'8/9']" },
+        .{ "'8/8']", "'9/8']" },
+        .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/8" },
         .{ "half: [test-unit, test-sim]", "half: [test-unit]" },
-        .{ "node: ['22', '26']", "node: ['22']" },
         .{
-            "node-version: '${{ matrix.node }}' }\n" ++ retried ++ "npm ci\n      # `kissly",
-            "node-version: '22' }\n" ++ retried ++ "npm ci\n      # `kissly",
+            "node-version: '26' }\n" ++ retried ++ "npm ci\n      - run: ./zig/zig build test-pr",
+            "node-version: '22' }\n" ++ retried ++ "npm ci\n      - run: ./zig/zig build test-pr",
         },
         .{ "- { os: 'ubuntu-latest', node: '26' }\n", "" },
         .{ "run: ./zig/zig build test-adapter\n", "run: true\n" },
@@ -2744,6 +2779,8 @@ test "tidy ci workflow: a lost part is seen" {
         // What a landing waits for, and what may stop it.
         .{ "test-project, dry-run]", "test-project]" },
         .{ "needs: [changes, smoke, test, test-arm64, ", "needs: [changes, smoke, test, " },
+        .{ "test-arm64, core, ", "test-arm64, " },
+        .{ "of: [coverage, devhub]", "of: [devhub]" },
         .{ "'failure') || contains", "'cancelled') || contains" },
         .{ "suite != 'words' }}\n        run: exit 1", "suite != 'words' }}\n" },
         .{ "pull_request.number || github.ref }}", "pull_request.number || 'main' }}" },
@@ -2756,6 +2793,7 @@ test "tidy ci workflow: a lost part is seen" {
         .{ "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    continue-on-error: true\n" },
         .{ "        run: |\n", "        run: |\n          for i in 1 2; do\n" },
         .{ "uses: actions/setup-node@", "uses: someone/retry@" },
+        .{ "uses: ./.github/actions/apt\n", "run: sudo apt-get install -y valgrind\n" },
     }) |change| {
         try std.testing.expect(mem.indexOf(u8, text, change[0]) != null);
         const changed = try mem.replaceOwned(u8, gpa, text, change[0], change[1]);
