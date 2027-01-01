@@ -206,6 +206,7 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 
 | What a user gets | Asked | Now | Page |
 |---|---|---|---|
+| **A large application is served as fast as a small one.** Measured 2027-01-01: 33,300 pages a second at 50 actions, 19,800 at 900. First suspect: the server tries every action's address in turn | ours, 2027-01-01 | not designed; next after the limit on a query | todo.md, "A large application is served slower" |
 | Full speed on one processor: one experiment, check once and then sleep only when another program wants the processor | owner, 2026-12-31, after 4 January | designed; the small mend for one processor is built | one-core.md |
 | Two processors, starting from TigerBeetle's code | owner, 2026-12-29 and 31 | started | one-core.md |
 | An idle application uses almost no processor (3 to 4% now, in TypeScript) | ours, 2026-12-31 | designed | one-core.md |
