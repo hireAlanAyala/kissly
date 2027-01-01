@@ -20,8 +20,8 @@ types:
 - in `audit.txt`, the list `kissly check` writes: the asserts of an action, and whether a test
   ran them. They are the language's own, and nobody is told when one runs. SQL that is in a
   helper, or made of more than texts of the file, is not in it either, which it says;
-- for a worker: its SQL is not held to the schema by the build, and `db` given on to a
-  helper is not refused as TypeScript's is. `kissly check` runs its own code
+- for a worker: `db` given on to a helper is not refused as TypeScript's is. `kissly
+  check` runs its own code
   (`src/worker_run.zig`), on the machine's clock: a Zig worker is given no clock and no
   signal, so a request it sends with no limit of its own is waited for until `check`
   stops the run, ten seconds, and a worker that does not stop at its timeout is not found;

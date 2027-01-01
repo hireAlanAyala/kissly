@@ -19,10 +19,10 @@
 //!   too, when its text says how many there are (`values_count`): the
 //!   server refuses a statement given another number than it has
 //!   parameters.
-//! - a Zig handler's `query`, `query_all` and `execute` with the SQL
-//!   written out as an argument. One that names a constant (`sql.orders.
-//!   insert`) is passed over: the scanner reads the file and does not
-//!   evaluate Zig. Its values are not counted.
+//! - a Zig handler's `query`, `query_all` and `execute`, and a Zig
+//!   [worker]'s reads, with the SQL written out as an argument. One that
+//!   names a constant (`sql.orders.insert`) is passed over: the scanner
+//!   reads the file and does not evaluate Zig. Its values are not counted.
 //!
 //! What preparing does not find: a value a constraint refuses, a name
 //! spelt right and meant otherwise, a row's column the handler reads
@@ -110,14 +110,14 @@ pub fn check(
                 .translate, .render, .cron => {},
             },
             .native => switch (ann.phase) {
-                .prefetch, .execute, .render => {
-                    checker.by = .handler;
+                .prefetch, .execute, .render, .worker => {
+                    checker.by = if (ann.phase == .worker) .worker else .handler;
                     var literals = NativeLiterals.init(content, function.body, prefix);
                     while (literals.next()) |start| {
                         try literal_check(&checker, ann, content, start, function.body.end, null);
                     }
                 },
-                .translate, .worker, .cron => {},
+                .translate, .cron => {},
             },
         }
     }
