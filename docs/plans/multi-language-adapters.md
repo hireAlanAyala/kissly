@@ -7,6 +7,9 @@
 **How each adapter is developed and tested** (one app, one set of tests, what
 "official" means), and a known hole in the hand-off: `adapter-kit.md`.
 
+**Blood or Rattle is to have an adapter** (owner, 2026-12-31), and each language its
+own address on the site: `languages-and-addresses.md`.
+
 ## First: the database's side (owner, 2026-12-27)
 
 Before work on another language starts again, these are done:
