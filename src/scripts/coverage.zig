@@ -8,6 +8,11 @@
 //! 2026-12-28 (PR #179). The unit tests are left out then: they are a
 //! gate of their own.
 //!
+//! No job runs the unit tests under kcov before main has a change: kcov
+//! holds a program for seconds, so that a test with a time limit fails
+//! there now and then (4 in 14 runs, 2026-12-31), and it takes 10 to 15
+//! minutes. `land.sh prepare` says when main's job failed.
+//!
 //! **Port source:** `devhub_coverage` in TigerBeetle's
 //! `src/scripts/devhub.zig` (lines 58-95): the kcov command, the seed 92,
 //! the probe of kcov's version and the removal of its symlinks are
@@ -32,6 +37,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const stdx = @import("stdx");
 const Shell = @import("../shell.zig");
 const fuzzers = @import("../fuzzers.zig");
 
@@ -59,13 +65,25 @@ const Command = struct {
     /// Names its report: no two are the same.
     name: []const u8,
     program: []const u8,
-    /// Null: a test program, run whole.
+    /// Null: a test program.
     events_max: ?u32 = null,
+    /// Of a test program's tests.
+    part: stdx.Part = .whole,
 };
 
-const commands_tests = [_]Command{
-    .{ .name = "unit-test", .program = "unit-test" },
-    .{ .name = "stdx-test", .program = "stdx-test" },
+/// The unit tests in parts, side by side: most of their time under kcov is
+/// spent starting programs, one after the other. As one command they took
+/// 4 to 12 minutes on CI's machines, of 4 processors, and the fuzzers 2.
+const commands_tests = commands: {
+    const count = 4;
+    var commands: [count + 1]Command = undefined;
+    for (commands[0..count], 1..) |*command, number| command.* = .{
+        .name = std.fmt.comptimePrint("unit-test-{d}", .{number}),
+        .program = "unit-test",
+        .part = .{ .number = number, .count = count },
+    };
+    commands[count] = .{ .name = "stdx-test", .program = "stdx-test" };
+    break :commands commands;
 };
 
 /// Every fuzzer of the registry, which `fuzz_tests.zig` and `cfo.zig` are
@@ -167,26 +185,31 @@ const Run = struct {
         try shell.env.put("ZIG_EXE", shell.zig_exe.?);
 
         const program = try shell.fmt("./{s}/bin/{s}", .{ install_path, command.program });
-        const fuzz_args: []const []const u8 = if (command.events_max) |count| &.{
+        const program_args: []const []const u8 = if (command.events_max) |count| &.{
             try shell.fmt("--events-max={d}", .{count}),
             command.name,
             std.fmt.comptimePrint("{d}", .{seed}),
-        } else &.{};
+        } else &.{try shell.fmt("--part={}", .{command.part})};
 
         var timer = try std.time.Timer.start();
         if (run.kcov) {
-            const report = try shell.fmt("{s}/{s}", .{ parts_path, command.name });
-            // The unit tests are the longest, 5 minutes on a workstation.
+            // Whole, not from this folder: kcov puts a library of its own
+            // that lies there in `LD_PRELOAD`, as the path is given here, and
+            // a program that a test starts in another folder would not find
+            // it, and say so on the standard error the test reads.
+            const parts = try shell.project_root.realpathAlloc(shell.arena.allocator(), parts_path);
+            const report = try shell.fmt("{s}/{s}", .{ parts, command.name });
+            // The unit tests are the longest: see `commands_tests`.
             const timeout_min: u64 = if (command.events_max == null) 20 else 10;
             try shell.exec_options(
                 .{ .timeout = .minutes(timeout_min) },
-                "kcov --include-path=./ {report} {program} {fuzz_args}",
-                .{ .report = report, .program = program, .fuzz_args = fuzz_args },
+                "kcov --include-path=./ {report} {program} {program_args}",
+                .{ .report = report, .program = program, .program_args = program_args },
             );
         } else {
-            try shell.exec("{program} {fuzz_args}", .{
+            try shell.exec("{program} {program_args}", .{
                 .program = program,
-                .fuzz_args = fuzz_args,
+                .program_args = program_args,
             });
         }
         log.info("{s}: {d} ms", .{ command.name, timer.read() / std.time.ns_per_ms });

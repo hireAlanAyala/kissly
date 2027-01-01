@@ -289,8 +289,9 @@ const SharedCheck = struct {
     part: Part,
 
     /// How many of the longest tests are said, so that every log shows
-    /// what a run waits for.
-    const longest_said = 5;
+    /// what a run waits for, and `src/project_tests_longest.txt` can be
+    /// written from the logs of all the parts.
+    const longest_said = 20;
 
     const Test = struct {
         index: u32,
@@ -625,7 +626,7 @@ pub fn build(b: *std.Build) void {
     const project_part = if (b.option(
         []const u8,
         "test-project-part",
-        "Only one part of test-project's tests, as 2/3: every third, from the second",
+        "Only one part of test-project's tests, as 2/3: a third of them, the second",
     )) |text| Part.parse(text) orelse std.debug.panic(
         "-Dtest-project-part: a number and how many, as 2/3 (at most {d})",
         .{Part.count_max},
@@ -1559,6 +1560,7 @@ fn build_project_tests(
         // Twice the runner's own: one of these builds a project more than
         // once, and gives each thing it waits for two minutes.
         run_process.addArg("--time-limit-s=600");
+        run_process.addPrefixedFileArg("--longest=", b.path("src/project_tests_longest.txt"));
         run_process.step.dependOn(steps.cli);
     }
     steps.test_project.dependOn(shared.check);
@@ -2860,8 +2862,8 @@ fn build_ci(
         @"test", // Main test suite: scan, unit tests, sim tests, fuzz smoke.
         // `test` in two halves of about as long, each for a machine of
         // its own in CI. Each step of `test` is in one of the two.
-        @"test-unit", // The scan and what is generated, unit tests, bench.
-        @"test-sim", // The simulations, adapter tests, fuzz smoke.
+        @"test-unit", // The scan and what is generated, unit tests.
+        @"test-sim", // The simulations, adapter tests, fuzz smoke, bench.
         fuzz, // Fuzz smoke + commit-SHA seeded fuzz run.
         clients, // Example project tests (adapter + integration), the browser engine.
         // `clients` without test-project, which CI divides over machines
@@ -3040,13 +3042,6 @@ fn build_ci(
         // The core as a library, between separate processes
         // (`build_core`): the everyday count, and every planted fault.
         build_ci_step(b, step_ci, &.{"test-transfer"});
-        // Benchmark pipeline probe — runs every primitive + pipeline
-        // bench end-to-end on the CI runner. NOT a regression gate
-        // (assert_budget fires only in smoke mode, inside unit-test);
-        // this confirms the bench pipeline builds and executes on
-        // ubuntu-22.04. Phase F recalibrates budgets against output
-        // from this exact runner class.
-        build_ci_step(b, step_ci, &.{"bench"});
     }
 
     if (test_sim) {
@@ -3066,6 +3061,14 @@ fn build_ci(
         build_ci_step(b, step_ci, &.{ "fuzz", "--", "smoke" });
         // Scripts help (verifies scripts compile).
         build_ci_script(b, step_ci, options.scripts, &.{"--help"}, options.zig_exe);
+        // Benchmark pipeline probe — runs every primitive + pipeline
+        // bench end-to-end on the CI runner. NOT a regression gate
+        // (assert_budget fires only in smoke mode, inside unit-test);
+        // this confirms the bench pipeline builds and executes on
+        // ubuntu-22.04. Phase F recalibrates budgets against output
+        // from this exact runner class. In this half because it is the
+        // shorter one.
+        build_ci_step(b, step_ci, &.{"bench"});
     }
 
     if (all or mode == .fuzz) {

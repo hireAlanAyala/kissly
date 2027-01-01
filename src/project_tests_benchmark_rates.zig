@@ -3,7 +3,7 @@
 //! forwarder and played back by the sender, to the project's own server
 //! with its real handlers.
 //!
-//! The program is a developer's: twenty visitors, each signs in with
+//! The program is a developer's: eight visitors, each signs in with
 //! the code the shop made for it (`request_login_code.ts` draws it from
 //! `random`; the program reads it from `DATABASE` and sends it back),
 //! makes a product, and orders it over and over, looking at its orders
@@ -27,6 +27,10 @@
 //! paid at every number of connections: 1,500, and a rate takes 1,000
 //! (`pass_requests_min`). With 8,000 the reads alone took two minutes on
 //! GitHub's machines.
+//!
+//! How many visitors: writes are played with as many connections as there
+//! are visitors at the most, in steps of twice as many, each step all the
+//! orders again on a fresh copy. Eight are four steps, twenty were six.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -76,8 +80,8 @@ const program =
     \\  }
     \\}
     \\const all = [];
-    \\if (shared) await visitor(0, 300);
-    \\for (let number = shared ? 1 : 0; number < 20; number++) all.push(visitor(number, 300));
+    \\if (shared) await visitor(0, 750);
+    \\for (let number = shared ? 1 : 0; number < 8; number++) all.push(visitor(number, 750));
     \\await Promise.all(all);
     \\
 ;
@@ -127,8 +131,8 @@ pub fn check_own(shell: *Shell, project: []const u8) !void {
 
     const said = try benchmark_run(shell, project, false);
     errdefer std.debug.print("\nbenchmark said:\n{s}\n", .{said});
-    try std.testing.expect(std.mem.indexOf(u8, said, "\nthe program: 7,560 requests a " ++
-        "round from 20 visitors, ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, said, "\nthe program: 7,528 requests a " ++
+        "round from 8 visitors, ") != null);
     for ([_][]const u8{ "reads     ", "writes    ", "the mix   " }) |kind| {
         const line = try line_of(said, kind);
         errdefer std.debug.print("\nthe line: {s}\n", .{line});

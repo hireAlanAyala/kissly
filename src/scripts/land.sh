@@ -13,6 +13,10 @@
 # closes the pull requests. Never forced: git refuses when main has moved,
 # and then they are prepared again.
 #
+# prepare says first when main's own last run failed, and in which jobs: some
+# run on main alone, after the landing, and nobody waits for them there. It
+# goes on: what mends main is landed too.
+#
 # The commits are made without a working tree, so what is checked out is not
 # touched, and the pre-commit hook, which asks for gates run here, has no
 # part: the suite on `landing` is the gate. What was prepared is kept in
@@ -29,11 +33,25 @@ refuse() { echo "land: refused: $1" >&2; exit 1; }
 # What GitHub's `landing` holds: nothing, when it has no such branch.
 landing_read() { git ls-remote "$remote" refs/heads/landing | cut -f 1; }
 
+main_run_say() {
+    local run jobs
+    # The newest that ended by itself: a later push cancels one that waits.
+    run=$(gh api "repos/$repository/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=20" |
+        jq -c '[.workflow_runs[] | select(.conclusion != "cancelled")] | max_by(.run_number)') &&
+        [ "$run" != null ] || { echo "land: main's own last run could not be read" >&2; return; }
+    [ "$(jq -r .conclusion <<<"$run")" != success ] || return 0
+    jobs=$(gh api "repos/$repository/actions/runs/$(jq -r .id <<<"$run")/jobs?per_page=100" --jq \
+        '[.jobs[] | select(.conclusion | IN("success", "skipped") | not) | .name] | join(", ")') ||
+        jobs="its jobs could not be read"
+    echo "land: MAIN'S OWN LAST RUN FAILED: $jobs: $(jq -r .html_url <<<"$run")" >&2
+}
+
 prepare() {
     [ $# -ge 1 ] || refuse "no pull request is named"
     [ $# -le 4 ] || refuse "more than four at once: a failure would not say whose it is"
     [ "$(printf '%s\n' "$@" | sort -u | wc -l)" = $# ] || refuse "one is named twice"
     local landing base tip tree head pull user login number earlier from heads=()
+    main_run_say
     landing=$(landing_read) || refuse "$remote could not be read"
     git fetch --quiet "$remote" refs/heads/main
     base=$(git rev-parse FETCH_HEAD)

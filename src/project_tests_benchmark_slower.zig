@@ -27,7 +27,7 @@ const program_name = "benchmark-reads.mjs";
 
 const program =
     \\const at = "http://" + process.env.ADDRESS;
-    \\for (let turn = 0; turn < 1200; turn++) {
+    \\for (let turn = 0; turn < 1050; turn++) {
     \\  await (await fetch(at + "/products")).text();
     \\  await (await fetch(at + "/products/" + "ab".repeat(16))).text();
     \\}

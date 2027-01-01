@@ -87,6 +87,8 @@ pub const Options = struct {
     folder: []const u8,
     /// An empty folder of this run's.
     tmp: []const u8,
+    /// Where all that a failed command wrote is kept, past this run.
+    kept: []const u8,
     /// The build's scanner, the program.
     scanner: []const u8,
     seed: u64,
@@ -508,7 +510,17 @@ const Pipe = struct {
                 std.posix.kill(-child.id, std.posix.SIG.KILL) catch {};
                 if (std.posix.W.IFEXITED(result.status) and
                     std.posix.W.EXITSTATUS(result.status) == 0) return null;
-                return print(pipe.arena, "it failed{s}", .{log_last_of(pipe.arena, log)});
+                const ended = if (std.posix.W.IFEXITED(result.status))
+                    print(pipe.arena, "it ended with code {d}", .{
+                        std.posix.W.EXITSTATUS(result.status),
+                    })
+                else if (std.posix.W.IFSIGNALED(result.status))
+                    print(pipe.arena, "signal {d} ended it", .{std.posix.W.TERMSIG(result.status)})
+                else
+                    "it did not end as a program does";
+                return print(pipe.arena, "{s}{s}{s}", .{
+                    ended, log_last_of(pipe.arena, log), pipe.log_keep(log, name),
+                });
             }
             if (polls == limit_s * polls_per_s) break;
             std.time.sleep(std.time.ns_per_s / polls_per_s);
@@ -516,6 +528,21 @@ const Pipe = struct {
         std.posix.kill(-child.id, std.posix.SIG.KILL) catch {};
         _ = std.posix.waitpid(child.id, 0);
         return print(pipe.arena, "it was not done in {d} s and was killed", .{limit_s});
+    }
+
+    /// All a failed command wrote, copied to where the next run does not
+    /// clear it: a failure that does not come again is read from this. The
+    /// words that name the copy, or none when it could not be made.
+    fn log_keep(pipe: *Pipe, log: []const u8, name: []const u8) []const u8 {
+        const arena = pipe.arena;
+        const kept = std.fs.path.join(arena, &.{ pipe.options.kept, print(
+            arena,
+            "{d}-{s}-{s}.txt",
+            .{ std.time.milliTimestamp(), pipe.options.adapter.name, name },
+        ) }) catch @panic("out of memory");
+        std.fs.cwd().makePath(pipe.options.kept) catch return "";
+        std.fs.cwd().copyFile(log, std.fs.cwd(), kept, .{}) catch return "";
+        return print(arena, "; all it wrote is kept in {s}", .{kept});
     }
 
     fn env_make(pipe: *Pipe, log: []const u8) !std.process.EnvMap {
@@ -1603,14 +1630,61 @@ fn tree_copy(arena: std.mem.Allocator, from: []const u8, to: []const u8) !void {
     }
 }
 
-/// The last line a command wrote, for the words of a failure.
+/// What a command wrote, for the words of a failure: its first line that
+/// holds `error` and the two after it, which is where a compiler, the
+/// build's scanner and a stack say what went wrong; without such a line,
+/// its last line that holds words. The last line alone can be the caret
+/// under a line of code, which says nothing.
 fn log_last_of(arena: std.mem.Allocator, log: []const u8) []const u8 {
     const all = std.fs.cwd().readFileAlloc(arena, log, 1024 * 1024) catch return "";
-    const trimmed = std.mem.trim(u8, all, " \t\r\n");
-    if (trimmed.len == 0) return "; it wrote nothing";
-    const start = if (std.mem.lastIndexOfScalar(u8, trimmed, '\n')) |index| index + 1 else 0;
-    const line = trimmed[start..];
-    return print(arena, "; it wrote last: {s}", .{line[0..@min(line.len, 200)]});
+    return log_words(arena, all);
+}
+
+const log_line_shown_max = 160;
+const log_lines_shown_max = 3;
+
+fn log_words(arena: std.mem.Allocator, all: []const u8) []const u8 {
+    var shown: [log_lines_shown_max][]const u8 = undefined;
+    var shown_count: usize = 0;
+    var last: []const u8 = "";
+    var lines = std.mem.splitScalar(u8, all, '\n');
+    while (lines.next()) |whole| {
+        const line = std.mem.trim(u8, whole, " \t\r");
+        if (std.mem.indexOfNone(u8, line, " ^~|") == null) continue;
+        last = line;
+        if (shown_count == 0 and std.ascii.indexOfIgnoreCase(line, "error") == null) continue;
+        if (shown_count == shown.len) continue;
+        shown[shown_count] = line[0..@min(line.len, log_line_shown_max)];
+        shown_count += 1;
+    }
+    if (last.len == 0) return "; it wrote nothing";
+    if (shown_count == 0) {
+        return print(arena, "; it wrote last: {s}", .{last[0..@min(last.len, log_line_shown_max)]});
+    }
+    const joined = std.mem.join(arena, " / ", shown[0..shown_count]) catch @panic("out of memory");
+    return print(arena, "; it wrote: {s}", .{joined});
+}
+
+test "kit: a failed command's words are its first error and what follows, never a caret" {
+    var arena_instance = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    try std.testing.expectEqualStrings("; it wrote nothing", log_words(arena, " \n\t\n"));
+    try std.testing.expectEqualStrings("; it wrote nothing", log_words(arena, "    ^\n"));
+    try std.testing.expectEqualStrings(
+        "; it wrote last: two",
+        log_words(arena, "one\ntwo\n      ^~~\n\n"),
+    );
+    try std.testing.expectEqualStrings(
+        "; it wrote: error: FileNotFound / a.zig:7:17: 0x1 in scan (scanner) / try open();",
+        log_words(arena, "OK: 3\nerror: FileNotFound\na.zig:7:17: 0x1 in scan (scanner)\n" ++
+            "    try open();\n                ^\nb.zig:9:5: 0x2 in main (scanner)\n    ^\n"),
+    );
+    try std.testing.expectEqualStrings(
+        "; it wrote: Error: no such module / at load",
+        log_words(arena, "starting\nError: no such module\n\n  at load\n"),
+    );
 }
 
 fn print(arena: std.mem.Allocator, comptime format: []const u8, args: anytype) []const u8 {

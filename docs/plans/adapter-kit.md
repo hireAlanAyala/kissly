@@ -569,7 +569,7 @@ commit that forgot the vectors. I found no step that regenerates
 
 A stopped adapter is marked so in `adapter.json`, is skipped, and is brought
 up to date when restarted. Today the stopped Rust is still built and compared
-on every change (`ci.yml`, `rust`).
+on every change (`ci.yml`, `core`).
 
 Turned down: a server that speaks two protocol numbers. Nothing is released.
 
