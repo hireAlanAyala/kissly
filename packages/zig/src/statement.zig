@@ -48,7 +48,7 @@ pub const Statement = struct {
 /// little beside `failure_text_max`.
 const sql_shown_max = 200;
 
-fn sql_shown(sql: []const u8) []const u8 {
+pub fn sql_shown(sql: []const u8) []const u8 {
     return wire.text_cut(sql, sql_shown_max);
 }
 

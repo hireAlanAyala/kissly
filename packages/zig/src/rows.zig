@@ -24,6 +24,31 @@ const float_integer_max = 1 << 53;
 pub const Rows = struct {
     bytes: []const u8,
     pos: usize,
+    /// What asked for a list, for the words of one that is too long.
+    asked: []const u8 = "storage.query_all",
+
+    /// One row set, of a read of one row: a worker's. `name` is what the
+    /// read is called in a refusal.
+    pub fn one(rows: *Rows, comptime Row: type, name: []const u8) ?Row {
+        var row: ?Row = null;
+        rows.row_read(Row, &row, name);
+        return row;
+    }
+
+    /// One row set, of a read of a list of at most `max` rows.
+    pub fn list(rows: *Rows, comptime Row: type, name: []const u8, max: u32) []const Row {
+        var all: []const Row = &.{};
+        rows.list_read(Row, &all, name, max);
+        return all;
+    }
+
+    /// Refuse bytes after the last row set.
+    pub fn end(rows: *const Rows, name: []const u8) void {
+        if (memory.refused() != null or rows.pos == rows.bytes.len) return;
+        memory.refuse(.call_unreadable, "`{s}`: {d} bytes are left after its rows", .{
+            name, rows.bytes.len - rows.pos,
+        });
+    }
 
     /// Read every row set into `prefetched`, in the order of its fields:
     /// the order the first trip gave the reads in. `rows_max` is the most
@@ -84,8 +109,8 @@ pub const Rows = struct {
         into.* = &.{};
         const header = rows.header_read(Row, name) orelse return;
         if (header.rows > max) {
-            return memory.refuse(.limit, "`{s}`: {d} rows, and its storage.query_all gives at " ++
-                "most {d}: give the SQL a LIMIT of no more", .{ name, header.rows, max });
+            return memory.refuse(.limit, "`{s}`: {d} rows, and its {s} gives at most {d}: " ++
+                "give the SQL a LIMIT of no more", .{ name, header.rows, rows.asked, max });
         }
         // A cell is a byte at least: more rows than there are bytes for is
         // a CALL that ends early, and not one that is too large.
@@ -93,12 +118,12 @@ pub const Rows = struct {
         if (header.rows > (rows.bytes.len - rows.pos) / header.columns.len) {
             return rows.unreadable(name);
         }
-        const list = memory.allocator().alloc(Row, header.rows) catch
+        const made = memory.allocator().alloc(Row, header.rows) catch
             return memory.refuse_full();
-        for (list, 0..) |*row, index| {
+        for (made, 0..) |*row, index| {
             row.* = rows.cells_read(Row, &header.columns, name, index) orelse return;
         }
-        into.* = list;
+        into.* = made;
     }
 
     fn HeaderType(comptime Row: type) type {

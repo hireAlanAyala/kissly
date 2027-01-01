@@ -14,7 +14,10 @@
 //! A failure's reason is not printed: the server logs it with the
 //! request's reference, and twice would read as two failures.
 //!
-//! One process, one CALL at a time, requests alone: no worker runs here.
+//! One process, one CALL at a time. The server starts this program for
+//! requests and, for a project with a worker, again for workers
+//! (`FRAMEWORK_ROLE`): a process of workers runs one worker's run at a
+//! time, and its queries wait for the server's answers (`worker.zig`).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -32,12 +35,23 @@ comptime {
     assert(c.SIDECAR_PROTOCOL == wire.protocol_version);
     assert(c.SIDECAR_FRAME_MAX == wire.frame_max);
     assert(c.SIDECAR_ROLE_REQUESTS == @intFromEnum(wire.ProcessRole.requests));
+    assert(c.SIDECAR_ROLE_WORKER == @intFromEnum(wire.ProcessRole.worker));
 }
 
 /// The CALL being answered, which the core copies in and clears, and its
 /// answer. Static, as the process answers one at a time.
 var call_bytes: [wire.frame_max]u8 = @splat(0);
 var answer_bytes: [wire.frame_max]u8 = @splat(0);
+/// The answer to the query of a worker's run that stands, which the core
+/// copies in: the run's CALL is read until the run ends, so it has a
+/// frame of its own.
+var reply_bytes: [wire.frame_max]u8 = @splat(0);
+
+/// How long a process whose run the server stopped waits for the server
+/// to take the run's place back before it exits anyway. The server takes
+/// it at its next look, a few milliseconds away, and what the process
+/// stored is read whether or not it is still there.
+const collected_wait_ms_max = 1000;
 
 /// The most bytes of the core's words for an open it refused: a line with
 /// a path of at most 108 bytes in it, and room for twice that.
@@ -46,10 +60,20 @@ const refusal_size_max = 512;
 /// Serve until the server closes its socket, and return the code to exit
 /// with: 1, as the TypeScript adapter's. A process with no server to serve
 /// has not done what it was started for, whoever closed.
-pub fn serve(comptime Adapter: type) u8 {
-    const core = open() orelse return 1;
+pub fn serve(comptime Adapter: type, comptime Runner: type) u8 {
+    const opened = open() orelse return 1;
+    const core = opened.core;
+    if (opened.worker and Runner.workers_count == 0) {
+        std.debug.print("serve: this project has no [worker], and this process was started " ++
+            "as one of workers (FRAMEWORK_ROLE)\n", .{});
+        return 1;
+    }
     var frame: ?*c.sidecar_frame = null;
     expect_ok(c.sidecar_frame_open(core, &call_bytes, call_bytes.len, &frame));
+    var reply: ?*c.sidecar_frame = null;
+    if (opened.worker) {
+        expect_ok(c.sidecar_frame_open(core, &reply_bytes, reply_bytes.len, &reply));
+    }
 
     // The actions are compiled in, so what READY says is true from the
     // start: this process answers the next CALL.
@@ -68,7 +92,11 @@ pub fn serve(comptime Adapter: type) u8 {
     while (true) {
         var call: c.sidecar_call = undefined;
         switch (c.sidecar_take(core, frame, &call)) {
-            c.SIDECAR_OK => call_serve(Adapter, core, &call),
+            c.SIDECAR_OK => if (opened.worker) {
+                if (run_serve(Runner, core, &call, reply.?)) |code| return code;
+            } else {
+                call_serve(Adapter, core, &call);
+            },
             // How long is the core's to say: 0 for a while after a CALL, when
             // the next look is at once, and never for ever.
             c.SIDECAR_NONE => if (call.idle_ms > 0) {
@@ -84,7 +112,9 @@ pub fn serve(comptime Adapter: type) u8 {
     }
 }
 
-fn open() ?*c.sidecar_core {
+const Opened = struct { core: *c.sidecar_core, worker: bool };
+
+fn open() ?Opened {
     var words: [refusal_size_max]u8 = @splat(0);
     const options: c.sidecar_options = .{ .message = &words, .message_size = words.len };
     var core: ?*c.sidecar_core = null;
@@ -98,12 +128,8 @@ fn open() ?*c.sidecar_core {
     }
     var info: c.sidecar_info = undefined;
     expect_ok(c.sidecar_info_read(core, &info));
-    if (info.role != c.SIDECAR_ROLE_REQUESTS) {
-        std.debug.print("serve: the Zig sidecar runs no worker yet, and this process was " ++
-            "started as one (FRAMEWORK_ROLE)\n", .{});
-        return null;
-    }
-    return core;
+    assert(info.role == c.SIDECAR_ROLE_REQUESTS or info.role == c.SIDECAR_ROLE_WORKER);
+    return .{ .core = core.?, .worker = info.role == c.SIDECAR_ROLE_WORKER };
 }
 
 fn call_serve(comptime Adapter: type, core: *c.sidecar_core, call: *const c.sidecar_call) void {
@@ -119,6 +145,111 @@ fn call_serve(comptime Adapter: type, core: *c.sidecar_core, call: *const c.side
     assert(answer.len >= wire.result_prefix_size);
     expect_ok(c.sidecar_finish(core, call.ticket, answer.ptr, @intCast(answer.len)));
     @memset(answer_bytes[0..answer.len], 0);
+}
+
+/// What hands a run's queries to the server and waits for each answer.
+const Asking = struct {
+    core: *c.sidecar_core,
+    ticket: u64,
+    reply: *c.sidecar_frame,
+    /// The server is gone, or its answer was not the query's: the run is
+    /// told it was stopped, and the process ends when its function returns.
+    ended: bool = false,
+
+    fn ask(context: *anyopaque, query: []const u8) adapter.worker.Reply {
+        const asking: *Asking = @ptrCast(@alignCast(context));
+        if (asking.ended) return .stopped;
+        switch (c.sidecar_query(asking.core, asking.ticket, query.ptr, @intCast(query.len))) {
+            c.SIDECAR_OK => {},
+            c.SIDECAR_STOPPED => return .stopped,
+            // One more than a run may ask is refused before it comes here
+            // (`worker.zig`), and each waits for the one before it.
+            else => unreachable,
+        }
+        // Each turn looks once for the answer, and sleeps as the core says.
+        while (true) {
+            var size: u32 = 0;
+            switch (c.sidecar_reply(asking.core, asking.ticket, asking.reply, &size)) {
+                c.SIDECAR_OK => return .{ .answer = reply_bytes[0..size] },
+                c.SIDECAR_STOPPED => return .stopped,
+                c.SIDECAR_WAITING => {},
+                // Not this query's answer: the server, or the region, is not
+                // to be gone on with.
+                c.SIDECAR_BROKEN => {
+                    std.debug.print("serve: the answer to a worker's query is not that " ++
+                        "query's; this process ends\n", .{});
+                    asking.ended = true;
+                    return .stopped;
+                },
+                else => unreachable,
+            }
+            var ms: u32 = 0;
+            switch (c.sidecar_wait_arm(asking.core, &ms)) {
+                c.SIDECAR_OK => {},
+                c.SIDECAR_WAITING => switch (c.sidecar_wait(asking.core, ms)) {
+                    c.SIDECAR_OK => {},
+                    c.SIDECAR_ENDED => asking.ended = true,
+                    else => unreachable,
+                },
+                c.SIDECAR_ENDED => asking.ended = true,
+                else => unreachable,
+            }
+            if (asking.ended) return .stopped;
+        }
+    }
+};
+
+/// Run the worker of one CALL and finish it. The code to exit with when
+/// the process is to end; null to take the next.
+fn run_serve(
+    comptime Runner: type,
+    core: *c.sidecar_core,
+    call: *const c.sidecar_call,
+    reply: *c.sidecar_frame,
+) ?u8 {
+    assert(call.frame_len <= wire.frame_max);
+    assert(call.name_offset + call.name_len <= call.args_offset);
+    assert(call.args_offset <= call.frame_len);
+    // Taken only after the server gave it up: nothing of it runs.
+    if (c.sidecar_stopped(core, call.ticket) == c.SIDECAR_STOPPED) {
+        return stopped_finish(core, call.ticket);
+    }
+    var asking: Asking = .{ .core = core, .ticket = call.ticket, .reply = reply };
+    const answered = Runner.run_call(
+        call_bytes[call.name_offset..][0..call.name_len],
+        call.request_id,
+        call_bytes[call.args_offset..call.frame_len],
+        .{ .context = &asking, .ask = Asking.ask },
+        &answer_bytes,
+    );
+    // As the loop ends when the server does: nothing is finished.
+    if (asking.ended) return 1;
+    const answer = answered orelse return stopped_finish(core, call.ticket);
+    defer @memset(answer_bytes[0..answer.len], 0);
+
+    assert(answer.len >= wire.result_prefix_size);
+    if (c.sidecar_stopped(core, call.ticket) == c.SIDECAR_STOPPED) {
+        return stopped_finish(core, call.ticket);
+    }
+    expect_ok(c.sidecar_finish(core, call.ticket, answer.ptr, @intCast(answer.len)));
+    return null;
+}
+
+/// A run the server stopped is finished with nothing, and its process
+/// exits once the server has the run's place back: not a failure of the
+/// process, and the server starts another.
+fn stopped_finish(core: *c.sidecar_core, ticket: u64) u8 {
+    expect_ok(c.sidecar_finish(core, ticket, null, 0));
+    var waited_ms: u32 = 0;
+    while (waited_ms < collected_wait_ms_max) : (waited_ms += 1) {
+        switch (c.sidecar_collected(core, ticket)) {
+            c.SIDECAR_OK => break,
+            c.SIDECAR_WAITING => std.Thread.sleep(std.time.ns_per_ms),
+            else => unreachable,
+        }
+    }
+    std.debug.print("serve: exiting after a run the server stopped\n", .{});
+    return 0;
 }
 
 /// Of a call that is refused only for a mistake of this file's.

@@ -2449,7 +2449,8 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         context_dispatch_check(&diagnostics, file_index, file, annotations.items);
     }
     for (annotations.items) |ann| {
-        if (ann.phase != .execute) continue;
+        // Zig in a process: read by `annotation_zig_phases.uses_check`.
+        if (ann.phase != .execute or ann.zig_in_process) continue;
         const function = switch (ann.binding) {
             .function => |function| function,
             .none, .skipped, .refused => continue,
@@ -2922,7 +2923,9 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             path,
             scan_dir,
             annotations.items,
+            codes.items,
             registry.items,
+            targets,
         );
         if (says) try stdout.print("Project: {s}\nManifest: {s}\n", .{
             out_path, manifest_path.?,
@@ -4704,7 +4707,7 @@ pub fn cron_declared(annotations: []const Annotation, name: []const u8) bool {
     return false;
 }
 
-/// Every cron against where it is written: in a TypeScript file, with
+/// Every cron against where it is written: not in the server's Zig, with
 /// its phases in its file; and at most `protocol.crons_max` of them,
 /// refused from the first past it. Which phases a cron has is
 /// `phases_check`'s (`annotation_binding.zig`), what its prefetch's
@@ -4722,7 +4725,7 @@ pub fn cron_check(diagnostics: *Diagnostics, annotations: []const Annotation) vo
         // Every collected annotation's file has an adapter
         // (`scan_file_content`).
         const adapter = find_adapter(cron.file) orelse unreachable;
-        if (adapter.runtime != .sidecar) {
+        if (adapter.runtime != .sidecar and !cron.zig_in_process) {
             diagnostics.add(annotation_diagnostic(.cron_in_zig, cron, ""));
         }
         for (annotations) |other| {

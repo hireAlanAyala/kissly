@@ -54,7 +54,12 @@ pub fn AdapterType(comptime actions: type) type {
         comptime {
             // Every action's shape, whether or not a CALL reaches it.
             for (names) |name| {
-                _ = action_check.ActionType(name.name, @field(actions, name.name));
+                const Phases = @field(actions, name.name);
+                if (@hasDecl(Phases, "worker")) {
+                    _ = action_check.WorkerType(name.name, Phases);
+                } else {
+                    _ = action_check.ActionType(name.name, Phases);
+                }
             }
             for (routes) |route| {
                 if (!@hasDecl(actions, @tagName(route.operation))) {
@@ -73,6 +78,8 @@ pub fn AdapterType(comptime actions: type) type {
             out: *[wire.frame_max]u8,
         ) []const u8 {
             assert(memory.refused() == null);
+            // A run's memory is the machine's, and no request's is.
+            assert(!memory.run_on());
             defer memory.clear();
 
             var running: ?Running = null;
@@ -129,24 +136,103 @@ pub fn AdapterType(comptime actions: type) type {
                 return memory.refuse(.call_unreadable, "`{s}` is not built in the Zig sidecar, " ++
                     "or is no CALL of this protocol", .{wire.text_cut(call_name, 64)});
             };
-            if (call == .submitted_prefetch) {
-                return memory.refuse(.call_unreadable, "submitted_prefetch is not built in the " ++
-                    "Zig sidecar: it runs no worker, and none submits an action", .{});
-            }
             const asked = wire.operation_context_read(args) orelse {
                 return memory.refuse(.call_unreadable, "the CALL's context is not one: its " ++
                     "time, who asks, its seed and its order", .{});
             };
-            if (asked.visitor == 0) {
-                return memory.refuse(.call_unreadable, "{s}: no visitor. A cron's run and an " ++
-                    "action a worker submits are not built in the Zig sidecar", .{call_name});
+            if (call == .route_prefetch and asked.visitor == 0) {
+                return memory.refuse(.call_unreadable, "route_prefetch: no visitor", .{});
             }
             var taker: Taker = .{ .bytes = args, .pos = wire.operation_context_size };
             switch (call) {
                 .route_prefetch => route_prefetch(request_id, &asked, &taker, frame, running),
                 .handle_render => handle_render(request_id, &asked, &taker, frame, running),
-                .submitted_prefetch => unreachable,
+                .submitted_prefetch => submitted_prefetch(
+                    request_id,
+                    &asked,
+                    &taker,
+                    frame,
+                    running,
+                ),
             }
+        }
+
+        // -------------------------------------------------------------
+        // An action nobody asks for: a cron's run, and one a worker names
+        // -------------------------------------------------------------
+
+        /// `[operation: u16 BE][id: 16 LE][body_len: u16 BE][body]`: the
+        /// first trip of an action the server submits for a worker's run,
+        /// or of a cron's run. Its prefetch says what to read, and the
+        /// answer is that alone.
+        fn submitted_prefetch(
+            request_id: u64,
+            asked: *const wire.OperationContext,
+            taker: *Taker,
+            frame: *Frame,
+            running: *?Running,
+        ) void {
+            if (asked.visitor != 0 or asked.user != 0) {
+                return memory.refuse(.call_unreadable, "submitted_prefetch: it names a visitor " ++
+                    "or a user", .{});
+            }
+            const operation = std.mem.readInt(u16, taker.take(2)[0..2], .big);
+            const id = std.mem.readInt(u128, taker.take(16)[0..16], .little);
+            const body = taker.sized();
+            if (!taker.finished("submitted_prefetch")) return;
+            const call: Routed = .{ .request_id = request_id, .asked = asked, .id = id };
+            inline for (names) |name| {
+                const Phases = @field(actions, name.name);
+                if (!@hasDecl(Phases, "worker") and
+                    operation == @intFromEnum(@field(project.Operation, name.name)))
+                {
+                    const Action = action_check.ActionType(name.name, Phases);
+                    if (!Action.unasked) {
+                        return memory.refuse(.call_unreadable, "submitted_prefetch: no worker " ++
+                            "names .{s}, and it is no cron", .{name.name});
+                    }
+                    running.* = .{ .phase = "prefetch", .operation = name.name };
+                    const data = unasked_data(Action, body) orelse return;
+                    var reads: storage.Storage = .{};
+                    const declared = prefetch_run(Action, &call, data, &reads, running) orelse
+                        return;
+                    encode.result_begin(frame, request_id, .success);
+                    return declarations_write(Action, &declared.numbers, &reads, frame);
+                }
+            }
+            memory.refuse(.call_unreadable, "submitted_prefetch: the action number {d} has no " ++
+                "handlers in this sidecar", .{operation});
+        }
+
+        /// The data of an action that runs with no visitor, as the server
+        /// gives it. A worker's failed action is given what the server
+        /// knows of the run, and may take of it the fields it has a use
+        /// for.
+        fn unasked_data(comptime Action: type, body: []const u8) ?Action.Data {
+            const given = if (body.len > 0) body else "{}";
+            const what = "the action's data";
+            if (Action.failure) return json.read_lenient(Action.Data, given, what) catch null;
+            return json.read(Action.Data, given, what) catch null;
+        }
+
+        /// Why a handle_render with no route section cannot be run as the
+        /// CALL says who asks; null when it can. TypeScript's
+        /// `browserRefusal`.
+        fn unasked_refusal(comptime Action: type, browser: bool) ?[]const u8 {
+            if (browser) {
+                if (Action.asked) return null;
+                return if (Action.cron)
+                    "a cron's run names a visitor"
+                else
+                    "a worker submits it and it has no [route], and a request names a visitor";
+            }
+            return if (Action.unasked) null else "a request has no visitor";
+        }
+
+        /// What may dispatch while this handle runs. An action submitted
+        /// for a worker's run takes that run's place, and dispatches less.
+        fn dispatching_of(comptime Action: type, browser: bool) memory.Dispatching {
+            return if (browser or Action.cron) .handle else .handle_submitted;
         }
 
         // -------------------------------------------------------------
@@ -306,11 +392,22 @@ pub fn AdapterType(comptime actions: type) type {
                 id,
                 message.data,
             );
+            declarations_write(Action, &declared.numbers, &reads, frame);
+        }
+
+        /// What a prefetch asked for, as the server reads it:
+        /// `[query_count][queries][key_count][keys]`.
+        fn declarations_write(
+            comptime Action: type,
+            numbers: []const u8,
+            reads: *const storage.Storage,
+            frame: *Frame,
+        ) void {
             const start = frame.used;
             const fields = @typeInfo(storage.QueriesType(Action.Prefetch)).@"struct".fields;
             frame.byte(fields.len);
             inline for (fields, 0..) |field, index| {
-                const statement = reads.asked[declared.numbers[index]];
+                const statement = reads.asked[numbers[index]];
                 encode.declaration(frame, field.type.mode, statement.bytes());
             }
             frame.byte(fields.len);
@@ -337,7 +434,10 @@ pub fn AdapterType(comptime actions: type) type {
             const queries = Action.phases.prefetch(.{
                 .id = if (call.id == 0) null else call.id,
                 .data = data,
-                .visitor = call.asked.visitor,
+                .visitor = context.visitor_of(
+                    @FieldType(Action.RequestContext, "visitor"),
+                    call.asked.visitor,
+                ),
                 .user = if (call.asked.user == 0) null else call.asked.user,
                 .now = @divFloor(call.asked.now_us, std.time.us_per_ms),
                 .now_us = call.asked.now_us,
@@ -383,6 +483,11 @@ pub fn AdapterType(comptime actions: type) type {
                 return memory.refuse(.call_unreadable, "handle_render: packed files are not " ++
                     "built in the Zig sidecar", .{});
             }
+            const browser = asked.visitor != 0;
+            if (route.len > 0 and !browser) {
+                return memory.refuse(.call_unreadable, "handle_render: a request, and no " ++
+                    "visitor", .{});
+            }
             if (route.len > 0) {
                 const request: Request = .{
                     .method = route[0],
@@ -403,11 +508,22 @@ pub fn AdapterType(comptime actions: type) type {
                 .id = id,
             };
             inline for (names) |name| {
-                const Action = action_check.ActionType(name.name, @field(actions, name.name));
-                if (operation == @intFromEnum(Action.operation)) {
+                const Phases = @field(actions, name.name);
+                if (!@hasDecl(Phases, "worker") and
+                    operation == @intFromEnum(@field(project.Operation, name.name)))
+                {
+                    const Action = action_check.ActionType(name.name, Phases);
+                    if (unasked_refusal(Action, browser)) |refusal| {
+                        return memory.refuse(.call_unreadable, "handle_render: .{s}: {s}", .{
+                            name.name, refusal,
+                        });
+                    }
                     running.* = .{ .phase = "route", .operation = name.name };
                     const given = if (body.len > 0) body else "{}";
-                    const data = json.read(Action.Data, given, "the route's data") catch return;
+                    const data = if (browser)
+                        json.read(Action.Data, given, "the route's data") catch return
+                    else
+                        unasked_data(Action, body) orelse return;
                     // The CALL has the rows and not the reads they are of:
                     // the prefetch is asked again how many each may give.
                     var reads: storage.Storage = .{};
@@ -424,7 +540,8 @@ pub fn AdapterType(comptime actions: type) type {
 
         fn action_has(operation: u16) bool {
             inline for (names) |name| {
-                if (operation == @intFromEnum(@field(project.Operation, name.name))) return true;
+                if (!@hasDecl(@field(actions, name.name), "worker") and
+                    operation == @intFromEnum(@field(project.Operation, name.name))) return true;
             }
             return false;
         }
@@ -454,7 +571,10 @@ pub fn AdapterType(comptime actions: type) type {
             var ctx: Action.HandlerContext = .{
                 .id = if (call.id == 0) null else call.id,
                 .data = data,
-                .visitor = call.asked.visitor,
+                .visitor = context.visitor_of(
+                    @FieldType(Action.HandlerContext, "visitor"),
+                    call.asked.visitor,
+                ),
                 .user = if (call.asked.user == 0) null else call.asked.user,
                 .now = @divFloor(call.asked.now_us, std.time.us_per_ms),
                 .now_us = call.asked.now_us,
@@ -462,13 +582,18 @@ pub fn AdapterType(comptime actions: type) type {
                 .prefetched = prefetched,
                 .status = .ok,
             };
+            const browser = call.asked.visitor != 0;
 
             // All of their memory is the handle's: a prefetch that ran in
             // this CALL has given its own back.
             assert(memory.statements_used == 0);
             var db: storage.Db = .{};
             running.*.?.phase = "handle";
+            // Only while the handle runs can a worker be dispatched.
+            assert(memory.dispatching == .closed);
+            memory.dispatching = dispatching_of(Action, browser);
             const result: context.HandleResult = Action.phases.handle(ctx, &db);
+            memory.dispatching = .closed;
             if (memory.refused() != null) return;
             const status = status_find(Action, result.status) orelse {
                 // Not one the build read in the handle. The status alone
@@ -486,15 +611,23 @@ pub fn AdapterType(comptime actions: type) type {
                 return memory.refuse(.threw, "it signs in the user zero, which is no id", .{});
             }
 
-            ctx.status = status;
-            running.*.?.phase = "render";
+            if (!browser and session != .none) {
+                return memory.refuse(.threw, "it signs a visitor in or out, and no visitor " ++
+                    "asked: this run is a cron's, or a worker's action", .{});
+            }
+
+            // Nobody asked for a page: nothing renders.
             var page: Page = .{};
-            Action.phases.render(ctx, &page);
-            if (memory.refused() != null) return;
-            if (page.count == 0) {
-                return memory.refuse(.threw, "the render wrote nothing on page; every " ++
-                    "branch of a render writes its answer: page.html(markup, .{{}}), " ++
-                    "page.sig(values) or page.run(code, values)", .{});
+            if (Action.asked and browser) {
+                ctx.status = status;
+                running.*.?.phase = "render";
+                Action.phases.render(ctx, &page);
+                if (memory.refused() != null) return;
+                if (page.count == 0) {
+                    return memory.refuse(.threw, "the render wrote nothing on page; every " ++
+                        "branch of a render writes its answer: page.html(markup, .{{}}), " ++
+                        "page.sig(values) or page.run(code, values)", .{});
+                }
             }
             answer_write(frame, call.request_id, &db, &page, .{
                 .status = @tagName(result.status),
@@ -518,6 +651,8 @@ pub fn AdapterType(comptime actions: type) type {
             whole.writes = writes[0..db.count];
             whole.pieces_count = page.count;
             whole.pieces = memory.page[0..memory.page_used];
+            whole.dispatches_count = memory.dispatches_count;
+            whole.dispatches = memory.dispatches[0..memory.dispatches_used];
             encode.result_begin(frame, request_id, .success);
             encode.handle_answer(frame, whole);
         }

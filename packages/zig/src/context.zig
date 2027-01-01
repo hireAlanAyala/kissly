@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const actions = @import("actions").actions;
 const project = @import("project");
 const protocol = @import("protocol");
 const stdx = @import("stdx");
@@ -188,6 +189,40 @@ pub const HandleResult = struct {
     session: Session = .none,
 };
 
+/// Whether `Context` is the context of an action that runs with no
+/// visitor: a cron's, and one a worker names. The build writes those it
+/// can name into the table of actions (`unasked`), and a context is one
+/// of them by being the same type.
+fn unasked(comptime Context: type) bool {
+    @setEvalBranchQuota(200 * protocol.wire.operations_max);
+    for (std.meta.declarations(actions)) |action| {
+        const Action = @field(actions, action.name);
+        if (!@hasDecl(Action, "unasked")) continue;
+        for (Action.unasked) |Each| {
+            if (Each == Context) return true;
+        }
+    }
+    return false;
+}
+
+/// The type of a context's `visitor`: `u128` where a visitor always asks,
+/// and `?u128` in a cron and in an action a worker names, which run with
+/// none.
+fn VisitorType(comptime Context: type) type {
+    return if (unasked(Context)) ?u128 else u128;
+}
+
+/// A visitor as a context of type `Visitor` holds it. Zero is how a CALL
+/// says none, which the caller has refused for a context that takes one.
+pub fn visitor_of(comptime Visitor: type, visitor: u128) Visitor {
+    if (Visitor == u128) {
+        assert(visitor != 0);
+        return visitor;
+    }
+    comptime assert(Visitor == ?u128);
+    return if (visitor == 0) null else visitor;
+}
+
 /// What a prefetch is given: the request, and who asks.
 pub fn RequestContextType(comptime Data: type) type {
     data_check(Data);
@@ -195,7 +230,9 @@ pub fn RequestContextType(comptime Data: type) type {
         /// The route's id. Null for none, never zero.
         id: ?u128,
         data: Data,
-        visitor: u128,
+        /// Who asks. In a cron and in an action a worker names it is
+        /// `?u128`, null when nobody does.
+        visitor: VisitorType(@This()),
         /// Null for nobody, never zero.
         user: ?u128,
         /// The operation's time, in milliseconds and in microseconds.
@@ -219,7 +256,7 @@ pub fn HandlerContextType(
     return struct {
         id: ?u128,
         data: Data,
-        visitor: u128,
+        visitor: VisitorType(@This()),
         user: ?u128,
         now: i64,
         now_us: i64,
@@ -230,6 +267,19 @@ pub fn HandlerContextType(
         pub const handler_prefetch = Prefetch;
         pub const handler_data = Data;
         pub const handler_status = Status;
+    };
+}
+
+/// What a worker is given: the id its handle dispatched it with, and the
+/// data. No time and nobody who asks: a worker runs outside any operation.
+pub fn WorkerContextType(comptime Data: type) type {
+    data_check(Data);
+    return struct {
+        /// Never zero.
+        id: u128,
+        data: Data,
+
+        pub const worker_data = Data;
     };
 }
 

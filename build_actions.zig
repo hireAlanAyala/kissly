@@ -135,6 +135,9 @@ pub fn modules_add(
     app.adapter.addImport("protocol", app.protocol);
     app.adapter.addImport("project", app.project);
     app.adapter.addImport("fingerprint", app.fingerprint);
+    // The names of `t.worker` and `t.action` are the table's, and so is
+    // which contexts run with no visitor.
+    app.adapter.addImport("actions", app.actions);
     app.sdk.addImport("stdx", options.stdx_module);
     app.sdk.addImport("protocol", app.protocol);
     app.sdk.addImport("project", app.project);

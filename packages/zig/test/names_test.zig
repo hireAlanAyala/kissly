@@ -7,11 +7,12 @@ const testing = std.testing;
 const t = @import("kissly");
 
 const names = [_][]const u8{
-    "Blob",           "Db",             "HandleResult",
-    "HandlerContext", "Message",        "Page",
-    "Queries",        "RequestContext", "RouteParams",
-    "Session",        "Storage",        "html",
-    "page_max",
+    "Blob",           "Db",      "HandleResult",
+    "HandlerContext", "Message", "Page",
+    "Queries",        "ReadDb",  "RequestContext",
+    "RouteParams",    "Session", "Storage",
+    "WorkerContext",  "action",  "html",
+    "page_max",       "worker",
 };
 
 test "what an action imports has the names written down, and no other" {

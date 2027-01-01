@@ -16,11 +16,38 @@ types:
 
 - `kissly new`, `check`, `repl`, `replay` and `benchmark` for a project of Zig (`build`, `dev`
   and `start` work: `examples/first-app-zig` with a `.framework` beside its `src/`);
-- workers, crons, and the actions a worker submits (`submitted_prefetch`);
+- for a worker: `kissly check` runs none, a worker's SQL is not held to the schema by
+  the build, and `db` given on to a helper is not refused as TypeScript's is;
 - packed files, `ctx.call`, `ctx.action`, `keep` beside a refusal, and revoking a user;
-- the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and
-  stays `u128` for a request;
 - the place of a failure, the line to open: it is always empty.
+
+## Workers
+
+A handle starts a worker with `t.worker.<name>(ctx.id, data)`, and a worker is a function
+under `// [worker] .<name>`, `pub fn <name>(ctx: t.WorkerContext(Data), db: *t.ReadDb) !void`.
+It reads with `db.query(Row, sql, parameters)`, which gives `?Row`, and
+`db.query_all(Row, max, sql, parameters)`, and ends by naming one action,
+`t.action.<name>(ctx.id, data)`. `t.worker` and `t.action` have a function for each worker
+and each action of the project, so a name that is none and data of another type do not
+compile. An error the worker returns is a failed run, and its `// failed` action runs.
+
+- The server starts the same program again for workers, and a worker runs there, one at a
+  time in a process: it blocks while the server answers a query.
+- A worker may allocate, with Zig's own allocators. The rows of its queries are in memory
+  the adapter takes for the run and gives back when it ends, 128 MiB at most
+  (`run_size_max`). A request's lifecycles still allocate nothing.
+- What a worker calls returns no error to it. A query the server refused, a second action
+  named and an action the worker's body does not name are kept, what follows does nothing,
+  and the run has failed when the function returns.
+- A run that names no action has ended and nothing more runs, as in TypeScript.
+- The action a worker names, and its failed action, have a prefetch and a handle. No
+  visitor asks for them, so their `ctx.visitor` is `?u128`; a request's stays `u128`. The
+  build finds such a context by a public name in the action's file, `pub const Context =
+  t.HandlerContext(Prefetch, Data, Status);`, and the project does not compile without it.
+  Two actions that share one such type share its visitor's type.
+- The data of a failed action is what the server says of the run (`worker`, `ended`,
+  `reason`, `data`, and `named` when the run had named an action). Fields its struct does
+  not have are passed over.
 
 A route is given at most four parameters, its path's and its query's together. That is
 the framework's limit and not this adapter's (`max_route_params` in
@@ -106,7 +133,7 @@ It reads where the server is from its environment (`SHM`, `SOCK`, `FRAMEWORK_ROL
 `FRAMEWORK_PROCESS`), as the TypeScript adapter does, and everything about the shared
 memory and the socket is the core's (`packages/core/sidecar_core.h`). It is one process and
 answers one CALL at a time. With nothing to do it sleeps, as long as the core says. It ends
-with 1 when the server closes its socket; a worker's process is refused. A CALL cut inside
+with 1 when the server closes its socket. A CALL cut inside
 its header gets no answer and the process goes on, as in TypeScript: that one request fails.
 A failure's reason goes to the server, which logs it, and is not printed here.
 

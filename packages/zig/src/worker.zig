@@ -1,0 +1,464 @@
+//! Workers: what a handle calls to dispatch one (`t.worker.<name>`), what
+//! a worker's function is given and calls (`t.ReadDb`, `t.action.<name>`),
+//! and a run from its CALL to its RESULT. `packages/ts/src/worker.ts`,
+//! `action.ts` and `worker_host.ts` are the TypeScript adapter's.
+//!
+//! A worker runs in a process of workers (`serve.zig`), one run at a
+//! time, and blocks: its queries go to the server and wait for their
+//! answers. Its values are the machine's, held until the run ends
+//! (`memory.run_begin`). A run is a function here, given something that
+//! answers its queries (`Asker`), so a test runs one with no server.
+//!
+//! What a worker calls returns no error to it, as what a lifecycle calls
+//! returns none: a query that failed, or an action named wrongly, is kept
+//! (`memory.refuse`), what follows it does nothing, and the run has failed
+//! when its function returns. An error the function returns is a failed
+//! run too.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const actions = @import("actions").actions;
+const project = @import("project");
+const protocol = @import("protocol");
+const stdx = @import("stdx");
+
+const action_check = @import("action_check.zig");
+const encode = @import("encode.zig");
+const json = @import("json.zig");
+const memory = @import("memory.zig");
+const Rows = @import("rows.zig").Rows;
+const statement = @import("statement.zig");
+const storage = @import("storage.zig");
+
+const wire = protocol.wire;
+const Frame = encode.Frame;
+
+/// The bytes of an id where a frame has one.
+const id_size = 16;
+
+/// `[tag][request_id: u64 BE][query_id: u16 BE]`, which begins a QUERY,
+/// and with one byte more, whether it ran, its answer.
+const query_prefix_size = 1 + 8 + 2;
+const reply_prefix_size = query_prefix_size + 1;
+
+comptime {
+    assert(wire.worker_args_max > id_size);
+    assert(wire.submitted_dispatches_max <= wire.dispatches_per_handle_max);
+    assert(wire.worker_result_max >= "{}".len);
+}
+
+/// The compile-time steps of the table walked by a name.
+const branches_max = 200 * wire.operations_max;
+
+// ---------------------------------------------------------------------
+// A handle dispatches a worker
+// ---------------------------------------------------------------------
+
+/// `t.worker`: a function for each of the project's workers, by its
+/// name, that takes the id the work is about and the worker's data. A
+/// name that is no worker's, and data of another type, do not compile.
+pub const workers: CallsType(.worker) = .{};
+
+/// `t.action`: a function for each of the project's actions, by its name,
+/// that takes the id and the action's data: what a worker's run ends in.
+pub const named: CallsType(.action) = .{};
+
+const Calls = enum { worker, action };
+
+/// A struct with a function for a field, for each worker or each action
+/// of the table. A field's value is known when the project is compiled,
+/// so a call through it is a call of the function.
+fn CallsType(comptime calls: Calls) type {
+    @setEvalBranchQuota(branches_max);
+    const names = std.meta.declarations(actions);
+    var fields: [names.len]std.builtin.Type.StructField = undefined;
+    var count: usize = 0;
+    for (names) |name| {
+        const Phases = @field(actions, name.name);
+        if (@hasDecl(Phases, "worker") != (calls == .worker)) continue;
+        const function = switch (calls) {
+            .worker => DispatchType(name.name, action_check.worker_data(name.name, Phases)).call,
+            .action => NameType(name.name, action_check.action_data(name.name, Phases)).call,
+        };
+        fields[count] = .{
+            .name = name.name,
+            .type = @TypeOf(function),
+            .default_value_ptr = @ptrCast(&function),
+            .is_comptime = true,
+            .alignment = 0,
+        };
+        count += 1;
+    }
+    return @Type(.{ .@"struct" = .{
+        .layout = .auto,
+        .fields = fields[0..count],
+        .decls = &.{},
+        .is_tuple = false,
+    } });
+}
+
+fn DispatchType(comptime name: []const u8, comptime Data: type) type {
+    return struct {
+        fn call(id: ?u128, data: Data) void {
+            dispatch(name, id orelse 0, data);
+        }
+    };
+}
+
+fn NameType(comptime name: []const u8, comptime Data: type) type {
+    return struct {
+        fn call(id: ?u128, data: Data) void {
+            action_name(@field(project.Operation, name), id orelse 0, data);
+        }
+    };
+}
+
+/// Keep one dispatch for the handle's answer, as the answer has it:
+/// `[name_len: u8][name][args_len: u16 BE][id: 16 LE][data: JSON]`. It is
+/// written at the call: the data may be in memory of the handle's own.
+fn dispatch(comptime name: []const u8, id: u128, data: anytype) void {
+    comptime assert(name.len > 0 and name.len <= wire.worker_name_max);
+    if (memory.refused() != null) return;
+    switch (memory.dispatching) {
+        .closed => return memory.refuse(.threw, "worker.{s}: only a [handle] can dispatch a " ++
+            "worker. This call is not inside one (a worker, a render, a route and a prefetch " ++
+            "cannot dispatch)", .{name}),
+        .handle => {},
+        // The server gives the one it dispatches the place of the run that
+        // ended: a second would need a place only another's end can free.
+        .handle_submitted => if (memory.dispatches_count >= wire.submitted_dispatches_max) {
+            return memory.refuse(.limit, "worker.{s}: this action runs for a worker's run, " ++
+                "and dispatches at most {d} worker (submitted_dispatches_max), in that run's " ++
+                "place. Dispatch more from a request or a cron", .{
+                name, wire.submitted_dispatches_max,
+            });
+        },
+    }
+    if (memory.dispatches_count >= wire.dispatches_per_handle_max) {
+        return memory.refuse(.limit, "worker.{s}: a handle dispatches at most {d} workers " ++
+            "(dispatches_per_handle_max)", .{ name, wire.dispatches_per_handle_max });
+    }
+    if (id == 0) {
+        return memory.refuse(.threw, "worker.{s}: the first argument is the id of what the " ++
+            "work is about, and this is none", .{name});
+    }
+
+    const start = memory.dispatches_used;
+    const head = 1 + name.len + 2 + id_size;
+    const entry = memory.dispatches[start..][0 .. head + (wire.worker_args_max - id_size)];
+    var writer: json.Writer = .{
+        .audience = .data,
+        .buffer = entry[head..],
+        .what = "worker." ++ name ++ ": the data, with the id (worker_args_max)",
+    };
+    writer.value(data, "data", 0) catch {
+        @memset(entry[head..], 0);
+        return;
+    };
+    entry[0] = @intCast(name.len);
+    stdx.copy_disjoint(.exact, u8, entry[1..][0..name.len], name);
+    std.mem.writeInt(u16, entry[1 + name.len ..][0..2], @intCast(id_size + writer.used), .big);
+    std.mem.writeInt(u128, entry[1 + name.len + 2 ..][0..id_size], id, .little);
+    memory.dispatches_used += @intCast(head + writer.used);
+    memory.dispatches_count += 1;
+}
+
+// ---------------------------------------------------------------------
+// A worker's run
+// ---------------------------------------------------------------------
+
+/// What answers a run's queries: the server, through the core, or a
+/// test.
+pub const Asker = struct {
+    context: *anyopaque,
+    /// Hand one QUERY over and wait for its answer, which is read before
+    /// the next is asked.
+    ask: *const fn (context: *anyopaque, query: []const u8) Reply,
+};
+
+pub const Reply = union(enum) {
+    /// The QUERY_RESULT whole.
+    answer: []const u8,
+    /// The server gave the run up: nothing more of it is read.
+    stopped,
+};
+
+/// The run that is on: one at a time in a process.
+const Run = struct {
+    worker: project.Operation,
+    request_id: u64,
+    asker: Asker,
+    /// The queries handed over: the next one's id.
+    queries: u8 = 0,
+    stopped: bool = false,
+    /// The action it named.
+    action: ?Named = null,
+};
+
+const Named = struct { operation: project.Operation, id: u128, data: []const u8 };
+
+var run: ?Run = null;
+/// The QUERY being handed over. Static, as one stands at a time.
+var query_bytes: [wire.frame_max]u8 = @splat(0);
+
+/// What a worker reads the database by. The server runs each read while
+/// the worker waits, and its rows live until the run ends.
+pub const ReadDb = struct {
+    /// One row, or null when there is none. A read that failed gives null
+    /// too, and the run has failed when the worker returns.
+    pub fn query(
+        _: *ReadDb,
+        comptime Row: type,
+        sql: []const u8,
+        parameters: anytype,
+    ) ?Row {
+        comptime storage.row_check(Row);
+        const call = "db.query";
+        var rows = ask(call, .query, sql, statement.encode(call, sql, parameters)) orelse
+            return null;
+        const row = rows.one(Row, statement.sql_shown(sql));
+        rows.end(statement.sql_shown(sql));
+        return if (memory.refused() == null) row else null;
+    }
+
+    /// Every row, at most `max` of them: one more fails the run, so the
+    /// SQL has a LIMIT of no more than `max`.
+    pub fn query_all(
+        _: *ReadDb,
+        comptime Row: type,
+        comptime max: u32,
+        sql: []const u8,
+        parameters: anytype,
+    ) []const Row {
+        comptime storage.row_check(Row);
+        if (max == 0) @compileError("db.query_all: a list of at most 0 rows holds none");
+        const call = "db.query_all";
+        var rows = ask(call, .query_all, sql, statement.encode(call, sql, parameters)) orelse
+            return &.{};
+        rows.asked = call;
+        const list = rows.list(Row, statement.sql_shown(sql), max);
+        rows.end(statement.sql_shown(sql));
+        return if (memory.refused() == null) list else &.{};
+    }
+};
+
+/// Hand the read over and give the rows of its answer, in the run's
+/// memory. Null when it was refused, here or by the server, or when the
+/// run was stopped.
+fn ask(
+    call: []const u8,
+    mode: wire.QueryMode,
+    sql: []const u8,
+    encoded: ?statement.Statement,
+) ?Rows {
+    const given = encoded orelse return null;
+    assert(memory.refused() == null);
+    // Its bytes go into the QUERY, and the next read's take their place.
+    defer memory.statements_drop();
+
+    const running = if (run) |*running| running else {
+        memory.refuse(.threw, "{s}: only a [worker] reads the database itself. A handle is " ++
+            "given the rows its prefetch asked for", .{call});
+        return null;
+    };
+    if (running.stopped) return null;
+    if (running.queries >= wire.worker_queries_max) {
+        memory.refuse(.limit, "{s}: a worker may make {d} queries (worker_queries_max), and " ++
+            "this one has", .{ call, wire.worker_queries_max });
+        return null;
+    }
+
+    // [tag][request_id][query_id][sql_len][sql][mode][param_count][params]
+    const bytes = given.bytes();
+    const parameters = given.parameters();
+    const sql_part = bytes[0 .. bytes.len - parameters.len];
+    const size = query_prefix_size + sql_part.len + 1 + parameters.len;
+    if (size > query_bytes.len) {
+        memory.refuse(.limit, "{s}: the statement, with its parameters, is more than the {d} " ++
+            "bytes a frame holds (frame_max)", .{ call, query_bytes.len });
+        return null;
+    }
+    const query = query_bytes[0..size];
+    defer @memset(query, 0);
+
+    query[0] = @intFromEnum(wire.CallTag.query);
+    std.mem.writeInt(u64, query[1..9], running.request_id, .big);
+    std.mem.writeInt(u16, query[9..11], running.queries, .big);
+    stdx.copy_disjoint(.exact, u8, query[query_prefix_size..][0..sql_part.len], sql_part);
+    query[query_prefix_size + sql_part.len] = @intFromEnum(mode);
+    stdx.copy_disjoint(.exact, u8, query[query.len - parameters.len ..], parameters);
+    running.queries += 1;
+
+    const reply = switch (running.asker.ask(running.asker.context, query)) {
+        .stopped => {
+            running.stopped = true;
+            return null;
+        },
+        .answer => |reply| reply,
+    };
+    if (reply.len < reply_prefix_size or
+        reply[0] != @intFromEnum(wire.CallTag.query_result) or
+        !std.mem.eql(u8, reply[1..query_prefix_size], query[1..query_prefix_size]))
+    {
+        memory.refuse(.call_unreadable, "{s}: the server's answer of {d} bytes is not this " ++
+            "query's", .{ call, reply.len });
+        return null;
+    }
+    if (reply[reply_prefix_size - 1] != 0) {
+        memory.refuse(.threw, "{s}: {s}: {s}", .{
+            call, failure_text(reply[reply_prefix_size..]), statement.sql_shown(sql),
+        });
+        return null;
+    }
+    // The answer's own bytes are the core's, and the next answer's: the
+    // texts of the rows are kept here.
+    const kept = memory.allocator().dupe(u8, reply[reply_prefix_size..]) catch {
+        memory.refuse_full();
+        return null;
+    };
+    return .{ .bytes = kept, .pos = 0 };
+}
+
+/// `[text_len: u16 BE][text]`: why a query did not run, in the database's
+/// words or the server's.
+fn failure_text(bytes: []const u8) []const u8 {
+    const unsaid = "the server refused it and said nothing";
+    if (bytes.len < 2) return unsaid;
+    const size = std.mem.readInt(u16, bytes[0..2], .big);
+    if (size == 0 or size != bytes.len - 2) return unsaid;
+    return wire.text_cut(bytes[2..], wire.query_failure_text_max);
+}
+
+/// Keep the action the run names, for its RESULT.
+fn action_name(comptime operation: project.Operation, id: u128, data: anytype) void {
+    const name = @tagName(operation);
+    if (memory.refused() != null) return;
+    const running = if (run) |*running| running else {
+        return memory.refuse(.threw, "action.{s}: only a worker can name an action. This " ++
+            "call is not inside a [worker]'s run (a handle, a prefetch, a route and a render " ++
+            "cannot)", .{name});
+    };
+    if (running.stopped) return;
+    if (running.action) |already| {
+        return memory.refuse(.threw, "action.{s}: a run names one action, and .{s} has " ++
+            "named .{s}", .{ name, @tagName(running.worker), @tagName(already.operation) });
+    }
+    const allowed = project.worker_operations[@intFromEnum(running.worker)];
+    if (std.mem.indexOfScalar(project.Operation, allowed, operation) == null) {
+        return memory.refuse(.threw, "action.{s}: .{s}'s body does not name .{s}: a worker " ++
+            "may name only the actions written in its own body, t.action.{s}(id, data)", .{
+            name, @tagName(running.worker), name, name,
+        });
+    }
+    if (id == 0) {
+        return memory.refuse(.threw, "action.{s}: the first argument is the id of what the " ++
+            "action is about, and this is none", .{name});
+    }
+    const buffer = memory.allocator().alloc(u8, wire.worker_result_max) catch
+        return memory.refuse_full();
+    var writer: json.Writer = .{
+        .audience = .data,
+        .buffer = buffer,
+        .what = "action." ++ name ++ ": the data (worker_result_max)",
+    };
+    writer.value(data, "data", 0) catch return;
+    assert(writer.used >= "{}".len);
+    running.action = .{ .operation = operation, .id = id, .data = buffer[0..writer.used] };
+}
+
+/// `actions` is the table the build writes (`actions.generated.zig`).
+pub fn RunnerType(comptime table: type) type {
+    @setEvalBranchQuota(branches_max);
+    const names = std.meta.declarations(table);
+    return struct {
+        /// Whether the project has a worker: a process of workers of one
+        /// that has none was started by a server of another build.
+        pub const workers_count = count: {
+            var count: usize = 0;
+            for (names) |name| count += @intFromBool(@hasDecl(@field(table, name.name), "worker"));
+            break :count count;
+        };
+
+        /// Run the worker a CALL names, and write its RESULT into `out`.
+        /// Null when the server stopped the run: it is finished with
+        /// nothing. What the run used of the adapter's memory is zeros
+        /// again, and what it took of the machine is given back.
+        pub fn run_call(
+            call_name: []const u8,
+            request_id: u64,
+            args: []const u8,
+            asker: Asker,
+            out: *[wire.frame_max]u8,
+        ) ?[]const u8 {
+            assert(run == null);
+            memory.run_begin();
+            defer memory.run_end();
+            defer run = null;
+
+            function_run(call_name, request_id, args, asker);
+            var frame: Frame = .{ .buffer = out };
+            if (run) |*ended| {
+                if (ended.stopped) return null;
+                if (memory.refused() == null) {
+                    encode.result_begin(&frame, request_id, .success);
+                    if (ended.action) |action| {
+                        frame.int(u16, @intFromEnum(action.operation));
+                        frame.id(action.id);
+                        frame.raw(action.data);
+                    } else {
+                        frame.int(u16, 0);
+                    }
+                    assert(memory.refused() == null);
+                    return out[0..frame.used];
+                }
+            }
+            // No name goes before the text: the server knows which worker
+            // it ran.
+            const refusal = memory.refused().?;
+            var words: [wire.failure_text_max]u8 = undefined;
+            const text = words[0..refusal.text().len];
+            stdx.copy_disjoint(.exact, u8, text, refusal.text());
+            const class = refusal.class.?;
+            memory.refusal_clear();
+            encode.result_begin(&frame, request_id, .failure);
+            encode.failure(&frame, class, "", text);
+            assert(memory.refused() == null);
+            return out[0..frame.used];
+        }
+
+        /// `[id: 16 LE][data: JSON]`, as the handle dispatched them.
+        fn function_run(
+            call_name: []const u8,
+            request_id: u64,
+            args: []const u8,
+            asker: Asker,
+        ) void {
+            inline for (names) |name| {
+                const Phases = @field(table, name.name);
+                if (@hasDecl(Phases, "worker") and std.mem.eql(u8, call_name, name.name)) {
+                    const Worker = action_check.WorkerType(name.name, Phases);
+                    if (args.len < id_size + "{}".len) {
+                        return memory.refuse(.call_unreadable, "the CALL's args of {d} bytes " ++
+                            "are not an id and data", .{args.len});
+                    }
+                    const id = std.mem.readInt(u128, args[0..id_size], .little);
+                    if (id == 0) {
+                        return memory.refuse(.call_unreadable, "the CALL's id is none", .{});
+                    }
+                    const data = json.read(Worker.Data, args[id_size..], "the worker's data") catch
+                        return;
+                    run = .{ .worker = Worker.operation, .request_id = request_id, .asker = asker };
+                    var db: ReadDb = .{};
+                    Worker.run(.{ .id = id, .data = data }, &db) catch |err| {
+                        memory.refuse(.threw, "the worker returned error.{s}", .{@errorName(err)});
+                    };
+                    return;
+                }
+            }
+            memory.refuse(.call_unreadable, "the server ran the worker `{s}`, which is not one " ++
+                "of this process's: its actions are not the ones the server was built with", .{
+                wire.text_cut(call_name, wire.worker_name_max),
+            });
+        }
+    };
+}

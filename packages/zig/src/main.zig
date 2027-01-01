@@ -8,6 +8,7 @@ const serve = @import("serve.zig").serve;
 const stdx = @import("stdx");
 
 const Adapter = adapter.AdapterType(@import("actions").actions);
+const Runner = adapter.worker.RunnerType(@import("actions").actions);
 
 /// A panic is plain death: its words and its stack on standard error, no
 /// answer sent, and the server fails the CALL the process held.
@@ -19,7 +20,7 @@ pub fn main() u8 {
     _ = args.skip();
     const command = args.next() orelse "";
     const alone = args.next() == null;
-    if (alone and std.mem.eql(u8, command, "serve")) return serve(Adapter);
+    if (alone and std.mem.eql(u8, command, "serve")) return serve(Adapter, Runner);
     if (alone and std.mem.eql(u8, command, "replay")) return replay();
     std.debug.print("usage: <this program> serve | replay\n" ++
         "serve answers the server that started it, replay the CALLs of a pipe.\n", .{});

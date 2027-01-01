@@ -1,0 +1,47 @@
+//! A project whose actions are Zig, with a worker
+//! (`src/testdata/zig_workers/src/jobs.zig`), under `dev`: the request dispatches the worker, a
+//! process of workers runs it and reads the database through the server,
+//! and the action it names, or the one of a run that failed, is run with
+//! no visitor.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const project_tests = @import("project_tests.zig");
+const Shell = @import("shell.zig");
+
+const ProjectServer = project_tests.ProjectServer;
+
+test "zig project: a worker's run ends in the action it names, and a failed one in its own" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = shell.arena.allocator();
+    const project = try tmp.dir.realpathAlloc(arena, ".");
+    try shell.exec("cp -r src/testdata/zig_workers/. {project}", .{ .project = project });
+    try tmp.dir.writeFile(.{ .sub_path = ".framework", .data = "version = 0.1.0\n" });
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+
+    var dev = try ProjectServer.start(shell, project);
+    defer dev.stop();
+
+    const counted = "/jobs/000000000000000000000000000000a1";
+    const started = try dev.request(.POST, counted, "{\"text\":\"one two  three\"}");
+    try started.expect_ok();
+    try std.testing.expect(std.mem.indexOf(u8, started.body, "Counting.") != null);
+    try dev.wait_until_body(.GET, counted, "<p id=\"job\">counted 3 ");
+
+    // The worker returns an error: its run failed, and the failed action
+    // is given why.
+    const refused = "/jobs/000000000000000000000000000000a2";
+    try (try dev.request(.POST, refused, "{\"text\":\"refuse this\"}")).expect_ok();
+    try dev.wait_until_body(
+        .GET,
+        refused,
+        "<p id=\"job\">failed 0 swept=0 reason=the worker returned error.TextRefused</p>",
+    );
+}

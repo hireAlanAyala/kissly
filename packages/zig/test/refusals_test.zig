@@ -31,8 +31,6 @@ test "refused: a CALL that is not built here, or is none" {
         "built in the Zig sidecar, or is no CALL of this protocol");
     try bytes.failure_expect("", "", .call_unreadable, "`` is not " ++
         "built in the Zig sidecar, or is no CALL of this protocol");
-    try bytes.failure_expect("submitted_prefetch", "", .call_unreadable, "submitted_prefetch " ++
-        "is not built in the Zig sidecar: it runs no worker, and none submits an action");
 }
 
 test "refused: a context that is none, and one with no visitor" {
@@ -49,12 +47,14 @@ test "refused: a context that is none, and one with no visitor" {
 
     var none: Bytes = .{};
     none.context_of(0, 0);
+    none.raw(&.{0});
+    none.sized("/items/" ++ bytes.id_text);
+    none.sized("");
     try bytes.failure_expect(
-        "handle_render",
+        "route_prefetch",
         none.slice(),
         .call_unreadable,
-        "handle_render: no visitor. A cron's run and an action a worker submits are " ++
-            "not built in the Zig sidecar",
+        "route_prefetch: no visitor",
     );
 }
 
@@ -370,6 +370,7 @@ const Mistaken = adapter.AdapterType(struct {
     pub const add_note = app.add_note;
     pub const list_notes = app.list_notes;
     pub const leap = app.leap;
+    pub const start_job = app.start_job;
     pub const sign_in = struct {
         const Context = t.HandlerContext(Pair, NoData, PairStatus);
 

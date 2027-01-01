@@ -16,6 +16,7 @@ pub const Rows = @import("rows.zig").Rows;
 pub const signal = @import("signal.zig");
 pub const statement = @import("statement.zig");
 pub const storage = @import("storage.zig");
+pub const worker = @import("worker.zig");
 
 /// Which code the actions are, as the build hashed it
 /// (`packages/zig/fingerprint.zig`): what both READYs say.

@@ -123,6 +123,9 @@ pub const Answer = struct {
     writes: []const Write = &.{},
     pieces_count: u8 = 0,
     pieces: []const u8 = "",
+    /// The workers it dispatched, each encoded (`worker.zig`).
+    dispatches_count: u8 = 0,
+    dispatches: []const u8 = "",
 };
 
 /// A handle's answer whole:
@@ -149,8 +152,11 @@ pub fn handle_answer(frame: *Frame, answer: Answer) void {
         frame.int(u32, write.rows.count);
     }
     for (answer.writes) |write| frame.raw(write.statement);
-    // No worker is dispatched and no file deleted: not built.
-    frame.byte(0);
+    assert(answer.dispatches_count <= wire.dispatches_per_handle_max);
+    assert((answer.dispatches_count == 0) == (answer.dispatches.len == 0));
+    frame.byte(answer.dispatches_count);
+    frame.raw(answer.dispatches);
+    // No file is deleted: not built.
     frame.byte(0);
     frame.byte(answer.pieces_count);
     frame.raw(answer.pieces);

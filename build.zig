@@ -2925,7 +2925,23 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
             "`fn (context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*page.Page) error{Bad}!void`",
     },
+    .{
+        "worker_returns",
+        "error: [worker] .count_words: it returns `!void`: nothing, or an error, which is a " ++
+            "failed run. What it did is the action it names, `t.action.<name>(ctx.id, data);`. " ++
+            "It is `pub fn <name>(ctx: t.WorkerContext(Data), db: *t.ReadDb) !void`; this one " ++
+            "is `fn (context.WorkerContextType(items.Data), *worker.ReadDb) u32`",
+    },
     // The compiler's own words.
+    .{
+        "handle_worker_name",
+        "error: no field or member function named 'count_wrods' in " ++
+            "'worker.CallsType(.worker)'",
+    },
+    .{
+        "handle_worker_data",
+        "error: no field named 'words' in struct 'jobs.Work'",
+    },
     .{
         "handle_try",
         "error: expected type 'context.HandleResult', found " ++

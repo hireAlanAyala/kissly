@@ -9,13 +9,18 @@ const project = @import("project");
 
 const context = @import("context.zig");
 const Page = @import("page.zig").Page;
+const protocol = @import("protocol");
+const ReadDb = @import("worker.zig").ReadDb;
 const storage = @import("storage.zig");
 
 const operations_count = @typeInfo(project.Operation).@"enum".fields.len;
 
-/// What the adapter needs to know of an action to run it.
+/// What the adapter needs to know of an action to run it. One with a
+/// route is a request's, and has a render; one with none is a cron's or
+/// one a worker names, which have a prefetch and a handle and no more.
 pub fn ActionType(comptime name: []const u8, comptime Phases: type) type {
-    const Context = render_context(name, Phases);
+    const routed = @hasDecl(Phases, "route");
+    const Context = if (routed) render_context(name, Phases) else handle_context(name, Phases);
     return struct {
         pub const operation = @field(project.Operation, name);
         pub const phases = Phases;
@@ -24,17 +29,98 @@ pub fn ActionType(comptime name: []const u8, comptime Phases: type) type {
         pub const Data = Context.handler_data;
         pub const Status = Context.handler_status;
         pub const RequestContext = context.RequestContextType(Data);
+        /// Whether a request reaches it.
+        pub const asked = routed;
+        /// Whether it runs with no visitor: a cron's run, and an action a
+        /// worker names or that runs when one fails.
+        pub const unasked = @FieldType(Context, "visitor") == ?u128;
+        pub const cron = project.cron_intervals_ms[@intFromEnum(operation)] != null;
+        /// Whether it is the action some worker's failed run ends in.
+        pub const failure = for (project.worker_failures) |failed| {
+            if (failed == operation) break true;
+        } else false;
 
         comptime {
-            // What the render says of the action, before the other phases
+            // What the last lifecycle says of the action, before the others
             // are held to it.
             keys_check(name, Prefetch);
             status_check(name, Status);
-            route_check(name, @TypeOf(Phases.route));
+            if (routed) route_check(name, @TypeOf(Phases.route));
             prefetch_check(name, @TypeOf(Phases.prefetch), RequestContext, Prefetch);
             handle_check(name, @TypeOf(Phases.handle), Context);
+            visitor_check(name, routed, Context, RequestContext);
         }
     };
+}
+
+/// What the adapter needs to know of a worker to run it.
+pub fn WorkerType(comptime name: []const u8, comptime Phases: type) type {
+    const Function = @TypeOf(Phases.worker);
+    const Context = parameter(.worker, name, Function, 0);
+    if (@typeInfo(Context) != .@"struct" or !@hasDecl(Context, "worker_data")) {
+        refuse(.worker, name, Function, "its first parameter is not the worker's context");
+    }
+    if (parameter(.worker, name, Function, 1) != *ReadDb) {
+        refuse(.worker, name, Function, "its second parameter is not the db a worker reads");
+    }
+    if (@typeInfo(Function).@"fn".params.len > 2) {
+        refuse(.worker, name, Function, "it takes too many parameters");
+    }
+    const Returned = @typeInfo(Function).@"fn".return_type orelse
+        refuse(.worker, name, Function, "what it returns is not one type");
+    const info = @typeInfo(Returned);
+    if (info != .error_union or info.error_union.payload != void) {
+        refuse(.worker, name, Function, "it returns `!void`: nothing, or an error, which is " ++
+            "a failed run. What it did is the action it names, `t.action.<name>(ctx.id, data);`");
+    }
+    if (name.len > protocol.wire.worker_name_max) {
+        @compileError(std.fmt.comptimePrint("[worker] .{s}: its name is {d} bytes; the most " ++
+            "is {d} (worker_name_max)", .{ name, name.len, protocol.wire.worker_name_max }));
+    }
+    return struct {
+        pub const operation = @field(project.Operation, name);
+        pub const run = Phases.worker;
+        pub const Data = Context.worker_data;
+        pub const WorkerContext = Context;
+    };
+}
+
+/// The data a worker is dispatched with: its context's. Its first
+/// parameter alone is read, so that a handle can be compiled before the
+/// worker it dispatches is.
+pub fn worker_data(comptime name: []const u8, comptime Phases: type) type {
+    const Function = @TypeOf(Phases.worker);
+    const Context = parameter(.worker, name, Function, 0);
+    if (@typeInfo(Context) != .@"struct" or !@hasDecl(Context, "worker_data")) {
+        refuse(.worker, name, Function, "its first parameter is not the worker's context");
+    }
+    return Context.worker_data;
+}
+
+/// The data an action is named with: its handle's context's.
+pub fn action_data(comptime name: []const u8, comptime Phases: type) type {
+    return handle_context(name, Phases).handler_data;
+}
+
+/// An action that runs with no visitor says so in the type of its
+/// `ctx.visitor`, in the prefetch and in the handle alike. The build
+/// tells the adapter which contexts those are by their names in the
+/// action's file.
+fn visitor_check(
+    comptime name: []const u8,
+    comptime routed: bool,
+    comptime Context: type,
+    comptime RequestContext: type,
+) void {
+    const handle_unasked = @FieldType(Context, "visitor") == ?u128;
+    const prefetch_unasked = @FieldType(RequestContext, "visitor") == ?u128;
+    if (handle_unasked == prefetch_unasked and (routed or handle_unasked)) return;
+    const which = if (!handle_unasked) "handle" else "prefetch";
+    @compileError("[" ++ which ++ "] ." ++ name ++ ": no visitor asks for this action every " ++
+        "time it runs, so its `ctx.visitor` is a `?u128`, and the build finds the type by a " ++
+        "public name in the action's file. Give the context of its " ++ which ++ " one, `pub " ++
+        "const " ++ (if (handle_unasked) "Request = t.RequestContext(Data);" else "Context = " ++
+        "t.HandlerContext(Prefetch, Data, Status);") ++ "`, and run `kissly build`");
 }
 
 const Shape = enum {
@@ -42,6 +128,7 @@ const Shape = enum {
     prefetch,
     handle,
     render,
+    worker,
 
     fn text(shape: Shape) []const u8 {
         return switch (shape) {
@@ -52,6 +139,7 @@ const Shape = enum {
                 "db: *t.Db) t.HandleResult`",
             .render => "`pub fn render(ctx: t.HandlerContext(Prefetch, Data, Status), " ++
                 "page: *t.Page) void`",
+            .worker => "`pub fn <name>(ctx: t.WorkerContext(Data), db: *t.ReadDb) !void`",
         };
     }
 
@@ -62,6 +150,7 @@ const Shape = enum {
             .prefetch => "leaves what can fail to the route, which returns null",
             .handle => "returns a status, which the render puts in words",
             .render => "puts something on the page",
+            .worker => unreachable,
         };
     }
 };
@@ -123,6 +212,16 @@ fn render_context(comptime name: []const u8, comptime Phases: type) type {
     }
     if (Returned != void) refuse(.render, name, Function, "it returns nothing: what it answers " ++
         "is what it writes on the page");
+    return Context;
+}
+
+/// The context of an action with no render: its handle's.
+fn handle_context(comptime name: []const u8, comptime Phases: type) type {
+    const Function = @TypeOf(Phases.handle);
+    const Context = parameter(.handle, name, Function, 0);
+    if (@typeInfo(Context) != .@"struct" or !@hasDecl(Context, "handler_prefetch")) {
+        refuse(.handle, name, Function, "its first parameter is not the handler's context");
+    }
     return Context;
 }
 

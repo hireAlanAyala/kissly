@@ -45,10 +45,16 @@ test "nothing a lifecycle is given can be written through, to where the next req
         assert(writable(struct { a: ?[2]struct { b: *u8 } }) != null);
         assert(writable(struct { a: []const u8 }) == null);
         var given: u32 = 0;
+        @setEvalBranchQuota(10_000);
+        var functions: u32 = 0;
         for (@typeInfo(app).@"struct".decls) |action| {
             const lifecycles = @field(app, action.name);
             for (@typeInfo(lifecycles).@"struct".decls) |lifecycle| {
                 const Lifecycle = @TypeOf(@field(lifecycles, lifecycle.name));
+                // `unasked` is no function: the contexts of an action that
+                // runs with no visitor.
+                if (@typeInfo(Lifecycle) != .@"fn") continue;
+                functions += 1;
                 for (@typeInfo(Lifecycle).@"fn".params) |parameter| {
                     given += 1;
                     // What it does write on is made for its CALL
@@ -58,6 +64,7 @@ test "nothing a lifecycle is given can be written through, to where the next req
                         *t.Storage => t.Storage,
                         *t.Db => t.Db,
                         *t.Page => t.Page,
+                        *t.ReadDb => t.ReadDb,
                         else => |Other| Other,
                     };
                     const where = writable(Given) orelse continue;
@@ -66,8 +73,9 @@ test "nothing a lifecycle is given can be written through, to where the next req
                 }
             }
         }
-        // Two to each lifecycle.
-        assert(given == @typeInfo(app).@"struct".decls.len * 4 * 2);
+        // Two to each lifecycle, and to a worker.
+        assert(given == functions * 2);
+        assert(functions > @typeInfo(app).@"struct".decls.len);
         assert(given > 0);
     }
 }
