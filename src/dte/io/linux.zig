@@ -597,10 +597,18 @@ pub const IO = struct {
                     );
                 },
                 .recv => |op| {
-                    sqe.prep_recv(op.socket, op.buffer, 0);
+                    sqe.prep_recv(
+                        op.socket,
+                        op.buffer[0..buffer_limit(op.buffer.len)],
+                        0,
+                    );
                 },
                 .send => |op| {
-                    sqe.prep_send(op.socket, op.buffer, posix.MSG.NOSIGNAL);
+                    sqe.prep_send(
+                        op.socket,
+                        op.buffer[0..buffer_limit(op.buffer.len)],
+                        posix.MSG.NOSIGNAL,
+                    );
                 },
                 .statx => |op| {
                     sqe.prep_statx(
@@ -1502,7 +1510,7 @@ pub const IO = struct {
             var buffer: u64 = undefined;
 
             fn on_read(
-                _: *Context,
+                _: *void,
                 completion_inner: *Completion,
                 result: ReadError!usize,
             ) void {
@@ -1513,8 +1521,8 @@ pub const IO = struct {
         };
 
         self.read(
-            *Context,
-            undefined,
+            *void,
+            @constCast(&{}),
             Context.on_read,
             completion,
             event,
@@ -1719,7 +1727,7 @@ pub const IO = struct {
                     .format => {
                         flags.CREAT = true;
                         flags.EXCL = true;
-                        mode = 0o666;
+                        mode = 0o600;
                         log.info("creating \"{s}\"...", .{relative_path});
                     },
                     .open, .inspect => {
@@ -1898,7 +1906,7 @@ pub const IO = struct {
         const path: [:0]const u8 = "fs_supports_direct_io-" ++ cookie ++ "";
         const dir = std.fs.Dir{ .fd = dir_fd };
         const flags: posix.O = .{ .CLOEXEC = true, .CREAT = true, .TRUNC = true };
-        const fd = try posix.openatZ(dir_fd, path, flags, 0o666);
+        const fd = try posix.openatZ(dir_fd, path, flags, 0o600);
         defer posix.close(fd);
         defer dir.deleteFile(path) catch {};
 
