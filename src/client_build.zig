@@ -170,6 +170,7 @@ pub fn build(arena: std.mem.Allocator, list: *diagnostic.List, input: Input) !Ou
             .calls = read.calls,
             .returns = read.returns,
             .selectors = read.selectors,
+            .function_word = read.function_word,
             .failure = read.failure,
             .pass = try markup.pass_run(arena, content, read.items),
         };
@@ -276,7 +277,8 @@ pub fn build_closed(
         // Read for its imports alone, and it has to have been read.
         const failure = member.read.failure orelse continue;
         const content = files.items[member.file].content;
-        const said = failure_said(content, failure);
+        const path = files.items[member.file].path;
+        const said = failure_said(content, literals_reader.Language.of_path(path), failure);
         list.add(diagnostic.make(said.kind, member.file, said.span, .{ .annotation = null }));
     }
     const output = try build(arena, list, .{
@@ -301,13 +303,19 @@ fn failure_kind(failure: literals_reader.Failure) Kind {
 
 /// The error of a file that was not read, and its place: markup outside
 /// a string and a file that ends too early have words of their own.
-fn failure_said(content: []const u8, failure: literals_reader.Failure) struct {
+fn failure_said(
+    content: []const u8,
+    language: literals_reader.Language,
+    failure: literals_reader.Failure,
+) struct {
     kind: Kind,
     span: Span,
 } {
     const end = @min(failure.offset + 1, @as(u32, @intCast(content.len)));
     const start = @min(failure.offset, end);
-    if (failure.reason == .syntax) {
+    // Zig's own parser says where the file is wrong, and the two mistakes
+    // are TypeScript's.
+    if (failure.reason == .syntax and language != .zig) {
         if (mistakes.markup_outside_string(content, start)) |at| {
             return .{ .kind = .file_holds_jsx, .span = .{ .start = at, .end = at + 1 } };
         }
@@ -728,6 +736,7 @@ const FileBuild = struct {
     calls: []const literals_reader.Call,
     returns: []const literals_reader.Return,
     selectors: []const literals_reader.Selector,
+    function_word: ?[]const u8,
     failure: ?literals_reader.Failure,
     pass: markup.Pass,
     /// The signals the file's scripts declare, and where first.
@@ -740,19 +749,23 @@ const FileBuild = struct {
     /// reads is not known, and no `{{ }}` is said to read nothing.
     script_unread: bool = false,
     edits: std.ArrayListUnmanaged(Edit) = .{},
+    /// The literals `brackets_write` wrote, by where they begin.
+    bracketed: std.AutoHashMapUnmanaged(u32, void) = .{},
 
     fn refuse(file: *FileBuild, kind: Kind, span: Span, name: []const u8) Errors {
         return file.project.refuse(kind, file.file, span, .{ .name = name });
     }
 
-    /// Whether the file's own code, outside its strings, says `function
-    /// name(`: a function of the server's.
+    /// Whether the file's own code, outside its strings, declares a
+    /// function `name` (in TypeScript `function name(`): the server's.
     fn function_of_server(file: *const FileBuild, name: []const u8) bool {
         assert(name.len > 0);
+        const function_word = file.function_word orelse return false;
+        assert(function_word.len > 0);
         var from: usize = 0;
         while (std.mem.indexOfPos(u8, file.content, from, name)) |at| {
             from = at + name.len;
-            if (!std.mem.endsWith(u8, file.content[0..at], "function ")) continue;
+            if (!std.mem.endsWith(u8, file.content[0..at], function_word)) continue;
             if (from == file.content.len or file.content[from] != '(') continue;
             for (file.literals) |*literal| {
                 if (at >= literal.span.start and at < literal.span.end) break;
@@ -763,7 +776,9 @@ const FileBuild = struct {
 
     fn failure_report(file: *FileBuild) void {
         const failure = file.failure orelse return;
-        const said = failure_said(file.content, failure);
+        const path = file.project.input.files[file.file].path;
+        const language = literals_reader.Language.of_path(path);
+        const said = failure_said(file.content, language, failure);
         file.refuse(said.kind, said.span, "") catch {};
     }
 
@@ -775,10 +790,9 @@ const FileBuild = struct {
 
     /// `text` in place of the literal's value from `a` to `b`, the
     /// span's line breaks kept after it so that every line stays where
-    /// it was. Nothing pads a `String.raw` literal, where a backslash
-    /// and a line break are both part of the value: its line breaks are
-    /// returned, for the caller to write where markup ignores them
-    /// (`lines_keep`).
+    /// it was. Nothing pads a raw literal, where a line break is part of
+    /// the value however it is written: its line breaks are returned, for
+    /// the caller to write where markup ignores them (`lines_keep`).
     /// The paths of the file's literals that name the project's files
     /// (`client_assets.zig`): each is an edit of the copy, or a
     /// refusal. Read from the markup this file's one pass found
@@ -812,11 +826,11 @@ const FileBuild = struct {
                 );
             }
             for (refusals.items) |refusal| {
-                // Said as it is written: a hole as its `${...}`.
+                // Said as it is written: a hole with its delimiters.
                 var span = span_of(literal, refusal.start, refusal.end);
                 for (literal.holes) |hole| {
-                    // A hole that ends it, to its `}`.
-                    if (hole.end == refusal.end) span.end = hole.expression.end + 1;
+                    // A hole that ends it, to its closing delimiter.
+                    if (hole.end == refusal.end) span.end = hole_span(hole).end;
                 }
                 file.refuse(refusal.kind, span, file.content[span.start..span.end]) catch {};
             }
@@ -853,20 +867,42 @@ const FileBuild = struct {
         text: []const u8,
     ) !u32 {
         assert(rewrite_safe(text));
+        assert(format_safe(literal, text));
         assert(start <= end);
+        assert(std.mem.count(u8, literal.line_break, "\n") == 1);
         const lines: u32 = @intCast(std.mem.count(u8, file.content[start..end], "\n"));
         var padded: std.ArrayListUnmanaged(u8) = .{};
         try padded.appendSlice(file.project.arena, text);
-        if (!literal.raw) {
+        if (!literal.raw and lines > 0) {
             for (0..lines) |_| {
-                try padded.appendSlice(file.project.arena, literals_reader.line_break);
+                try padded.appendSlice(file.project.arena, literal.line_break);
             }
+            try padded.appendSlice(file.project.arena, literal.line_resume);
+            if (literal.brackets) |brackets| try file.brackets_write(brackets);
         }
         try file.edits.append(
             file.project.arena,
             .{ .start = start, .end = end, .text = padded.items },
         );
         return if (literal.raw) lines else 0;
+    }
+
+    /// The brackets round a literal a rewrite made a sum of: once each.
+    fn brackets_write(file: *FileBuild, brackets: Span) !void {
+        assert(brackets.start < brackets.end);
+        const arena = file.project.arena;
+        const written = try file.bracketed.getOrPut(arena, brackets.start);
+        if (written.found_existing) return;
+        try file.edits.append(arena, .{
+            .start = brackets.start,
+            .end = brackets.start,
+            .text = "(",
+        });
+        try file.edits.append(arena, .{
+            .start = brackets.end,
+            .end = brackets.end,
+            .text = ")",
+        });
     }
 
     /// `lines` line breaks at `at`, where markup ignores them: between a
@@ -882,7 +918,7 @@ const FileBuild = struct {
         assert(literal.raw);
         var text: std.ArrayListUnmanaged(u8) = .{};
         if (where == .text) try text.appendSlice(file.project.arena, "<!--");
-        try text.appendNTimes(file.project.arena, '\n', lines);
+        for (0..lines) |_| try text.appendSlice(file.project.arena, literal.line_break);
         if (where == .text) try text.appendSlice(file.project.arena, "-->");
         const offset = literal.offset_of(at);
         try file.edits.append(file.project.arena, .{
@@ -900,6 +936,7 @@ const FileBuild = struct {
         head: bool,
     ) !void {
         assert(rewrite_safe(text));
+        assert(format_safe(literal, text));
         const offset = literal.offset_of(at);
         try file.edits.append(file.project.arena, .{
             .start = offset,
@@ -1168,6 +1205,12 @@ const FileBuild = struct {
                 return .server;
             }
         }
+        for (literal.placeholders) |placeholder| {
+            if (placeholder.start == base + value.start and placeholder.end == base + value.end) {
+                const span = span_of(literal, placeholder.start, placeholder.end);
+                return file.refuse(.client_placeholder_not_printed, span, text);
+            }
+        }
         for (literal.holes) |hole| {
             if (hole.start >= base + value.start and hole.start < base + value.end) {
                 return file.refuse(
@@ -1267,16 +1310,18 @@ const FileBuild = struct {
 
     /// Rule 5: a backslash in client code inside a string, which the
     /// server's language would read as an escape (`\S` is `S`), but
-    /// before a backtick or `$`, which is how client code writes its own
-    /// (rule 3).
+    /// before a character the literal lets it stand before: in
+    /// TypeScript a backtick or `$`, which is how client code writes its
+    /// own (rule 3).
     fn backslash_check(file: *FileBuild, literal: *const Literal, a: usize, b: usize) Errors!void {
+        const before = literal.backslash_before orelse return;
         const start = literal.offset_of(a);
         const end = literal.offset_of(b);
         var at = start;
         while (at < end) : (at += 1) {
             if (file.content[at] != '\\') continue;
             const next = if (at + 1 < file.content.len) file.content[at + 1] else 0;
-            if (next == '`' or next == '$') {
+            if (std.mem.indexOfScalar(u8, before, next) != null) {
                 at += 1;
                 continue;
             }
@@ -2002,25 +2047,24 @@ const FileBuild = struct {
         const tokens = file.pass.pieces.tokens[binding.literal].?;
         try file.backslash_check(literal, binding.start + 2, binding.end - 2);
         const decoded = try file.decode(literal, binding.start + 2, binding.end - 2);
-        const code = try std.mem.concat(arena, u8, &.{ "(", decoded.text, ")" });
         const position: Position = .{
             .literal = literal,
             .base = 0,
             .offsets = decoded.offsets,
             .skip = 1,
         };
-        const tree = switch (try js.parse(arena, code)) {
-            .tree => |tree| tree,
+        const read = switch (try js.binding_read(arena, decoded.text)) {
+            .expression => |read| read,
             .syntax_error => |at| return file.refuse(.client_binding_syntax, position.span(at), ""),
             .too_deep => |at| return file.refuse(.client_code_too_deep, position.span(at), ""),
-        };
-        if (!one_expression(&tree, code.len)) {
-            return file.refuse(
+            .not_one => return file.refuse(
                 .client_binding_not_one_expression,
                 span_of(literal, binding.start, binding.end),
                 "",
-            );
-        }
+            ),
+        };
+        const code = read.code;
+        const tree = read.tree;
         if (binding.context == .attribute) {
             const attribute = tokens.attributes[binding.target];
             const property = html.boolean_attribute(attribute.name) or std.mem.eql(
@@ -2404,6 +2448,8 @@ const FileBuild = struct {
     /// The file with its edits, the engine's script element written
     /// after every <head>. Every line is where it was.
     fn rewrite(file: *FileBuild, tag: []const u8) ![]const u8 {
+        // It is written into a print's format too (`format_safe`).
+        assert(std.mem.indexOfAny(u8, tag, "{}") == null);
         const arena = file.project.arena;
         const edits = file.edits.items;
         std.mem.sort(Edit, edits, {}, edit_less);
@@ -2447,7 +2493,8 @@ const Position = struct {
         const first = @min(a -| position.skip, offsets.len - 1);
         const last = @max(first, @min((b -| position.skip), offsets.len) -| 1);
         const start = offsets[first];
-        return .{ .start = start, .end = @max(start + 1, offsets[last] + 1) };
+        const end = position.literal.byte_end(offsets[last]);
+        return .{ .start = start, .end = @max(start + 1, end) };
     }
 };
 
@@ -2506,13 +2553,13 @@ fn operator_of(tree: *const js.Tree, index: u32) []const u8 {
 /// The program is `(function ... { ... })` and nothing else, spanning
 /// `length` bytes.
 fn wrapped_function(tree: *const js.Tree, length: usize) bool {
-    const statement = only_child(tree, tree.root, .expression_statement) orelse return false;
-    const parenthesized = only_child(
+    const statement = js.only_child(tree, tree.root, .expression_statement) orelse return false;
+    const parenthesized = js.only_child(
         tree,
         statement,
         .parenthesized_expression,
     ) orelse return false;
-    const function = only_child(tree, parenthesized, .function_expression) orelse return false;
+    const function = js.only_child(tree, parenthesized, .function_expression) orelse return false;
     const node = tree.node(parenthesized);
     _ = function;
     return node.start == 0 and node.end == length;
@@ -2520,34 +2567,10 @@ fn wrapped_function(tree: *const js.Tree, length: usize) bool {
 
 /// The body of the function a program of `wrapped_function` is.
 fn wrapped_body(tree: *const js.Tree) u32 {
-    const statement = only_child(tree, tree.root, .expression_statement).?;
-    const parenthesized = only_child(tree, statement, .parenthesized_expression).?;
-    const function = only_child(tree, parenthesized, .function_expression).?;
+    const statement = js.only_child(tree, tree.root, .expression_statement).?;
+    const parenthesized = js.only_child(tree, statement, .parenthesized_expression).?;
+    const function = js.only_child(tree, parenthesized, .function_expression).?;
     return tree.field_child(function, .body).?;
-}
-
-/// The program is one parenthesized expression spanning `length` bytes.
-fn one_expression(tree: *const js.Tree, length: usize) bool {
-    const statement = only_child(tree, tree.root, .expression_statement) orelse return false;
-    const parenthesized = only_child(
-        tree,
-        statement,
-        .parenthesized_expression,
-    ) orelse return false;
-    const node = tree.node(parenthesized);
-    return node.start == 0 and node.end == length;
-}
-
-/// The one named child of `index`, when it is of `kind`.
-fn only_child(tree: *const js.Tree, index: u32, kind: js.Kind) ?u32 {
-    var found: ?u32 = null;
-    for (tree.children_of(index)) |child| {
-        const child_kind = tree.node(child).kind;
-        if (child_kind == .token) continue;
-        if (found != null or child_kind != kind) return null;
-        found = child;
-    }
-    return found;
 }
 
 /// The hole whose placeholder is `text`, if `text` is one.
@@ -2690,6 +2713,12 @@ fn rewrite_safe(text: []const u8) bool {
         if (!plain) return false;
     }
     return true;
+}
+
+/// A brace written into the format of a print would be read by the print:
+/// it would have to be written twice. A rewrite writes none.
+fn format_safe(literal: *const Literal, text: []const u8) bool {
+    return literal.format != .print or std.mem.indexOfAny(u8, text, "{}") == null;
 }
 
 // =====================================================================
@@ -3452,4 +3481,105 @@ fn pack_build(code: []const u8) !*TestBuild {
         .live = false,
         .read = false,
     }});
+}
+
+// The compiler writes and reads a file as each literal says it is
+// written: here Zig's string of several lines, put together by hand, as
+// the build has no reader of Zig yet. In it every line begins with two
+// backslashes, a line break is part of the value, nothing is an escape
+// and a hole is `{s}`.
+test "client_build: a literal of another language is compiled as it says it is written" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const content = "const a =\n" ++
+        "    \\\\<script type=\"kissly\">sig n = 1;\n" ++
+        "    \\\\function digits() { return /\\d/.test(\"1\"); }</script>\n" ++
+        "    \\\\<p title=\"{s}\">{{n}}</p><button onclick=\"n++;\n" ++
+        "    \\\\n++\">x</button>\n" ++
+        ";\n";
+    var list: diagnostic.List = .{};
+    const output = try test_lines_build(arena, &list, content);
+    try testing.expectEqual(0, list.errors_total);
+    try testing.expectEqualStrings("const a =\n" ++
+        "    (\\\\<script type=application/json data-k-s=0>[]</script>\n" ++
+        "++ \\\\\n" ++
+        "    \\\\<p title=\"{s}\"><!--k:0-->1<!--/k--></p><button data-k-h-click=\"0\n" ++
+        "++ \\\\\">x</button>\n" ++
+        ");\n", output.copies[0]);
+    try testing.expect(std.mem.indexOf(u8, output.table, "/\\d/.test(\"1\")") != null);
+
+    // A refused hole is shown whole, from its `{` to past its `}`.
+    const unquoted = "const a =\n    \\\\<p title={s}>x</p>\n;\n";
+    var refusals: diagnostic.List = .{};
+    _ = try test_lines_build(arena, &refusals, unquoted);
+    try testing.expectEqual(1, refusals.errors_total);
+    const found = refusals.errors_slice()[0];
+    try testing.expectEqual(Kind.client_hole_unquoted, found.kind);
+    try testing.expectEqualStrings("{s}", unquoted[found.span.start..found.span.end]);
+}
+
+/// The build of a file whose one literal is all its lines that begin
+/// with two backslashes, with at most one hole, `{s}`.
+fn test_lines_build(
+    arena: std.mem.Allocator,
+    list: *diagnostic.List,
+    content: []const u8,
+) !Output {
+    const margin = "    \\\\";
+    const first = std.mem.indexOf(u8, content, margin).? + 4;
+    const last = std.mem.lastIndexOf(u8, content, "\n;").?;
+    var text: std.ArrayListUnmanaged(u8) = .{};
+    var offsets: std.ArrayListUnmanaged(u32) = .{};
+    var holes: std.ArrayListUnmanaged(literals_reader.Hole) = .{};
+    var at: u32 = @intCast(first + 2);
+    while (at < last) {
+        if (std.mem.startsWith(u8, content[at..], "{s}")) {
+            const name = "__kh0__";
+            const start: u32 = @intCast(text.items.len);
+            try holes.append(arena, .{
+                .start = start,
+                .end = start + @as(u32, name.len),
+                .span = .{ .start = at, .end = at + 3 },
+                .expression = .{ .start = at + 1, .end = at + 2 },
+                .name = name,
+            });
+            try text.appendSlice(arena, name);
+            try offsets.appendNTimes(arena, at, name.len);
+            at += 3;
+            continue;
+        }
+        try text.append(arena, content[at]);
+        try offsets.append(arena, at);
+        at += if (content[at] == '\n') @as(u32, 1 + margin.len) else 1;
+    }
+    assert(holes.items.len <= 1);
+    return build(arena, list, .{
+        .files = &.{.{ .path = "src/page.zig", .content = content }},
+        .sources = &.{0},
+        .operations = &.{},
+        .renders = &.{},
+        .development = false,
+        .reads = &.{.{
+            .items = &.{.{
+                .span = .{ .start = @intCast(first), .end = @intCast(last) },
+                .template = true,
+                .text = text.items,
+                .offsets = offsets.items,
+                .end_offset = @intCast(last),
+                .holes = holes.items,
+                .tagged = false,
+                .line_break = "\n",
+                .line_resume = "++ \\\\",
+                .brackets = .{ .start = @intCast(first), .end = @intCast(last + 1) },
+                .backslash_before = null,
+                .js_code = false,
+                .parent = null,
+            }},
+            .calls = &.{},
+            .function_word = "fn ",
+            .failure = null,
+        }},
+    });
 }

@@ -2669,9 +2669,9 @@ fn build_zig_adapter(
         ).step);
     }
 
-    // The first app, written in Zig, and what the replay adds to it. Its
-    // folder is what the adapter's commands are run in.
-    const first_app = adapter_app(b, directory, .{
+    // The first app, written in Zig, and what the replay adds to it, its
+    // pages compiled. Its folder is what the adapter's commands are run in.
+    const first_app = adapter_app_pages(b, directory, .{
         .actions = &.{ "examples/first-app-zig/src", directory ++ "/test/replay/src" },
         .operations = "src/testdata/adapter_replay/operations.json",
     }, options);
@@ -3135,6 +3135,42 @@ fn adapter_app(
     }, options);
 }
 
+/// The same, with the page step: the actions are scanned and their pages
+/// compiled (`src/adapter_scan.zig`), and the program is compiled, and its
+/// fingerprint taken, from the copy that step wrote (`framework/run/`),
+/// never from the actions as they are written.
+fn adapter_app_pages(
+    b: *std.Build,
+    comptime directory: []const u8,
+    source: struct { actions: []const []const u8, operations: []const u8 },
+    options: AdapterOptions,
+) AdapterApp {
+    const project = b.addWriteFiles();
+    for (source.actions) |path| _ = project.addCopyDirectory(b.path(path), "src", .{});
+    _ = project.addCopyFile(b.path(source.operations), "operations.json");
+
+    const scanner = b.addExecutable(.{
+        .name = "adapter-scan",
+        .root_source_file = b.path("src/adapter_scan.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    scanner.root_module.addImport("stdx", options.stdx_module);
+    link_sqlite(scanner);
+    tree_sitter_link(b, scanner);
+    client_engine_add(b, scanner);
+    const scan = b.addRunArtifact(scanner);
+    scan.addDirectoryArg(project.getDirectory());
+    const built = scan.addOutputDirectoryArg("project");
+
+    return adapter_modules(b, directory, .{
+        .actions = built.path(b, "framework/run"),
+        .project = built.path(b, "framework/project.generated.zig"),
+        .table = built.path(b, "framework/actions.generated.zig"),
+        .folder = "src",
+    }, options);
+}
+
 /// A folder's copy in the build's cache, named by what is in it, so what
 /// reads it is run again when a file of it is another, or there is one
 /// more.
@@ -3153,12 +3189,27 @@ fn adapter_modules(
         actions: std.Build.LazyPath,
         project: std.Build.LazyPath,
         table: std.Build.LazyPath,
+        /// Where in `actions` the folder that was scanned is, whose files
+        /// the table names: empty, it is that folder.
+        folder: []const u8 = "",
     },
     options: AdapterOptions,
 ) AdapterApp {
+    const table_name = "actions.generated.zig";
     const module = b.addWriteFiles();
     _ = module.addCopyDirectory(scanned.actions, "", .{});
-    const actions_root = module.addCopyFile(scanned.table, "actions.generated.zig");
+    const actions_root = if (scanned.folder.len == 0)
+        module.addCopyFile(scanned.table, table_name)
+    else root: {
+        const table = b.pathJoin(&.{ scanned.folder, table_name });
+        _ = module.addCopyFile(scanned.table, table);
+        // At the top of the project's files: a module holds no file above
+        // its root's folder, and an action may import `../lib/page.zig`.
+        break :root module.add(table_name, b.fmt(
+            "pub const actions = @import(\"{s}\").actions;\n",
+            .{table},
+        ));
+    };
 
     const fingerprint = b.addRunArtifact(b.addExecutable(.{
         .name = "actions-fingerprint",

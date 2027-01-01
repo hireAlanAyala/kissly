@@ -216,6 +216,8 @@ fn asserts_read(
     const tree = ts.parse(switch (language) {
         .typescript => ts.typescript(),
         .javascript => ts.javascript(),
+        // `grammar_of` names none for a Zig file.
+        .zig => unreachable,
     }, file.content) orelse return error.OutOfMemory;
     defer tree.deinit();
 

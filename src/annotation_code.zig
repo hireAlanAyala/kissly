@@ -73,6 +73,8 @@ pub fn code_read(
     const tree = ts.parse(switch (language) {
         .typescript => ts.typescript(),
         .javascript => ts.javascript(),
+        // `grammar_of` names none for a Zig file.
+        .zig => unreachable,
     }, content) orelse return error.OutOfMemory;
     defer tree.deinit();
 

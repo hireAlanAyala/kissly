@@ -1,5 +1,3 @@
 {
-  "replay": "node --import tsx framework/node/src/bin/framework-replay.ts",
-  "run": "framework/run/src",
-  "pages_rewritten": ["browse_items", "list_items"]
+  "replay": "node --import tsx framework/node/src/bin/framework-replay.ts"
 }

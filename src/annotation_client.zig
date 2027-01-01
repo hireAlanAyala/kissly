@@ -41,6 +41,14 @@
 //! it writes the client's syntax: the build does not judge that, so
 //! no refusal depends on it.
 //!
+//! Zig (working, not official). Zig that runs in a process of its own
+//! (`Options.zig`) has its pages compiled the same way and its copy in the
+//! same place: every `.zig` file the build read, on its own lines. No
+//! module is generated for it: its program is compiled, and its
+//! fingerprint taken, from `framework/run/`, so the compiler's messages and
+//! a panic's stack name a file there. The developer's own has the path
+//! without `framework/run/`, and the same line.
+//!
 //! The copy is written in two steps, around the SDK's
 //! codegen (`cli.zig`, which writes the module that imports the copies):
 //! `write` makes it whole beside the one that runs (`framework/run.next`),
@@ -80,6 +88,10 @@ pub const Options = struct {
     /// checks (`annotation_files.zig`): the paths that name them are
     /// rewritten in the copy.
     assets: ?*const client_assets.Table = null,
+    /// The project's Zig runs in a process of its own
+    /// (`annotation_placement.zig`), and its pages are compiled. Zig in
+    /// the server is no copy's: its pages are sent as they are written.
+    zig: bool = false,
 };
 
 pub const run_dir_default = "framework/run";
@@ -113,7 +125,7 @@ pub fn check(
 ) !Result {
     var roots = std.ArrayList(closure_reader.Root).init(arena);
     for (files.items, 0..) |file, index| {
-        if (!source_is(file.path)) continue;
+        if (!source_is(file.path, options)) continue;
         const page = for (annotations) |ann| {
             if (ann.phase == .render and ann.file_index == index) break true;
         } else false;
@@ -190,9 +202,11 @@ const DiskTree = struct {
     }
 };
 
-/// A file whose literals the client reads: the sidecar's languages.
-fn source_is(path: []const u8) bool {
+/// A file whose literals the client reads: the sidecar's languages, and
+/// Zig that runs beside the server too.
+fn source_is(path: []const u8, options: Options) bool {
     const adapter = scanner.find_adapter(path) orelse return false;
+    if (std.mem.endsWith(u8, path, ".zig")) return options.zig;
     return adapter.runtime == .sidecar;
 }
 
@@ -721,6 +735,87 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     try swap(arena, options);
     try testing.expectError(error.FileNotFound, cwd.access("framework/run", .{}));
     try testing.expectError(error.FileNotFound, cwd.access(table_path_default, .{}));
+}
+
+test "annotation_client: a Zig project's copy is whole, each file on its lines" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var before = try std.fs.cwd().openDir(".", .{});
+    defer before.close();
+
+    try tmp.dir.setAsCwd();
+    defer before.setAsCwd() catch unreachable;
+
+    const cwd = std.fs.cwd();
+    const list_page = "const parts = @import(\"parts.zig\");\n" ++
+        "const count = @import(\"../lib/count.zig\");\n" ++
+        "const page = \"<html><head></head><body>\" ++ parts.button;\n";
+    const about_page = "const page = \"<html><head></head><body>about\";\n";
+    const parts = "pub const button =\n" ++
+        "    \\\\<script type=\"kissly\">\n" ++
+        "    \\\\sig n = 1;\n" ++
+        "    \\\\</script><button onclick=\"n++\">{{n}}</button>\n" ++
+        ";\n" ++
+        "const line = @src().line;\n";
+    const count = "pub const count = 1;\n";
+    try cwd.makePath("src");
+    try cwd.makePath("lib");
+    const written = [_]struct { path: []const u8, data: []const u8, changed: bool }{
+        .{ .path = "src/list.zig", .data = list_page, .changed = true },
+        .{ .path = "src/about.zig", .data = about_page, .changed = true },
+        .{ .path = "src/parts.zig", .data = parts, .changed = true },
+        .{ .path = "src/schema.sql", .data = "SELECT 1;\n", .changed = false },
+        .{ .path = "lib/count.zig", .data = count, .changed = false },
+    };
+    for (written) |file| try cwd.writeFile(.{ .sub_path = file.path, .data = file.data });
+
+    // The scan reads the folder of actions, and the imports reach the rest.
+    const paths = [_][]const u8{ "src/list.zig", "src/about.zig", "src/parts.zig" };
+    var files = try test_files(arena, &paths);
+    const codes = try test_codes(arena, files.items);
+    var list: diagnostic.List = .{};
+    const renders = [_]Annotation{ test_render(0), test_render(1) };
+    const options: Options = .{ .development = true, .zig = true };
+    const result = try check(arena, &list, &renders, codes, &files, "src", options);
+    try testing.expectEqual(0, list.errors_total);
+    try write(arena, "src", &renders, codes, files.items, result, options);
+    try swap(arena, options);
+
+    const tag = try client_build.engine_tag(arena, result.output.digest);
+    for (written) |file| {
+        const path = try path_join(arena, "framework/run", file.path);
+        const copy = try cwd.readFileAlloc(arena, path, 1 << 20);
+        errdefer std.debug.print("{s}:\n{s}\n", .{ path, copy });
+        try testing.expectEqual(!file.changed, std.mem.eql(u8, file.data, copy));
+        try testing.expectEqualStrings(
+            file.data,
+            try cwd.readFileAlloc(arena, file.path, 1 << 20),
+        );
+        const heads = std.mem.count(u8, file.data, "<head>");
+        try testing.expectEqual(heads, std.mem.count(u8, copy, tag));
+        try testing.expectEqual(
+            std.mem.count(u8, file.data, "\n"),
+            std.mem.count(u8, copy, "\n"),
+        );
+        // What stands after a compiled string is on the line it was on.
+        const line = std.mem.indexOf(u8, file.data, "const line") orelse continue;
+        const copied = std.mem.indexOf(u8, copy, "const line").?;
+        try testing.expectEqual(
+            diagnostic.location(file.data, @intCast(line)).line,
+            diagnostic.location(copy, @intCast(copied)).line,
+        );
+    }
+
+    // Zig that runs in the server has no copy.
+    var files_server = try test_files(arena, &paths);
+    const server: Options = .{ .development = true };
+    const none = try check(arena, &list, &renders, codes, &files_server, "src", server);
+    try testing.expectEqual(null, none.scan_path);
 }
 
 /// A `[render]` in the scan's file `file`, as far as `check` reads one.

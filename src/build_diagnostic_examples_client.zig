@@ -11,6 +11,7 @@ const Example = examples.Example;
 const Kind = diagnostic.Kind;
 
 const ts = "src/notes.ts";
+const zig = "src/notes.zig";
 
 /// A second page of the examples' project, and of the tests' that want
 /// a project of more than the file they look at.
@@ -34,6 +35,13 @@ pub fn page(comptime markup: []const u8) []const u8 {
     return "export function render(ctx, page) {\n  page.html(`" ++ markup ++ "`, {});\n}\n";
 }
 
+/// A render in Zig that prints `format`, given `values`.
+fn page_zig(comptime format: []const u8, comptime values: []const u8) []const u8 {
+    return "pub fn render(ctx: Context, page: *t.Page) !void {\n    try page.html(" ++
+        "try std.fmt.allocPrint(ctx.arena, \"" ++ format ++ "\", " ++ values ++
+        "), .{});\n}\n";
+}
+
 pub fn script(comptime code: []const u8) []const u8 {
     return page("<script type=\"kissly\">" ++ code ++ "</script>");
 }
@@ -44,6 +52,20 @@ pub fn example_place(kind: Kind) ?Example {
             .path = ts,
             .source = "export const page = html`<button onclick=\"save()\">Save</button>`;\n",
             .at = "onclick",
+        },
+        .client_print_name_left => .{
+            .path = zig,
+            .source = page_zig("<h1>{s}</h1><p>{{count}}</p>", ".{t.escape(ctx.title)}"),
+            .at = "{{count}}",
+            .name = "count",
+        },
+        .client_placeholder_not_printed => .{
+            .path = zig,
+            .source = "const row = \"<li>{s}</li>\";\n\n" ++
+                "pub fn render(ctx: Context, page: *t.Page) !void {\n" ++
+                "    try page.html(try fill(row, ctx.title), .{});\n}\n",
+            .at = "{s}",
+            .name = "{s}",
         },
         .client_value_outside_sig => .{
             .path = ts,

@@ -30,9 +30,23 @@
 //! whether it is tagged (its tag function receives the raw text too,
 //! so it is not rewritten); whether it is the code of `page.run(code,
 //! values)` (compiled apart, never markup); and the literal whose hole
-//! it is in. Writing back needs one more thing of the language: a line
-//! break that adds nothing to the value (`line_break`), so that a
-//! rewrite keeps every line where it was.
+//! it is in.
+//!
+//! The compiler of a page's client code (`client_markup.zig`,
+//! `client_build.zig`) knows no language's quoting. What it needs of how
+//! the file is written, each literal carries, so that a reader of another
+//! language gives its own: the whole of a hole, delimiters included
+//! (`Hole.span`); the line break a rewrite writes, so that every line
+//! stays where it was (`Literal.line_break`); and what a backslash in
+//! client code may stand before (`Literal.backslash_before`). They are on
+//! the literal and not on the file, as a language may have several kinds
+//! of string. The file carries what is the file's own: the word before
+//! a function's name (`Literals.function_word`).
+//!
+//! A file in Zig is read by a reader of its own, `client_literals_zig.zig`,
+//! into the same `Literals`. What a language that prints by a format adds
+//! is on the literal too: that a brace of it is two in the file
+//! (`Literal.format`), and what is given for each hole (`Hole.arguments`).
 //!
 //! A string in a type (`type A = "<p>"`) is a literal to this reader,
 //! and a template in one a template: neither reaches a page, and
@@ -44,6 +58,7 @@ const assert = std.debug.assert;
 const sql = @import("annotation_sql.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const ts = @import("tree_sitter.zig");
+const zig_reader = @import("client_literals_zig.zig");
 const Span = diagnostic.Span;
 
 /// The most templates open inside one another's holes: a page, a list
@@ -53,28 +68,44 @@ const Span = diagnostic.Span;
 /// literal into its holes.
 pub const nesting_max = 16;
 
-/// A line break in the file that adds nothing to the value of a string
-/// or a template: a backslash before it. What a rewrite pads with to
-/// keep the lines of a span it replaced.
-pub const line_break = "\\\n";
+/// `Literal.line_break` of a string or a template: a backslash before
+/// the break, so that it adds nothing to the value.
+const line_break_escaped = "\\\n";
+
+/// `Literal.line_break` of a `String.raw` template, where a backslash
+/// would be part of the value: the break alone, which is part of it too.
+const line_break_raw = "\n";
+
+/// `Literal.backslash_before` of every string and template: client code
+/// writes its own backtick and `$` with a backslash.
+const backslash_before = "`$";
+
+/// `Literals.function_word` of TypeScript and JavaScript.
+const function_word = "function ";
 
 /// The grammar a file is parsed by.
 pub const Language = enum {
     typescript,
     javascript,
+    /// Read by the language's own parser (`client_literals_zig.zig`).
+    zig,
 
-    /// By the file's extension: the sidecar adapter's (`.ts`, `.js`).
+    /// By the file's extension: the sidecar adapter's (`.ts`, `.js`,
+    /// `.zig`).
     pub fn of_path(path: []const u8) Language {
+        if (std.mem.endsWith(u8, path, ".zig")) return .zig;
         if (std.mem.endsWith(u8, path, ".js")) return .javascript;
         return .typescript;
     }
 };
 
 /// A hole: a `${...}` of a template. Its placeholder in the value is
-/// `name`, at `start..end`; its expression is `expression` in the file.
+/// `name`, at `start..end`; in the file it is `span`, its delimiters
+/// included, and its expression is `expression`, inside them.
 pub const Hole = struct {
     start: u32,
     end: u32,
+    span: Span,
     expression: Span,
     name: []const u8,
     /// The expression only chooses between literals: `c ? `a` : `b``
@@ -84,6 +115,11 @@ pub const Hole = struct {
     /// What the expression has to do with `value`, the encoder for a
     /// script.
     value: Value = .none,
+    /// What is given for it, in a language that prints by a format: one for
+    /// each print the literal is the format of, in the file's order of the
+    /// prints. Nothing of the compiler reads it yet: it is what a build
+    /// that encodes a signal's first value itself has to know.
+    arguments: []const Argument = &.{},
 
     pub const Value = enum {
         /// No call of `value` outside a template nested in it.
@@ -96,6 +132,33 @@ pub const Hole = struct {
 };
 
 pub const Parent = struct { literal: u32, hole: u32 };
+
+/// What a print gives for a hole of its format.
+pub const Argument = union(enum) {
+    expression: struct {
+        span: Span,
+        /// What is written there is no text, no bool and no number, as a
+        /// `null` is none. Of a name or a call the build sees no type.
+        refused: bool,
+    },
+    /// The placeholder is not one that takes the next argument and says
+    /// nothing else: in what way, for a label.
+    placeholder: []const u8,
+    /// The print's arguments are not known: why, for a label.
+    call: []const u8,
+};
+
+/// Whether the language prints text by a format, and whether this literal
+/// is one.
+pub const Format = enum {
+    /// The language has none: a hole is code in the literal.
+    none,
+    /// No print is seen that takes it: a brace in it is a brace.
+    plain,
+    /// The format of a print, or a part of it: `text` is what the print
+    /// writes, so a brace of it is two in the file.
+    print,
+};
 
 pub const Literal = struct {
     /// The literal, its delimiters included.
@@ -114,9 +177,30 @@ pub const Literal = struct {
     /// pieces in it are not compiled and it is not rewritten.
     tagged: bool,
     /// A `String.raw` template: its value is the text as written, a
-    /// backslash a backslash (`text` is that text). A rewrite cannot pad
-    /// it with `line_break`, which would be part of the value.
+    /// backslash a backslash (`text` is that text). Its `line_break` is
+    /// part of the value, so a rewrite writes one only where markup
+    /// ignores it.
     raw: bool = false,
+    /// A line break as the literal's file writes one inside it, one `\n`
+    /// in it: what a rewrite writes for each it replaced. It adds nothing
+    /// to the value, but in a `raw` literal.
+    line_break: []const u8,
+    /// What a rewrite writes after the last of those: in a language whose
+    /// string ends with its line, the join to a string of the rest.
+    line_resume: []const u8 = "",
+    /// Where the brackets go when a rewrite made such a sum of the
+    /// literal, so that what is written round it is of all of it: `(` at
+    /// the start, `)` at the end.
+    brackets: ?Span = null,
+    /// The characters a backslash may stand before in client code in the
+    /// literal, each of which the client code gets as it is. Before any
+    /// other the server's language would read an escape and the browser
+    /// other code than is written: refused. Null: a backslash in the
+    /// literal is itself, and none is refused.
+    backslash_before: ?[]const u8,
+    format: Format = .none,
+    /// Of a `plain` literal, what a print would take for a placeholder.
+    placeholders: []const Placeholder = &.{},
     /// The first argument of `page.run(code, values)`.
     js_code: bool,
     /// In a call of `db.query`, `db.queryAll` or `db.execute`
@@ -143,6 +227,28 @@ pub const Literal = struct {
         if (index < literal.offsets.len) return literal.offsets[index];
         return literal.end_offset;
     }
+
+    /// Where the byte of the value that is at `offset` in the file ends:
+    /// one past it, but for a brace of a format, which is two there.
+    pub fn byte_end(literal: *const Literal, offset: u32) u32 {
+        if (literal.format != .print) return offset + 1;
+        const index = std.sort.lowerBound(u32, literal.offsets, offset, offset_order);
+        if (index == literal.offsets.len or literal.offsets[index] != offset) return offset + 1;
+        const brace = literal.text[index] == '{' or literal.text[index] == '}';
+        return if (brace) @min(offset + 2, literal.end_offset) else offset + 1;
+    }
+
+    fn offset_order(offset: u32, other: u32) std.math.Order {
+        return std.math.order(offset, other);
+    }
+};
+
+/// `start..end` of a literal's value.
+pub const Placeholder = struct {
+    start: u32,
+    end: u32,
+    /// `{}`: in code, an empty object or an empty body.
+    empty: bool,
 };
 
 pub const Failure = struct {
@@ -253,6 +359,9 @@ pub const Literals = struct {
     returns: []const Return = &.{},
     /// In no order.
     imports: []const Import = &.{},
+    /// What the language writes before the name of a function it
+    /// declares, the space included. Null in a file that was not read.
+    function_word: ?[]const u8 = null,
     /// Why the file was not read, when it was not: `items` and `calls`
     /// are then empty.
     failure: ?Failure,
@@ -272,6 +381,7 @@ pub fn read(arena: std.mem.Allocator, content: []const u8, language: Language) !
     const tree = ts.parse(switch (language) {
         .typescript => ts.typescript(),
         .javascript => ts.javascript(),
+        .zig => return zig_reader.read(arena, content),
     }, content) orelse return error.OutOfMemory;
     defer tree.deinit();
 
@@ -310,6 +420,7 @@ pub fn read(arena: std.mem.Allocator, content: []const u8, language: Language) !
         .returns = reader.returns.items,
         .imports = reader.imports.items,
         .selectors = reader.selectors.items,
+        .function_word = function_word,
         .failure = null,
     };
 }
@@ -570,6 +681,8 @@ const Reader = struct {
             .end_offset = end - 1,
             .holes = &.{},
             .tagged = false,
+            .line_break = line_break_escaped,
+            .backslash_before = backslash_before,
             .js_code = call_index != null and reader.calls.items[call_index.?].name == .run,
             .sql = at.sql,
             .lone = around.lone,
@@ -597,6 +710,8 @@ const Reader = struct {
             .holes = &.{},
             .tagged = tag == .tagged,
             .raw = tag == .raw,
+            .line_break = if (tag == .raw) line_break_raw else line_break_escaped,
+            .backslash_before = backslash_before,
             .js_code = call_index != null and reader.calls.items[call_index.?].name == .run,
             .sql = at.sql,
             .lone = around.lone,
@@ -667,6 +782,7 @@ const Reader = struct {
         try template.holes.append(reader.arena, .{
             .start = name_start,
             .end = @intCast(template.text.items.len),
+            .span = .{ .start = start, .end = end },
             .expression = .{ .start = start + 2, .end = end - 1 },
             .name = name,
             .choice = if (expression) |given| choice(given) else false,
@@ -1091,7 +1207,7 @@ fn raw_part(content: []const u8, start: usize, end: usize, buffer: []u8, offsets
 
 /// HTML's input preprocessing: CR LF and CR are LF. Only an escape
 /// (`\r`) makes a CR: a template's own line breaks are LF already.
-fn normalise_line_breaks(arena: std.mem.Allocator, literal: Literal) !Literal {
+pub fn normalise_line_breaks(arena: std.mem.Allocator, literal: Literal) !Literal {
     if (std.mem.indexOfScalar(u8, literal.text, '\r') == null) return literal;
     const text = try arena.alloc(u8, literal.text.len);
     const offsets = try arena.alloc(u32, literal.text.len);

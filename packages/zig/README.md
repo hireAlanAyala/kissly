@@ -19,7 +19,6 @@ types:
 - packed files, `ctx.call`, `ctx.action`, `keep` beside a refusal, and revoking a user;
 - the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and
   stays `u128` for a request;
-- the build's page step: client code in a page is not compiled (below);
 - the place of a failure, the line to open: it is always empty.
 
 A route is given at most four parameters, its path's and its query's together. That is
@@ -131,19 +130,20 @@ same names, routes, SQL, statuses, markup, schema and tests.
     ./zig/zig build test-adapter-replay
 
 runs the TypeScript application on a real server, sends it its own tests and random
-requests, and gives each CALL it answered to both adapters. This one's answers have to
-be the TypeScript adapter's, the same bytes, with the actions as they are written; and
-those have to be the recorded ones, but for the pages the build rewrote. Two actions more
+requests, and gives each CALL it answered to this adapter, whose answer has to be the
+recorded one, the same bytes, for every CALL. Two actions more
 are in both (`src/testdata/adapter_replay/src` and `test/replay/src`): one reads by the
 visitor, one by the user and the time. The tool, `src/adapter_replay.zig`, is given an
 adapter's folder with its `adapter.json`, and the application's folder as it was built
 for that adapter; it knows no language.
 
-**A page in Zig does not work in a browser yet when it has client code.** Kissly's build
-compiles the client code in a TypeScript page (`<script type="kissly">`, `{{name}}`) and
-adds the engine to it. It has no such step for a page in Zig, which is sent as it is
-written: in `examples/first-app-zig` the list is shown, and its form and its buttons do
-nothing. The adapter's answers are held; the build's page step for Zig is owed.
+The pages are in that. Kissly's build compiles the client code in a page
+(`<script type="kissly">`, `{{name}}`) and adds the engine to it, in a copy of the actions,
+`framework/run/`, each line where it was; the program is compiled from the copy, and its
+fingerprint is the copy's. The files you edit are never written. So the Zig compiler and a
+panic name a file under `framework/run/`: yours has the path without it, and the same line.
+In this repository only `examples/first-app-zig` is built with that step
+(`src/adapter_scan.zig`); a server that serves its pages is still missing.
 
 Where the two are not one application: a body `create_item` cannot read makes the
 TypeScript route throw, and the Zig route answer null; a name that is no text is made

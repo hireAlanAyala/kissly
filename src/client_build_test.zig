@@ -54,6 +54,28 @@ fn renders_of(
     return buffer[0..1];
 }
 
+/// An example in Zig is given to the build itself: no project's build
+/// takes a page in Zig yet.
+fn example_zig_check(kind: Kind, example: examples.Example) !void {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+
+    var list: diagnostic.List = .{};
+    _ = try client_build.build(arena.allocator(), &list, .{
+        .files = &.{.{ .path = example.path, .content = example.source }},
+        .sources = &.{0},
+        .operations = &operations,
+        .renders = &.{},
+        .development = false,
+    });
+    const span = examples.span_find(example.source, example.at, example.after);
+    try testing.expectEqual(@as(u32, 1), list.errors_total);
+    const found = list.errors_slice()[0];
+    try testing.expectEqual(kind, found.kind);
+    try testing.expectEqual(span.start, found.span.start);
+    try testing.expectEqualStrings(example.name, found.name.slice());
+}
+
 fn example_check(kind: Kind) !void {
     const example = examples.example_of(kind);
     // A second place in a file of its own is where the text was first
@@ -79,6 +101,7 @@ fn example_check(kind: Kind) !void {
     files_count += 1;
     const files = files_buffer[0..files_count];
 
+    if (std.mem.endsWith(u8, example.path, ".zig")) return example_zig_check(kind, example);
     var renders_buffer: [1]client_build.Render = undefined;
     const result = try client_build.test_build_whole(
         files,

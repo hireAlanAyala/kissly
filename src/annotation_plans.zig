@@ -128,6 +128,8 @@ fn file_parse(file: *const FileRecord) !?ts.Tree {
     return ts.parse(switch (language) {
         .typescript => ts.typescript(),
         .javascript => ts.javascript(),
+        // `grammar_of` names none for a Zig file.
+        .zig => unreachable,
     }, file.content) orelse error.OutOfMemory;
 }
 
