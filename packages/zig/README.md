@@ -49,6 +49,10 @@ compile. An error the worker returns is a failed run, and its `// failed` action
   `reason`, `data`, and `named` when the run had named an action). Fields its struct does
   not have are passed over.
 
+A cron is `// [cron] .<name>` with `// every`, and a prefetch and a handle under their own
+annotations, as in TypeScript. Its `ctx.visitor` is `?u128` too, and null; its id is null
+and its data a struct of no fields. Its handle dispatches as a request's does.
+
 A route is given at most four parameters, its path's and its query's together. That is
 the framework's limit and not this adapter's (`max_route_params` in
 `src/dte/parse.zig`): a route with more is a build error in every project.

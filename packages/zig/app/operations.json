@@ -8,5 +8,6 @@
   "start_job": 6,
   "count_words": 7,
   "job_counted": 8,
-  "job_failed": 9
+  "job_failed": 9,
+  "sweep_jobs": 10
 }

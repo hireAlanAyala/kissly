@@ -2,7 +2,8 @@
 //! (`src/testdata/zig_workers/src/jobs.zig`), under `dev`: the request dispatches the worker, a
 //! process of workers runs it and reads the database through the server,
 //! and the action it names, or the one of a run that failed, is run with
-//! no visitor.
+//! no visitor. A cron beside them (`src/testdata/zig_workers/src/sweep.zig`)
+//! marks what was counted.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -34,6 +35,8 @@ test "zig project: a worker's run ends in the action it names, and a failed one 
     try started.expect_ok();
     try std.testing.expect(std.mem.indexOf(u8, started.body, "Counting.") != null);
     try dev.wait_until_body(.GET, counted, "<p id=\"job\">counted 3 ");
+    // The cron's next run, within a second or two, finds it.
+    try dev.wait_until_body(.GET, counted, "<p id=\"job\">counted 3 swept=1 ");
 
     // The worker returns an error: its run failed, and the failed action
     // is given why.

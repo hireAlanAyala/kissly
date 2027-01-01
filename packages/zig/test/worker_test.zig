@@ -1,7 +1,7 @@
 //! Workers over the test app (`app/src/jobs.zig`): a handle's dispatch
 //! in its answer, a run from its CALL to its RESULT with its queries
 //! answered here, and the actions a run ends in, which no visitor asks
-//! for.
+//! for. Nobody asks for a cron's run either (`app/src/sweep.zig`).
 
 const std = @import("std");
 const testing = std.testing;
@@ -448,4 +448,90 @@ test "refused: who asks is not who the action is for" {
     call.sized("{}");
     try bytes.failure_expect("submitted_prefetch", call.slice(), .call_unreadable, "submitted_" ++
         "prefetch: it names a visitor or a user");
+}
+
+// =====================================================================
+// A cron's run: nobody asks for it
+// =====================================================================
+
+const stuck_sql =
+    "SELECT id FROM jobs WHERE state = 'counting' AND started_at < ?1 ORDER BY id LIMIT ?2";
+
+test "cron: its prefetch is asked with no id and no data, and reads by the run's time" {
+    var call: Bytes = .{};
+    call.context_of(0, 0);
+    call.int(u16, operation("sweep_jobs"), .big);
+    call.int(u128, 0, .little);
+    call.sized("{}");
+    const result = try bytes.answer("submitted_prefetch", call.slice());
+    try testing.expectEqual(wire.ResultFlag.success, result.flag);
+
+    var reader: Reader = .{ .bytes = result.data };
+    try testing.expectEqual(1, reader.int(u8, .big));
+    try testing.expectEqual(@intFromEnum(wire.QueryMode.query_all), reader.int(u8, .big));
+    const hour_ms = 60 * 60 * 1000;
+    try reader.statement_expect(stuck_sql, &.{
+        .{ .integer = @divFloor(bytes.now_us, 1000) - hour_ms },
+        .{ .integer = 4 },
+    });
+    try testing.expectEqual(1, reader.int(u8, .big));
+    try testing.expectEqualStrings("stuck", reader.take(reader.int(u8, .big)));
+    try testing.expectEqual(@intFromEnum(wire.QueryMode.query_all), reader.int(u8, .big));
+    try reader.end_expect();
+}
+
+/// A cron's handle_render, before its row sets: no id, no body.
+fn cron_call(call: *Bytes, visitor: u128) void {
+    call.context_of(visitor, 0);
+    call.int(u16, operation("sweep_jobs"), .big);
+    call.int(u128, 0, .little);
+    call.sized(""); // No route section.
+    call.sized(""); // No parameters.
+    call.sized(""); // No body.
+    call.sized(""); // No packed files.
+}
+
+test "cron: its handle runs with no visitor, dispatches as a request's, and nothing renders" {
+    var call: Bytes = .{};
+    cron_call(&call, 0);
+    call.raw(&.{1});
+    call.rows(&.{"id"}, 2);
+    call.cell(.{ .text = "000000000000000000000000000000a1" });
+    call.cell(.{ .text = "000000000000000000000000000000a2" });
+    const result = try bytes.answer("handle_render", call.slice());
+    try testing.expectEqual(wire.ResultFlag.success, result.flag);
+
+    var reader: Reader = .{ .bytes = result.data };
+    try testing.expectEqualStrings("ok", reader.sized());
+    try testing.expectEqual(0, reader.int(u8, .big)); // session
+    try testing.expectEqual(0, reader.int(u8, .big)); // keep
+    try testing.expectEqual(2, reader.int(u8, .big)); // writes
+    reader.pos += 2 * 5;
+    for ([_][]const u8{ "a1", "a2" }) |end| {
+        var id: [32]u8 = @splat('0');
+        id[30..32].* = end[0..2].*;
+        try reader.statement_expect(
+            "UPDATE jobs SET started_at = ?2, started_by = ?3 WHERE id = ?1",
+            &.{ .{ .text = &id }, .{ .integer = @divFloor(bytes.now_us, 1000) }, .null },
+        );
+    }
+    // Two workers: a cron's run is in no run's place, and dispatches as
+    // many as a request.
+    try testing.expectEqual(2, reader.int(u8, .big));
+    for ([_]u128{ 0xa1, 0xa2 }) |id| {
+        try testing.expectEqualStrings("count_words", reader.take(reader.int(u8, .big)));
+        const args = reader.sized();
+        try testing.expectEqual(id, std.mem.readInt(u128, args[0..16], .little));
+        try testing.expectEqualStrings("{\"text\":\"\"}", args[16..]);
+    }
+    try testing.expectEqual(0, reader.int(u8, .big)); // deletions
+    try testing.expectEqual(0, reader.int(u8, .big)); // pieces
+    try reader.end_expect();
+}
+
+test "refused: a cron's run that names a visitor" {
+    var call: Bytes = .{};
+    cron_call(&call, bytes.visitor);
+    try bytes.failure_expect("handle_render", call.slice(), .call_unreadable, "handle_render: " ++
+        ".sweep_jobs: a cron's run names a visitor");
 }
