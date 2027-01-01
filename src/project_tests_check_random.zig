@@ -374,9 +374,60 @@ test "scaffolded project: check says what a test it made needs, once its mistake
     defer shell.popd();
 
     // The tests to mend are those that `check` makes, so it makes them.
-    _ = try check_run(shell, 1);
+    const found = try check_run(shell, 1);
+    errdefer std.debug.print("{s}\n{s}\n", .{ found.stdout, found.stderr });
     try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
     try mended_expect(shell, dir);
+}
+
+/// Of `count_visits`: a handler that remembers, and ends its process for
+/// it. Its first mistake ends most runs before they have come to their
+/// end, and a process that was asked before ends sooner.
+const visits_from = "  visits += 1;\n";
+const visits_to = visits_from ++
+    "  if (visits === 3) process.kill(process.pid, \"SIGKILL\");\n";
+
+test "scaffolded project: check finds what a handler remembers, though it ends its process too" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
+    try project_tests_check.items_write(dir);
+    const arena = shell.arena.allocator();
+    assert(std.mem.count(u8, count_visits, visits_from) == 1);
+    try dir.writeFile(.{
+        .sub_path = "src/count_visits.ts",
+        .data = try std.mem.replaceOwned(u8, arena, count_visits, visits_from, visits_to),
+    });
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const found = try check_run(shell, 1);
+    errdefer std.debug.print("{s}\n{s}\n", .{ found.stdout, found.stderr });
+    try ends_expect(found.stdout, ": 2 mistakes found\n");
+    try std.testing.expectEqual(@as(u32, 2), try files_count(dir));
+    // Each has a test that fails on a new process: none "came once".
+    try std.testing.expect(std.mem.indexOf(u8, found.stdout, "it came once") == null);
+    for ([_]struct { file: []const u8, visits: u32 }{
+        .{ .file = "count_visits_differs.test", .visits = 2 },
+        .{ .file = "count_visits_stopped.test", .visits = 3 },
+    }) |expected| {
+        const path = try shell.fmt("{s}/{s}", .{ found_path, expected.file });
+        const text = try dir.readFileAlloc(arena, path, 1 << 20);
+        try std.testing.expectEqual(
+            @as(usize, expected.visits),
+            std.mem.count(u8, text, " GET /visits\n"),
+        );
+    }
 }
 
 test "scaffolded project: a test check made that a person changed is kept, and refused" {
@@ -398,7 +449,8 @@ test "scaffolded project: a test check made that a person changed is kept, and r
     defer shell.popd();
 
     const arena = shell.arena.allocator();
-    _ = try check_run(shell, 1);
+    const found = try check_run(shell, 1);
+    errdefer std.debug.print("{s}\n{s}\n", .{ found.stdout, found.stderr });
     try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
 
     // A person mends the first into a test to keep, and their hand slips:
