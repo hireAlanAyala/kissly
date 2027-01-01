@@ -41,6 +41,13 @@ pipeline that needs it: the primary gives an operation its timestamp and
 its place when it prepares it, several are prepared at once, and they
 commit one at a time in that order.
 
+**An action waits its turn, and is never run ahead and then run again on a
+clash.** The owner does not want optimistic methods (2026-12-29: "I don't like
+optimistic anything"). Deciding side by side and running again what clashed would
+answer more saves a second where few clash, and least where most do; an action
+could run several times before it counts. The way to more is several writes in
+one trip ("Cost").
+
 ## The queue and the turn
 
 `server_mutations.zig` holds both. `Server.mutation_queue` is the slots

@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#271](https://github.com/hireAlanAyala/kissly/pull/271)
 
   The rest of the faults TigerBeetle mended after we copied its files, each taken or refused with
   its reason (`docs/internal/decision-divergences.md`).

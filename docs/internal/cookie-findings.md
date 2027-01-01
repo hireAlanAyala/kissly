@@ -41,9 +41,9 @@
 |---|---|---|
 | The key that signs has to change | Everybody is signed out, and every browser is a new visitor | A planned change: the old key is good for 30 more days. After a leak: everybody is signed out. Suggested as part of the sign-out work |
 | One more field in the cookie | A cookie of another length is refused: everybody is signed out | The old form is read for 30 days more |
-| A shorter or longer sign-in than 30 days | Shorter: a row of the application's. Longer: not possible | Not designed |
+| A shorter or longer sign-in than 30 days | Shorter: a row of the application's. Longer: not possible | Shorter: settled, the developer writes it (`../plans/sign-out.md`). Longer: possible later |
 | A list of devices, and ending one | An application can keep a row at each sign-in, but cannot end just one | Small, once sign-outs are remembered by browser |
-| A phone's application, a key for a program | The cookie is for browsers | Not designed |
+| A phone's application, a key for a program | The cookie is for browsers | Settled: a phone carries the same cookie, and a program's key is a row of the application's (`../plans/sign-out.md`) |
 | A backup is restored | Later sign-outs are forgotten | A new key, offered in the steps of a restore |
 | Several servers at once | Not possible: remembering in memory rests on one server that makes every change | The same holds for all of Kissly |
 

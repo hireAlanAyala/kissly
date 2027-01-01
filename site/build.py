@@ -61,7 +61,7 @@ def write(path, text):
 ESSAYS = [("Correctness", ['essays/does-it-work.md', 'essays/prod-is-untested.md', 'essays/safe-database-unsafe-server.md', 'essays/determinism.md', 'essays/check-it-again.md']),
           ("Clear code", ['essays/hidden-control-flow.md', 'essays/implicit-code.md', 'essays/explicitness-is-about-control.md']),
           ("The client", ['essays/two-copies-of-the-truth.md', 'essays/client-state-sucks.md', 'essays/the-best-ui-developer.md']),
-          ("Philosophy", ['essays/the-linux-way.md', 'essays/primitives.md', 'essays/responsibility.md', 'essays/agents-should-decide-less.md'])]
+          ("Philosophy", ['essays/the-linux-way.md', 'essays/primitives.md', 'essays/responsibility.md', 'essays/agents-should-decide-less.md', 'essays/your-software-is-guessing.md'])]
 ESSAYS_PAGE = "essays.md"
 GROUPS = [("Fast track", ['01-why-kissly.md', '02-actions.md', 'the-page.md', '03-constraints.md', '04-any-language.md', '05-a-bug-played-back.md', '06-fast-and-checked.md', '07-what-kissly-promises.md']),
           ("Deep dive", ['08-software-that-cant-fail.md', '09-testing.md', '10-workers.md', 'small-workers.md', '11-crons.md', '12-limits.md', '13-dev-tools-and-the-cli.md', '14-credits.md']),
