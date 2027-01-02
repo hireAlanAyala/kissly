@@ -951,6 +951,12 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   - OWNER, when it is designed: where it is sent and kept, and how a developer turns it on.
 - [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
   steps cannot end workers. Pass over such a step with a note.
+- [ ] **Every error gets a number of its own, never given to another** (owner, 2027-01-01): a list of
+  one line for each of about 600 errors, and a test. Small, and worth doing before the first
+  renames. How: [what-the-tools-caught.md](what-the-tools-caught.md), stage 0.
+- [ ] **Far out: what each tool caught at once, counted for ourselves and then for users** (owner,
+  2027-01-01). After the MVP; users get it as a plugin, Snag:
+  [what-the-tools-caught.md](what-the-tools-caught.md).
 - [ ] **A testing agent that looks where nothing else can, and the loop round it** (owner, 2027-01-01).
   Six stages, the mending first: [agent-loop.md](agent-loop.md).
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
@@ -1466,6 +1472,23 @@ would break a promise.
 - [ ] A server lives on when its `kissly dev` is killed.
 - [ ] Nobody can ask what a build that was refused or killed left behind.
 - [ ] Of 364 kinds of build error, building a project reaches only about 75: why not the rest?
+
+Found by writing the application itself (`packages/compiler/FINDINGS.md`). Mend in the
+next SDK batch; any project meets them:
+
+- [ ] **An `INSERT` joined from two texts is refused** when the second begins with `SELECT`
+  (`handle_sql_not_write`): part of a statement is taken for a statement, so where the line
+  is broken decides whether it builds.
+- [ ] **A text in a plain Zig unit test is held to a page's rules**: `"a<b"` in a `test`
+  block is refused as markup cut inside a tag (`client_literal_ends_in_tag`).
+- [ ] `audit.txt` says `NOT KNOWN` of a search by the primary key of a table `WITHOUT ROWID`,
+  which is the best search there is.
+- [ ] The guide does not say that a route's data is counted as JSON against `body_max`, so a
+  body that fits can still be refused; nor that bytes are given as `t.Blob` in Zig; nor
+  where an action takes more memory than its stack holds.
+- [ ] **`kissly check` did not find an assert two requests could reach**: the second has to
+  name the hash the first was saved under. Its random requests could use again a value an
+  earlier request sent. A reviewer found it, by reading.
 
 ## Zig: SQL that no one file writes out is not held to the tables (2027-01-01)
 
