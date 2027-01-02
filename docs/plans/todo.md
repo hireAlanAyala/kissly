@@ -775,8 +775,21 @@ own package file, and Kissly adds nothing beside it. The developer answers for w
   "it's okay for each adapter to handle its own build process. As long as handling their own
   build process is a primitive of all the adapters"). So `build` is one contract that each
   adapter keeps, and the kit checks; how it builds is its own. Today our build calls `cargo`
-  and Zig itself, and an adapter has a build command for the kit's app only. The contract is
-  being designed. `packages/kit/ADAPTER.md` changes with it.
+  and Zig itself, and an adapter has a build command for the kit's app only.
+  `packages/kit/ADAPTER.md` changes with it. Designed; to be done before the next language:
+  - [ ] A `build` command in `adapter.json`, with what today's build does behind it. Kissly
+    checks the code and hands over a copy, its facts and one folder to write in. The adapter
+    gives back a program, what it was made from, and errors with their file and line.
+  - [ ] Kissly works out the fingerprint itself, so no adapter can get it wrong.
+  - [ ] Errors from a language's compiler in Kissly's form, written by the adapter.
+  - [ ] Ten kit rules, each checked from outside: it builds with no network, writes in its
+    own folder only, names the line of an error, says what the computer lacks, and so on.
+  - [ ] Then the code that joins an action to its SDK is written by the adapter, from the
+    facts. Rust's needs the fields of each struct, which the facts do not hold yet. This
+    turns round step 4 of `../internal/decision-adapter-core.md`: mend that page too.
+  - The build downloads nothing. `kissly dev` may still fetch packages first, as a step of its
+    own that it names, so a first start stays one command.
+  - What stays Kissly's is reading each language's files, so a new language needs us there.
 - [ ] **The package file is the developer's in every language, used where it lies**, and the
   build writes one ordinary project for each language around it (the owner's shape,
   2027-01-01: "compiled it into different projects that made the inversion the end result").
