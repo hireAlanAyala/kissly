@@ -49,9 +49,11 @@ Each finding says where the guide was no help, and what showed it
    tag. The example is `"a>b"` now.
    Exposed by: the build refused it (`client_literal_ends_in_tag`), wrongly.
 8. **`audit.txt` says less of a Zig project**: none of its asserts is listed
-   (`docs/guide/zig.md`, "Not there yet", says so), and a search by the
-   primary key of a table `WITHOUT ROWID` is `NOT KNOWN`, though it is the best
-   there is.
+   (`docs/guide/zig.md`, "Not there yet", says so). Three searches by a
+   primary key were `NOT KNOWN`, though there is none better: each query names
+   a count as a table is named (`AS named`, `AS facts`), and the name was taken
+   for a second table. `max(build)` was `reads all of builds`, and reads one
+   row. Both mended on 2027-01-02.
    Exposed by: nothing of Kissly's (reading `audit.txt`).
 
 ## This project's design

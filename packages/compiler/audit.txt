@@ -16,6 +16,7 @@ note     `through`: no SQL of the action's own reads it. A view, a trigger or a 
 note     `query`: how SQLite finds the rows of each query in the code, tested or not, and of the triggers and foreign keys it sets off. A fact, and no fault: a small table may well be read whole
 note     `query` is planned on the tables of schema.sql. In a database where somebody ran ANALYZE, SQLite may do otherwise. An INSERT of VALUES, and the row an ON CONFLICT finds, have no line
 note     `finds by`: an index leads to the rows with that value. `a range of`: to those from one value to another, which can be most of them
+note     `reads one row of`: a `max` or a `min` of what the table, or an index, is in the order of. It is the row at the end
 note     `reads all of`: no index leads to the rows. The table is read row after row, until the query has enough
 note     `sorts for`: no index has that order. Every row found is taken and sorted before the first is given
 note     `NOT KNOWN`: how the query finds its rows hangs on more than the code, or SQLite said it in words `check` does not read
@@ -273,7 +274,8 @@ query    check_text text  src/check_text.zig                            finds by
 query    check_text pieces  src/check_text.zig                          finds by builds.id
 query    check_text pieces  src/check_text.zig                          finds by pieces.build, pieces.text_hash
 query    check_text INSERT texts  src/check_text.zig                    finds by builds.id
-query    name_files build  src/name_files.zig                           NOT KNOWN: SQLite says `SEARCH named USING PRIMARY KEY (build=?)` of it, which is not read here
+query    name_files build  src/name_files.zig                           finds by builds.id
+query    name_files build  src/name_files.zig                           finds by named.build
 query    name_files before  src/name_files.zig                          finds by named.build, named.path
 query    name_files before  src/name_files.zig                          finds by builds.id
 query    name_files unread  src/name_files.zig                          finds by builds.id
@@ -285,22 +287,26 @@ query    put_piece piece  src/put_piece.zig                             finds by
 query    put_piece piece  src/put_piece.zig                             finds by pieces.build, pieces.text_hash, pieces.part
 query    put_piece INSERT pieces  src/put_piece.zig                     finds by builds.id
 query    save_file build  src/save_file.zig                             finds by builds.id
-query    save_file build  src/save_file.zig                             reads all of files
+query    save_file build  src/save_file.zig                             reads one row of files
 query    save_file pieces  src/save_file.zig                            finds by builds.id
 query    save_file pieces  src/save_file.zig                            finds by pieces.build, pieces.text_hash
 query    save_file source  src/save_file.zig                            finds by texts.text_hash
 query    save_file reading  src/save_file.zig                           finds by builds.id
 query    save_file reading  src/save_file.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
 query    save_file INSERT files  src/save_file.zig                      finds by builds.id
-query    seal_build build  src/seal_build.zig                           NOT KNOWN: SQLite says `SEARCH named USING PRIMARY KEY (build=?)` of it, which is not read here
+query    seal_build build  src/seal_build.zig                           finds by builds.id
+query    seal_build build  src/seal_build.zig                           finds by named.build
 query    seal_build unread  src/seal_build.zig                          finds by builds.id
 query    seal_build unread  src/seal_build.zig                          finds by named.build
 query    seal_build unread  src/seal_build.zig                          finds by files.path, files.text_hash, files.made_by, files.zig
 query    seal_build UPDATE builds  src/seal_build.zig                   finds by builds.id
 query    show_build build  src/show_build.zig                           finds by builds.id
-query    show_build files  src/show_build.zig                           NOT KNOWN: SQLite says `SEARCH facts USING PRIMARY KEY (version=?)` of it, which is not read here
+query    show_build files  src/show_build.zig                           finds by builds.id
+query    show_build files  src/show_build.zig                           finds by named.build
+query    show_build files  src/show_build.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
+query    show_build files  src/show_build.zig                           finds by facts.version
 query    start_build same  src/start_build.zig                          finds by builds.id
-query    start_build highest  src/start_build.zig                       reads all of builds
+query    start_build highest  src/start_build.zig                       reads one row of builds
 step     builds.sealed (new) -> 0 start_build                           seen in asked_kept.test, build_limits.test, facts_differ.test and more
 step     builds.sealed 0 -> 1 seal_build                                seen in seal_refused.test, sealed.test, two_builds.test
 step     builds.sealed 1                                                NEVER LEFT in a test

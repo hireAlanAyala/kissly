@@ -1519,8 +1519,6 @@ next SDK batch; any project meets them:
   is broken decides whether it builds.
 - [ ] **A text in a plain Zig unit test is held to a page's rules**: `"a<b"` in a `test`
   block is refused as markup cut inside a tag (`client_literal_ends_in_tag`).
-- [ ] `audit.txt` says `NOT KNOWN` of a search by the primary key of a table `WITHOUT ROWID`,
-  which is the best search there is.
 - [ ] The guide does not say that a route's data is counted as JSON against `body_max`, so a
   body that fits can still be refused; nor that bytes are given as `t.Blob` in Zig; nor
   where an action takes more memory than its stack holds.

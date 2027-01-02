@@ -6,6 +6,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#290](https://github.com/hireAlanAyala/kissly/pull/290)
+
+  Two wrong words in `audit.txt` about how a query finds its rows are right now. The next `check`
+  writes the lines again.
+
+  - `SELECT max(id) FROM orders` was `reads all of orders`. SQLite reads one row for it, the last,
+    and the line says so: `reads one row of orders`. A `max` or a `min` with a condition, a join or
+    no index in its order still says `reads all of`.
+  - A query that gives a count the name of a table, `(SELECT count(*) FROM lines ...) AS lines`,
+    was `NOT KNOWN`. It says what it finds by.
+
 - [#288](https://github.com/hireAlanAyala/kissly/pull/288)
 
   `kissly check` no longer says now and then, on a busy computer, that a worker sent nothing and

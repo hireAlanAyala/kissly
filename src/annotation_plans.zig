@@ -1,7 +1,7 @@
 //! How each query of a project finds its rows, for the list an auditor
 //! reads (`audit_facts.Query`): the plan SQLite makes for it, as facts of
-//! one line: `finds by orders.user_id`, `reads all of orders`, `sorts for
-//! ORDER BY`.
+//! one line: `finds by orders.user_id`, `reads one row of orders`, `reads
+//! all of orders`, `sorts for ORDER BY`.
 //!
 //! Every statement is here, reached by a test or not: a sidecar's SQL is
 //! written out in the phase that runs it (`sql_not_literal`,
@@ -574,7 +574,77 @@ pub const Planner = struct {
             .table => |table| table,
         };
         const way = if (name_end == rest.len) "" else rest[name_end + using.len ..];
+        if (search and try planner.reads_one_row(texts, table, way)) {
+            return try line_make(arena, "reads one row of {s}", .{table.name});
+        }
         return try way_read(arena, table, way, search);
+    }
+
+    /// Whether the step is a `max` or a `min` that the first row read
+    /// answers: the table is read from an end, in the order of that column.
+    ///
+    /// SQLite says `SEARCH` without a condition of every such call it reads
+    /// in some order, so also of one it reads all rows for: `SEARCH notes`
+    /// is the plan of `max(rowid)` and of `max(words)`. What tells them
+    /// apart is the SQL, and SQLite's own word on the order. A step does
+    /// not say which call it is of, so every call of the texts is looked
+    /// at, and one that is not plain leaves the step to `way_read`.
+    fn reads_one_row(
+        planner: *const Planner,
+        texts: []const Text,
+        table: *const Table,
+        way: []const u8,
+    ) !bool {
+        if (std.mem.endsWith(u8, way, ")")) return false;
+        var calls: u32 = 0;
+        for (texts) |*text| {
+            for (text.tokens, 0..) |token, index| {
+                const call: ExtremeCall = switch (ExtremeCall.at(text, token, index)) {
+                    .none => continue,
+                    .not_plain => return false,
+                    .plain => |call| call,
+                };
+                const of = planner.resolve(texts, call.table) catch return false;
+                if (of != .table) return false;
+                if (of.table != table) continue;
+                if (!try planner.way_orders(table, way, &call)) return false;
+                calls += 1;
+            }
+        }
+        return calls > 0;
+    }
+
+    /// Whether the table is in the order of the call's column when it is
+    /// read this way. SQLite is asked, of the query that is sorted by it:
+    /// a collation that differs, or a column that is not the index's
+    /// first, leaves it something to sort.
+    fn way_orders(
+        planner: *const Planner,
+        table: *const Table,
+        way: []const u8,
+        call: *const ExtremeCall,
+    ) !bool {
+        const arena = planner.arena;
+        // In quotes, a name that is no column would be a text.
+        const column = for (table.columns) |column| {
+            if (eql_name(column, call.column)) break try quoted(arena, column);
+        } else for ([_][]const u8{ "rowid", "_rowid_", "oid" }) |rowid| {
+            if (eql_name(rowid, call.column)) break rowid;
+        } else return false;
+
+        const named_index = "INDEX ";
+        const by = if (std.mem.indexOf(u8, way, named_index)) |at| by: {
+            const index = try quoted(arena, way[at + named_index.len ..]);
+            break :by try std.mem.concat(arena, u8, &.{ "INDEXED BY ", index });
+        } else "NOT INDEXED";
+        const sql = try line_make(arena, "EXPLAIN QUERY PLAN SELECT 1 FROM main.{s} {s} " ++
+            "ORDER BY {s}", .{ try quoted(arena, table.name), by, column });
+        const steps = steps_of(arena, planner.databases[0], sql, &.{}, &.{}) catch |err|
+            switch (err) {
+                error.PlanRefused => return false,
+                else => return err,
+            };
+        return steps.len == 1 and std.mem.startsWith(u8, steps[0], "SCAN ");
     }
 
     const Named = union(enum) { table: *const Table, derived, json };
@@ -634,6 +704,8 @@ pub const Planner = struct {
         const of = index - @as(usize, if (as) 2 else 1);
         if (symbol_is(tokens[of], sql, ')')) {
             const open = group_begin(text, of) orelse return null;
+            // A column may have a table's name: `(SELECT count(*) ...) AS lines`.
+            if (column_at(text, open)) return null;
             if (open + 1 < of) {
                 for ([_][]const u8{ "SELECT", "VALUES", "WITH" }) |word| {
                     if (tokens[open + 1].is(sql, word)) return .derived;
@@ -688,6 +760,105 @@ pub const Planner = struct {
     }
 };
 
+/// `"orders"`, whatever is in the name.
+fn quoted(arena: std.mem.Allocator, name: []const u8) ![]const u8 {
+    const inside = try std.mem.replaceOwned(u8, arena, name, "\"", "\"\"");
+    return std.mem.concat(arena, u8, &.{ "\"", inside, "\"" });
+}
+
+/// A `max` or a `min` of one column of one whole table. Of one with a
+/// FILTER or an OVER SQLite says `SCAN`, so none is looked for here.
+const ExtremeCall = struct {
+    column: []const u8,
+    table: []const u8,
+
+    const Read = union(enum) {
+        none,
+        /// One with a condition, a join, an expression: it may read on.
+        not_plain,
+        plain: ExtremeCall,
+    };
+
+    /// `max([t.]column) ... FROM [main.]table [[AS] t]`, and then the end
+    /// of that SELECT: no row is passed over, so the first is the answer.
+    fn at(text: *const Text, token: Token, index: usize) Read {
+        const sql = text.sql;
+        const tokens = text.tokens;
+        if (!token.is(sql, "max") and !token.is(sql, "min")) return .none;
+        if (index + 1 >= tokens.len or !symbol_is(tokens[index + 1], sql, '(')) return .none;
+
+        if (arguments_many(text, index + 2)) return .none;
+
+        var next = index + 2;
+        const qualifier = name_before(text, &next, '.');
+        const column = name_before(text, &next, ')') orelse return .not_plain;
+        next = from_after(text, next) orelse return .not_plain;
+        const schema = name_before(text, &next, '.');
+        if (schema != null and !eql_name(schema.?, "main")) return .not_plain;
+        if (next >= tokens.len) return .not_plain;
+        const table = tokens[next].named(sql);
+        if (table.len == 0) return .not_plain;
+        next += 1;
+        var called = table;
+        if (!select_ends(text, next)) {
+            if (tokens[next].is(sql, "AS")) next += 1;
+            if (next >= tokens.len) return .not_plain;
+            called = tokens[next].named(sql);
+            if (called.len == 0 or !select_ends(text, next + 1)) return .not_plain;
+        }
+        // `max(u.id)` inside a query of `users u` is not of this table.
+        if (qualifier != null and !eql_name(qualifier.?, called)) return .not_plain;
+        return .{ .plain = .{ .column = column, .table = table } };
+    }
+
+    /// `max(a, b)` is the greater of two values, and reads no rows.
+    fn arguments_many(text: *const Text, start: usize) bool {
+        var depth: u32 = 0;
+        for (text.tokens[start..]) |token| {
+            if (symbol_is(token, text.sql, '(')) depth += 1;
+            if (symbol_is(token, text.sql, ')')) {
+                if (depth == 0) return false;
+                depth -= 1;
+            }
+            if (depth == 0 and symbol_is(token, text.sql, ',')) return true;
+        }
+        return false;
+    }
+
+    /// The name at `next` when `symbol` is after it; `next` is then past
+    /// both.
+    fn name_before(text: *const Text, next: *usize, symbol: u8) ?[]const u8 {
+        if (next.* + 1 >= text.tokens.len) return null;
+        const name = text.tokens[next.*].named(text.sql);
+        if (name.len == 0 or !symbol_is(text.tokens[next.* + 1], text.sql, symbol)) return null;
+        next.* += 2;
+        return name;
+    }
+
+    /// Past the FROM of the SELECT that the call ending at `start` is in
+    /// the list of, perhaps inside another call: `coalesce(max(id), 0)`.
+    fn from_after(text: *const Text, start: usize) ?usize {
+        var depth: i32 = 0;
+        for (text.tokens[start..], start..) |token, index| {
+            if (symbol_is(token, text.sql, '(')) depth += 1;
+            if (symbol_is(token, text.sql, ')')) depth -= 1;
+            // Of a SELECT inside the list, which is in brackets.
+            if (depth > 0) continue;
+            if (token.kind != .word) continue;
+            // The call was in an ORDER BY, or a HAVING.
+            if (token.is(text.sql, "SELECT")) return null;
+            if (token.is(text.sql, "FROM")) return index + 1;
+        }
+        return null;
+    }
+
+    fn select_ends(text: *const Text, index: usize) bool {
+        if (index >= text.tokens.len) return true;
+        const token = text.tokens[index];
+        return symbol_is(token, text.sql, ')') or symbol_is(token, text.sql, ';');
+    }
+};
+
 /// `name [(columns)] AS [NOT] [MATERIALIZED] (`: a WITH's own table.
 fn table_expression_at(text: *const Text, index: usize) bool {
     const sql = text.sql;
@@ -706,6 +877,29 @@ fn table_expression_at(text: *const Text, index: usize) bool {
     if (at < tokens.len and tokens[at].is(sql, "NOT")) at += 1;
     if (at < tokens.len and tokens[at].is(sql, "MATERIALIZED")) at += 1;
     return at < tokens.len and symbol_is(tokens[at], sql, '(');
+}
+
+/// Whether what begins at `index` is a column a SELECT or a RETURNING
+/// lists, and no table: no FROM is between them.
+fn column_at(text: *const Text, index: usize) bool {
+    var depth: u32 = 0;
+    var at = index;
+    while (at > 0) {
+        at -= 1;
+        const token = text.tokens[at];
+        if (symbol_is(token, text.sql, ')')) depth += 1;
+        if (symbol_is(token, text.sql, '(')) {
+            // Inside a bracket of its own: a join's, or a call's.
+            if (depth == 0) return false;
+            depth -= 1;
+        }
+        if (depth > 0 or token.kind != .word) continue;
+        if (token.is(text.sql, "FROM")) return false;
+        for ([_][]const u8{ "SELECT", "RETURNING" }) |word| {
+            if (token.is(text.sql, word)) return true;
+        }
+    }
+    return false;
 }
 
 /// The bracket that the one at `close` closes.
@@ -1054,7 +1248,8 @@ fn way_read(
     way: []const u8,
     search: bool,
 ) ![]const u8 {
-    // `SEARCH` without a way is a `max` or a `min` that has none.
+    // `SEARCH` without a way is a `max` or a `min` that has none
+    // (`reads_one_row` has taken those the first row answers).
     if (way.len == 0) return line_make(arena, "reads all of {s}", .{table.name});
 
     for ([_][]const u8{
@@ -1126,8 +1321,8 @@ fn index_line(
     }
     const where = try where_text(arena, index);
     if (!search) return line_make(arena, "reads all of {s}{s}", .{ table.name, where });
-    // A `max` or a `min`: read from an end of the index, where the first
-    // row is the answer when the index is by its column.
+    // A `max` or a `min` that `reads_one_row` did not take: read from an
+    // end of the index, until a row fits or to the other end.
     var own: usize = 0;
     while (own < index.columns.len and !index.columns[own].added) own += 1;
     return line_make(arena, "reads all of {s}{s}, in the order of {s}", .{
