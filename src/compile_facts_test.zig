@@ -382,21 +382,28 @@ fn trees_random(arena: std.mem.Allocator, prng: *PRNG, count: u32) ![]const Fact
     return list;
 }
 
+fn tree_count(list: []const Fact) u32 {
+    var count: u32 = 0;
+    for (list) |*fact| count += @intFromBool(fact.under == facts.none);
+    return count;
+}
+
 test "compile facts: parts of whole trees are the file's facts, and hash to the same" {
     var prng = PRNG.from_seed_testing();
     var cut: u32 = 0;
     var long: u32 = 0;
-    for (0..300) |_| {
+    for (0..300) |round| {
         var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
         defer arena_state.deinit();
 
         const arena = arena_state.allocator();
         var file = file_empty;
-        file.facts = try trees_random(arena, &prng, prng.int_inclusive(u32, 60));
-        const bytes_max = prng.range_inclusive(u32, 300, 6000);
+        // First a tree alone that has room, so that no seed goes without one.
+        const count = if (round == 0) 1 else prng.int_inclusive(u32, 60);
+        file.facts = try trees_random(arena, &prng, count);
+        const bytes_max = if (round == 0) 6000 else prng.range_inclusive(u32, 300, 6000);
         const parts = facts.parts_cut(arena, file.facts, bytes_max) catch |err| {
             try testing.expectEqual(error.TreeTooLong, err);
-            long += 1;
             continue;
         };
         if (parts.len > 1) cut += 1;
@@ -410,6 +417,16 @@ test "compile facts: parts of whole trees are the file's facts, and hash to the 
             try testing.expectEqual(1, lists.len);
             // With a comma for the last: it has two brackets and one comma less.
             try testing.expect(lists[0].len - 1 <= bytes_max);
+            if (part.first == 0 and tree_count(part.facts) == 1) {
+                // With a byte less than it takes, a tree alone is too long. Only
+                // the first: a later one is written with its place in the file,
+                // and would take less as the first.
+                try testing.expectError(
+                    error.TreeTooLong,
+                    facts.parts_cut(arena, part.facts, @intCast(lists[0].len - 2)),
+                );
+                long += 1;
+            }
             const back = try facts.part_json_read(arena, part.first, lists);
             try testing.expectEqualDeep(part.*, back);
             facts.part_hash(&hasher, &back);
