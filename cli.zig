@@ -3242,6 +3242,7 @@ const guide_pages = pages: {
         "reference-limits.md",
         "rules.md",
         "scaling.md",
+        "seems-impossible.md",
         "sessions.md",
         "sign-in-with-a-code.md",
         "start.md",

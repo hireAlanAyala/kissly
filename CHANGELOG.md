@@ -31,6 +31,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   --second=app` builds every project of the repository with it and with the scanner, and compares
   every file. What it does not take yet is a list of names.
 
+- [#290](https://github.com/hireAlanAyala/kissly/pull/290)
+
+  The guide has a page for the moment it seems that Kissly cannot do something
+  (`seems-impossible.md`): ten things people build, each said as what is remembered, what
+  changes it and who sees it. `start.md` and a new project's `AGENTS.md` name it.
+
 - [#289](https://github.com/hireAlanAyala/kissly/pull/289)
 
   `kissly trace` works again for a project in TypeScript or Rust. The server put a line only

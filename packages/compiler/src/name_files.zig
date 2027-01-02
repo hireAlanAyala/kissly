@@ -1,5 +1,6 @@
 //! A build says which files it is made of, at most 150 at a time, and is
-//! told which of them nobody has read yet.
+//! told which of them nobody has read yet, and of which of those the source
+//! is there already.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -22,8 +23,9 @@ const BuildRow = struct { files: u32, sealed: bool, named: u32 };
 /// Of the files in the request, those the build has named already, and how
 /// many of them with the same text.
 const BeforeRow = struct { count: u32, same: u32 };
-/// A file's place in the request.
-const UnreadRow = struct { place: u32 };
+/// A file's place in the request, and whether its text was sent and hashed
+/// before: for another Kissly, or under another path.
+const UnreadRow = struct { place: u32, text_there: bool };
 
 pub const Prefetch = struct {
     build: ?BuildRow,
@@ -73,7 +75,9 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
         .unread = storage.query_all(
             UnreadRow,
             limits.names_max,
-            "SELECT key AS place FROM json_each(?2) WHERE NOT EXISTS (" ++
+            "SELECT key AS place, EXISTS (SELECT 1 FROM texts " ++
+                "WHERE texts.text_hash = value->>1) AS text_there " ++
+                "FROM json_each(?2) WHERE NOT EXISTS (" ++
                 "SELECT 1 FROM files, builds WHERE builds.id = ?1 " ++
                 "AND files.path = value->>0 AND files.text_hash = value->>1 " ++
                 "AND files.made_by = builds.made_by AND files.zig = builds.zig) " ++
@@ -130,10 +134,12 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     return .{ .status = .ok };
 }
 
-/// Room for `ok` and the place of each file, each at most three digits.
-const answer_bytes = 64 + 4 * limits.names_max;
+/// Room for `ok` and the place of each file: a space, at most three digits,
+/// and a `+`.
+const answer_bytes = 64 + 5 * limits.names_max;
 
-// The places of the files that are to be sent, in the request's list.
+// The places of the files that are to be sent, in the request's list. A `+`
+// after one: its source is there, and only its facts are to be sent.
 
 // [render] .name_files
 pub fn render(ctx: Context, page: *t.Page) void {
@@ -154,7 +160,9 @@ fn answer_write(buffer: []u8, unread: []const UnreadRow) ![]const u8 {
     var stream = std.io.fixedBufferStream(buffer);
     const writer = stream.writer();
     try writer.writeAll("<p id=\"answer\">ok");
-    for (unread) |file| try writer.print(" {d}", .{file.place});
+    for (unread) |file| {
+        try writer.print(" {d}{s}", .{ file.place, if (file.text_there) "+" else "" });
+    }
     try writer.writeAll("</p>");
     return stream.getWritten();
 }

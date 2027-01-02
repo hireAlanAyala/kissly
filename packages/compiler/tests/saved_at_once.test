@@ -1,0 +1,57 @@
+test: a small file is one request, and its source counts as one sent in pieces does
+
+kissly POST /builds/$build {"files": 2, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"]]}
+    -> name_files ok
+    shows "ok 0 1"
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "source": "Y29uc3QgYSA9IDE7Cg==", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> save_file ok
+expect SELECT (SELECT count(*) FROM pieces), (SELECT count(*) FROM texts), (SELECT count(*) FROM files), (SELECT count(*) FROM facts)
+    -> 1, 1, 1, 10
+kissly POST /builds/$build/texts {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1}
+    -> check_text known
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "source": "Y29uc3QgYSA9IDE7Cg==", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> save_file known
+kissly POST /builds/$build/pieces {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "part": 1, "parts": 2, "bytes": 12001, "text": "eQ=="}
+    -> put_piece text_differs
+kissly POST /builds/$build/files {"path": "src/b.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "d86e0d6f2cb881c0ce86832b8d8dba06", "facts_parts": 1, "facts_bytes": 323, "facts_hash": "c842f371bbb15239af3207b1f4722df1", "source": "Y29uc3QgYSA9IDI7Cg==", "facts": "W1swLDEsMywxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJoYW5kbGUiLCIiXSxbMSwzLDMsMCwxLDAsMCwzLDIsMiwiZ2V0X29yZGVyIiwiaGFuZGxlIiwiIl0sWzIsMzQsMywyLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbMyw3LDMsMCwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwibm90X2ZvdW5kIiwiIl0sWzQsNywzLDAsMCwxLDAsMywxLDAsImdldF9vcmRlciIsIm9rIiwiIl0sWzUsMSw0LDEsMCxudWxsLDAsMywxLDAsImdldF9vcmRlciIsInJlbmRlciIsIiJdLFs2LDMsNCwwLDEsNSwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyZW5kZXIiLCIiXV0="}
+    -> save_file ok
+expect SELECT (SELECT count(*) FROM pieces), (SELECT count(*) FROM texts), (SELECT count(*) FROM files), (SELECT count(*) FROM facts)
+    -> 2, 2, 2, 17
+expect SELECT files.path, builds.id = $build, pieces.part_bytes = CAST(CASE files.path WHEN 'src/a.zig' THEN 'const a = 1;' ELSE 'const a = 2;' END || char(10) AS BLOB) FROM files JOIN builds ON builds.build = files.pieces_build JOIN pieces ON pieces.build = files.pieces_build AND pieces.text_hash = files.text_hash ORDER BY files.path
+    -> src/a.zig, 1, 1
+    -> src/b.zig, 1, 1
+kissly POST /builds/$build/pieces {"text_hash": "e213908439df2209e9931f9c6be69ee6", "part": 0, "parts": 1, "bytes": 24, "text": "eyJyb290IjowLCJnZXRfb3JkZXIiOjF9"}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "e213908439df2209e9931f9c6be69ee6", "bytes": 24, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "part": 0, "parts": 1, "bytes": 38, "text": "eyJib2R5X21heCI6bnVsbCwiZm9sZGVyIjoiZnJhbWV3b3JrIn0="}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "bytes": 38, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/pieces {"text_hash": "f1870dc0361c37ab09bdfe0ce647bcfe", "part": 0, "parts": 1, "bytes": 271, "text": "c3JjL2EuemlnCltbMTAsMzIsMiwxLDAsNCwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbMTEsNSwyLDEsMywxMCwwLDMsMSwxLCJnZXRfb3JkZXIiLCJzZWxlY3QiLCJTRUxFQ1QgbmFtZSBGUk9NIG9yZGVycyBXSEVSRSBpZCA9ID8xIl0sWzEyLDYsMiwxLDAsMTEsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzEzLDMzLDIsMSwwLDExLDAsMywxLDAsImdldF9vcmRlciIsIiIsIiJdLFsxNCw4LDIsMSwwLDExLDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1dCg=="}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "f1870dc0361c37ab09bdfe0ce647bcfe", "bytes": 271, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/seal {"operations": "e213908439df2209e9931f9c6be69ee6", "options": "d3e930dc9cf80a14cd731ebfad4bb45f", "project": "f1870dc0361c37ab09bdfe0ce647bcfe"}
+    -> seal_build ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "source": "Y29uc3QgYSA9IDE7Cg==", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> save_file build_sealed
+kissly POST /builds/$other {"files": 2, "zig": 1}
+    -> start_build ok
+kissly POST /builds/$other/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/c.zig", "dba18ab55faf999dcc153725dbe1cce1"]]}
+    -> name_files ok
+    shows "ok 0+ 1"
+kissly POST /builds/$other/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> save_file ok
+expect SELECT count(*), count(DISTINCT pieces_build) FROM files WHERE text_hash = 'b79b14bd2584dd52b0f0ef042a2a4f10'
+    -> 2, 1
+kissly POST /builds/$other/files {"path": "src/c.zig", "text_hash": "dba18ab55faf999dcc153725dbe1cce1", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> save_file pieces_missing
+kissly POST /builds/$other/files {"path": "src/c.zig", "text_hash": "dba18ab55faf999dcc153725dbe1cce1", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "source": "Y29uc3QgYyA9IDM7Cg=="}
+    -> save_file pieces_missing
+expect SELECT count(*) FROM texts WHERE text_hash = 'dba18ab55faf999dcc153725dbe1cce1'
+    -> 0
+kissly POST /builds/$other/files {"path": "src/c.zig", "text_hash": "dba18ab55faf999dcc153725dbe1cce1", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "source": "Y29uc3QgYyA9IDM7Cg==", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> save_file ok

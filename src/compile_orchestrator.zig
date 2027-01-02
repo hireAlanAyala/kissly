@@ -4,16 +4,20 @@
 //! sent. The application holds no file and no clock; what it is told comes
 //! from here.
 //!
-//! Nothing calls this but its tests yet. What it leaves is a sealed build:
-//! every file's facts, in the application's database, each with the hash the
-//! scanner gives them, and the generated files made of them, whose text it
-//! gives back. It writes nothing to the project.
+//! `compile_way.zig` calls it, for a build that is asked to be made this way.
+//! What it leaves is a sealed build: every file's facts, in the application's
+//! database, each with the hash the scanner gives them, and the generated
+//! files made of them, whose text it gives back. It writes nothing to the
+//! project.
 //!
 //! - **The bytes hashed are the bytes sent.** A file's text is given once,
 //!   read by whoever calls. It is hashed, cut in pieces and read for its
 //!   facts from that one buffer, and hashed again before it is sent.
-//! - **A source counts once the application has hashed it** (`check_text`).
-//!   One it has hashed for any build is not sent again.
+//! - **A source counts once the application has hashed it** (`check_text`,
+//!   or `save_file` when it came within that request). One it has hashed for
+//!   any build is not sent again: it says which when the files are named.
+//! - **A small file is one request**: the one that saves it has its source
+//!   and its facts. Only what does not fit goes before it, in pieces.
 //! - **A file is sent or is known**, and none is both.
 //! - **Every loop has a bound.** Each is a constant below, with its reason.
 //! - **An answer that is not known is an error**, and never taken for `ok`.
@@ -60,6 +64,7 @@ pub const request_bytes_max = 16_384;
 comptime {
     assert(names_bytes_max < request_bytes_max);
     assert(limits.piece_text_bytes + 256 < request_bytes_max);
+    assert(limits.save_text_bytes_max + limits.path_bytes_max + 512 < request_bytes_max);
     // A request names one file at the least.
     assert(limits.path_bytes_max + name_bytes_beside < names_bytes_max);
 }
@@ -124,9 +129,14 @@ pub const Options = struct {
     body_max: ?u32,
     /// Where the project file is written, from the project's folder.
     folder: []const u8,
+    /// The two generated files of an earlier build, when whoever calls has
+    /// them: they are fetched only when this build's are others.
+    held: ?Held = null,
     reader: Reader,
     sender: Sender,
 };
+
+pub const Held = struct { project: []const u8, manifest: []const u8 };
 
 pub const Result = struct {
     /// The build's id, as it is in the application's addresses.
@@ -137,6 +147,8 @@ pub const Result = struct {
     /// The project file and the manifest, of the allocator `build` was given.
     project: []const u8,
     manifest: []const u8,
+    /// Both are the ones of `Options.held`, and were not fetched.
+    held: bool,
 
     pub fn deinit(result: *const Result, gpa: std.mem.Allocator) void {
         gpa.free(result.project);
@@ -207,6 +219,8 @@ const File = struct {
     path: []const u8,
     text: Text,
     state: enum { named, unread, known, sent } = .named,
+    /// Of an unread file: the application has its text, and lacks its facts.
+    text_there: bool = false,
 };
 
 /// Build the project: when this returns, the application holds the facts of
@@ -251,11 +265,18 @@ pub fn build(
     return error.FilesMissing;
 }
 
+const inputs_count = compile_files.inputs.len;
+
 /// What a build is made of beside its files.
 const Inputs = struct {
     operations: Text,
     options: Text,
     project: Text,
+
+    /// In the order the application says their places.
+    fn texts(inputs: *const Inputs) [inputs_count]*const Text {
+        return .{ &inputs.operations, &inputs.options, &inputs.project };
+    }
 
     fn of(
         arena: std.mem.Allocator,
@@ -324,14 +345,22 @@ const Run = struct {
             if (!try run.files_send(&id, unread.items)) return null;
         }
 
-        if (!try run.inputs_send(&id)) return null;
-        // The application counts for itself: it has read every file.
-        if (!try run.seal(&id)) return null;
-
-        const project = try run.output(&id, "project");
+        const same = switch (try run.seal_whole(&id) orelse return null) {
+            .sealed => false,
+            .sealed_held => true,
+            .missing => unreachable, // They were sent.
+        };
+        const held = run.options.held;
+        const project = if (same)
+            try run.gpa.dupe(u8, held.?.project)
+        else
+            try run.output(&id, "project");
         errdefer run.gpa.free(project);
 
-        const manifest = try run.output(&id, "manifest");
+        const manifest = if (same)
+            try run.gpa.dupe(u8, held.?.manifest)
+        else
+            try run.output(&id, "manifest");
         errdefer comptime unreachable;
 
         var result: Result = .{
@@ -341,6 +370,7 @@ const Run = struct {
             .known = 0,
             .project = project,
             .manifest = manifest,
+            .held = same,
         };
         for (run.files) |*file| switch (file.state) {
             .sent => result.sent += 1,
@@ -353,15 +383,13 @@ const Run = struct {
         return result;
     }
 
-    /// Send what the build is made of beside its files. False: a piece came
-    /// in wrong.
-    fn inputs_send(run: *Run, id: *const [32]u8) Error!bool {
+    /// Send the texts the build is made of beside its files, each at its
+    /// place in `missing`. False: a piece came in wrong.
+    fn inputs_send(run: *Run, id: *const [32]u8, missing: [inputs_count]bool) Error!bool {
         var next = std.atomic.Value(u32).init(0);
         const sender: FileSender = .{ .run = run, .id = id, .files = &.{}, .next = &next };
-        const inputs = [_]*const Text{
-            &run.inputs.operations, &run.inputs.options, &run.inputs.project,
-        };
-        for (inputs) |text| {
+        for (run.inputs.texts(), missing) |text, absent| {
+            if (!absent) continue;
             if (text.bytes.len > limits.facts_bytes_max) return error.ProjectTooLarge;
             const whole = sender.text_ensure(run.arena, text) catch |err| switch (err) {
                 error.PieceWrong => return false,
@@ -405,13 +433,41 @@ const Run = struct {
         return text.toOwnedSlice();
     }
 
-    /// End the build, which is then shown and takes nothing more. False when
+    const Sealed = union(enum) {
+        sealed,
+        /// And both generated files are the ones given in `Options.held`. The
+        /// application says so, of what it made: nothing here concludes it.
+        sealed_held,
+        /// These texts beside the files are not there yet.
+        missing: [inputs_count]bool,
+    };
+
+    /// End the build. Of the texts beside the files the application is asked
+    /// nothing first: most builds have the ones of the build before. Null
+    /// when a file it named has no reading, or a piece came in wrong.
+    fn seal_whole(run: *Run, id: *const [32]u8) Error!?Sealed {
+        const first = try run.seal(id) orelse return null;
+        switch (first) {
+            .sealed, .sealed_held => return first,
+            .missing => |missing| if (!try run.inputs_send(id, missing)) return null,
+        }
+        const second = try run.seal(id) orelse return null;
+        // Each was hashed there, and no text is ever taken away.
+        if (second == .missing) return error.AnswerUnknown;
+        return second;
+    }
+
+    /// End the build, which is then shown and takes nothing more. Null when
     /// a file it named has no reading.
-    fn seal(run: *Run, id: *const [32]u8) Error!bool {
+    fn seal(run: *Run, id: *const [32]u8) Error!?Sealed {
+        const held = run.options.held;
+        const held_project: ?[32]u8 = if (held) |files| limits.hash_of(files.project) else null;
+        const held_manifest: ?[32]u8 = if (held) |files| limits.hash_of(files.manifest) else null;
         const path = try std.fmt.allocPrint(run.arena, "/builds/{s}/seal", .{id});
         const answer = try Answer.read(
             enum {
                 ok,
+                ok_held,
                 exists,
                 inputs_differ,
                 build_unknown,
@@ -428,20 +484,42 @@ const Run = struct {
                 .operations = @as([]const u8, &run.inputs.operations.hash),
                 .options = @as([]const u8, &run.inputs.options.hash),
                 .project = @as([]const u8, &run.inputs.project.hash),
+                .held_project = if (held_project) |*hash| @as([]const u8, hash) else null,
+                .held_manifest = if (held_manifest) |*hash| @as([]const u8, hash) else null,
             })),
         );
         switch (answer.status) {
             // Sealed already is as good: the id is ours alone.
-            .ok, .exists => return true,
-            .files_missing => return false,
+            .ok, .exists => return .sealed,
+            .ok_held => {
+                if (held == null) return error.AnswerUnknown;
+                return .sealed_held;
+            },
+            .files_missing => return null,
+            .inputs_missing => return .{ .missing = try missing_read(answer.rest) },
             .made_by_other => return error.MadeByOther,
             // Every file was named, or `name` had failed.
             .build_unknown, .names_short => return error.AnswerUnknown,
-            // The id is ours alone, and each text was checked.
-            .malformed, .inputs_differ, .inputs_missing => return error.AnswerUnknown,
+            // The id is ours alone, and the hashes are hashes.
+            .malformed, .inputs_differ => return error.AnswerUnknown,
             .input_damaged, .not_emittable => return error.ProjectRefused,
             .too_large => return error.ProjectTooLarge,
         }
+    }
+
+    /// The places the seal says, at least one, in their order.
+    fn missing_read(said: []const u8) error{AnswerUnknown}![inputs_count]bool {
+        var missing = [_]bool{false} ** inputs_count;
+        var next: usize = 0;
+        var places = std.mem.tokenizeScalar(u8, said, ' ');
+        while (places.next()) |text| {
+            const place = std.fmt.parseInt(usize, text, 10) catch return error.AnswerUnknown;
+            if (place < next or place >= inputs_count) return error.AnswerUnknown;
+            missing[place] = true;
+            next = place + 1;
+        }
+        if (next == 0) return error.AnswerUnknown;
+        return missing;
     }
 
     fn start(run: *Run, id: *const [32]u8) Error!void {
@@ -517,11 +595,14 @@ const Run = struct {
         }
         for (files) |*file| file.state = .known;
         var places = std.mem.tokenizeScalar(u8, answer.rest, ' ');
-        while (places.next()) |text| {
+        while (places.next()) |said| {
+            const text_there = std.mem.endsWith(u8, said, "+");
+            const text = if (text_there) said[0 .. said.len - 1] else said;
             const place = std.fmt.parseInt(u32, text, 10) catch return error.AnswerUnknown;
             if (place >= files.len) return error.AnswerUnknown;
             if (files[place].state == .unread) return error.AnswerUnknown;
             files[place].state = .unread;
+            files[place].text_there = text_there;
         }
     }
 
@@ -623,38 +704,45 @@ const FileSender = struct {
         });
         if (facts_text.bytes.len > limits.facts_bytes_max) return error.FactsTooLarge;
 
+        const within = Within.of(file, &facts_text);
+        if (!file.text_there and !within.source) {
+            if (!try sender.text_ensure(arena, &file.text)) return error.PiecesMissing;
+        }
         for (0..file_tries_max) |_| {
-            if (!try sender.text_sent(arena, &file.text)) continue;
             // Joined and hashed by `save_file`, which reads them.
-            try sender.text_send(arena, &facts_text);
-            if (try sender.file_save(arena, file, &own, &facts_text)) return;
+            if (!within.facts) try sender.text_send(arena, &facts_text);
+            if (try sender.file_save(arena, file, &own, &facts_text, within)) return;
         }
         return error.PiecesMissing;
     }
 
-    /// Have the application hold the text whole. False: after every try a
-    /// piece of it is missing.
+    /// Which of a file's two texts go within the request that saves it. The
+    /// source first: in pieces it takes a request more, to be hashed.
+    const Within = struct {
+        source: bool,
+        facts: bool,
+
+        fn of(file: *const File, facts_text: *const Text) Within {
+            const encoder = std.base64.standard.Encoder;
+            var room: usize = limits.save_text_bytes_max;
+            const source = !file.text_there and encoder.calcSize(file.text.bytes.len) <= room;
+            if (source) room -= encoder.calcSize(file.text.bytes.len);
+            return .{ .source = source, .facts = encoder.calcSize(facts_text.bytes.len) <= room };
+        }
+    };
+
+    /// Send a text the application lacks, until it holds it whole. False:
+    /// after every try a piece of it is missing.
     fn text_ensure(
         sender: *const FileSender,
         arena: std.mem.Allocator,
         text: *const Text,
     ) SendError!bool {
         for (0..file_tries_max) |_| {
-            if (try sender.text_sent(arena, text)) return true;
+            try sender.text_send(arena, text);
+            if (try sender.text_check(arena, text)) return true;
         }
         return false;
-    }
-
-    /// Send the text unless it is there. Whether it then is.
-    fn text_sent(
-        sender: *const FileSender,
-        arena: std.mem.Allocator,
-        text: *const Text,
-    ) SendError!bool {
-        // Asked first: a text any build sent before is not sent again.
-        if (try sender.text_check(arena, text)) return true;
-        try sender.text_send(arena, text);
-        return sender.text_check(arena, text);
     }
 
     /// Whether the application has the text whole: it joined the pieces and
@@ -704,8 +792,6 @@ const FileSender = struct {
         var sent: usize = 0;
         for (0..text.parts()) |index| {
             const piece = text.part(@intCast(index));
-            const size = std.base64.standard.Encoder.calcSize(piece.len);
-            const base64 = try arena.alloc(u8, size);
             const answer = try Answer.read(
                 enum {
                     ok,
@@ -722,7 +808,7 @@ const FileSender = struct {
                     .part = index,
                     .parts = text.parts(),
                     .bytes = text.bytes.len,
-                    .text = std.base64.standard.Encoder.encode(base64, piece),
+                    .text = try base64_of(arena, piece),
                 })),
             );
             switch (answer.status) {
@@ -744,6 +830,7 @@ const FileSender = struct {
         file: *const File,
         own: *const facts.File,
         facts_text: *const Text,
+        within: Within,
     ) SendError!bool {
         const path = try std.fmt.allocPrint(arena, "/builds/{s}/files", .{sender.id});
         const body = try json(arena, .{
@@ -756,6 +843,8 @@ const FileSender = struct {
             .facts_parts = facts_text.parts(),
             .facts_bytes = facts_text.bytes.len,
             .facts_hash = @as([]const u8, &hash_text(own.hash())),
+            .source = if (within.source) try text_within(arena, &file.text) else null,
+            .facts = if (within.facts) try text_within(arena, facts_text) else null,
         });
         const answer = try Answer.read(
             enum {
@@ -782,7 +871,7 @@ const FileSender = struct {
             .pieces_missing => return false,
             .made_by_other => return error.MadeByOther,
             .too_large => return error.FactsTooLarge, // More lists than one action writes.
-            // A piece of the facts' text came in wrong, as one of a source can.
+            // A text came in wrong: within this request, or a piece of the facts'.
             .text_differs => return error.PieceWrong,
             .facts_differ, .facts_damaged => return error.FactsDiffer,
             .build_unknown, .build_sealed => return error.AnswerUnknown,
@@ -793,6 +882,19 @@ const FileSender = struct {
 
 /// What one value of a write holds, in the application's database.
 const facts_list_bytes_max = 65_535;
+
+/// A text as it goes within the request that saves its file.
+fn text_within(arena: std.mem.Allocator, text: *const Text) error{OutOfMemory}![]const u8 {
+    assert(text.parts() == 1);
+    // The bytes hashed are the bytes sent.
+    assert(std.mem.eql(u8, &limits.hash_of(text.bytes), &text.hash));
+    return base64_of(arena, text.bytes);
+}
+
+fn base64_of(arena: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}![]const u8 {
+    const encoder = std.base64.standard.Encoder;
+    return encoder.encode(try arena.alloc(u8, encoder.calcSize(bytes.len)), bytes);
+}
 
 fn hash_text(hash: u128) [32]u8 {
     return std.fmt.bytesToHex(std.mem.toBytes(std.mem.nativeToBig(u128, hash)), .lower);

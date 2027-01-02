@@ -8,11 +8,14 @@ const assert = std.debug.assert;
 const t = @import("kissly");
 
 const facts = @import("compile_facts.zig");
+const emit = @import("compile_emit.zig");
 const files_made = @import("compile_files.zig");
 const limits = @import("limits.zig");
 
 pub const Status = enum {
     ok,
+    /// Both generated files are, byte for byte, the ones the caller holds.
+    ok_held,
     exists,
     inputs_differ,
     build_unknown,
@@ -64,12 +67,16 @@ pub const Data = struct {
     operations: []const u8,
     options: []const u8,
     project: []const u8,
+    /// The hashes of two generated files the caller has, of an earlier build:
+    /// both or neither. When they are this build's, nobody need fetch them.
+    held_project: ?[]const u8 = null,
+    held_manifest: ?[]const u8 = null,
 };
 
 pub const Request = t.RequestContext(Data);
 pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
-/// Room to read a request's body in: three hashes.
+/// Room to read a request's body in: five hashes.
 const body_memory = 4096;
 
 /// What a row takes of an action's room beside its texts: nine bytes for a
@@ -173,9 +180,7 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     const data = ctx.data;
     const build = ctx.prefetched.build orelse return .{ .status = .build_unknown };
     build_check(&build);
-    for ([_][]const u8{ data.operations, data.options, data.project }) |hash| {
-        if (!limits.hash_valid(hash)) return .{ .status = .malformed };
-    }
+    if (!hashes_valid(&data)) return .{ .status = .malformed };
     // The same request again, whose answer was lost. What it asked for holds,
     // and no action takes a row away.
     if (build.sealed) {
@@ -217,8 +222,14 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
         .{ ctx.id, data.operations, data.options, data.project },
         .{ .rows = files_made.inputs.len },
     );
-    output_write(db, ctx.id, "project", texts.project);
-    output_write(db, ctx.id, "manifest", texts.manifest);
+    for (outputs_of(arena, &texts)) |*output| {
+        db.execute(
+            "INSERT INTO outputs (build, path, part, text) SELECT build, ?2, ?3, ?4 " ++
+                "FROM builds WHERE id = ?1 AND sealed = 0",
+            .{ ctx.id, output.name, output.part, output.text },
+            .{ .rows = 1 },
+        );
+    }
     // Rule 2: the one row that is ever changed, once and from 0 to 1. It is
     // the last write of a build: every action that writes asks for 0.
     db.execute(
@@ -226,7 +237,29 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
         .{ctx.id},
         .{ .rows = 1 },
     );
+    // Said of what was made, whatever the caller thinks has changed. It is
+    // `ok` said with more: a render is given no more than a status.
+    const project_held = is_held(data.held_project, texts.project);
+    if (project_held and is_held(data.held_manifest, texts.manifest)) {
+        return .{ .status = .ok_held, .keep = true };
+    }
     return .{ .status = .ok };
+}
+
+/// Whether the text made is the one the caller has.
+fn is_held(hash: ?[]const u8, made: []const u8) bool {
+    return std.mem.eql(u8, hash orelse return false, &limits.hash_of(made));
+}
+
+fn hashes_valid(data: *const Data) bool {
+    for ([_][]const u8{ data.operations, data.options, data.project }) |hash| {
+        if (!limits.hash_valid(hash)) return false;
+    }
+    if ((data.held_project == null) != (data.held_manifest == null)) return false;
+    for ([_]?[]const u8{ data.held_project, data.held_manifest }) |hash| {
+        if (!limits.hash_valid(hash orelse continue)) return false;
+    }
+    return true;
 }
 
 /// What `start_build` and `name_files` let in.
@@ -294,38 +327,62 @@ fn text_of(
     }
     // Nobody checked it: no build holds it whole.
     if (parts == 0) return error.InputsMissing;
-    // Rule 7: `check_text` joined these pieces and they hashed to its name.
+    // Rule 7: joined, these pieces hashed to its name when the row was written.
     assert(std.mem.eql(u8, &limits.hash_of(text.items), hash));
     return text.items;
 }
 
-/// One generated file, in parts.
-fn output_write(db: *t.Db, id: ?u128, name: []const u8, text: []const u8) void {
-    assert(text.len > 0);
-    assert(text.len <= limits.outputs_bytes_max);
-    var parts: files_made.PartIterator = .{ .rest = text };
-    var written: usize = 0;
-    var part: u32 = 0;
-    while (parts.next()) |part_text| : (part += 1) {
-        assert(part < limits.output_parts_max);
-        // Joined, the parts are the text that was made.
-        assert(part_text.ptr == text[written..].ptr);
-        db.execute(
-            "INSERT INTO outputs (build, path, part, text) SELECT build, ?2, ?3, ?4 " ++
-                "FROM builds WHERE id = ?1 AND sealed = 0",
-            .{ id, name, part, part_text },
-            .{ .rows = 1 },
-        );
-        written += part_text.len;
+const Output = struct { name: []const u8, part: u32, text: []const u8 };
+
+/// Both generated files, in parts.
+fn outputs_of(arena: std.mem.Allocator, texts: *const emit.Texts) []const Output {
+    var outputs = std.ArrayList(Output).init(arena);
+    for ([_]Output{
+        .{ .name = "project", .part = 0, .text = texts.project },
+        .{ .name = "manifest", .part = 0, .text = texts.manifest },
+    }) |file| {
+        assert(file.text.len > 0);
+        assert(file.text.len <= limits.outputs_bytes_max);
+        var parts: files_made.PartIterator = .{ .rest = file.text };
+        var written: usize = 0;
+        var part: u32 = 0;
+        while (parts.next()) |text| : (part += 1) {
+            assert(part < limits.output_parts_max);
+            // Joined, the parts are the text that was made.
+            assert(text.ptr == file.text[written..].ptr);
+            written += text.len;
+            outputs.append(.{ .name = file.name, .part = part, .text = text }) catch
+                @panic("no memory for the parts of a generated file");
+        }
+        assert(written == file.text.len);
     }
-    assert(part > 0);
-    assert(written == text.len);
+    return outputs.items;
+}
+
+/// Room for `inputs_missing` and the place of each text.
+const answer_bytes = 64;
+
+/// The places, in the order of `Data`, of the texts that no build holds whole.
+fn missing_write(buffer: []u8, data: *const Data, pieces: []const PieceRow) ![]const u8 {
+    var stream = std.io.fixedBufferStream(buffer);
+    const writer = stream.writer();
+    try writer.writeAll("<p id=\"answer\">inputs_missing");
+    for ([_][]const u8{ data.operations, data.options, data.project }, 0..) |hash, place| {
+        const there = for (pieces) |*piece| {
+            if (std.mem.eql(u8, piece.text_hash, hash)) break true;
+        } else false;
+        if (!there) try writer.print(" {d}", .{place});
+    }
+    try writer.writeAll("</p>");
+    return stream.getWritten();
 }
 
 // [render] .seal_build
 pub fn render(ctx: Context, page: *t.Page) void {
+    var buffer: [answer_bytes]u8 = undefined;
     page.html(switch (ctx.status) {
         .ok => "<p id=\"answer\">ok</p>",
+        .ok_held => "<p id=\"answer\">ok_held</p>",
         .exists => "<p id=\"answer\">exists</p>",
         .inputs_differ => "<p id=\"answer\">inputs_differ</p>",
         .build_unknown => "<p id=\"answer\">build_unknown</p>",
@@ -333,7 +390,8 @@ pub fn render(ctx: Context, page: *t.Page) void {
         .made_by_other => "<p id=\"answer\">made_by_other</p>",
         .names_short => "<p id=\"answer\">names_short</p>",
         .files_missing => "<p id=\"answer\">files_missing</p>",
-        .inputs_missing => "<p id=\"answer\">inputs_missing</p>",
+        .inputs_missing => missing_write(&buffer, &ctx.data, ctx.prefetched.pieces) catch
+            unreachable, // `answer_bytes`.
         .input_damaged => "<p id=\"answer\">input_damaged</p>",
         .not_emittable => "<p id=\"answer\">not_emittable</p>",
         .too_large => "<p id=\"answer\">too_large</p>",

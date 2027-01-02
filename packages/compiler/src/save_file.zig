@@ -1,6 +1,7 @@
 //! The facts of one file are saved, all of them or none: what a reader
-//! found in this text under this path. They came in as the pieces of a text
-//! of their own.
+//! found in this text under this path. The source and the facts' text each
+//! came in pieces before, or are in this request: of a small file both are,
+//! and it is the only request the file takes.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -28,9 +29,15 @@ pub const Status = enum {
     path_refused,
 };
 
-const BuildRow = struct { made_by: i64, zig: u8, sealed: bool, version_highest: i64 };
+const BuildRow = struct {
+    build: i64,
+    made_by: i64,
+    zig: u8,
+    sealed: bool,
+    version_highest: i64,
+};
 const PieceRow = struct { part: u32, part_bytes: t.Blob };
-/// The source, whose pieces were joined and hash to its name (`check_text`).
+/// The source, which was whole once and hashed to its name (rule 7).
 const SourceRow = struct { build: i64, bytes: u32, parts: u32 };
 const ReadingRow = struct { version: i64, facts_hash: []const u8 };
 
@@ -39,11 +46,15 @@ pub const Prefetch = struct {
     /// Of the facts' text, as this build sent them.
     pieces: []const PieceRow,
     source: ?SourceRow,
+    /// The source's first piece, when this build sent one before.
+    source_piece: ?PieceRow,
     /// There already: who reads this text again gets the same facts.
     reading: ?ReadingRow,
 };
 /// `text_hash`, `bytes` and `parts` are of the source; the last three of
 /// the facts' text: the lists `facts.json_lists` gives, a line for each.
+/// `source` and `facts` are the two texts as base64, each null when it was
+/// sent in pieces.
 pub const Data = struct {
     path: []const u8,
     text_hash: []const u8,
@@ -55,28 +66,32 @@ pub const Data = struct {
     facts_bytes: u32,
     /// What whoever read the source found, to be held to what is saved.
     facts_hash: []const u8,
+    source: ?[]const u8 = null,
+    facts: ?[]const u8 = null,
 };
 
 pub const Request = t.RequestContext(Data);
 pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
-/// Room to read a request's body in: a path, three hashes and five numbers.
-const body_memory = 4096;
+/// Room to read a request's body in: twice the most a body is.
+const body_memory = 2 * 16_384;
 
 /// The most bytes of one list: what one value of a write holds.
 const list_bytes_max = 65_535;
 
-/// The most lists of one file: with its own row they stay under the writes
-/// of one action (21). Facts of 200,000 bytes are four, and more only when
-/// single facts are thousands of bytes long.
+/// The most lists of one file: with its own row, and its source's piece and
+/// text, they stay under the writes of one action (21). Facts of 200,000
+/// bytes are four, and more only when single facts are thousands of bytes
+/// long.
 const lists_max = 16;
 
 comptime {
     // What the server takes of one action: 21 writes, a value under 65,536
     // bytes, and all of them in an answer of 262,144.
-    assert(lists_max + 1 <= 21);
+    assert(lists_max + 3 <= 21);
     assert(list_bytes_max < 65_536);
-    assert(limits.facts_bytes_max + limits.path_bytes_max < 262_144 - 21 * 1024);
+    assert(limits.facts_bytes_max + limits.path_bytes_max + limits.piece_bytes <
+        262_144 - 21 * 1024);
 }
 
 // [route] .save_file
@@ -94,7 +109,7 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
     return .{
         .build = storage.query(
             BuildRow,
-            "SELECT made_by, zig, sealed, (SELECT coalesce(max(version), 0) FROM files) " ++
+            "SELECT build, made_by, zig, sealed, (SELECT coalesce(max(version), 0) FROM files) " ++
                 "AS version_highest FROM builds WHERE id = ?1",
             .{ctx.id},
         ),
@@ -110,6 +125,12 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
             "SELECT build, bytes, parts FROM texts WHERE text_hash = ?1",
             .{ctx.data.text_hash},
         ),
+        .source_piece = storage.query(
+            PieceRow,
+            "SELECT part, part_bytes FROM builds JOIN pieces ON pieces.build = builds.build " ++
+                "WHERE builds.id = ?1 AND pieces.text_hash = ?2 AND pieces.part = 0",
+            .{ ctx.id, ctx.data.text_hash },
+        ),
         .reading = storage.query(
             ReadingRow,
             "SELECT files.version, files.facts_hash FROM files, builds " ++
@@ -123,10 +144,24 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
 
 /// What `start_build` let in.
 fn build_check(build: *const BuildRow) void {
+    assert(build.build > 0);
     assert(build.version_highest >= 0);
     assert(build.zig >= 1);
     assert(build.zig <= 2);
 }
+
+const piece_insert =
+    "INSERT INTO pieces (build, text_hash, part, part_bytes) SELECT build, " ++
+    "?2, 0, ?3 FROM builds WHERE id = ?1 AND sealed = 0";
+
+const text_insert =
+    "INSERT INTO texts (text_hash, build, bytes, parts) SELECT ?2, build, ?3, 1 " ++
+    "FROM builds WHERE id = ?1 AND sealed = 0";
+
+const file_insert =
+    "INSERT INTO files (version, path, text_hash, made_by, zig, language, bytes, " ++
+    "facts_hash, pieces_build) SELECT ?1, ?2, ?3, made_by, zig, ?4, ?5, ?6, ?8 " ++
+    "FROM builds WHERE id = ?7 AND sealed = 0";
 
 /// One list of facts, each a row.
 const facts_insert =
@@ -135,61 +170,64 @@ const facts_insert =
     "value->>2, value->>3, value->>4, value->>5, value->>6, value->>7, value->>8, " ++
     "value->>9, value->>10, value->>11, value->>12 FROM json_each(?2)";
 
+/// What is to be written: all of it, or nothing.
+const Save = struct {
+    version: i64,
+    /// The source, when it came within the request and no build had it, and
+    /// whether this build has it as a piece.
+    source: ?[]const u8,
+    source_piece: bool,
+    /// The build whose pieces the source is.
+    source_build: i64,
+    read: Read,
+};
+
+const Decided = union(enum) { refused: Status, save: Save };
+
 // [handle] .save_file
 pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
-    const data = ctx.data;
-    const build = ctx.prefetched.build orelse return .{ .status = .build_unknown };
-    if (build.sealed) return .{ .status = .build_sealed };
-    // A build begun before this Kissly was put in the other's place: its
-    // facts would be kept under the other's id.
-    if (build.made_by != facts.made_by()) return .{ .status = .made_by_other };
-    switch (request_read(&data)) {
-        .good => {},
-        .path_refused => return .{ .status = .path_refused },
-        .malformed => return .{ .status = .malformed },
-        .too_large => return .{ .status = .too_large },
-    }
-    build_check(&build);
-    // Rule 6: a reading is never made twice.
-    if (ctx.prefetched.reading) |reading| {
-        assert(reading.version <= build.version_highest);
-        if (!std.mem.eql(u8, reading.facts_hash, data.facts_hash)) {
-            return .{ .status = .facts_differ };
-        }
-        return .{ .status = .known };
-    }
-    // Rule 7: a source counts once it was joined and hashed.
-    const source = ctx.prefetched.source orelse return .{ .status = .pieces_missing };
-    if (source.bytes != data.bytes) return .{ .status = .pieces_missing };
-    // `check_text` wrote the row, of a build that had begun and a text that is
-    // cut in the one way (rule 3).
-    assert(source.build > 0);
-    assert(source.parts == data.parts);
-    if (!pieces_there(ctx.prefetched.pieces, &data)) return .{ .status = .pieces_missing };
-
     // Emptied when the action ends. What is read into it follows from a
-    // text of at most 200,000 bytes.
+    // text of at most 200,000 bytes, and a request's body.
     var memory = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer memory.deinit();
 
-    const pieces = ctx.prefetched.pieces;
-    const read = facts_given(memory.allocator(), pieces, &data) catch |err| switch (err) {
-        error.OutOfMemory => @panic("no memory for the facts of one file"),
-        error.TextDiffers => return .{ .status = .text_differs },
-        error.FactsDiffer => return .{ .status = .facts_differ },
-        error.FactsDamaged => return .{ .status = .facts_damaged },
-        error.TooManyLists => return .{ .status = .too_large },
+    const data = ctx.data;
+    const save = switch (decide(memory.allocator(), &ctx.prefetched, &data)) {
+        .refused => |why| switch (why) {
+            .ok => unreachable, // `decide` gives what to save instead.
+            .known => return .{ .status = .known },
+            .build_unknown => return .{ .status = .build_unknown },
+            .build_sealed => return .{ .status = .build_sealed },
+            .made_by_other => return .{ .status = .made_by_other },
+            .pieces_missing => return .{ .status = .pieces_missing },
+            .text_differs => return .{ .status = .text_differs },
+            .facts_differ => return .{ .status = .facts_differ },
+            .facts_damaged => return .{ .status = .facts_damaged },
+            .too_large => return .{ .status = .too_large },
+            .malformed => return .{ .status = .malformed },
+            .path_refused => return .{ .status = .path_refused },
+        },
+        .save => |save| save,
     };
-
-    const version = build.version_highest + 1;
-    assert(version > build.version_highest);
+    // Kept as `put_piece` and `check_text` would have: a text of one piece.
+    if (save.source) |source| {
+        assert(source.len == data.bytes);
+        if (!save.source_piece) db.execute(
+            piece_insert,
+            .{ ctx.id, data.text_hash, t.Blob{ .bytes = source } },
+            .{ .rows = 1 },
+        );
+        db.execute(
+            text_insert,
+            .{ ctx.id, data.text_hash, data.bytes },
+            .{ .rows = 1 },
+        );
+    }
     db.execute(
-        "INSERT INTO files (version, path, text_hash, made_by, zig, language, bytes, " ++
-            "facts_hash, pieces_build) SELECT ?1, ?2, ?3, made_by, zig, ?4, ?5, ?6, ?8 " ++
-            "FROM builds WHERE id = ?7 AND sealed = 0",
+        file_insert,
         .{
-            version,    data.path,                   data.text_hash, data.language,
-            data.bytes, @as([]const u8, &read.hash), ctx.id,         source.build,
+            save.version, data.path,                        data.text_hash, data.language,
+            data.bytes,   @as([]const u8, &save.read.hash), ctx.id,         save.source_build,
         },
         .{ .rows = 1 },
     );
@@ -197,21 +235,126 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     // write says how many facts it holds, and one that is short saves
     // nothing of the action.
     var saved: u32 = 0;
-    for (read.lists, read.counts) |list, count| {
+    for (save.read.lists, save.read.counts) |list, count| {
         // Of a file with no facts, whose one list is empty.
         if (count == 0) {
-            assert(read.facts == 0);
+            assert(save.read.facts == 0);
             continue;
         }
         db.execute(
             facts_insert,
-            .{ version, list },
+            .{ save.version, list },
             .{ .rows = count },
         );
         saved += count;
     }
-    assert(saved == read.facts);
+    assert(saved == save.read.facts);
     return .{ .status = .ok };
+}
+
+/// Every refusal, before anything is written.
+fn decide(arena: std.mem.Allocator, rows: *const Prefetch, data: *const Data) Decided {
+    const build = rows.build orelse return .{ .refused = .build_unknown };
+    if (build.sealed) return .{ .refused = .build_sealed };
+    // A build begun before this Kissly was put in the other's place: its
+    // facts would be kept under the other's id.
+    if (build.made_by != facts.made_by()) return .{ .refused = .made_by_other };
+    switch (request_read(data)) {
+        .good => {},
+        .path_refused => return .{ .refused = .path_refused },
+        .malformed => return .{ .refused = .malformed },
+        .too_large => return .{ .refused = .too_large },
+    }
+    build_check(&build);
+    const sent_source = text_sent(arena, data.source, data.bytes) catch
+        return .{ .refused = .malformed };
+    const sent_facts = text_sent(arena, data.facts, data.facts_bytes) catch
+        return .{ .refused = .malformed };
+    // Rule 6: a reading is never made twice.
+    if (rows.reading) |reading| {
+        assert(reading.version <= build.version_highest);
+        const same = std.mem.eql(u8, reading.facts_hash, data.facts_hash);
+        return .{ .refused = if (same) .known else .facts_differ };
+    }
+    const source = source_of(rows, data, sent_source);
+    switch (source) {
+        .there, .sent, .sent_again => {},
+        .missing => return .{ .refused = .pieces_missing },
+        .differs => return .{ .refused = .text_differs },
+    }
+    const facts_text = sent_facts orelse pieces: {
+        if (!pieces_there(rows.pieces, data)) return .{ .refused = .pieces_missing };
+        break :pieces pieces_join(arena, rows.pieces);
+    };
+    const read = facts_given(arena, facts_text, data) catch |err| switch (err) {
+        error.OutOfMemory => @panic("no memory for the facts of one file"),
+        error.TextDiffers => return .{ .refused = .text_differs },
+        error.FactsDiffer => return .{ .refused = .facts_differ },
+        error.FactsDamaged => return .{ .refused = .facts_damaged },
+        error.TooManyLists => return .{ .refused = .too_large },
+    };
+    return .{ .save = .{
+        .version = build.version_highest + 1,
+        .source = if (source == .there) null else sent_source.?,
+        .source_piece = source == .sent_again,
+        .source_build = if (source == .there) source.there else build.build,
+        .read = read,
+    } };
+}
+
+/// A text that came within the request, or null when it did not.
+fn text_sent(
+    arena: std.mem.Allocator,
+    base64: ?[]const u8,
+    bytes: u32,
+) error{Malformed}!?[]const u8 {
+    const given = base64 orelse return null;
+    // Rule 3: longer, it is cut in pieces.
+    if (limits.parts_of(bytes) != 1) return error.Malformed;
+    const decoder = std.base64.standard.Decoder;
+    const size = decoder.calcSizeForSlice(given) catch return error.Malformed;
+    if (size != bytes) return error.Malformed;
+    const text = arena.alloc(u8, size) catch @panic("no memory for a text of one piece");
+    decoder.decode(text, given) catch return error.Malformed;
+    return text;
+}
+
+const SourceState = union(enum) {
+    /// It was joined and hashed: the build whose pieces it is.
+    there: i64,
+    /// It is in this request.
+    sent,
+    /// The same, and this build sent it as a piece before.
+    sent_again,
+    missing,
+    differs,
+};
+
+/// Rule 7: a source counts once it was joined and hashed, here when the
+/// request has it and by `check_text` when it does not.
+fn source_of(rows: *const Prefetch, data: *const Data, sent: ?[]const u8) SourceState {
+    if (sent) |text| {
+        if (!std.mem.eql(u8, &limits.hash_of(text), data.text_hash)) return .differs;
+    }
+    if (rows.source) |source| {
+        // Either action wrote the row, of a build that had begun.
+        assert(source.build > 0);
+        // The size is what the request says of it, and can be wrong.
+        if (source.bytes != data.bytes) {
+            assert(sent == null); // It has the hash, so it is the text.
+            return .missing;
+        }
+        // It is cut in the one way (rule 3).
+        assert(source.parts == data.parts);
+        return .{ .there = source.build };
+    }
+    const text = sent orelse return .missing;
+    const piece = rows.source_piece orelse return .sent;
+    assert(piece.part == 0);
+    // A piece of a text said to be longer is kept before anybody can hash it,
+    // and rule 2 lets no one mend it: this build cannot have the text.
+    if (!std.mem.eql(u8, piece.part_bytes.bytes, text)) return .differs;
+    return .sent_again;
 }
 
 /// What is wrong with what was sent, before any row is looked at.
@@ -243,14 +386,13 @@ fn pieces_there(pieces: []const PieceRow, data: *const Data) bool {
     return true;
 }
 
-/// The facts in the pieces, when they are the ones they were said to be.
+/// The facts in the text, when they are the ones they were said to be.
 fn facts_given(
     memory: std.mem.Allocator,
-    pieces: []const PieceRow,
+    text: []const u8,
     data: *const Data,
 ) error{ OutOfMemory, TextDiffers, FactsDiffer, FactsDamaged, TooManyLists }!Read {
-    const text = pieces_join(memory, pieces);
-    // Each piece has its length: `pieces_there`.
+    // `text_sent` or `pieces_there` asked for it.
     assert(text.len == data.facts_bytes);
     const text_hash = limits.hash_of(text);
     if (!std.mem.eql(u8, &text_hash, data.facts_text_hash)) return error.TextDiffers;
