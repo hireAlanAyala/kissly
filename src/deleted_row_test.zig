@@ -1,12 +1,12 @@
-//! A row that an application deletes, or a text that it writes over, is
-//! gone from the database's file and from a backup made after it: the
-//! bytes of the files are searched for the text. A site is made, started
-//! on and backed up by the code the commands run.
+//! A row that an application deletes, or a text that an update replaces,
+//! is written over in the database's file, and so is not copied into a
+//! backup: the bytes of the files are searched for the text of one row.
+//! A site is made, started on and backed up by the code the commands run.
 //!
 //! What is still left, each held here where it can be: SQLite's own log
 //! keeps old pages until it writes over them or the server stops; and
-//! the server's log of saves, a backup made before, and now and then a
-//! copy that SQLite made of a row as it moved it
+//! the server's log of saves, a backup made before, and a stray copy of
+//! a few rows, which SQLite can leave where it moved them from
 //! (`docs/internal/decision-database.md`, "A deleted row").
 
 const std = @import("std");
@@ -124,7 +124,7 @@ const Change = enum {
     }
 };
 
-test "a deleted row: gone from the database's file and from a backup, as is a text written over" {
+test "a deleted row: written over in the file, so not in a backup, as is a replaced text" {
     for (std.enums.values(Length)) |length| for (std.enums.values(Change)) |change| {
         errdefer std.debug.print("{s}, {s}\n", .{ @tagName(length), @tagName(change) });
         var site: Site = undefined;

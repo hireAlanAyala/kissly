@@ -200,8 +200,8 @@ pub const Request = struct {
 pub const Ending = union(enum) {
     /// It returned after `action.<name>(id, data)`.
     named: struct { action: []const u8, data: []const u8 },
-    /// It returned, and named no action.
-    none: void,
+    /// It threw, or returned and named no action, which its SDK says as
+    /// a throw (`protocol.worker_named_none_text`).
     threw: struct { text: []const u8 },
     /// Its `// timeout` passed, and it was still going `stop_grace_ms`
     /// later by the machine's clock: killed.
@@ -587,7 +587,7 @@ const Standin = struct {
                         try cases.append(standin.arena, .{ .case = case, .tries = tries.items });
                         continue;
                     },
-                    .named, .none, .threw, .lost => {},
+                    .named, .threw, .lost => {},
                 }
             }
             if (standin.process == null) {
@@ -605,7 +605,7 @@ const Standin = struct {
             try cases.append(standin.arena, .{ .case = case, .tries = tries.items });
             switch (tried.ending) {
                 .lost => break,
-                .hung, .unended, .named, .none, .threw => {},
+                .hung, .unended, .named, .threw => {},
             }
             if (firsts == null and !cases_differ(&tried)) break;
         }
@@ -856,7 +856,7 @@ const Standin = struct {
         if (standin.aborted) signalled = true;
         // Its process is kept for the next case when it did end, told to.
         const ended = switch (ending) {
-            .named, .none, .threw => true,
+            .named, .threw => true,
             .hung, .unended, .lost => false,
         };
         if (limit) ending = .unended;
@@ -1328,8 +1328,6 @@ const Standin = struct {
             }
             standin.ending = if (std.mem.eql(u8, end.kind, "named"))
                 .{ .named = .{ .action = end.action, .data = end.data } }
-            else if (std.mem.eql(u8, end.kind, "none"))
-                .none
             else if (std.mem.eql(u8, end.kind, "threw"))
                 .{ .threw = .{ .text = end.text } }
             else

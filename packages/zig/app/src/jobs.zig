@@ -67,8 +67,10 @@ pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
         return error.JobMissing;
     };
     if (job.tries > tries_max) return error.TriedTooOften;
-    // Work that leaves nothing to keep names no action.
-    if (ctx.data.text.len == 0) return;
+    // No words is an answer, and named as any other.
+    if (ctx.data.text.len == 0) {
+        return t.action.job_counted(ctx.id, .{ .words = 0, .beside = 0 });
+    }
 
     const others = db.query_all(
         OtherRow,
@@ -79,6 +81,8 @@ pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
     var words: u32 = 0;
     var each = std.mem.tokenizeScalar(u8, ctx.data.text, ' ');
     while (each.next() != null) words += 1;
+    // A run that returns and has named none has failed.
+    if (words == 5) return;
     t.action.job_counted(ctx.id, .{ .words = words, .beside = @as(u32, @intCast(others.len)) });
     // A run names one action: the second is its failure.
     if (words == 7) t.action.job_counted(ctx.id, .{ .words = 0, .beside = 0 });

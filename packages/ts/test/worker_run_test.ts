@@ -216,7 +216,8 @@ async function play(
   const began = realNow();
   const said = await play("goes_on", "{}", undefined, () => 0, 60_000);
   check("after its timeout the clock is the machine's, and a wait it begins is said",
-    JSON.stringify(said) === '[{"aborted":true},{"waits":40},{"end":{"kind":"none"}}]' &&
+    JSON.stringify(said) === '[{"aborted":true},{"waits":40},' +
+      '{"end":{"kind":"threw","text":"returned without naming an action"}}]' &&
     realNow() - began >= 35, `${JSON.stringify(said)} ${realNow() - began}`);
 }
 
@@ -250,7 +251,8 @@ async function play(
 {
   const said = await play("nothing", "{}");
   const none = JSON.stringify(said);
-  check("a run that names none", none === '[{"end":{"kind":"none"}}]', none);
+  check("a run that names none fails, in the server's words", none ===
+    '[{"end":{"kind":"threw","text":"returned without naming an action"}}]', none);
 }
 {
   const said = await play("throws", "{}");
@@ -322,7 +324,8 @@ for (const [what, rows] of [
   // The next run is taken: the process is one a server would keep.
   take(JSON.stringify({ run: { worker: "nothing", id, data: "{}", now: 0, timeout: 30_000 } }));
   await until(() => said.length > 1);
-  check("the next run is taken after it", JSON.stringify(said[1]) === '{"end":{"kind":"none"}}');
+  check("the next run is taken after it", JSON.stringify(said[1]) ===
+    '{"end":{"kind":"threw","text":"returned without naming an action"}}');
 }
 {
   let threw = "";

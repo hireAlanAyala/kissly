@@ -20,7 +20,7 @@ use kissly::answer::{
 use kissly::call::{self, Call, QueryAnswered};
 use kissly::failure::Refusal;
 use kissly::html::Html;
-use kissly::items::{Given, Page, Place, page_read};
+use kissly::items::{Given, Page, Place, ToGiven, page_read};
 use kissly::protocol_generated::{
     FAILURE_PLACE_MAX, FAILURE_TEXT_MAX, FailureClass, ItemKind, ProcessRole, QueryMode,
     ResultFlag, RouteDecline,
@@ -147,7 +147,7 @@ fn every_frame_is_checked() {
         checked += 1;
     }
     assert!(checked == frames.len());
-    assert!(checked == 34);
+    assert!(checked == 33);
 }
 
 fn context_check(frame: &Fields, prefix: &str, context: &call::Context) {
@@ -393,10 +393,6 @@ fn result_frame(frame: &Fields) {
 
 fn worker_result(frame: &Fields, out: &mut Vec<u8>, request_id: u64) {
     let operation = u16::try_from(frame.int("worker_result.operation")).unwrap();
-    if operation == 0 {
-        answer::worker_none(out, request_id);
-        return;
-    }
     let data = frame.text("worker_result.data");
     let id = frame.id("worker_result.id");
     answer::worker_named(out, request_id, operation, id, &data).unwrap();
@@ -489,7 +485,7 @@ fn page_write(frame: &Fields, page: &mut Page) {
         let (selector, markup) = text.split_once('\n').unwrap_or((&text, ""));
         let place = match kind.expect("a kind") {
             ItemKind::Html => {
-                page.html(Html::trusted(text), Place::default());
+                page.html(Html::trusted(text), Place::Ids);
                 continue;
             }
             ItemKind::Append => Place::Append(selector),
@@ -530,7 +526,11 @@ fn signals_write(page: &mut Page, text: &str) {
         };
         values.push((name.str().unwrap(), given));
     }
-    page.sig(&values);
+    let lent: Vec<(&str, &dyn ToGiven)> = values
+        .iter()
+        .map(|(name, value)| (*name, value as _))
+        .collect();
+    page.sig(&lent);
 }
 
 fn js_write(page: &mut Page, text: &str) {
@@ -543,7 +543,11 @@ fn js_write(page: &mut Page, text: &str) {
         .unwrap()
         .map(|(name, value)| (name.str().unwrap(), value.into()))
         .collect();
-    page.run(root.text("code").unwrap(), &values);
+    let lent: Vec<(&str, &dyn ToGiven)> = values
+        .iter()
+        .map(|(name, value)| (*name, value as _))
+        .collect();
+    page.run(root.text("code").unwrap(), &lent);
 }
 
 /// The items of a frame as the SDK writes them.
@@ -773,8 +777,10 @@ fn worker_end_check(name: &str, result: Json, read: &WorkerResultRead, end: &[u8
     let mut out = Vec::new();
     match read {
         WorkerResultRead::None => {
+            // Read by the server, as a failed run; no run of this SDK
+            // can end so (`Named`), and nothing here writes it.
             assert!(text("kind") == "none", "{name}");
-            answer::worker_none(&mut out, 1);
+            return;
         }
         WorkerResultRead::Named { operation, .. } => {
             let id = u128::from_str_radix(text("id"), 16).expect("hex");

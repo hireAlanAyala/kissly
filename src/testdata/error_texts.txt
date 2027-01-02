@@ -120,6 +120,11 @@ error[manifest_damaged]: {s} is not what the build wrote
   = cause: {s}
   = help: run `kissly build` again: it writes the file anew
 
+error[restart_failed]: the handlers that run cannot start again: {s} was not written
+  = cause: {s}
+  = why: it names the build of the save that failed, and the server takes no other
+  = help: mend the save that failed: the next build writes it again
+
 error[project_missing]: there is no .framework file here or in a folder above, so this is not in a project
   = help: go to the project's folder, or make a project: `kissly new --ts my-app`
 
@@ -1250,6 +1255,14 @@ error[setting_form]: a line is not `key = value`: `{s}`
   = help: begin it with the key, in the first column, or with `#` for a comment
 
 # src/project_tools.zig
+
+error[rust_missing]: there is no `{s}` here to compile the project's actions with
+  = why: a Rust project's actions are compiled by Rust's own compiler, which `kissly` does not bring
+  = help: install Rust 1.{d} or later (https://rustup.rs), or open the terminal where it is installed
+
+error[rust_old]: Rust {s} is too old
+  = why: the project's actions are compiled by Rust 1.{d} or later
+  = help: `rustup update stable`, or switch to a newer one: `rustc --version` says which one this terminal has
 
 error[node_missing]: there is no `node` here to run the handlers with
   = why: a TypeScript project's handlers run in Node.js

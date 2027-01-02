@@ -3,7 +3,8 @@
 //! server's CALLs, taken through the core (`binding.rs`); `replay` answers
 //! the CALLs of a pipe, which `kissly replay`, `kissly check` and the
 //! adapter kit use (`replay.rs`). Both answer a CALL with the one
-//! function, `Process::answer`.
+//! function, `Process::answer`. `worker-run` gives a worker's own code the
+//! runs of a test's steps, for `kissly check` (`worker_run.rs`).
 //!
 //! `serve` is one process and answers one CALL at a time: one call of
 //! the core's takes it and one finishes it. With nothing to do it sleeps
@@ -13,7 +14,10 @@
 //! and its queries wait for the server's answers.
 //!
 //! A failure's reason is not printed by `serve`: the server logs it with
-//! the request's reference, and twice would read as two failures.
+//! the request's reference, and twice would read as two failures. Nor is
+//! why it could not start, when the server asks for that in a file
+//! (`start_failure_say`): the server says it once, however many starts
+//! fail for it.
 
 use std::io::{self, Write as _};
 use std::process::ExitCode;
@@ -22,9 +26,11 @@ use crate::answer::Ready;
 use crate::binding::{Asked, Core, Frame, Role, Stop, Taken, Ticket, answers_file};
 use crate::crc;
 use crate::dispatch::{Process, Table};
+use crate::failure::text_cut;
 use crate::protocol_generated::ProcessRole;
 use crate::replay::replay;
-use crate::worker_host::{Ended, Stopped, Turns, WorkerProcess, WorkerTable};
+use crate::worker_host::{Ended, Turns, Unserved, WorkerProcess, WorkerTable};
+use crate::worker_run::worker_run;
 
 /// A project's actions as the build writes them, and what READY says of
 /// them.
@@ -44,9 +50,20 @@ pub struct Program {
 /// go to.
 const REPLAY_ANSWERS: &str = "FRAMEWORK_REPLAY_FD";
 
+/// The one that names the descriptor a worker's runs are said on.
+const WORKER_RUN_ANSWERS: &str = "FRAMEWORK_WORKER_RUN_FD";
+
 /// Set to 1 by `kissly check` when it reads what an action printed: it
 /// has said already why the CALL failed.
 const REPLAY_QUIET: &str = "FRAMEWORK_REPLAY_QUIET";
+
+/// The one that names the file the server made for why this process could
+/// not start (`docs/internal/sidecar-protocol.md`, READY).
+const START_FAILURE: &str = "FRAMEWORK_START_FAILURE";
+
+/// The most bytes of that reason: the server reads as many (`size_max`,
+/// `src/dte/start_failure.zig`). Ours are a few lines.
+const START_FAILURE_SIZE_MAX: usize = 8 * 1024;
 
 /// The process replay's READY names: never a live one's.
 const REPLAY_PROCESS: u64 = 1;
@@ -60,7 +77,7 @@ const COLLECTED_WAIT_MS_MAX: u32 = 1000;
 /// for, whoever closed.
 const SERVED: u8 = 1;
 
-/// The program: `serve`, or `replay`.
+/// The program: `serve`, `replay` or `worker-run`.
 pub fn main(program: &Program) -> ExitCode {
     assert!(program.handlers_fingerprint != 0);
     let mut arguments = std::env::args().skip(1);
@@ -69,10 +86,12 @@ pub fn main(program: &Program) -> ExitCode {
     let code = match (command.as_str(), alone) {
         ("serve", true) => serve(program),
         ("replay", true) => replay_command(program),
+        ("worker-run", true) => worker_run_command(program),
         _ => {
             eprintln!(
-                "usage: <this program> serve | replay\n\
-                 serve answers the server that started it, replay the CALLs of a pipe."
+                "usage: <this program> serve | replay | worker-run\n\
+                 serve answers the server that started it, replay the CALLs of a pipe,\n\
+                 and worker-run runs the workers a test's commands name."
             );
             2
         }
@@ -93,13 +112,32 @@ fn registry_checksum(registry: &[(&str, u16)]) -> u32 {
     crc::checksum(&canonical)
 }
 
-fn replay_command(program: &Program) -> u8 {
-    let named = std::env::var(REPLAY_ANSWERS).unwrap_or_default();
+/// The descriptor the variable names, or none when it names none.
+fn descriptor_named(command: &str, variable: &str) -> Option<i32> {
+    let named = std::env::var(variable).unwrap_or_default();
     // Below 3 are the input and the two the developer reads.
-    let Some(descriptor) = named.parse::<i32>().ok().filter(|number| *number >= 3) else {
-        eprintln!(
-            "replay: {REPLAY_ANSWERS} is `{named}`: it names the file descriptor answers go to"
-        );
+    let found = named.parse::<i32>().ok().filter(|number| *number >= 3);
+    if found.is_none() {
+        eprintln!("{command}: {variable} is `{named}`: it names the file descriptor answers go to");
+    }
+    found
+}
+
+fn worker_run_command(program: &Program) -> u8 {
+    let Some(descriptor) = descriptor_named("worker-run", WORKER_RUN_ANSWERS) else {
+        return 2;
+    };
+    match worker_run(program.workers, io::stdin(), answers_file(descriptor)) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("worker-run: {error}");
+            1
+        }
+    }
+}
+
+fn replay_command(program: &Program) -> u8 {
+    let Some(descriptor) = descriptor_named("replay", REPLAY_ANSWERS) else {
         return 2;
     };
     let mut process = match Process::new(program.table) {
@@ -133,12 +171,28 @@ fn replay_command(program: &Program) -> u8 {
     }
 }
 
+/// Leaves why this process could not start with the server that started
+/// it, in the file it made, which it reads as this process ends. One that
+/// is not there (no server that makes one, or another file system) is not
+/// made, and the reason is printed.
+fn start_failure_say(why: &str) {
+    let text = format!("serve: {why}\n");
+    let text = text_cut(&text, START_FAILURE_SIZE_MAX);
+    let left = std::env::var_os(START_FAILURE).is_some_and(|path| {
+        let file = std::fs::OpenOptions::new().write(true).open(path);
+        file.is_ok_and(|mut file| file.write_all(text.as_bytes()).is_ok())
+    });
+    if !left {
+        eprint!("{text}");
+    }
+}
+
 fn serve(program: &Program) -> u8 {
     // Before the tables are checked: the core finds the server first.
     let core = match Core::open() {
         Ok(core) => core,
         Err(why) => {
-            eprintln!("serve: {why}");
+            start_failure_say(&why);
             return SERVED;
         }
     };
@@ -148,8 +202,9 @@ fn serve(program: &Program) -> u8 {
     };
     match served {
         Ok(code) => code,
+        // Each is from before READY: after it nothing is refused so.
         Err(why) => {
-            eprintln!("serve: {why}");
+            start_failure_say(&why);
             SERVED
         }
     }
@@ -205,9 +260,9 @@ impl Turns for Slot<'_> {
         Box::new(move || stop.stopped())
     }
 
-    fn query(&mut self, query: &[u8], reply: &mut Vec<u8>) -> Result<(), Stopped> {
+    fn query(&mut self, query: &[u8], reply: &mut Vec<u8>) -> Result<(), Unserved> {
         if self.ended {
-            return Err(Stopped);
+            return Err(Unserved::Stopped);
         }
         match self.core.ask(self.ticket, query, self.reply) {
             Asked::Answered => {
@@ -215,10 +270,11 @@ impl Turns for Slot<'_> {
                 reply.extend_from_slice(self.reply.bytes());
                 Ok(())
             }
-            Asked::Stopped => Err(Stopped),
+            Asked::Stopped => Err(Unserved::Stopped),
+            Asked::Spent => Err(Unserved::Spent),
             Asked::Ended => {
                 self.ended = true;
-                Err(Stopped)
+                Err(Unserved::Stopped)
             }
         }
     }

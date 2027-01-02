@@ -206,7 +206,7 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 
 | What a user gets | Asked | Now | Page |
 |---|---|---|---|
-| **A large application is served as fast as a small one.** Measured 2027-01-01: 33,300 pages a second at 50 actions, 19,800 at 900. The server tries the actions' addresses one by one, three times a request | ours, 2027-01-01 | not designed; next after the limit on a query | todo.md, "A page late among the routes is slower" |
+| **A large application is served as fast as a small one.** Measured 2027-01-01: the last page of 900 actions gave 15,800 a second and gives 58,000 now, as at 50, since addresses are looked up. In TypeScript; Rust's SDK is next | ours, 2027-01-01 | started | todo.md, "A page late among the routes is slower" |
 | Full speed on one processor: one experiment, check once and then sleep only when another program wants the processor | owner, 2026-12-31, after 4 January | designed; the small mend for one processor is built | one-core.md |
 | Two processors, starting from TigerBeetle's code | owner, 2026-12-29 and 31 | started | one-core.md |
 | An idle application uses almost no processor (3 to 4% now, in TypeScript) | ours, 2026-12-31 | designed | one-core.md |
@@ -286,7 +286,7 @@ Found on the way. None has a place in the order; each is ours unless said.
 
 Syntax and words:
 
-- `ends returned` in a test, and what an `assert` at a worker's end is
+- What an `assert` at a worker's end is in a test
   (`../internal/decision-test-format.md`).
 - Another word for `operation_failed` (`../internal/decision-worker-api.md`).
 - What an empty id means: a record of a failure today, where any other bad id is declined

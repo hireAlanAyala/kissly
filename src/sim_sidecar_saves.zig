@@ -324,8 +324,9 @@ test "saves: no room for a run's own end in the log: it is kept, and the log goe
         try std.testing.expect(!h.wal.?.disabled);
         try std.testing.expectEqual(1, h.server.pending_index.len);
         try std.testing.expect(h.worker_lifecycle_settles());
-        const named = answer != .none;
-        try std.testing.expectEqual(@as(i64, if (named) 2 else 1), lamp_read(&h).version);
+        // What it came to was submitted, and saved: the operation it
+        // named, or its failure's.
+        try std.testing.expectEqual(2, lamp_read(&h).version);
         try h.restart();
         try std.testing.expectEqual(0, h.server.pending_index.len);
     }

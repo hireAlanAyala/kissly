@@ -566,7 +566,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             assert(!conn.stream_sending());
             const request = &conn.request.?;
             // Pair: the stream was opened for a route to a live operation.
-            const route = Server.native_route(request.method, request.path).?;
+            const route = Server.Routes.admitted(conn).?;
             assert(App.is_live(route.operation));
             assert(!route.operation.is_mutation());
             slot.kind = .stream;

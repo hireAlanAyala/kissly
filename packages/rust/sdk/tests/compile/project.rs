@@ -62,7 +62,7 @@ pub mod todos {
             Status::Ok => html!["<p>Added ", ctx.data.title, ".</p>"],
             Status::Taken => html!["<p>Already on your list.</p>"],
         };
-        page.html(said, Place::default());
+        page.html(said, Place::Ids);
     }
 
     #[doc(hidden)]
@@ -210,8 +210,8 @@ pub mod orders {
             Status::TooLate => "Too late to cancel.",
         };
         page.html(html!["<p>", text, "</p>"], Place::Append("#orders"));
-        page.sig(&[("lines", ctx.prefetched.lines.len().into()), ("said", text.into())]);
-        page.run("show(id, note)", &[("id", ctx.id.into()), ("note", None::<&str>.into())]);
+        page.sig(&[("lines", &ctx.prefetched.lines.len()), ("said", &text)]);
+        page.run("show(id, note)", &[("id", &ctx.id), ("note", &None::<&str>)]);
     }
 
     #[doc(hidden)]
@@ -345,7 +345,7 @@ pub mod stock {
     // [render] .stock
     pub fn render(ctx: &LiveRenderCtx<NoData, Prefetched, Status>, page: &mut Page) {
         let count = ctx.prefetched.item.as_ref().map_or(0, |item| item.count);
-        page.html(html!["<p id=\"stock\">", count, " left</p>"], Place::default());
+        page.html(html!["<p id=\"stock\">", count, " left</p>"], Place::Ids);
     }
 
     #[doc(hidden)]
@@ -535,16 +535,15 @@ pub mod pay {
     // [worker] .refund_payment
     // timeout 30s
     pub fn refund(ctx: &WorkerCtx<Refund>, db: &mut WorkerDb) -> Named {
-        if ctx.signal.stopped() || ctx.timeout_ms < 1_000 {
-            return Named::none();
-        }
+        assert!(!ctx.signal.stopped() && ctx.timeout_ms >= 1_000);
         let customer = db.query::<Customer>(
             "SELECT email, refunds FROM customers WHERE order_id = ?1",
             params![ctx.id],
         );
         let customer = match customer {
             Ok(customer) => customer,
-            Err(QueryError::Stopped) => return Named::none(),
+            // Nothing a stopped run ends with is sent.
+            Err(QueryError::Stopped) => panic!("stopped"),
             // The server refused the SQL: the run fails, and is recorded.
             Err(QueryError::Failed(why)) => panic!("{why}"),
         };

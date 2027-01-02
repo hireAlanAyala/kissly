@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { projectPath, routeIdPlace } from "../src/place.ts";
+import { projectPath, routeIdPlace, workerPlace } from "../src/place.ts";
 import { left_fails_variable, replay_fd_variable } from "../src/replay.ts";
 import {
   buildCallFrame, failure_text_max, operation_context_size, ResultFlag,
@@ -198,9 +198,30 @@ console.log("the line a route returns its id at:");
     mkdirSync(join(project, "src"));
     mkdirSync(join(project, "framework"));
     const here = "." + "/";
-    writeFileSync(join(project, "framework/handlers.generated.ts"), ["one", "several", "gone"]
+    writeFileSync(join(project, "framework/handlers.generated.ts"), ["one", "several", "gone", "arrow"]
       .map((name) => `import { route as route__${name} } from "${here}run/src/${name}.ts";\n`)
-      .join(""));
+      .join("") + ["mail", "send"].map((name) =>
+        `import { ${name} as worker__${name} } from "${here}run/src/${name}.ts";\n`).join(""));
+    writeFileSync(join(project, "src/send.ts"), `// [worker] .send
+// timeout 30s
+// failed .send_failed
+
+// Sends it.
+/* By mail. */ /* A note
+   of two lines, with a function in its words.
+ */
+  export const send = async (ctx: any) => { helper(ctx); };
+
+function helper(ctx: any) { return ctx.id; }
+`);
+    writeFileSync(join(project, "src/mail.ts"), `// [worker] .mail_all
+export async function all() {}
+
+// [worker] .mail
+// timeout 30s
+// failed .mail_failed
+export async function mail(ctx: any) { if (ctx.data.to !== "") action.mailed(ctx.id, {}); }
+`);
     writeFileSync(join(project, "src/one.ts"), `// [route] .one_more
 export function other(req: any) { return { id: 1 }; }
 
@@ -222,13 +243,33 @@ export function route(req: any) {
   return { id: req.params.b };
 }
 `);
+    writeFileSync(join(project, "src/arrow.ts"), `// [route] .arrow
+// match POST /arrow/:id
+/*
+ * function of the route
+ */
+export const route = (req: any) => {
+  return { id: req.params.id };
+};
+
+function helper() { return { id: 1 }; }
+`);
     process.chdir(project);
+    const arrowRoute = routeIdPlace("arrow");
+    check("a route that is no `function`: its own id, not a helper's",
+      arrowRoute === "src/arrow.ts:7:12", arrowRoute);
     const one = routeIdPlace("one");
     check("the one it returns", one === "src/one.ts:10:5", one);
     const several = routeIdPlace("several");
     check("of several, the function", several === "src/several.ts:2:1", several);
     check("a file that is gone says none", routeIdPlace("gone") === "", routeIdPlace("gone"));
     check("an action that is not there says none", routeIdPlace("nosuch") === "");
+    const unnamed = workerPlace("mail");
+    check("a worker that named none: its function", unnamed === "src/mail.ts:7:1", unnamed);
+    const arrow = workerPlace("send");
+    check("one that is no `function`: its own line, not a helper's", arrow === "src/send.ts:9:3",
+      arrow);
+    check("a worker that is not there says none", workerPlace("nosuch") === "");
   } finally {
     process.chdir(back);
     rmSync(project, { recursive: true });

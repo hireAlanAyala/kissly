@@ -380,18 +380,9 @@ fn phase_1_write_entries(
             // Resolved in no transaction: neither operation committed,
             // or the run named none.
             const completes = model.remove_random(prng);
-            if (prng.boolean()) {
-                // Of a log a server of version 4 wrote.
-                wt.append_dead_dispatch(&wal, .fuzz_worker, timestamp, completes);
-            } else {
-                assert(wal.append_dispatch_end(
-                    .fuzz_worker,
-                    timestamp,
-                    completes,
-                    .run_named_none,
-                    &scratch,
-                ));
-            }
+            // Of a log an older server wrote, of either kind.
+            const end = prng.enum_uniform(wt.DispatchEnd);
+            wt.append_dispatch_end(&wal, end, .fuzz_worker, timestamp, completes);
         } else if (roll < 10) {
             const revoke = revokes.next(prng);
             packs.set_maybe(prng, &wal, revoke.timestamp);

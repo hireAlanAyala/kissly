@@ -189,8 +189,12 @@ async function runThrew(scope: RunScope, fn: () => unknown): Promise<any> {
   let late: () => void = () => {};
   const clean = await runThrew(scopeOf(), async () => {
     late = AsyncResource.bind(() => { thrown(() => assert(false)); });
+    sdk.action.note_sent(id, {});
   });
-  const next = await runThrew(scopeOf(), async () => { late(); });
+  const next = await runThrew(scopeOf(), async () => {
+    late();
+    sdk.action.note_sent(id, {});
+  });
   check("one from a callback that outlived its run does not fail the next",
     clean === null && next === null, String(clean ?? next));
 }

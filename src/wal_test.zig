@@ -416,7 +416,7 @@ test "WAL: a write that fails stops the writing, not the counting" {
     defer cleanup();
 
     const writes = sample_writes();
-    var scratch: [4096]u8 = undefined;
+    var scratch: [8192]u8 = undefined;
     var size_written: u64 = 0;
     {
         var wal = try Wal.init(test_path(), null, marker.identity());
@@ -456,11 +456,15 @@ test "WAL: a write that fails stops the writing, not the counting" {
         try testing.expect(wal.disabled);
         try testing.expectEqual(@as(u64, 2), wal.op_unwritten_first);
         // The log is off: its place is taken, and it is not refused.
-        try testing.expect(wal.append_dispatch_end(
+        try testing.expect(wal.append_run_ended(
             .charge_payment,
             1002,
             .{ .op = 1, .index = 0 },
-            .run_named_none,
+            .{
+                .reference = 7,
+                .end = .{ .failed = .{ .ended = .threw } },
+                .data = "it threw",
+            },
             &scratch,
         ));
         wt.append_writes(
@@ -836,7 +840,7 @@ test "WAL dead-dispatch resolves dispatch in pending index" {
         );
 
         // Op 2: dead-dispatch entry referencing dispatch at op 1.
-        wt.append_dead_dispatch(&wal, .slow_worker, 5100, .{ .op = 1, .index = 0 });
+        wt.append_dispatch_end(&wal, .dead_dispatch, .slow_worker, 5100, .{ .op = 1, .index = 0 });
         try testing.expectEqual(@as(u64, 3), wal.op);
     }
 
@@ -998,7 +1002,10 @@ test "WAL: the dispatches of one entry are recovered and resolved one by one" {
         try testing.expectEqualSlices(u8, "charge_payment", first.name_slice());
 
         // The first one is given up on.
-        wt.append_dead_dispatch(&wal, .charge_payment, 7002, .{ .op = 1, .index = 0 });
+        wt.append_dispatch_end(&wal, .dead_dispatch, .charge_payment, 7002, .{
+            .op = 1,
+            .index = 0,
+        });
     }
     {
         var pending = Wal.PendingIndex{};

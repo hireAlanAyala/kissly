@@ -53,6 +53,7 @@ mod read;
 mod write;
 
 pub use read::read;
+pub(crate) use read::read_sized;
 pub use write::Writer;
 
 /// The deepest a dispatch's body or a worker's named data may nest:

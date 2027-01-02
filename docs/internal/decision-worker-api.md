@@ -207,6 +207,8 @@ operation.payment_charged(ctx.id, { charge_id: charge.id });
 - **One call per run** (piece 10, ruling 3). A second call fails the
   run even if the worker catches what it throws, and so does a throw
   after the call: the recorded call is dropped. A run has one outcome.
+- **No call is a failed run** (ruled by the owner, 2027-01-01): the section
+  under this one.
 - **A worker returns nothing.** A returned value other than
   `undefined` fails the run, so that a worker written for the old
   shape fails loudly and not silently (decided in building; the owner
@@ -237,8 +239,8 @@ runs one run at a time (`decision-worker-architecture.md`), the scope
 of another live run cannot be reached by mistake.
 
 The wire (protocol 16): a worker's RESULT is `[flag: 0][operation:
-u16 BE]`, then nothing for a run that named none, or `[id: 16 LE][data:
-JSON]` for a named one; a failure is `[flag: 1][text]` as before
+u16 BE]`, then nothing for a run that named none (a failed run since
+2027-01-01), or `[id: 16 LE][data: JSON]` for a named one; a failure is `[flag: 1][text]` as before
 (`protocol.parse_worker_result`). The `worker_completion` CALL and
 function index 6 went; index 6 is `submitted_prefetch`.
 
@@ -246,6 +248,58 @@ function index 6 went; index 6 is `submitted_prefetch`.
   and the worker's code says which.
 - **Safety.** The operation that takes the result prefetches the rows
   as they are now, not as they were when the worker was dispatched.
+
+### A worker names an action when it is done
+
+Ruled by the owner on 2027-01-01. **Every run of a worker ends by naming
+one action, on every path.** A run that returned and named none has
+failed: its failure action runs, told `ended: "threw"` and the reason
+"returned without naming an action". The build refuses a worker whose
+body names none anywhere.
+
+**What was before.** A run that returned and named none was done: nothing
+ran, and an entry of its own (kind 3, `run_named_none`) resolved the
+dispatch. It came from the constraint of 2026-04-15 that a worker may be
+ephemeral (`docs/plans/syntax-audit.md`).
+
+**Why it changed.** The owner's reasons: it makes it easy for the developer
+to tell the person of success or failure, and to write in the database
+that something finished. Without it, a branch that forgot its action
+looked like a run that went well: the row said `sending` for good, no
+failure action ran, and no log line said so.
+
+**Where it is held.**
+
+- The build: a body with no `action.<name>(` (`worker_names_no_action`).
+  Whether every branch reaches one it does not say: it would refuse
+  correct code.
+- The SDK, when the function has returned: TypeScript and Zig fail the
+  run at the worker's own place. In Rust a worker returns `Named`, which
+  only an action makes, so the compiler refuses a path without one.
+- The server, for every language: a RESULT of operation 0 is a failed
+  run (`worker_dispatch.zig`).
+- The adapter kit: the rule `says-worker`.
+
+**What was weighed.**
+
+| Turned down | Why |
+|---|---|
+| A new value of `ended`, such as `"unnamed"` | It is a mistake in the worker's code, as a throw is, and a failure action does the same for both. A fourth value is one more thing for each to decide |
+| A line that says "nothing follows" on purpose | Not built. Only if real projects fill with actions that do nothing |
+| Leaving it to `kissly check` | It sees the paths its tests take, and the one that was forgotten is the one without a test |
+
+**What the words may not say.** Such a run is a broken rule of the worker,
+and no proof that the outside work failed: the mail may have been sent.
+So neither the reason nor the guide says that nothing happened.
+
+**What it costs.** A worker that only tidies up, such as one that deletes a
+file in a store, needs a small action of its own, `file_deleted`. And a
+failure action that asks for the worker again by itself can now send a
+second mail for a worker that did its work and forgot to say so: the
+guide asks for the saved key and a limit on the tries.
+
+**Old logs.** An entry of kind 3 written before is still read at a start,
+and its dispatch stays done. None is written.
 
 ## 7. A failed run runs the failure operation; no failure means nothing happened
 
@@ -261,7 +315,7 @@ submits it, with the id that was dispatched and the body:
 
 | `ended` | What the server saw |
 |---|---|
-| `"threw"` | The RESULT's failure flag: the worker threw, broke a rule of `operation`, or passed a limit (`worker_queries_max`); or a RESULT the server cannot take (`answer_violation`) |
+| `"threw"` | The RESULT's failure flag: the worker threw, returned without naming an action, broke a rule of `operation`, or passed a limit (`worker_queries_max`); or a RESULT the server cannot take (`answer_violation`) |
 | `"no_answer"` | No answer by the worker's timeout (`expire_past_deadline`); its process ended while it ran; or the dispatch was found unresolved in the log at start (`recovered_end`, cause `worker_server_restarted`) |
 | `"operation_failed"` | The worker named an operation, and that operation did not commit |
 

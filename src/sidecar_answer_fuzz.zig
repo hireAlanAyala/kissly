@@ -3445,25 +3445,19 @@ fn worker_answer_run(env: *Env, index: u8, call: shm_process.Call) void {
     const appended = entry_appended(env, before, after);
     entry_released(entry, id);
     assert(after.rows == before.rows);
-    // Nothing but entries 3 and 5: a RESULT of a run commits nothing,
-    // and its end, if it named or failed, is recorded.
+    // Nothing but entries 5: a RESULT of a run commits nothing, and its
+    // end is recorded.
     assert(appended == null);
-    if (result != .none) assert(after.run_ended >= 1);
+    assert(after.run_ended >= 1);
     assert(after.pending == before.pending);
-    // Ended: resolved, or waiting behind an older dispatch that waits
-    // for a slot (`Workers.submitted_start`, oldest first).
-    if (env.server.pending_index.find(id)) |pending| {
-        assert(pending.state == .ended);
-        switch (result) {
-            .none => assert(pending.end == .none),
-            .named => assert(pending.end == .named),
-            .failed => assert(pending.end == .failed and pending.end.failed.ended == .threw),
-        }
-    } else {
-        // Resolved by its own entry 3, which names it: only a run that
-        // named nothing is resolved in a poll.
-        assert(result == .none);
-        assert(after.named_none > 0);
+    // Ended, and resolved by no poll: the operation submitted for it has
+    // its CALLs to answer first.
+    const pending = env.server.pending_index.find(id).?;
+    assert(pending.state == .ended);
+    switch (result) {
+        .named => assert(pending.end == .named),
+        // One that named nothing has failed, as one that threw has.
+        .none, .failed => assert(pending.end == .failed and pending.end.failed.ended == .threw),
     }
     switch (result) {
         .none => env.stats.runs_none += 1,
@@ -4068,16 +4062,11 @@ const Snapshot = struct {
     changes: i64,
     rows: i64,
     wal_size: u64,
-    /// The pending dispatches. After a poll (`snapshot_after`), those
-    /// it resolved by entry 3 are counted as pending still: any poll
-    /// may resolve the runs that named none and waited
-    /// (`Workers.submitted_start`), whatever RESULT it took.
+    /// The pending dispatches.
     pending: u16,
     /// After a poll: the length of the one entry it appended that is
-    /// not an entry 3, or 0; its bytes are in `env.entry`.
+    /// not an entry 5, or 0; its bytes are in `env.entry`.
     entry_len: u32 = 0,
-    /// After a poll: the entries 3 it appended.
-    named_none: u8 = 0,
     /// After a poll: the entries of the operation with a Zig handler it
     /// appended. That request waits for the mutation turn, or behind
     /// another request of its connection, and runs in the poll that
@@ -4122,9 +4111,8 @@ pub fn snapshot(env: *Env) Snapshot {
     };
 }
 
-/// The state after a poll, from `before` on: the entries 3 it appended
-/// set aside (each resolved a dispatch whose run named none), the
-/// entries 5 (each how a run ended, or its named operation's failure),
+/// The state after a poll, from `before` on: the entries 5 it appended
+/// counted (each how a run ended, or its named operation's failure),
 /// and the one other entry it may have appended (what one RESULT
 /// appends) read into `env.entry`.
 pub fn snapshot_after(env: *Env, before: Snapshot) Snapshot {
@@ -4133,7 +4121,7 @@ pub fn snapshot_after(env: *Env, before: Snapshot) Snapshot {
     var offset = before.wal_size;
     const header_size = @sizeOf(wal_mod.EntryHeader);
     var header_bytes: [header_size]u8 = undefined;
-    // Bounded: an entry 3 or two entries 5 for each pending dispatch at
+    // Bounded: two entries 5 for each pending dispatch at
     // most, one other, and one for each request written together.
     for (0..2 * env.server.pending_index.entries.len + 2 + pipeline_max) |_| {
         if (offset == after.wal_size) break;
@@ -4148,12 +4136,6 @@ pub fn snapshot_after(env: *Env, before: Snapshot) Snapshot {
             after.pending -= header.dispatch_count;
             after.native += 1;
             if (header.dispatch_count > 0) after.native_marked += 1;
-        } else if (header.entry_flags == .run_named_none) {
-            assert(header.write_count == 0);
-            assert(header.dispatch_count == 0);
-            // Resolved: no longer pending.
-            assert(env.server.pending_index.find(header.completes()) == null);
-            after.named_none += 1;
         } else if (header.entry_flags == .run_ended) {
             assert(header.write_count == 0);
             assert(header.dispatch_count == 0);
@@ -4171,7 +4153,6 @@ pub fn snapshot_after(env: *Env, before: Snapshot) Snapshot {
         }
         offset += header.entry_len;
     } else unreachable;
-    after.pending += after.named_none;
     return after;
 }
 

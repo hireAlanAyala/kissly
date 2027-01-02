@@ -22,6 +22,7 @@ const assets = @import("build_diagnostic_examples_assets.zig");
 const schema = @import("build_diagnostic_examples_schema.zig");
 const mistakes = @import("build_diagnostic_examples_mistakes.zig");
 const size = @import("build_diagnostic_examples_size.zig");
+const rust = @import("build_diagnostic_examples_rust.zig");
 
 /// A file the example is in. Each place is named by its text: the first
 /// time `at` appears, after the first `after` when one is given.
@@ -98,6 +99,7 @@ const example_groups = .{
     assets.example,
     schema.example,
     size.example,
+    rust.example,
 };
 
 fn example_annotation_a(kind: Kind) ?Example {
@@ -818,6 +820,15 @@ fn example_names_b(kind: Kind) ?Example {
             .in = "[worker] .charge_payment",
             .name = "payment_failed",
         },
+        .worker_names_no_action => .{
+            .path = ts,
+            .source = "// [worker] .send_mail\n// timeout 30s\n// failed .mail_failed\n" ++
+                "export async function send_mail(ctx: WorkerContext) {\n" ++
+                "  await mail.send(ctx.data.to, { signal: ctx.signal });\n}\n",
+            .at = "[worker] .send_mail",
+            .in = "[worker] .send_mail",
+            .name = "send_mail",
+        },
         .worker_calls_failure_action => .{
             .path = ts,
             .source = charge ++ ".charge_failed\n" ++ call ++ "refund_failed(ctx.id, {});\n",
@@ -1360,6 +1371,7 @@ fn help_elsewhere_write(writer: anytype, kind: Kind, example: Example) !void {
         switch (language) {
             .typescript => continue,
             .zig => try writer.writeAll("In a Zig file the help is: "),
+            .rust => try writer.writeAll("In a Rust file the help is: "),
         }
         try diagnostic.filled_write(writer, help, name);
         try writer.writeAll("\n");

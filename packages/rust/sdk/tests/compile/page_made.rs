@@ -7,7 +7,7 @@ use kissly::prelude::*;
 
 pub fn render(_: &RenderCtx<NoData, (), ()>, page: &mut Page) {
     let mut mine = Page::new();
-    mine.html(html!["<p>x</p>"], Place::default());
+    mine.html(html!["<p>x</p>"], Place::Ids);
     let _ = Page::default();
     let _ = mine.into_items();
     let _ = page.items.len();

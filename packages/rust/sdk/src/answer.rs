@@ -483,12 +483,6 @@ pub fn handle(
     frame_end(out, "the handle's answer")
 }
 
-/// A worker's run that named no action.
-pub fn worker_none(out: &mut Vec<u8>, request_id: u64) {
-    result_begin(out, request_id, ResultFlag::Success);
-    out.extend_from_slice(&0u16.to_be_bytes());
-}
-
 /// A worker's run that named an action, with the id and data it gave
 /// it: JSON of 2 to `WORKER_RESULT_MAX` bytes.
 pub fn worker_named(

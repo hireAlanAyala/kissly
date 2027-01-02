@@ -345,6 +345,13 @@ the machine keeps it, and nobody deletes a person from it.
   The words of JavaScript's own `JSON.parse` quote the text. The Rust
   SDK says the byte and the kind of fault, the Zig one that it is not
   JSON; neither quotes.
+- An action's or a worker's data that is not of its Rust struct is said
+  by its field, its kind and its size (`small: a number out of u8's
+  range`), and a map's member by its place, not its name.
+
+Two places still show a value: an id that a route returned and is none
+(`route_id_malformed`), which a route may take from a body or a query,
+and a cell of a row that is not of its Rust type (`docs/plans/todo.md`).
 
 What an action throws is its own text, and is printed and kept as it is.
 A route that lets `JSON.parse(req.body)` throw puts a piece of the body

@@ -2267,6 +2267,7 @@ const DeadFilesDetector = struct {
         for ([_][]const u8{
             "packages/zig/app/src/",
             "packages/zig/kit_app/src/",
+            "packages/zig/kit_app/worker/src/",
             "packages/zig/test/replay/src/",
             "examples/first-app-zig/src/",
         }) |folder| {

@@ -15,7 +15,8 @@
 //!   `/a/b/c`) are refused by the build (`overlap`).
 //!
 //! The build writes the table with the winner first (`before`), so the
-//! first route that matches is the one. `packages/vectors/
+//! first route that matches is the one. It is found by an index of the
+//! patterns' segments (`Index`), not by trying each. `packages/vectors/
 //! route_table_vectors.json` holds a table and requests, written by the
 //! test below; each SDK answers them as the server does.
 
@@ -23,6 +24,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const http = @import("http.zig");
 const parse = @import("parse.zig");
+const protocol = @import("protocol.zig");
 
 pub const Found = struct {
     /// The route's place in the table.
@@ -34,20 +36,25 @@ pub const Found = struct {
 };
 
 /// The route of `routes` a request is for, or null. `path` has no query
-/// string: the caller cut it, and sets the branch quota for its table.
-/// Inline: it runs three times for a request that saves, and as a call of
-/// its own it cost 150 instructions of one, twice what is left of it.
+/// string: the caller cut it. Inline, so that a caller is not given a
+/// copy for each table: what runs is `find_in`, one for them all.
 pub inline fn find(comptime routes: anytype, method: http.Method, path: []const u8) ?Found {
-    inline for (routes, 0..) |route, index| {
-        if (method == route.method) {
-            if (parse.match_route(path, route.pattern)) |params| {
-                if (parse.route_params_id(&params)) |id| {
-                    return .{ .index = index, .id = id, .params = params };
-                }
-            }
-        }
+    return find_in(comptime index_of(routes), method, path);
+}
+
+/// `find`, by a table's index.
+pub fn find_in(index: *const Index, method: http.Method, path: []const u8) ?Found {
+    var matches: Matches = undefined;
+    matches.start(index, method, path);
+    var found: ?Found = null;
+    while (matches.next()) |route| {
+        // The first of the table wins, whatever the order they come in.
+        if (found) |best| if (best.index < route) continue;
+        const params = matches.params(route);
+        const id = parse.route_params_id(&params) orelse continue;
+        found = .{ .index = route, .id = id, .params = params };
     }
-    return null;
+    return found;
 }
 
 /// A route that a request misses by its `:id` alone.
@@ -67,17 +74,408 @@ pub fn find_id_malformed(
     method: http.Method,
     path: []const u8,
 ) ?IdMalformed {
-    inline for (routes, 0..) |route, index| {
-        if (method == route.method) {
-            if (parse.match_route(path, route.pattern)) |params| {
-                // Pair: with an id, or a pattern that has none, `find`
-                // had this route.
-                assert(parse.route_params_id(&params) == null);
-                return .{ .index = index, .text = params.get("id").? };
+    return find_id_malformed_in(comptime index_of(routes), method, path);
+}
+
+/// `find_id_malformed`, by a table's index.
+pub fn find_id_malformed_in(
+    index: *const Index,
+    method: http.Method,
+    path: []const u8,
+) ?IdMalformed {
+    var matches: Matches = undefined;
+    matches.start(index, method, path);
+    var missed: ?IdMalformed = null;
+    while (matches.next()) |route| {
+        const params = matches.params(route);
+        // Pair: with an id, or a pattern that has none, `find` had this
+        // route.
+        assert(parse.route_params_id(&params) == null);
+        if (missed) |best| if (best.index < route) continue;
+        missed = .{ .index = route, .text = params.get("id").? };
+    }
+    return missed;
+}
+
+// =====================================================================
+// The index
+//
+// A table's patterns as a tree of their segments, so that what a request
+// costs does not grow with its route's place in the table, nor much with
+// the table (1,000 actions: 2027-01-01, the last route was served a third
+// slower than one in the middle, each route being tried in turn).
+//
+// Plain data, made from the table when the server is compiled: nothing
+// to build at a start, and nothing in it depends on a request. There is
+// no hash, and so none a visitor can aim at: a segment is found among
+// its siblings by halving.
+// =====================================================================
+
+/// One place in the tree: the segments that lead to it, from its
+/// method's root, are those a route's pattern begins with.
+pub const Node = struct {
+    /// The fixed text that leads here; empty for a parameter's node and
+    /// for a method's root.
+    text: []const u8,
+    /// Where its children are in `Index.nodes`, all together: those of
+    /// fixed text in `segment_order`, then the one of every parameter.
+    children: u32,
+    fixed_count: u32,
+    parameter: bool,
+    /// The route whose pattern ends here, by its place in the table.
+    route: ?u16,
+};
+
+/// The parameters of a route's pattern.
+pub const Parameters = struct {
+    count: u8,
+    /// Their names, without the colon.
+    names: [parse.max_route_params][]const u8,
+    /// Which segments of the pattern they are, the first being zero.
+    segments: [parse.max_route_params]u8,
+};
+
+pub const Index = struct {
+    /// The root of each method first, by its value.
+    nodes: []const Node,
+    /// By a route's place in the table.
+    parameters: []const Parameters,
+};
+
+const methods_count = std.enums.values(http.Method).len;
+
+/// The most segments of a pattern: each is a slash and a byte or more. An
+/// address of more is no route's, and is not read to its end.
+const segments_max = protocol.route_pattern_max / 2;
+
+comptime {
+    for (std.enums.values(http.Method), 0..) |method, at| assert(@intFromEnum(method) == at);
+    assert(segments_max <= std.math.maxInt(u8));
+    assert(protocol.operations_max <= std.math.maxInt(u16));
+}
+
+/// The order of fixed segments among siblings: the shorter first, so that
+/// most are told apart without their bytes being read.
+fn segment_order(a: []const u8, b: []const u8) std.math.Order {
+    if (a.len != b.len) return std.math.order(a.len, b.len);
+    return std.mem.order(u8, a, b);
+}
+
+/// The routes whose method and pattern a request has, one at a time and
+/// in no order that means anything: of more than one, the caller takes
+/// the first of the table. An `:id` is not read here (`params`).
+///
+/// Bounded by the table: a walk goes to each node at most once, and a
+/// pattern has at most `parse.max_route_params` parameters. An address is
+/// only ever in two places at a level where the table has fixed text and
+/// a parameter side by side.
+pub const Matches = struct {
+    index: *const Index,
+    /// The address's segments. None for "/", whose route is the root's.
+    segments: [segments_max][]const u8,
+    segments_count: u32,
+    /// The nodes still to go to, each deeper than the one before it, so
+    /// there are never more than there are levels.
+    waiting: [segments_max + 1]Waiting,
+    waiting_count: u32,
+    /// How many segments were held against the address's so far: the
+    /// work a request costs, counted for the test that bounds it.
+    compared: u32,
+
+    const Waiting = struct { node: u32, depth: u32 };
+
+    pub fn start(
+        matches: *Matches,
+        index: *const Index,
+        method: http.Method,
+        path: []const u8,
+    ) void {
+        assert(index.nodes.len >= methods_count);
+        matches.index = index;
+        matches.segments_count = 0;
+        matches.waiting_count = 0;
+        matches.compared = 0;
+        if (!matches.segments_read(path)) return;
+        matches.waiting[0] = .{ .node = @intFromEnum(method), .depth = 0 };
+        matches.waiting_count = 1;
+    }
+
+    /// Cut the address into its segments. False when no pattern has them:
+    /// it is no path, one is empty ("//", a slash at the end), or there
+    /// are more than a pattern may have.
+    fn segments_read(matches: *Matches, path: []const u8) bool {
+        if (path.len == 0 or path[0] != '/') return false;
+        if (path.len == 1) return true;
+        var start_at: usize = 1;
+        for (&matches.segments) |*segment| {
+            const slash = std.mem.indexOfScalarPos(u8, path, start_at, '/');
+            segment.* = path[start_at .. slash orelse path.len];
+            if (segment.len == 0) return false;
+            matches.segments_count += 1;
+            start_at = (slash orelse return true) + 1;
+        }
+        return false;
+    }
+
+    /// The place in the table of the next that matches, or null.
+    pub fn next(matches: *Matches) ?u16 {
+        for (0..matches.index.nodes.len + 1) |_| {
+            if (matches.waiting_count == 0) return null;
+            matches.waiting_count -= 1;
+            if (matches.descend(matches.waiting[matches.waiting_count])) |route| return route;
+        } else unreachable;
+    }
+
+    /// From a node to the one where the address ends, by its fixed text
+    /// where there is some. A parameter beside it waits.
+    fn descend(matches: *Matches, from: Matches.Waiting) ?u16 {
+        const nodes = matches.index.nodes;
+        var node = &nodes[from.node];
+        const segments = matches.segments[from.depth..matches.segments_count];
+        for (segments, from.depth + 1..) |segment, depth| {
+            const fixed = matches.child_fixed(node, segment);
+            if (node.parameter) {
+                const parameter = node.children + node.fixed_count;
+                if (fixed == null) {
+                    node = &nodes[parameter];
+                    continue;
+                }
+                matches.waiting[matches.waiting_count] = .{
+                    .node = parameter,
+                    .depth = @intCast(depth),
+                };
+                matches.waiting_count += 1;
+            }
+            node = &nodes[fixed orelse return null];
+        }
+        return node.route;
+    }
+
+    /// The child of `node` whose fixed text is `segment`, by halving.
+    fn child_fixed(matches: *Matches, node: *const Node, segment: []const u8) ?u32 {
+        assert(segment.len > 0);
+        var low: u32 = node.children;
+        var high: u32 = node.children + node.fixed_count;
+        while (low < high) {
+            const middle = low + (high - low) / 2;
+            matches.compared += 1;
+            switch (segment_order(segment, matches.index.nodes[middle].text)) {
+                .eq => return middle,
+                .lt => high = middle,
+                .gt => low = middle + 1,
             }
         }
+        return null;
     }
-    return null;
+
+    /// The parameters of `route`, which `next` gave, as the address has
+    /// them.
+    pub fn params(matches: *const Matches, route: u16) parse.RouteParams {
+        const parameters = &matches.index.parameters[route];
+        var result: parse.RouteParams = .{ .len = parameters.count };
+        for (
+            result.keys[0..parameters.count],
+            result.values[0..parameters.count],
+            parameters.names[0..parameters.count],
+            parameters.segments[0..parameters.count],
+        ) |*key, *value, name, segment| {
+            assert(segment < matches.segments_count);
+            key.* = name;
+            value.* = matches.segments[segment];
+        }
+        return result;
+    }
+};
+
+/// The index of `routes`: one for a table, however many places ask.
+pub fn index_of(comptime routes: anytype) *const Index {
+    return &IndexOfType(routes).index;
+}
+
+fn IndexOfType(comptime routes: anytype) type {
+    return struct {
+        const index: Index = made: {
+            // Each route is ordered among the others once a level, in some
+            // ten steps of a few bytes each, and its bytes are read a few
+            // times over. The compiler keeps the allowance in 32 bits.
+            const allowance = 256 * protocol.route_pattern_max;
+            assert(routes.len <= protocol.operations_max);
+            assert((protocol.operations_max + 1) * allowance <= std.math.maxInt(u32));
+            @setEvalBranchQuota((routes.len + 1) * allowance);
+
+            var segments_count: usize = 0;
+            for (routes) |route| segments_count += std.mem.count(u8, route.pattern, "/");
+            var builder: BuilderType(routes.len, methods_count + segments_count) = undefined;
+            builder.build(routes) catch |err| switch (err) {
+                // The build said so first, at the developer's line.
+                error.RoutesShared => @compileError("two routes take the same addresses: " ++
+                    routes[builder.shared[0]].pattern ++ " and " ++
+                    routes[builder.shared[1]].pattern),
+            };
+            const nodes = builder.nodes[0..builder.nodes_count].*;
+            const parameters = builder.parameters;
+            break :made .{ .nodes = &nodes, .parameters = &parameters };
+        };
+    };
+}
+
+/// Makes an index: when a server is compiled, and when a test makes a
+/// table of its own. `nodes_max`: a root for each method, and a node for
+/// each segment of each pattern.
+pub fn BuilderType(comptime routes_max: usize, comptime nodes_max: usize) type {
+    return struct {
+        nodes: [nodes_max]Node,
+        nodes_count: u32,
+        parameters: [routes_max]Parameters,
+        /// The routes, those of a node together.
+        order: [routes_max]u16,
+        /// Each node's in `order`, and how many segments lead to it.
+        ranges: [nodes_max]Range,
+        /// Where each route's pattern goes on after the segments that lead
+        /// to its node: at a slash, or the pattern's end.
+        rests: [routes_max][]const u8,
+        /// Those of the node whose children are being added.
+        steps: [routes_max]Step,
+        /// Two that take the same addresses.
+        shared: [2]u16,
+
+        const Builder = @This();
+        const Range = struct { start: u16, end: u16, depth: u8 };
+
+        pub fn build(builder: *Builder, routes: anytype) error{RoutesShared}!void {
+            assert(routes.len <= routes_max);
+            builder.nodes_count = 0;
+            var ordered: u16 = 0;
+            for (std.enums.values(http.Method)) |method| {
+                const start = ordered;
+                for (routes, 0..) |route, at| {
+                    if (route.method != method) continue;
+                    builder.order[ordered] = @intCast(at);
+                    ordered += 1;
+                }
+                builder.node_add("", .{ .start = start, .end = ordered, .depth = 0 });
+            }
+            assert(ordered == routes.len);
+            for (routes, 0..) |route, at| {
+                assert(route.pattern.len <= protocol.route_pattern_max);
+                assert(route.pattern[0] == '/');
+                builder.parameters[at] = .{
+                    .count = 0,
+                    .names = .{&.{}} ** parse.max_route_params,
+                    .segments = .{0} ** parse.max_route_params,
+                };
+                builder.rests[at] = if (route.pattern.len == 1) "" else route.pattern;
+            }
+            // Level by level: a node's children are added together.
+            var node: u32 = 0;
+            while (node < builder.nodes_count) : (node += 1) try builder.children_add(node);
+        }
+
+        /// The index, for as long as the builder lives and builds no other.
+        pub fn index(builder: *const Builder) Index {
+            return .{
+                .nodes = builder.nodes[0..builder.nodes_count],
+                .parameters = &builder.parameters,
+            };
+        }
+
+        fn node_add(builder: *Builder, text: []const u8, range: Range) void {
+            builder.nodes[builder.nodes_count] = .{
+                .text = text,
+                .children = 0,
+                .fixed_count = 0,
+                .parameter = false,
+                .route = null,
+            };
+            builder.ranges[builder.nodes_count] = range;
+            builder.nodes_count += 1;
+        }
+
+        /// A node's children, from the routes whose patterns go through it.
+        fn children_add(builder: *Builder, at: u32) error{RoutesShared}!void {
+            const range = builder.ranges[at];
+            const node = &builder.nodes[at];
+            node.children = builder.nodes_count;
+            const routes = builder.order[range.start..range.end];
+            const steps = builder.steps[0..routes.len];
+            for (steps, routes) |*step, route| {
+                const rest = builder.rests[route];
+                const segment = if (rest.len == 0) "" else segment_first(rest);
+                step.* = .{ .route = route, .segment = segment };
+            }
+            std.mem.sort(Step, steps, {}, Step.before);
+
+            for (steps, 0..) |step, step_at| {
+                const place: u16 = range.start + @as(u16, @intCast(step_at));
+                builder.order[place] = step.route;
+                const first = step_at == 0 or Step.order(&steps[step_at - 1], &step) != .eq;
+                if (step.segment.len == 0) {
+                    if (!first) {
+                        builder.shared = .{ steps[step_at - 1].route, step.route };
+                        return error.RoutesShared;
+                    }
+                    node.route = step.route;
+                    continue;
+                }
+                const parameter = is_param(step.segment);
+                if (first) {
+                    // The parameters' child is the last, and the only one.
+                    assert(!node.parameter);
+                    if (parameter) node.parameter = true else node.fixed_count += 1;
+                    builder.node_add(
+                        if (parameter) "" else step.segment,
+                        .{ .start = place, .end = place, .depth = range.depth + 1 },
+                    );
+                }
+                builder.ranges[builder.nodes_count - 1].end += 1;
+                if (parameter) {
+                    const parameters = &builder.parameters[step.route];
+                    assert(parameters.count < parse.max_route_params);
+                    parameters.names[parameters.count] = step.segment[1..];
+                    parameters.segments[parameters.count] = range.depth;
+                    parameters.count += 1;
+                }
+                builder.rests[step.route] = builder.rests[step.route][1 + step.segment.len ..];
+            }
+        }
+    };
+}
+
+/// A route at a node of the tree, and the segment its pattern goes on by.
+const Step = struct {
+    /// Empty when the pattern ends at the node.
+    segment: []const u8,
+    route: u16,
+
+    /// The one that ends here, then those of fixed text, then the
+    /// parameters': they are one child, whatever their names.
+    fn order(a: *const Step, b: *const Step) std.math.Order {
+        if (a.segment.len == 0 or b.segment.len == 0) {
+            return std.math.order(@min(1, a.segment.len), @min(1, b.segment.len));
+        }
+        const a_parameter = is_param(a.segment);
+        const b_parameter = is_param(b.segment);
+        if (a_parameter != b_parameter) return if (b_parameter) .lt else .gt;
+        return if (a_parameter) .eq else segment_order(a.segment, b.segment);
+    }
+
+    /// The table's order decides what is equal, for one index everywhere.
+    fn before(_: void, a: Step, b: Step) bool {
+        return switch (order(&a, &b)) {
+            .lt => true,
+            .gt => false,
+            .eq => a.route < b.route,
+        };
+    }
+};
+
+/// The first segment of the rest of a pattern, which begins at its slash.
+fn segment_first(rest: []const u8) []const u8 {
+    assert(rest[0] == '/');
+    const end = std.mem.indexOfScalarPos(u8, rest, 1, '/') orelse rest.len;
+    // The build refuses an empty one.
+    assert(end > 1);
+    return rest[1..end];
 }
 
 /// The order of the table: of two patterns that match one address, the

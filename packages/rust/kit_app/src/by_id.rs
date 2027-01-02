@@ -37,6 +37,6 @@ pub fn handle(_: &HandleCtx<NoData, Prefetched>, _: &mut WriteDb) -> Status {
 // [render] .by_id
 pub fn render(ctx: &RenderCtx<NoData, Prefetched, Status>, page: &mut Page) {
     match ctx.status {
-        Status::Ok => page.sig(&[("id", ctx.id.into())]),
+        Status::Ok => page.sig(&[("id", &ctx.id)]),
     }
 }
