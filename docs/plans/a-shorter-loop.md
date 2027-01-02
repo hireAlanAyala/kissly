@@ -10,7 +10,8 @@ an application with it, and the checks on GitHub. These five do the same. An age
 loop of change, check, mend many times in an hour, so a minute there is worth more than anywhere.
 
 **The rule for all of them: faster, and never less sure.** What was skipped is said as skipped,
-never as passed. The whole run stays where it stands today: before a deploy, and before a landing.
+never as passed. The whole run stays: in CI for an application (`kissly build` runs no test, by an
+earlier ruling), and before a landing for us.
 
 ## Where the time goes today
 
@@ -38,17 +39,14 @@ From GitHub's own records, 31 December to 2 January, for planning and not to be 
   A page of rules, with a link for each subject (`AGENTS.md`, `our-own-practice.md`, "The agent
   file"). Judged by giving the same three tasks to agents with the long file and the short one, and
   comparing what they broke. Small to medium.
-- [ ] **5. `check` runs only what a change can reach.** The largest gain, for every application.
-  The build's facts name each action, its queries and the tables they read and write. A change to one
-  action reaches its own tests and every random request that meets it in a table. Needs a design
-  first:
-  - what counts as a change: an action, a file it imports, the schema, a package, Kissly itself; when
-    it is not certain, everything runs;
-  - actions meet in the tables, so "the action's own tests" is not enough;
-  - the proof: with many planted faults, the short run finds every fault in the changed action that the
-    whole run finds. A miss is a fault of the design, and not a price paid for speed;
-  - the last line says what was not run, and `kissly build` for a deploy runs all.
-  Waits for users' builds to go through the new compiler: it has the facts. Large.
+- [ ] **5. `check` does not play again what cannot have changed.** The largest gain, for every
+  application. Designed: `check-what-changed.md`. A test that passed is kept with a hash of
+  everything its run read; while that is the same it is said as `held`, never as passed now. The
+  random requests stay whole. When it is not certain, every test is played and a line says why.
+  Its first four steps change nothing a developer sees and can begin at once, for TypeScript. A
+  changed query, a helper file, Zig and Rust wait for the new compiler in users' builds.
+  - `OWNER:` the option `--all` (play everything) and the word `held`.
+  - `OWNER:` whether `kissly build` says one line when no whole check of this exact code passed here.
 - [ ] **6. Ask Snag what to build next.** 131 things that went wrong are recorded in 30 days and none
   has been sorted by what would have prevented it. Sort them, and let the largest group name the next
   check. Medium; the reading waits for the owner's date, Wednesday 6 January, 1 PM.
