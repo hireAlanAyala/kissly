@@ -22,6 +22,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   `kissly replay --all` says that calls the server had no room to keep are not in the file. "skipped
   0" read as if every call was there.
 
+  In our own repository, `gates.sh` runs `tidy` before all else, so a line too long is said in
+  seconds.
+
 - [#292](https://github.com/hireAlanAyala/kissly/pull/292)
 
   Inside the build, and nothing you see changes: in our own repository the builds of a project
