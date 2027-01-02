@@ -93,6 +93,12 @@ gain, the most first (owner, 2027-01-02: "can we order the work in most gain to 
 how often, and how much each time. An estimate until step 1's numbers are there. Step 4 needs linked
 tables on main; no other step waits for one before it.
 
+## Afterwards: the owner recalibrates
+
+- [ ] OWNER, 2027-01-02: "add a step for me recalibrate after". When the steps above are done, or stop
+  paying, the work stops here. What the owner is given, and what waits for the order: `roadmap.md`,
+  "The order".
+
 ## Done when
 
 The three numbers of step 1 are lower, and no fault reached main that the old way would have stopped.

@@ -20,9 +20,24 @@ How to read it:
 
 **Ruled by the owner, 2027-01-01.** Each waits for the one above.
 
-**First, before the list goes on: a shorter loop** (`a-shorter-loop.md`; owner, 2027-01-02: "make this
-our next big item once our current work lands"). Less waiting for whoever builds with Kissly, and for
-us. The work in hand is the compiler in Kissly, linked tables and the sidecar bridge's mends.
+**First, before the list goes on** (owner, 2027-01-02: "make this our next big item once our current work
+lands", and "Make sure our current Todo has the speed loop next. And add a step for me recalibrate after"):
+
+- [ ] **In hand, to land**: the compiler in Kissly (its last part), linked tables, the sidecar bridge's
+  mends, and the lock that lets our server ask for no memory after its start (`todo.md`).
+- [ ] **A handoff**, and a fresh session for what follows (owner, the same day).
+- [ ] **Next: the speed loop** (`a-shorter-loop.md`, in its order, the most gain first). Less waiting for
+  whoever builds with Kissly, and for us.
+- [ ] **STOP. OWNER: recalibrate.** Nothing of the list below starts before it. The owner is given, on one
+  page: the three numbers before and after the loop; what agents cost before and after
+  (`claude-spend`); what the loop did not mend; and what waits, each with its gain and its size, for
+  the owner to put in order:
+  - the compiler: the old builds removed, its memory limited (`self-hosted-compiler.md`);
+  - `kissly history`, then `check --breaks` (`tools-missed.md`);
+  - a large file into rows, and the other gaps an application meets (`todo.md`, "What the compiler's
+    trial found");
+  - the large files of our own repository split up, `CLAUDE.md` first;
+  - the next batch for the SDKs (`adapter-kit.md`), and the numbered list below as it stands.
 
 1. **Rust**: pages, actions, workers, crons and check landed 2027-01-01 (#285). Left: packed
    files, and the kit's two rules it does not meet (`packages/kit/reports/rust.txt`). Then the
