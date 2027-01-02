@@ -1058,6 +1058,7 @@ fn project_generate(
 
     const allocator = arena.allocator();
 
+    if (toolchain.paths_refused(stderr)) return error.ProjectRefused;
     // What the project's folder says, before anything is written in it.
     const settings = settings_read(allocator) orelse return error.ProjectRefused;
     const body_max = parse_body_max(&settings) orelse return error.ProjectRefused;

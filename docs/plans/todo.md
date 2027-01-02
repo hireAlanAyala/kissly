@@ -996,6 +996,16 @@ Questions for the owner, at the design:
   and a file in the project goes wherever the project goes.
 - OWNER: does `kissly check` fail for a rule nobody approved, or only list it?
 
+## `replay --all` cannot say how many calls are missing (2027-01-02)
+
+- [ ] A server keeps at most 8 calls a tick in `site.db.failures`. Of the others nothing is in the
+  file, only in its log, so `kissly replay --all` can say that some may be missing, and not how
+  many. Each record should say how many were dropped before it: a field in
+  `src/dte/failure_record.zig`, its format number one higher, an old file moved aside as now, and
+  the field in `failure_record_fuzz.zig`. Calls dropped after the last record have no record to
+  say so: either the words cover that, or the count is kept where a later write reaches it. After
+  the linked tables have landed, as they change the same folder.
+
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
 
 The test for each: would an application that is no compiler meet it? Then it is the
