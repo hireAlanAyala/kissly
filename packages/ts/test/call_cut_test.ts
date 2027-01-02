@@ -13,6 +13,10 @@
 // The real bin answers (`kissly replay` starts it), in a project of its
 // own, as a build leaves one.
 //
+// Then CALLs whose body is not JSON: refused, with its size and where it
+// stops being JSON, and no word of it in the answer or in what the
+// process prints, since a visitor sent it.
+//
 // Run: npx tsx packages/ts/test/call_cut_test.ts
 
 import { failureRead } from "./failure_data.ts";
@@ -96,7 +100,7 @@ function rowSet(last: "text" | "blob"): Buffer {
 /** The args of a handle_render CALL whose route already ran:
  *  `[context][operation][id][no route][no parameters][body][no packed
  *  files][1 row set]`. */
-function handleRenderArgs(last: "text" | "blob"): Buffer {
+function handleRenderArgs(last: "text" | "blob", body: Buffer): Buffer {
   const rows = rowSet(last);
   const fixed = Buffer.alloc(operation_context_size + 2 + 16 + 2 + 2 + 2 + body.length + 2 + 1);
   contextWrite(fixed);
@@ -116,10 +120,24 @@ function callFrame(requestId: bigint, name: string, args: Uint8Array): Buffer {
   return Buffer.from(frame.subarray(0, buildCallFrame(frame, requestId, name, args)));
 }
 
-interface Answer { flag: number; class: string }
+/** The args of a submitted_prefetch CALL of the cron `nightly`:
+ *  `[context][operation][no id][body]`. */
+function submittedPrefetchArgs(body: Buffer): Buffer {
+  const fixed = Buffer.alloc(operation_context_size + 2 + 16 + 2);
+  contextWrite(fixed);
+  fixed.fill(0, 8, 40); // nobody asks
+  fixed.writeUInt16BE(2, operation_context_size); // the operation `nightly`
+  fixed.writeUInt16BE(body.length, operation_context_size + 2 + 16);
+  return Buffer.concat([fixed, body]);
+}
 
-/** What the bin answers to each of `frames`, in order. */
-async function answers(frames: Buffer[]): Promise<Answer[]> {
+interface Answer { flag: number; class: string; text: string }
+
+/** What the bin answers to each of `frames`, in order, and what it
+ *  printed. */
+async function answers(
+  frames: Buffer[],
+): Promise<{ found: Answer[]; printed: string }> {
   const project = mkdtempSync(join(tmpdir(), "framework-cut-test-"));
   try {
     for (const directory of ["src", "framework/run/src"]) {
@@ -132,13 +150,13 @@ async function answers(frames: Buffer[]): Promise<Answer[]> {
     writeFileSync(join(project, "framework/handlers.generated.ts"), `${table}
 import * as a from "${here}run/src/a.ts";
 export const routeTable = [{ operation: "show", method: "post", pattern: "/show", query_params: [] }];
-export const crons = table({}), workerFunctions = table({});
-export const prefetchParams = table({ show: [{ params: [] }] });
-export const prefetchKeyMap = table({ show: [{ key: "items", mode: "queryAll" }] });
-export const OperationValues = table({ show: 1 });
-export const statuses = table({ show: ["ok"] });
+export const crons = table({ nightly: 1000 }), workerFunctions = table({});
+export const prefetchParams = table({ show: [{ params: [] }], nightly: [] });
+export const prefetchKeyMap = table({ show: [{ key: "items", mode: "queryAll" }], nightly: [] });
+export const OperationValues = table({ show: 1, nightly: 2 });
+export const statuses = table({ show: ["ok"], nightly: ["ok"] });
 export const buildDigest = 1n;
-export const phases = table({ show: a });
+export const phases = table({ show: a, nightly: { prefetch: () => ({}), handle: () => "ok" } });
 `);
     const input = Buffer.concat(frames.flatMap((frame) => {
       const length = Buffer.alloc(4);
@@ -151,20 +169,20 @@ export const phases = table({ show: a });
       env: { ...process.env, [replay_fd_variable]: "3" }, maxBuffer: 64 * 1024 * 1024,
     });
     const output = run.output[3] as unknown as Buffer;
+    if (output.length < 4) throw new Error(`it answered nothing:\n${run.stderr}`);
     const found: Answer[] = [];
     for (let pos = 4 + output.readUInt32LE(0); pos + 4 <= output.length;) {
       const length = output.readUInt32LE(pos);
       const frame = output.subarray(pos + 4, pos + 4 + length);
       const flag = frame[9];
-      found.push({
-        flag, class: flag === ResultFlag.failure ? failureRead(frame.subarray(10)).class : "",
-      });
+      const failure = flag === ResultFlag.failure ? failureRead(frame.subarray(10)) : null;
+      found.push({ flag, class: failure?.class ?? "", text: failure?.text ?? "" });
       pos += 4 + length;
     }
     if (found.length !== frames.length) {
       throw new Error(`${frames.length} CALLs, ${found.length} answers:\n${run.stderr}`);
     }
-    return found;
+    return { found, printed: `${run.stdout}${run.stderr}` };
   } finally {
     rmSync(project, { recursive: true });
   }
@@ -172,8 +190,8 @@ export const phases = table({ show: a });
 
 for (const [what, name, args] of [
   ["a route_prefetch CALL", "route_prefetch", routePrefetchArgs()],
-  ["a handle_render CALL, its last value a text", "handle_render", handleRenderArgs("text")],
-  ["a handle_render CALL, its last value a blob", "handle_render", handleRenderArgs("blob")],
+  ["a handle_render CALL, its last value a text", "handle_render", handleRenderArgs("text", body)],
+  ["a handle_render CALL, its last value a blob", "handle_render", handleRenderArgs("blob", body)],
 ] as Array<[string, string, Buffer]>) {
   console.log(`${what}:`);
   // The whole CALL with bytes after it, sent before each cut one: what an
@@ -183,7 +201,7 @@ for (const [what, name, args] of [
   for (let length = 0; length < args.length; length += 1) {
     frames.push(longer, callFrame(1n, name, args.subarray(0, length)));
   }
-  const found = await answers(frames);
+  const { found } = await answers(frames);
   check("whole, it is answered", found[0].flag === ResultFlag.success, JSON.stringify(found[0]));
   const unreadable = (answer: Answer) =>
     answer.flag === ResultFlag.failure && answer.class === "call_unreadable";
@@ -199,6 +217,24 @@ for (const [what, name, args] of [
     `${longerRead.length} were read`);
   check(`cut at each of its ${args.length} bytes, it cannot be read`, wrong.length === 0,
     `${wrong.length} were read; the first:\n${wrong.slice(0, 12).join("\n")}`);
+}
+
+{
+  console.log("a body that is not JSON:");
+  const not_json = Buffer.from(`{"name":Ann Example}`);
+  const { found, printed } = await answers([
+    callFrame(1n, "handle_render", handleRenderArgs("text", not_json)),
+    callFrame(2n, "submitted_prefetch", submittedPrefetchArgs(not_json)),
+  ]);
+  const wanted = [
+    "show: the CALL's body is not JSON: at byte 8 of 20",
+    "submitted_prefetch of nightly: the body is not JSON: at byte 8 of 20",
+  ];
+  for (const [index, words] of wanted.entries()) {
+    check(words, found[index].flag === ResultFlag.failure && found[index].text === words,
+      JSON.stringify(found[index]));
+  }
+  check("none of it is printed", !printed.includes("Ann") && !printed.includes("Example"), printed);
 }
 
 if (failed > 0) {

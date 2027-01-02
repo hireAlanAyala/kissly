@@ -538,3 +538,167 @@ test "statement cache: closing finalizes every statement kept" {
     try testing.expectEqual(@as(u32, statement_cache.statements_max), kept_count(&storage));
     storage.deinit();
 }
+
+/// One row's one value for the parameters, or null when it is refused.
+fn value_given(
+    storage: *Storage,
+    sql: []const u8,
+    given: []const proto.Value,
+    out: []u8,
+) ?proto.Value {
+    var params: [256]u8 = undefined;
+    var end: usize = 0;
+    for (given) |value| end = proto.write_value(&params, end, value).?;
+    const rows = storage.query_raw(sql, params[0..end], @intCast(given.len), .query, out) orelse
+        return null;
+    const header = proto.read_row_set_header(rows, 0).?;
+    const count = proto.read_row_count(rows, header.pos).?;
+    assert(count.count == 1);
+    return proto.read_value(rows, count.pos).?.value;
+}
+
+fn expanded_expect(storage: *Storage, sql: []const u8, expected: []const u8) !void {
+    const expanded = c.sqlite3_expanded_sql(kept(storage, sql, .handler).?.stmt);
+    defer c.sqlite3_free(expanded);
+
+    try testing.expectEqualStrings(expected, std.mem.span(expanded));
+}
+
+test "statement cache: every value is cleared after a run" {
+    var storage = try storage_open("CREATE TABLE a (x INTEGER);");
+    defer storage.deinit();
+
+    const sql = "SELECT count(*) FROM a WHERE x IN (?1, ?2, ?3, ?4, ?5)";
+    var out: [256]u8 = undefined;
+    _ = value_given(&storage, sql, &.{
+        .{ .text = "secret" }, .{ .integer = 7 }, .{ .blob = "secret" }, .{ .float = 0.5 }, .null,
+    }, &out).?;
+    const after = "SELECT count(*) FROM a WHERE x IN (NULL, NULL, NULL, NULL, NULL)";
+    try expanded_expect(&storage, sql, after);
+
+    // The last parameter there can be is cleared as the first is.
+    const many = "SELECT ?1 || ?255";
+    var params: [1024]u8 = undefined;
+    var end = proto.write_value(&params, 0, .{ .text = "secret" }).?;
+    for (0..253) |_| end = proto.write_value(&params, end, .null).?;
+    end = proto.write_value(&params, end, .{ .text = "secret" }).?;
+    try testing.expect(storage.query_raw(many, params[0..end], 255, .query, &out) != null);
+    try expanded_expect(&storage, many, "SELECT NULL || NULL");
+}
+
+test "statement cache: no run sees a value of the run before it" {
+    var storage = try storage_open("CREATE TABLE a (x INTEGER, y INTEGER);");
+    defer storage.deinit();
+
+    var out: [256]u8 = undefined;
+    const sql = "SELECT coalesce(?1, 'none') || ' ' || coalesce(?2, 'none')";
+    const Run = struct { given: []const proto.Value, expected: ?[]const u8 };
+    for ([_]Run{
+        .{ .given = &.{ .{ .integer = 41 }, .{ .integer = 42 } }, .expected = "41 42" },
+        // Fewer than it has, or more: refused, never run with the 42.
+        .{ .given = &.{.{ .integer = 1 }}, .expected = null },
+        .{ .given = &.{}, .expected = null },
+        .{ .given = &.{ .{ .integer = 1 }, .null, .null }, .expected = null },
+        // NULL is given, as any value is.
+        .{ .given = &.{ .{ .integer = 1 }, .null }, .expected = "1 none" },
+        .{ .given = &.{ .null, .{ .text = "a" } }, .expected = "none a" },
+        .{ .given = &.{ .null, .null }, .expected = "none none" },
+    }) |run| {
+        const value = value_given(&storage, sql, run.given, &out);
+        if (run.expected) |expected| {
+            try testing.expectEqualStrings(expected, value.?.text);
+        } else {
+            try testing.expect(value == null);
+            try testing.expect(std.mem.indexOf(u8, storage.raw_error(), "placeholders") != null);
+        }
+    }
+
+    // The bytes say two and hold one: refused after the first was bound.
+    var params: [32]u8 = undefined;
+    const end = proto.write_value(&params, 0, .{ .integer = 9 }).?;
+    try testing.expect(storage.query_raw(sql, params[0..end], 2, .query, &out) == null);
+    const nulls = value_given(&storage, sql, &.{ .null, .null }, &out).?;
+    try testing.expectEqualStrings("none none", nulls.text);
+
+    // A placeholder left out of the SQL's numbers is a parameter too.
+    const gap = "SELECT coalesce(?3, 'none')";
+    try testing.expect(value_given(&storage, gap, &.{.{ .integer = 5 }}, &out) == null);
+    const three: []const proto.Value = &.{ .null, .null, .{ .integer = 5 } };
+    try testing.expectEqual(@as(i64, 5), value_given(&storage, gap, three, &out).?.integer);
+
+    // And a write: with one value too few, nothing is written.
+    const write = "INSERT INTO a VALUES (?1, ?2)";
+    var two = proto.write_value(&params, 0, .{ .integer = 1 }).?;
+    const one = two;
+    two = proto.write_value(&params, two, .{ .integer = 2 }).?;
+    try testing.expect(storage.execute_raw(write, params[0..two], 2));
+    try testing.expect(!storage.execute_raw(write, params[0..one], 1));
+    try testing.expectEqual(@as(i64, 1), integer(&storage, "SELECT count(*) FROM a"));
+}
+
+/// How often SQLite prepared the kept statement again by itself.
+fn prepared_again(storage: *Storage, sql: []const u8) c_int {
+    const stmt = kept(storage, sql, .handler).?.stmt;
+    return c.sqlite3_stmt_status(stmt, c.SQLITE_STMTSTATUS_REPREPARE, 0);
+}
+
+// Counts, not times: what another version of SQLite, or a change to how a
+// run ends, would make slow in silence. A plan that reads a value is made
+// again when that value changes, and a run ends with its values cleared:
+// such a statement is prepared again at every run. SQLite 3.53 reads a
+// `LIMIT`. 3.54 and 3.55 read a number compared with `=` too, and a page
+// that asked for a flag answered a fifth fewer requests: the counts of 0
+// say that a version does not (docs/plans/todo.md, "A newer SQLite").
+test "statement cache: a flag compared with = is not prepared again at each run" {
+    var storage = try storage_open(
+        \\CREATE TABLE a (id INTEGER PRIMARY KEY, flag INTEGER, b INTEGER, name TEXT);
+        \\CREATE TABLE b (id INTEGER PRIMARY KEY, flag INTEGER);
+        \\INSERT INTO a VALUES (1, 1, 1, 'x'), (2, 0, 1, 'x');
+        \\INSERT INTO b VALUES (1, 1);
+    );
+    defer storage.deinit();
+
+    const Case = struct {
+        sql: []const u8,
+        /// Given in turn, a hundred runs.
+        turns: []const []const proto.Value,
+        expected: c_int,
+    };
+    const zero: []const proto.Value = &.{.{ .integer = 0 }};
+    const one: []const proto.Value = &.{.{ .integer = 1 }};
+    const two: []const proto.Value = &.{.{ .integer = 2 }};
+    const one_text: []const proto.Value = &.{ .{ .integer = 1 }, .{ .text = "x" } };
+    const flag = "FROM a WHERE flag = ?1 ORDER BY id";
+    for ([_]Case{
+        .{ .sql = "SELECT id " ++ flag, .turns = &.{one}, .expected = 0 },
+        .{ .sql = "SELECT b " ++ flag, .turns = &.{ one, zero }, .expected = 0 },
+        .{ .sql = "SELECT flag " ++ flag, .turns = &.{two}, .expected = 0 },
+        .{ .sql = "SELECT a.id " ++ flag, .turns = &.{ one, two }, .expected = 0 },
+        .{
+            .sql = "SELECT a.id FROM a JOIN b ON b.id = a.b WHERE b.flag = ?1",
+            .turns = &.{one},
+            .expected = 0,
+        },
+        .{
+            .sql = "SELECT id FROM a WHERE flag = ?1 AND name = ?2 ORDER BY id",
+            .turns = &.{one_text},
+            .expected = 0,
+        },
+        // A build refuses these in a list (`LIMIT` is a written number).
+        .{ .sql = "SELECT id FROM a ORDER BY id LIMIT ?1", .turns = &.{one}, .expected = 100 },
+        .{ .sql = "SELECT b FROM a ORDER BY id LIMIT ?1", .turns = &.{two}, .expected = 100 },
+    }) |case| {
+        for (0..100) |run| {
+            const given = case.turns[run % case.turns.len];
+            var params: [64]u8 = undefined;
+            var end: usize = 0;
+            for (given) |value| end = proto.write_value(&params, end, value).?;
+            var out: [256]u8 = undefined;
+            const count: u8 = @intCast(given.len);
+            const rows = storage.query_raw(case.sql, params[0..end], count, .query_all, &out);
+            try testing.expect(rows != null);
+        }
+        errdefer std.debug.print("{s}\n", .{case.sql});
+        try testing.expectEqual(case.expected, prepared_again(&storage, case.sql));
+    }
+}

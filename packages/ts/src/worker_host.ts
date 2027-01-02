@@ -61,6 +61,7 @@ import { controlConnect, readyPayload } from "./sidecar.js";
 import type { SidecarRegistry } from "./dispatch.js";
 import { invariant as assert, type ReadDb } from "./types.js";
 import { parametersRefusal } from "./arguments.js";
+import { jsonStop } from "./json_stop.js";
 import {
   failure_data_max, failureClassOf, failureDataWrite, limitError, textCut, unreadableError,
   type FailureClassName,
@@ -563,12 +564,14 @@ function workerContext(
   if (args.length === id_size) {
     throw unreadableError(new Error(`the CALL of .${worker} ends at its id: no data`));
   }
+  const dataText = decoder.decode(args.subarray(id_size));
   let data: unknown;
   try {
-    data = JSON.parse(decoder.decode(args.subarray(id_size)));
-  } catch (e: any) {
+    data = JSON.parse(dataText);
+  } catch {
+    // In numbers: the engine's words quote the data, which is a person's.
     throw unreadableError(
-      new Error(`the CALL of .${worker} has data that is not JSON: ${e?.message}`));
+      new Error(`the CALL of .${worker} has data that is not JSON: ${jsonStop(dataText)}`));
   }
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     throw unreadableError(new Error(`the CALL of .${worker} has data that is not an object`));

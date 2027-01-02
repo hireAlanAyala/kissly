@@ -35,7 +35,9 @@ Not legal advice: whoever falls under such a law needs their own counsel.
 with an ordinary action. Every other place ends by time, in whole files: copies of the
 database, the saves since, the requests, the failure record. With 30 days, say, the
 developer can say: gone from the site now, and from every copy within 30 days. A laptop,
-a mail already sent and a name in somebody else's notes are beyond any software.
+a mail already sent and a name in somebody else's notes are beyond any software. SQLite can
+leave a stray copy of a deleted row in the file (`decision-database.md`, "A deleted row"), so
+"gone" is not said of every byte.
 
 **If an industry requires that data is private**, requests are not kept, or are encrypted
 before they are sent, with a key the bucket never has. What the law wants kept for years

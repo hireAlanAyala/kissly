@@ -185,10 +185,16 @@ const cases = [_]Case{
     .{
         .sql = "SELECT words FROM notes UNION SELECT name FROM users",
         .steps = &.{
-            "COMPOUND QUERY",          "LEFT-MOST SUBQUERY", "SCAN notes",
-            "UNION USING TEMP B-TREE", "SCAN users",
+            "MERGE (UNION)",                "LEFT",
+            "SCAN notes",                   "USE TEMP B-TREE FOR ORDER BY",
+            "RIGHT",                        "SCAN users",
+            "USE TEMP B-TREE FOR ORDER BY",
         },
         .lines = "reads all of notes; sorts for UNION; reads all of users",
+    },
+    .{
+        .sql = "SELECT words FROM notes EXCEPT SELECT name FROM users ORDER BY 1",
+        .lines = "reads all of notes; sorts for ORDER BY; reads all of users",
     },
     // Joins, and what a query makes for itself.
     .{
@@ -221,9 +227,17 @@ const cases = [_]Case{
         .sql = "SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?1))",
         .steps = &.{
             "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)", "LIST SUBQUERY 1",
-            "SCAN json_each VIRTUAL TABLE INDEX 1:",            "CREATE BLOOM FILTER",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:",
         },
         .lines = "finds by users.id",
+    },
+    .{
+        .sql = "SELECT * FROM notes WHERE words IN (SELECT value FROM json_each(?1))",
+        .steps = &.{
+            "SCAN notes",                            "LIST SUBQUERY 1",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:", "CREATE BLOOM FILTER",
+        },
+        .lines = "reads all of notes",
     },
     .{
         .sql = "SELECT * FROM notes, json_each(?1) AS given WHERE words = given.value",
@@ -371,6 +385,7 @@ test "plans: a step that is not one known here whole claims nothing" {
         "USE TEMP B-TREE FOR SOMETHING",
         "USE TEMP B-TREE FOR LAST x TERMS OF ORDER BY",
         "WINDOW USING TEMP B-TREE",
+        "UNION USING TEMP B-TREE",
         "SCALAR SUBQUERY one",
         "PARALLEL SCAN",
     }) |step| {
