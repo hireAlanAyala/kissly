@@ -44,7 +44,7 @@ survives a power cut (`when-a-save-is-saved.md`), and no worker is lost
 (`workers-places-and-lost-work.md`).
 
 **Before it is announced as open source** (owner, the same day): the tests, the cloud parts, the
-CLI and the plans are hidden, and the history is rewritten (`todo.md`, "Ready to be open source").
+CLI and the plans are hidden, and the history is rewritten (`todo.md`, "Kissly open source ready").
 
 Beside them, at the same time: **clear errors** (`errors.md`), and **an address for each
 language** (`languages-and-addresses.md`).

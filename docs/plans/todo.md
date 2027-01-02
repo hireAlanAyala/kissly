@@ -683,7 +683,7 @@ how often it is met, times how long it is.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
-## Ready to be open source (owner, 2027-01-01)
+## Kissly open source ready (owner, 2027-01-01)
 
 "Add a todo get this open source ready. Hide tests and cloud stuff and clo", and then: "And
 CLI, and rewrite history". And: "Also hide plans".
