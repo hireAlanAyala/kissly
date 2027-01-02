@@ -9,7 +9,8 @@ test {
 }
 
 const actions = .{
-    "name_files.zig", "put_piece.zig", "save_file.zig", "show_build.zig", "start_build.zig",
+    "check_text.zig", "name_files.zig", "put_piece.zig",
+    "save_file.zig",  "show_build.zig", "start_build.zig",
 };
 
 fn holds(source: []const u8, text: []const u8) bool {
@@ -36,7 +37,7 @@ test "every query for a reading names the text, the reader and where Zig runs" {
         try std.testing.expect(holds(source, "files.made_by = builds.made_by"));
         try std.testing.expect(holds(source, "files.zig = builds.zig"));
     }
-    inline for (.{ "put_piece.zig", "start_build.zig" }) |name| {
+    inline for (.{ "check_text.zig", "put_piece.zig", "start_build.zig" }) |name| {
         try std.testing.expect(!holds(@embedFile(name), "FROM files"));
     }
 }

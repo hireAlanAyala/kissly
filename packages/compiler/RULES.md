@@ -13,13 +13,14 @@ What must hold in the record of builds, whoever asks. Each has a test in
 5. A build's number is greater than every earlier one. (`numbers_grow.test`)
 6. A reading is never made twice for one path, text, reader and place where
    the project's Zig runs. (`read_once.test`, `read_by_another.test`)
+7. A text counts only once its pieces were joined and hash to its name, and
+   a piece counts only in the build that sent it. (`text_checked.test`,
+   `piece_wrong.test`, `read_by_text.test`)
 
 ## Assumptions
 
-- Whoever sends knows the hash of a whole text. A text of one piece is
-  compared with it at once. A piece of a longer text cannot be, so one with
-  wrong bytes stays under that hash: facts are then refused
-  (`facts_differ`), and a source is not noticed until an action reads it.
-  Nobody but our own build sends here.
+- Whoever sends knows the hash of a whole text. A wrong piece is found when
+  the text is checked. It stays, and with it that build cannot end: the next
+  one sends pieces of its own.
 - A file need not be named by the build it is saved in: a reading belongs to
   the text, and not to the build.

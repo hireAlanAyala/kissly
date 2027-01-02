@@ -22,8 +22,10 @@ const StandIn = struct {
     faults: Faults = .{},
 
     builds: std.StringHashMapUnmanaged(u32) = .empty,
-    /// By the text's hash and the part, `<hash> <part>`.
+    /// By the build, the text's hash and the part, `<id> <hash> <part>`.
     pieces: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// By the text's hash: the build whose pieces were joined.
+    texts: std.StringHashMapUnmanaged([]const u8) = .empty,
     /// By the path and the text's hash: the hash of the facts.
     readings: std.StringHashMapUnmanaged([]const u8) = .empty,
 
@@ -41,6 +43,10 @@ const StandIn = struct {
         sends_max: u32 = std.math.maxInt(u32),
         /// Saves that find a piece missing.
         pieces_lost: u32 = 0,
+        /// Texts checked that find a piece missing.
+        texts_lost: u32 = 0,
+        /// Pieces of a source that are kept with another first byte.
+        pieces_wrong: u32 = 0,
         /// Saves that are forgotten once they were answered `ok`.
         readings_lost: u32 = 0,
         answer: ?[]const u8 = null,
@@ -87,13 +93,6 @@ const StandIn = struct {
 
     fn answer(app: *StandIn, path: []const u8, body: []const u8) ![]const u8 {
         const arena = app.arena.allocator();
-        if (std.mem.eql(u8, path, "/pieces")) return app.piece_put(try parse(struct {
-            text_hash: []const u8,
-            part: u32,
-            parts: u32,
-            bytes: u32,
-            text: []const u8,
-        }, arena, body));
         var words = std.mem.tokenizeScalar(u8, path, '/');
         assert(std.mem.eql(u8, words.next().?, "builds"));
         const id = words.next().?;
@@ -110,8 +109,20 @@ const StandIn = struct {
                 files: []const [2][]const u8,
             }, arena, body));
         }
+        if (std.mem.eql(u8, action, "pieces")) return app.piece_put(id, try parse(struct {
+            text_hash: []const u8,
+            part: u32,
+            parts: u32,
+            bytes: u32,
+            text: []const u8,
+        }, arena, body));
+        if (std.mem.eql(u8, action, "texts")) return app.text_check(id, try parse(struct {
+            text_hash: []const u8,
+            bytes: u32,
+            parts: u32,
+        }, arena, body));
         assert(std.mem.eql(u8, action, "files"));
-        return app.file_save(try parse(Saved, arena, body));
+        return app.file_save(id, try parse(Saved, arena, body));
     }
 
     /// Strict, as the application's routes are: an unknown field is refused.
@@ -119,7 +130,7 @@ const StandIn = struct {
         return std.json.parseFromSliceLeaky(T, arena, body, .{ .allocate = .alloc_always });
     }
 
-    fn piece_put(app: *StandIn, sent: anytype) ![]const u8 {
+    fn piece_put(app: *StandIn, id: []const u8, sent: anytype) ![]const u8 {
         const arena = app.arena.allocator();
         try testing.expectEqual(limits.parts_of(sent.bytes), sent.parts);
         try testing.expect(sent.part < sent.parts);
@@ -127,7 +138,16 @@ const StandIn = struct {
         const bytes = try arena.alloc(u8, try decoder.calcSizeForSlice(sent.text));
         try decoder.decode(bytes, sent.text);
         if (sent.part + 1 < sent.parts) try testing.expectEqual(limits.piece_bytes, bytes.len);
-        const key = try piece_key(arena, sent.text_hash, sent.part);
+        // A source, whose facts begin with `[` instead.
+        if (app.faults.pieces_wrong > 0 and bytes.len > 0 and bytes[0] != '[') {
+            app.faults.pieces_wrong -= 1;
+            bytes[0] ^= 1;
+        }
+        // As the application has it: a text of one piece is compared at once.
+        if (sent.parts == 1 and !std.mem.eql(u8, &limits.hash_of(bytes), sent.text_hash)) {
+            return "text_differs";
+        }
+        const key = try piece_key(arena, id, sent.text_hash, sent.part);
         if (app.pieces.get(key)) |there| {
             if (!std.mem.eql(u8, there, bytes)) return "piece_differs";
             app.pieces_known += 1;
@@ -138,8 +158,29 @@ const StandIn = struct {
         return "ok";
     }
 
-    fn piece_key(arena: std.mem.Allocator, hash: []const u8, part: u32) ![]const u8 {
-        return std.fmt.allocPrint(arena, "{s} {d}", .{ hash, part });
+    fn piece_key(
+        arena: std.mem.Allocator,
+        id: []const u8,
+        hash: []const u8,
+        part: u32,
+    ) ![]const u8 {
+        return std.fmt.allocPrint(arena, "{s} {s} {d}", .{ id, hash, part });
+    }
+
+    fn text_check(app: *StandIn, id: []const u8, sent: anytype) ![]const u8 {
+        const arena = app.arena.allocator();
+        try testing.expectEqual(limits.parts_of(sent.bytes), sent.parts);
+        if (app.texts.contains(sent.text_hash)) return "known";
+        const text = try app.text_of(id, sent.text_hash, sent.parts) orelse
+            return "pieces_missing";
+        if (app.faults.texts_lost > 0) {
+            app.faults.texts_lost -= 1;
+            return "pieces_missing";
+        }
+        if (!std.mem.eql(u8, &limits.hash_of(text), sent.text_hash)) return "text_differs";
+        try testing.expectEqual(sent.bytes, text.len);
+        try app.texts.put(arena, sent.text_hash, try arena.dupe(u8, id));
+        return "ok";
     }
 
     fn names_answer(app: *StandIn, sent: anytype) ![]const u8 {
@@ -168,28 +209,27 @@ const StandIn = struct {
     };
 
     /// A text whose pieces are all there, joined.
-    fn text_of(app: *StandIn, hash: []const u8, parts: u32) !?[]const u8 {
+    fn text_of(app: *StandIn, id: []const u8, hash: []const u8, parts: u32) !?[]const u8 {
         const arena = app.arena.allocator();
         var text = std.ArrayList(u8).init(arena);
         for (0..parts) |part| {
-            const key = try piece_key(arena, hash, @intCast(part));
+            const key = try piece_key(arena, id, hash, @intCast(part));
             try text.appendSlice(app.pieces.get(key) orelse return null);
         }
-        try testing.expectEqualStrings(hash, &limits.hash_of(text.items));
         return text.items;
     }
 
-    fn file_save(app: *StandIn, sent: Saved) ![]const u8 {
+    fn file_save(app: *StandIn, id: []const u8, sent: Saved) ![]const u8 {
         const arena = app.arena.allocator();
         app.saves += 1;
         if (app.faults.pieces_lost > 0) {
             app.faults.pieces_lost -= 1;
             return "pieces_missing";
         }
-        const source = try app.text_of(sent.text_hash, sent.parts) orelse return "pieces_missing";
-        try testing.expectEqual(sent.bytes, source.len);
-        const text = try app.text_of(sent.facts_text_hash, sent.facts_parts) orelse
+        if (!app.texts.contains(sent.text_hash)) return "pieces_missing";
+        const text = try app.text_of(id, sent.facts_text_hash, sent.facts_parts) orelse
             return "pieces_missing";
+        try testing.expectEqualStrings(sent.facts_text_hash, &limits.hash_of(text));
         try testing.expectEqual(sent.facts_bytes, text.len);
 
         var lists = std.ArrayList([]const u8).init(arena);
@@ -357,21 +397,66 @@ test "compile orchestrator: a large file goes in pieces, and a sending cut short
     const text = "x" ++ "é" ** 19_999 ++ "\n";
     try testing.expectEqual(4, limits.parts_of(text.len));
     var project = try project_small(arena, 0, &.{.{ .path = "src/large.zig", .text = text }});
-    // The build's start, its names, and two pieces.
-    app.faults.sends_max = 4;
+    // The build's start, its names, whether the text is there, two pieces.
+    app.faults.sends_max = 5;
     try testing.expectError(error.SendFailed, project.build(&app, &refused));
     try testing.expectEqualStrings("src/large.zig", refused);
     try testing.expectEqual(2, app.pieces_ok);
 
-    // What is there is said to be known: the third piece and the
-    // fourth are new, and the one of the facts.
+    // Pieces are their build's: this one sends all four, and is cut after
+    // the text was hashed, before its facts.
+    app.faults.sends_max = 8;
+    try testing.expectError(error.SendFailed, project.build(&app, &refused));
+    try testing.expectEqual(6, app.pieces_ok);
+    try testing.expectEqual(1, app.texts.count());
+
+    // A text that was hashed in one build is not sent in the next: the one
+    // piece is of the facts.
     app.faults.sends_max = std.math.maxInt(u32);
     const result = try project.build(&app, &refused);
     try testing.expectEqual(1, result.sent);
-    try testing.expectEqual(2, app.pieces_known);
-    try testing.expectEqual(5, app.pieces_ok);
-    // `file_save` held the joined pieces to the text's hash.
+    try testing.expectEqual(7, app.pieces_ok);
+    try testing.expectEqual(0, app.pieces_known);
     try testing.expectEqual(1, app.saves_ok);
+}
+
+test "compile orchestrator: a wrong piece ends its build, and the next one is right" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var refused: []const u8 = "";
+    for ([_][]const u8{ "const a = 1;\n", "x" ** (limits.piece_bytes + 1) }) |text| {
+        const parts = limits.parts_of(@intCast(text.len));
+        for (1..orchestrator.builds_max + 1) |wrong| {
+            var app = StandIn.init();
+            defer app.deinit();
+
+            var project = try project_small(arena, 0, &.{.{ .path = "src/a.zig", .text = text }});
+            app.faults.pieces_wrong = @intCast(wrong);
+            const failed = wrong == orchestrator.builds_max and parts == 1;
+            const result = project.build(&app, &refused);
+            if (failed) {
+                try testing.expectError(error.FilesMissing, result);
+                try testing.expectEqualStrings("src/a.zig", refused);
+                try testing.expectEqual(orchestrator.builds_max, app.builds.count());
+                try testing.expectEqual(0, app.texts.count());
+                try testing.expectEqual(0, app.saves);
+                continue;
+            }
+            // Of two pieces the first two faults are of one build.
+            const builds = 1 + (std.math.divCeil(usize, wrong, parts) catch unreachable);
+            const built = try result;
+            try testing.expectEqual(1, built.sent);
+            try testing.expectEqualStrings("", refused);
+            try testing.expectEqual(builds, app.builds.count());
+            try testing.expectEqual(1, project.reads);
+            try testing.expectEqual(1, app.saves_ok);
+            // The text that counts is of the build that ended well.
+            const joined = app.texts.get(&limits.hash_of(text)).?;
+            try testing.expectEqualStrings(&built.build, joined);
+        }
+    }
 }
 
 test "compile orchestrator: each limit of trying, and the one before it" {
@@ -394,6 +479,25 @@ test "compile orchestrator: each limit of trying, and the one before it" {
         if (case.failed) {
             try testing.expectError(error.PiecesMissing, result);
             try testing.expectEqualStrings("src/a00000.zig", refused);
+        } else try testing.expectEqual(1, (try result).sent);
+    }
+    // The same when it is the source that is not whole. It is asked for before
+    // and after each sending, and before the first nothing is there to lose.
+    const texts_lost_max = 2 * orchestrator.file_tries_max - 1;
+    for ([_]struct { lost: u32, failed: bool }{
+        .{ .lost = texts_lost_max - 1, .failed = false },
+        .{ .lost = texts_lost_max, .failed = true },
+    }) |case| {
+        var app = StandIn.init();
+        defer app.deinit();
+
+        var project = try project_small(arena, 1, &.{});
+        app.faults.texts_lost = case.lost;
+        const result = project.build(&app, &refused);
+        try testing.expectEqual(0, app.faults.texts_lost);
+        if (case.failed) {
+            try testing.expectError(error.PiecesMissing, result);
+            try testing.expectEqual(0, app.saves);
         } else try testing.expectEqual(1, (try result).sent);
     }
     for ([_]struct { lost: u32, failed: bool }{
@@ -441,11 +545,6 @@ test "compile orchestrator: what stops a build, and what an answer may say" {
     }
     app.faults = .{};
     try testing.expectEqual(0, app.pieces.count());
-
-    // A piece of another text is there under this one's hash.
-    const key = try std.fmt.allocPrint(arena, "{s} 0", .{&limits.hash_of(project.files[0].text)});
-    try app.pieces.put(app.arena.allocator(), key, "another");
-    try testing.expectError(error.PieceDiffers, project.build(&app, &refused));
 
     // What the application would not take is never sent.
     for ([_]struct { Source, orchestrator.Error }{

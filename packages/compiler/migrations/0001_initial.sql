@@ -30,13 +30,22 @@ CREATE TABLE files (                 -- one reading of one text under one path
   bytes INTEGER NOT NULL,
   facts_hash TEXT NOT NULL,
   zig INTEGER NOT NULL,              -- where the project's Zig runs: 1 the server, 2 a process
+  pieces_build INTEGER NOT NULL,     -- whose pieces its text is joined from: `texts.build`
   UNIQUE (path, text_hash, made_by, zig)
 );
 
-CREATE TABLE pieces (                -- a text, as it was sent: DESIGN.md, "The orchestrator"
-  text_hash TEXT NOT NULL, part INTEGER NOT NULL, part_bytes BLOB NOT NULL,
-  PRIMARY KEY (text_hash, part)
-) WITHOUT ROWID;                     -- bytes, not text: a cut may split a character
+CREATE TABLE pieces (                -- a text, as one build sent it, right or wrong
+  build INTEGER NOT NULL, text_hash TEXT NOT NULL, part INTEGER NOT NULL,
+  part_bytes BLOB NOT NULL,          -- bytes, not text: a cut may split a character
+  PRIMARY KEY (build, text_hash, part)
+) WITHOUT ROWID;
+
+CREATE TABLE texts (                 -- this build's pieces were joined, and hash to this
+  text_hash TEXT PRIMARY KEY,
+  build INTEGER NOT NULL,
+  bytes INTEGER NOT NULL,
+  parts INTEGER NOT NULL
+) WITHOUT ROWID;
 
 CREATE TABLE facts (
   version INTEGER NOT NULL, seq INTEGER NOT NULL,

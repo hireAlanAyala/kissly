@@ -59,7 +59,8 @@ Each finding says where the guide was no help, and what showed it
 9. **A wrong piece stays.** A piece of a text of several is kept under the
    whole text's hash before anybody can compare the two. Rows are never
    changed, so a wrong one stays there for good: facts under that hash are
-   refused (`facts_differ`) at every later try.
+   refused (`facts_differ`) at every later try. Mended on 2027-01-02: a piece
+   is its build's alone, and a text counts once `check_text` has hashed it.
    Exposed by: the shape of an action (decide: what can I know of this piece
    now?).
 10. **What a caller can cause is no assert.** The design had an assert that the
@@ -108,6 +109,15 @@ Counted also when small.
     (`pieces_from_first.test`)
     Exposed by: a reviewer. `kissly check`'s random requests do not find it:
     it needs two requests that agree on a hash.
+
+22. Pieces can be right in number and in sum and still be cut wrongly: each
+    request says for itself how long the whole text is, so a piece that is
+    the last of a shorter text can stand in the middle of a longer one. Three
+    pieces of 12,000, 1 and 12,000 bytes are as many, and as many bytes, as a
+    text of 24,001 has. Each piece is held to its own length now, in
+    `check_text` and in `save_file`. (`one_cut.test`, `pieces_from_first.test`)
+    Exposed by: writing the assert (every piece but the last is 12,000 bytes)
+    and asking which request could reach it.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes

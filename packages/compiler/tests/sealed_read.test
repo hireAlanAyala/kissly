@@ -10,7 +10,9 @@ kissly GET /builds/$build
     shows "src/b.zig: 0 facts"
 kissly POST /builds/$build/names {"files": [["src/c.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
     -> name_files build_sealed
-kissly POST /pieces {"text_hash": "dba152f916d2e7be8804123f0bd582ce", "part": 0, "parts": 1, "bytes": 95, "text": "W1swLDEwLDMsMCwwLG51bGwsMCwzLDEsMCwiYWRkX3ZvdGUiLCJEYXRlIiwiIl0sWzEsMTAsMywwLDAsbnVsbCwwLDMsMSwwLCJhZGRfdm90ZSIsIk1hdGgiLCIiXV0="}
-    -> put_piece ok
+kissly POST /builds/$build/pieces {"text_hash": "dba152f916d2e7be8804123f0bd582ce", "part": 0, "parts": 1, "bytes": 95, "text": "W1swLDEwLDMsMCwwLG51bGwsMCwzLDEsMCwiYWRkX3ZvdGUiLCJEYXRlIiwiIl0sWzEsMTAsMywwLDAsbnVsbCwwLDMsMSwwLCJhZGRfdm90ZSIsIk1hdGgiLCIiXV0="}
+    -> put_piece build_sealed
+kissly POST /builds/$build/texts {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1}
+    -> check_text build_sealed
 kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file build_sealed
