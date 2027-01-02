@@ -874,13 +874,11 @@ test "compile orchestrator: the repository's Zig projects, and the compiler itse
     }
 }
 
-// The application itself, built and running: the port it listens on is in
-// COMPILER_PORT. Each save is refused unless the facts it read have
-// the scanner's hash, and each build is sealed and then shown. Skipped
-// without a port: no gate builds the application yet.
-test "compile orchestrator: the same, by the application" {
-    const text = std.posix.getenv("COMPILER_PORT") orelse return error.SkipZigTest;
-    const port = try std.fmt.parseInt(u16, text, 10);
+/// The same by the application itself, listening on `port` with an empty
+/// database (`compiler_app_test.zig`). Each save is refused unless the facts
+/// it read have the scanner's hash, and each build is sealed and then shown.
+pub fn application_check(port: u16) !void {
+    assert(port != 0);
     var http = orchestrator.Http.init(testing.allocator, port);
     defer http.deinit();
 
@@ -893,10 +891,8 @@ test "compile orchestrator: the same, by the application" {
             path,
             http.sender(),
         );
-        std.debug.print("{s}: {d} named, {d} sent, {d} known; again {d} sent\n", .{
-            path, first.named, first.sent, first.known, second.sent,
-        });
         try testing.expect(first.named > 1);
+        try testing.expectEqual(first.named, first.sent);
         try testing.expectEqual(0, second.sent);
         try testing.expectEqual(first.named, second.known);
         const arena = arena_state.allocator();

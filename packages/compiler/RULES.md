@@ -34,3 +34,12 @@ What must hold in the record of builds, whoever asks. Each has a test in
   fault of Kissly's.
 - A file need not be named by the build it is saved in: a reading belongs to
   the text, and not to the build.
+
+## What the application itself is held to
+
+It is a Kissly project like anyone's, built by `zig build compiler-app`.
+
+- It uses only what a user's Zig project may use, and no limit is raised for
+  it. What it needs and a project has not is mended for every project first.
+- The scanner of the same commit accepts its source. It never reads itself
+  first, so it cannot wait for a feature that only it would understand.

@@ -51,6 +51,7 @@ comptime {
     _ = @import("compile_facts_test.zig");
     _ = @import("compile_facts_scan.zig");
     _ = @import("compile_facts_scan_test.zig");
+    _ = @import("compiler_app.zig");
     _ = @import("compile_orchestrator.zig");
     _ = @import("compile_orchestrator_test.zig");
     _ = @import("compile_read.zig");
@@ -502,6 +503,9 @@ const excluded_files = [_][]const u8{
     "src/integration_tests_address.zig",
     "src/integration_tests_saves.zig",
     "src/project_tests.zig",
+    // The application of `packages/compiler/`, built and run: a binary of
+    // its own, run by `zig build test-compiler-app`.
+    "src/compiler_app_test.zig",
     // The cross-language replay: a binary of its own, run by
     // `zig build test-adapter-replay`.
     "src/adapter_replay.zig",

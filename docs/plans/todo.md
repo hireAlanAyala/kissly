@@ -993,6 +993,17 @@ framework's, and mended there, never by an exception for the compiler.
   though every correctness rule it asks is met (2027-01-01). A real fault would look the same.
   Write the benchmark, then keep the report, as Rust and TypeScript have.
 
+**The application that keeps the record of builds (`packages/compiler/`), 2027-01-02**
+
+- [ ] `packages/compiler/BROKEN` (why, and the date), for a day when the application cannot
+  be built: nothing reads it yet. It comes with the second way in `test-compile` and with
+  `dev` starting the application, which are what it turns off; `tidy` refuses it after 7 days.
+- [ ] F1 and F2, the two checks of the fixed point, wait for an application that writes the
+  files of a build.
+- [ ] Each change of Kissly or of the application leaves a `compiler-<id>` folder in the
+  cache. In `.zig-cache` the gates empty it. In a user's cache something has to, before
+  the application is handed out.
+
 **The compiler's: the scan**
 
 - [ ] It remembers nothing between two builds.
