@@ -72,7 +72,7 @@ const protocol = dte.protocol;
 const vectors = dte.vectors;
 
 test "duplicate insert returns false" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     const insert = "INSERT INTO products " ++

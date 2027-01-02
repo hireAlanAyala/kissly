@@ -239,79 +239,8 @@ pub fn path_char(char: u8) bool {
         char == '-';
 }
 
-/// The table of a project, checked when its server is compiled: what
-/// the build wrote, and what a project file written by hand must be.
-/// `engine_build` is the project's (`src/app.zig`): zero when its pages
-/// do not use the engine.
-pub fn check(comptime files: []const File, comptime engine_build: u128) void {
-    comptime {
-        @setEvalBranchQuota(files_max * path_size_max * 64);
-        if (files.len > files_max) {
-            @compileError(std.fmt.comptimePrint(
-                "the project has {d} files to serve, and the most is {d}",
-                .{ files.len, files_max },
-            ));
-        }
-        var engines: usize = 0;
-        var assets_size: usize = 0;
-        for (files, 0..) |file, index| {
-            if (file.path.len > path_size_max) {
-                @compileError("the address of a file is too long: " ++ file.path);
-            }
-            for (file.path) |char| {
-                if (!path_char(char)) @compileError("a file's address holds a byte that " ++
-                    "is not a letter, a digit or one of / . _ - : " ++ file.path);
-            }
-            if (index > 0 and !std.mem.lessThan(u8, files[index - 1].path, file.path)) {
-                @compileError("the files are not sorted by address, or one is there twice: " ++
-                    file.path);
-            }
-            if (file.bytes.len > file_size_max) {
-                @compileError(std.fmt.comptimePrint(
-                    "{s} is {d} bytes, and a file is at most {d}",
-                    .{ file.path, file.bytes.len, file_size_max },
-                ));
-            }
-            if (file.content_type.len == 0) @compileError("no content type: " ++ file.path);
-            for (file.content_type) |char| {
-                if (char < ' ' or char > '~') @compileError("a content type that is not " ++
-                    "printable ASCII: " ++ file.path);
-            }
-            if (std.mem.indexOf(u8, file.path, &digest_hex(file.digest)) == null) {
-                @compileError("the address does not hold the file's digest: " ++ file.path);
-            }
-            if (std.mem.startsWith(u8, file.path, engine_prefix)) {
-                engines += 1;
-                if (file.digest != engine_build or
-                    !std.mem.eql(u8, file.path, &engine_path(engine_build)))
-                {
-                    @compileError("the engine's file is not at the address of the " ++
-                        "project's engine_build: " ++ file.path);
-                }
-            } else if (std.mem.startsWith(u8, file.path, assets_prefix)) {
-                assets_size += file.bytes.len;
-            } else {
-                @compileError("a file is served under " ++ engine_prefix ++ " or " ++
-                    assets_prefix ++ ": " ++ file.path);
-            }
-        }
-        if (assets_size > files_size_max) {
-            @compileError(std.fmt.comptimePrint(
-                "the project's files are {d} bytes in all, and the most is {d}",
-                .{ assets_size, files_size_max },
-            ));
-        }
-        if (engine_build == 0 and engines != 0) {
-            @compileError("the project has the engine's file and no engine_build");
-        }
-        if (engine_build != 0 and engines != 1) {
-            @compileError("the project has an engine_build and not the engine's file");
-        }
-    }
-}
-
 /// Whether `path` could be a file's address at all: the two prefixes
-/// every address has (`check`). The one test an ordinary request pays.
+/// every address has (`check_files` in `tables_check.zig`). The one test an ordinary request pays.
 pub fn prefixed(path: []const u8) bool {
     comptime assert(engine_prefix.len == assets_prefix.len);
     if (path.len < engine_prefix.len) return false;

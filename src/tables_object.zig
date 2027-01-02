@@ -1,7 +1,7 @@
 //! A project's project file, turned into one value of `tables.Tables`.
 //!
-//! Data only. What a name means when the file does not declare it is what
-//! `src/app.zig` says of the same name. Nothing of the contents is checked
+//! Data only, and with it what is meant where the file does not declare a
+//! name. Nothing of the contents is checked
 //! here but what makes a number of the file the same number in the tables:
 //! the rest is `dte/tables_check.zig`'s.
 //!

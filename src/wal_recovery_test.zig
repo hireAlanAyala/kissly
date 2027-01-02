@@ -16,7 +16,7 @@ const pd = @import("dte/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
 const marks = @import("dte/marks.zig");
 const storage_mod = @import("dte/storage.zig");
-const Storage = storage_mod.SqliteStorageType(null);
+const Storage = storage_mod.SqliteStorage;
 
 const Operation = enum(u16) {
     root = 0,
@@ -1210,7 +1210,7 @@ test "open: a database and its log begin together, with one lineage" {
     defer f.deinit();
 
     {
-        var storage = try Storage.init(f.db);
+        var storage = try Storage.init(f.db, null);
         defer storage.deinit();
 
         var wal = try Wal.open(f.path, &f.pending, &storage, lineage_a);
@@ -1222,7 +1222,7 @@ test "open: a database and its log begin together, with one lineage" {
     {
         // The next start: the lineage offered is not taken, the
         // database has its own. The dispatch committed and is pending.
-        var storage = try Storage.init(f.db);
+        var storage = try Storage.init(f.db, null);
         defer storage.deinit();
 
         f.pending_empty();
@@ -1252,7 +1252,7 @@ test "open: a log beside a database that never had one is refused, and neither i
     }
     const size_before = try f.size();
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     const mark = marks.check("the database has never had one");
@@ -1273,7 +1273,7 @@ test "open: the log of another database is refused" {
     try f.init();
     defer f.deinit();
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     {
@@ -1299,7 +1299,7 @@ test "open: a file that is not a log is refused before the database is touched" 
     defer f.deinit();
 
     try std.fs.cwd().writeFile(.{ .sub_path = f.path, .data = "not a log " ** 20 });
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     try testing.expectError(error.NotALog, Wal.open(f.path, null, &storage, lineage_a));
@@ -1333,7 +1333,7 @@ test "open: a log in another format version is refused as that, and kept" {
     const before = try std.fs.cwd().readFileAlloc(testing.allocator, f.path, 4096);
     defer testing.allocator.free(before);
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     // Before the database is given anything, by a start.
@@ -1375,7 +1375,7 @@ test "open: a database whose row was changed from outside is refused" {
     try f.init();
     defer f.deinit();
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     {
@@ -1395,7 +1395,7 @@ test "transaction: the process dies at COMMIT; the dispatch is in the log and no
     defer f.deinit();
 
     {
-        var storage = try Storage.init(f.db);
+        var storage = try Storage.init(f.db, null);
         defer storage.deinit();
 
         var wal = try Wal.open(f.path, &f.pending, &storage, lineage_a);
@@ -1406,7 +1406,7 @@ test "transaction: the process dies at COMMIT; the dispatch is in the log and no
         try testing.expect(storage.test_died);
     }
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     try testing.expectEqual(@as(u64, 1), (try storage.log_identity_read()).?.marker_op);
@@ -1425,7 +1425,7 @@ test "transaction: a marker that cannot be written fails it before anything is l
     try f.init();
     defer f.deinit();
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     var wal = try Wal.open(f.path, &f.pending, &storage, lineage_a);

@@ -99,7 +99,7 @@ fn test_execute(sm: *TestStateMachine, msg: message.Message) message.PipelineRes
 }
 
 test "create and get" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -113,7 +113,7 @@ test "create and get" {
 }
 
 test "get missing" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -123,7 +123,7 @@ test "get missing" {
 }
 
 test "update" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -136,7 +136,7 @@ test "update" {
 }
 
 test "delete" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -152,7 +152,7 @@ test "delete" {
 }
 
 test "delete missing" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -162,7 +162,7 @@ test "delete missing" {
 }
 
 test "soft delete preserves product in storage" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -186,7 +186,7 @@ test "soft delete preserves product in storage" {
 }
 
 test "list" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -199,7 +199,7 @@ test "list" {
 }
 
 test "list returns results sorted by ID regardless of insertion order" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -219,7 +219,7 @@ test "list returns results sorted by ID regardless of insertion order" {
 }
 
 test "list pagination returns the smallest IDs when more than list_max exist" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -242,7 +242,7 @@ test "list pagination returns the smallest IDs when more than list_max exist" {
 }
 
 test "list with cursor skips earlier items" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -267,7 +267,7 @@ test "list with cursor skips earlier items" {
 }
 
 test "list filters by active status" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -291,7 +291,7 @@ test "list filters by active status" {
 }
 
 test "list filters by price range" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -311,7 +311,7 @@ test "list filters by price range" {
 }
 
 test "list filters by name prefix" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -329,7 +329,7 @@ test "list filters by name prefix" {
 }
 
 test "client-provided IDs" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -341,7 +341,7 @@ test "client-provided IDs" {
 }
 
 test "transfer inventory — success" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -367,7 +367,7 @@ test "transfer inventory — success" {
 }
 
 test "transfer inventory — insufficient stock" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -388,7 +388,7 @@ test "transfer inventory — insufficient stock" {
 }
 
 test "transfer inventory — source not found" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -401,7 +401,7 @@ test "transfer inventory — source not found" {
 }
 
 test "transfer inventory — target not found" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -428,7 +428,7 @@ fn make_order_request(id: u128, items: []const struct { id: u128, qty: u32 }) me
 }
 
 test "create order — success" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -461,7 +461,7 @@ test "create order — the most items an order holds keeps to the write limit" {
     // Two writes per item and one for the order: `order_items_max` items
     // is the most a handle's writes allow (`message.writes_max`).
     // `test_execute` asserts no write was refused.
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -488,7 +488,7 @@ test "create order — the most items an order holds keeps to the write limit" {
 }
 
 test "create order — insufficient inventory rolls back all" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -517,7 +517,7 @@ test "create order — insufficient inventory rolls back all" {
 }
 
 test "create order — product not found" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -536,7 +536,7 @@ test "create order — product not found" {
 }
 
 test "create order — persisted and retrievable" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -562,7 +562,7 @@ test "create order — persisted and retrievable" {
 }
 
 test "get order — not found" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -572,7 +572,7 @@ test "get order — not found" {
 }
 
 test "create sets version to 1" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -583,7 +583,7 @@ test "create sets version to 1" {
 }
 
 test "update increments version" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -599,7 +599,7 @@ test "update increments version" {
 }
 
 test "update with wrong version returns conflict" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -618,7 +618,7 @@ test "update with wrong version returns conflict" {
 }
 
 test "update with version 0 skips check" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -634,7 +634,7 @@ test "update with version 0 skips check" {
 }
 
 test "duplicate ID rejected" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -650,7 +650,7 @@ test "capacity exhaustion — panics (writes are infallible after prefetch)" {
     // Pure execute: writes are infallible. Storage full is a crash, not
     // a graceful error — capacity monitoring belongs in infrastructure.
     // This test verifies the contract holds up to capacity.
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -673,7 +673,7 @@ fn make_test_collection(id: u128, name: []const u8) message.ProductCollection {
 }
 
 test "delete collection cascades memberships but not products" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -714,7 +714,7 @@ test "delete collection cascades memberships but not products" {
 }
 
 test "seeded: transfer inventory conserves total" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -755,7 +755,7 @@ test "seeded: transfer inventory conserves total" {
 }
 
 test "seeded: create order arithmetic" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -802,7 +802,7 @@ test "seeded: create order arithmetic" {
 }
 
 test "seeded: list filters match predicate" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -888,7 +888,7 @@ test "seeded: list filters match predicate" {
 }
 
 test "seeded: update versioning monotonicity" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -975,7 +975,7 @@ fn session_revoke(sm: *TestStateMachine, user: u128, now_ms: i64) revocations.Cu
 }
 
 test "mutation time: the clock's, or a microsecond after the last one given" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -1001,7 +1001,7 @@ test "mutation time: the clock's, or a microsecond after the last one given" {
 }
 
 test "mutation time: a start takes the end of the last second the log holds" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -1021,7 +1021,7 @@ test "mutation time: a start takes the end of the last second the log holds" {
 }
 
 test "sessions: a cookie is valid exactly 30 days after its stamp, ended a millisecond later" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -1044,7 +1044,7 @@ test "sessions: a cookie is valid exactly 30 days after its stamp, ended a milli
 }
 
 test "sessions: a stamp up to the margin ahead of the clock is valid, past it ended" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -1061,7 +1061,7 @@ test "sessions: a stamp up to the margin ahead of the clock is valid, past it en
 }
 
 test "sessions: a revoke ends cookies at or before its cutoff, not after, not another user's" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -1077,7 +1077,7 @@ test "sessions: a revoke ends cookies at or before its cutoff, not after, not an
 }
 
 test "sessions: a clock that steps back neither frees a cookie nor revokes a new sign-in" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -1109,7 +1109,7 @@ test "sessions: a clock that steps back neither frees a cookie nor revokes a new
 }
 
 test "sessions: past the cache's size, a cookie at or before the floor is read from the table" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -1142,7 +1142,7 @@ test "sessions: past the cache's size, a cookie at or before the floor is read f
 }
 
 test "sessions: a restart loads the revocations, and stamps a sign-in after the newest" {
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);
@@ -1161,7 +1161,7 @@ test "sessions: a restart loads the revocations, and stamps a sign-in after the 
 test "sessions: a start that makes its machine before the tables knows the revocations after" {
     // `docs/internal/decision-start-order.md`: main.zig makes the server
     // before the migrations, and reads the storage only after them.
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = TestStateMachine.init(&storage, 0, sm_test_key);

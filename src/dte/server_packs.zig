@@ -372,7 +372,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// Take the request `conn` has read when it is one of an upload's:
         /// answered here, or it waits for the store.
         pub fn request_take(server: *Server, conn: *Connection) bool {
-            if (comptime !App.uses_pack) return false;
+            if (!App.uses_pack()) return false;
             const request = &conn.request.?;
             assert(conn.identity != null);
             assert(conn.waiting == .none);
@@ -441,7 +441,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// Once a tick: what the store has answered since the last goes to
         /// whoever waits for it, and who waited long enough is told so.
         pub fn tick(server: *Server) void {
-            if (comptime !App.uses_pack) return;
+            if (!App.uses_pack()) return;
             const packs = server.packs.?;
             packs.store.tick(server.state_machine.now_ms);
             for (&packs.places) |*place| {
@@ -465,7 +465,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// was given it, which has ended. One read by its key, and none
         /// while no file ever left (`Packs.deleted_some`).
         pub fn gone(server: *Server, file: []const u8) bool {
-            if (comptime !App.uses_pack) unreachable;
+            assert(App.uses_pack());
             const storage = server.state_machine.storage;
             if (!left_some(server)) {
                 if (constants.verify) assert(storage_packs.deleted(storage, file) == null);
@@ -478,7 +478,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// writing it costs more than the question, on a site where no
         /// file ever left.
         pub fn gone_object(server: *Server, object: *const Object) bool {
-            if (comptime !App.uses_pack) unreachable;
+            assert(App.uses_pack());
             if (!constants.verify and !left_some(server)) return false;
             var key_buffer: [pack_name.key_size_max]u8 = undefined;
             return gone(server, object.key_write(&key_buffer));
@@ -543,7 +543,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// `holds_end_sql`), and a file is erased only when no hold names
         /// it (`erase_next_sql`).
         fn holds_end(server: *Server, id: DispatchId) void {
-            if (comptime !App.uses_pack) return;
+            if (!App.uses_pack()) return;
             const packs = server.packs.?;
             const storage = server.state_machine.storage;
             assert(!storage.in_transaction());
@@ -677,7 +677,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// the files among the fields of its data (`pack_fields.zig`,
         /// `ctx.packs`).
         pub fn vouch(server: *const Server) CallPacks {
-            if (comptime !App.uses_pack) return .{ .key = null };
+            if (!App.uses_pack()) return .{ .key = null };
             return .{ .key = &server.packs.?.key };
         }
 
@@ -690,7 +690,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             slot: *PipelineSlot,
             conn: *const Connection,
         ) ?server_file.CancelOutcome {
-            if (comptime !App.uses_pack) unreachable; // `SidecarAnswer.pack_check`.
+            assert(App.uses_pack()); // `SidecarAnswer.pack_check`.
             assert(slot.stage == .handle_pending);
             const why: []const u8 = why: {
                 if (Server.Answers.form(conn, slot.sidecar.operation) == .engine_event) {
@@ -727,7 +727,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             slot: *const PipelineSlot,
             conn: *Connection,
         ) http_response.Response {
-            if (comptime !App.uses_pack) unreachable; // `page_refused`.
+            assert(App.uses_pack()); // `page_refused`.
             assert(slot.stage == .render);
             assert(slot.stream == null);
             const packs = server.packs.?;
@@ -776,7 +776,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             slot: *const PipelineSlot,
             done: *const HandleDone,
         ) ?FailureCause {
-            if (comptime !App.uses_pack) return null;
+            if (!App.uses_pack()) return null;
             const packs = server.packs.?;
             const storage = server.state_machine.storage;
             assert(storage.in_transaction());
@@ -917,7 +917,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 const why: []const u8 = why: {
                     // Else the start asked for no days, and the bytes
                     // would go at once.
-                    if (comptime !App.uses_pack_delete) {
+                    if (!App.uses_pack_delete()) {
                         break :why "the build read no `packDelete(name, {})` in this " ++
                             "project, so its start was not asked how long the bytes are " ++
                             "kept. Call it by that name, as it is imported, and build again";

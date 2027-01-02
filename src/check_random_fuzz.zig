@@ -122,7 +122,9 @@ const Project = struct {
     pub fn request_body_max() u32 {
         return 4096;
     }
-    pub const uses_pack = true;
+    pub fn uses_pack() bool {
+        return true;
+    }
 };
 
 /// `receipts` are the server's: an id, and a code, that no step names.

@@ -51,8 +51,6 @@ const write_places = @import("dte/write_places.zig");
 pub const Server = @import("dte/server.zig").ServerType(App, SimIO, App.Storage);
 const StateMachine = @import("state_machine.zig").StateMachineType(App.Storage);
 
-const registry_checksum = App.registry_checksum;
-
 const http_listen_fd = 1;
 const sidecar_listen_fd = 2;
 
@@ -205,8 +203,9 @@ pub fn SimulationType(comptime Driver: type) type {
         failures: failure_record.Writer,
         server: Server,
         /// The project's packed files, in memory: a store that does what it
-        /// is asked, for what is tried is the project.
-        packs: if (App.uses_pack) Packed else void,
+        /// is asked, for what is tried is the project. Undefined in a run of a
+        /// project that packs none.
+        packs: Packed,
         handlers: replay.HandlersProcess,
         /// The process the next start takes, started before it was needed;
         /// null, and the start makes its own.
@@ -287,7 +286,7 @@ pub fn SimulationType(comptime Driver: type) type {
             // leaves nothing open.
             const wal_path = try sim.path(".wal");
             const failures_path = try sim.path(".failures");
-            sim.storage = try App.Storage.open(sim.db);
+            sim.storage = try App.Storage.open(sim.db, App.schema());
             errdefer sim.storage.deinit();
             // In the place of a new database, which the migrations would
             // make again for each run: from here it is one that is there.
@@ -317,14 +316,14 @@ pub fn SimulationType(comptime Driver: type) type {
                 if (sim.storage.mark_write(.site) != null) return error.DatabaseRefused;
             }
             sim.storage.ready();
-            sim.wal.migration = @intCast(App.schema.migrations.len);
+            sim.wal.migration = @intCast(App.schema().migrations.len);
 
             sim.sm = StateMachine.init(&sim.storage, 0, sim.options.secret_key);
             sim.failures = try failure_record.Writer.open(failures_path, .{
                 .slot_count = sim.options.record_slots,
                 .inputs = true,
                 .calls = true,
-                .registry_checksum = registry_checksum,
+                .registry_checksum = App.registry_checksum(),
             });
             errdefer sim.failures.deinit();
             sim.io.init_in_place(1);
@@ -350,8 +349,8 @@ pub fn SimulationType(comptime Driver: type) type {
             sim.server.wire_connections();
             sim.server.failures = &sim.failures;
             sim.server.write_places_path = write_places_path;
-            if (App.uses_pack) try sim.packs_start();
-            errdefer if (App.uses_pack) sim.packs_stop();
+            if (App.uses_pack()) try sim.packs_start();
+            errdefer if (App.uses_pack()) sim.packs_stop();
             // A test's server is a site's: every cron and worker runs.
             Server.Workers.runs_set(&sim.server, Server.Workers.Runs.everything);
             try sim.server.wire_sidecar_test(sim.allocator);
@@ -392,7 +391,7 @@ pub fn SimulationType(comptime Driver: type) type {
             size: u32,
             extension: pack_name.Extension,
         ) []const u8 {
-            if (comptime !App.uses_pack) unreachable; // `check_before.zig`.
+            assert(App.uses_pack()); // `check_before.zig`.
             assert(sim.running);
             const object = Server.PackExpiry.object_make(&sim.server, kind, size, extension);
             sim.packs.store.put_unread(&object);
@@ -424,8 +423,8 @@ pub fn SimulationType(comptime Driver: type) type {
                 .ended, .late => return error.HandlersNeverReady,
             };
             assert(ready.version == protocol.protocol_version);
-            assert(ready.registry_checksum == registry_checksum);
-            assert(ready.build_digest == App.build_digest);
+            assert(ready.registry_checksum == App.registry_checksum());
+            assert(ready.build_digest == App.build_digest());
             sim.handlers_fingerprint = ready.handlers_fingerprint;
         }
 
@@ -480,10 +479,10 @@ pub fn SimulationType(comptime Driver: type) type {
             var ready: [protocol.ready_frame_size]u8 = undefined;
             protocol.build_ready_frame(
                 &ready,
-                registry_checksum,
+                App.registry_checksum(),
                 process.id,
                 sim.handlers_fingerprint,
-                App.build_digest,
+                App.build_digest(),
                 role,
             );
             var wire_buf: [8 + protocol.ready_frame_size]u8 = undefined;
@@ -515,7 +514,7 @@ pub fn SimulationType(comptime Driver: type) type {
                 while (sim.server.sidecar_kill_take() != null) {}
             }
             sim.server.deinit(sim.allocator);
-            if (App.uses_pack) sim.packs_stop();
+            if (App.uses_pack()) sim.packs_stop();
             sim.tracer.deinit(sim.allocator);
             sim.failures.deinit();
             sim.wal.deinit();

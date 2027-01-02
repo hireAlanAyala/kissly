@@ -39,7 +39,7 @@ const unmapped_body = "invalid request\n";
 
 comptime {
     // The cases the sizes are for.
-    assert(App.files.len == 8);
+    assert(project_names.compiled.files.len == 8);
     assert(project.file_engine_size > http.send_buf_max);
     assert(project.file_engine_size < http.response_large_max);
     assert(project.file_large_size > http.response_large_max);
@@ -48,7 +48,7 @@ comptime {
 
 fn file_of(comptime name: []const u8) *const files.File {
     @setEvalBranchQuota(100_000);
-    for (App.files) |*file| {
+    for (project_names.compiled.files) |*file| {
         if (std.mem.indexOf(u8, file.path, name) != null) return file;
     }
     unreachable;
@@ -145,7 +145,7 @@ test "files: every file is answered whole, with its headers and no cookie, no si
     h.connect_http();
     // A visitor with no cookie is given none: a file is nobody's.
     h.io.cookie = .none;
-    for (App.files) |*file| {
+    for (App.files()) |*file| {
         try fetch(&h, file);
         // One connection for them all: each was kept.
         try std.testing.expectEqual(@as(u32, 1), h.server.connections_used);
@@ -183,7 +183,7 @@ test "files: whole at every split the socket makes, a file larger than every buf
     for ([_]u64{ 4, 2, 0 }) |fault_numerator| {
         h.io.send_now_fault_probability = PRNG.ratio(fault_numerator, 4);
         for (0..12) |_| {
-            const file = &App.files[prng.index(App.files)];
+            const file = &App.files()[prng.index(App.files())];
             if (file == file_huge) continue;
             try fetch(&h, file);
         }
@@ -610,7 +610,7 @@ test "files: what a page reports is a line of a development server's log, and on
         // A server users reach takes it as any address no route has.
         h.connect_http();
         const mark = marks.check("a page reports");
-        h.io.inject_post_call(client, "/engine-report", said, App.engine_build);
+        h.io.inject_post_call(client, "/engine-report", said, App.engine_build());
         _ = h.wait_response() orelse return error.TestUnexpectedResult;
         try mark.expect_not_hit();
         h.run_until(closed);
@@ -619,7 +619,7 @@ test "files: what a page reports is a line of a development server's log, and on
     {
         h.connect_http();
         const mark = marks.check("a page reports");
-        h.io.inject_post_call(client, "/engine-report", said, App.engine_build);
+        h.io.inject_post_call(client, "/engine-report", said, App.engine_build());
         const response = h.wait_response() orelse return error.TestUnexpectedResult;
         // One line, with nothing a terminal acts on.
         try std.testing.expectEqualStrings(
@@ -634,7 +634,7 @@ test "files: what a page reports is a line of a development server's log, and on
         // Longer than a line is let be: cut.
         h.connect_http();
         const mark = marks.check("a page reports");
-        h.io.inject_post_call(client, "/engine-report", "a" ** 1100, App.engine_build);
+        h.io.inject_post_call(client, "/engine-report", "a" ** 1100, App.engine_build());
         _ = h.wait_response() orelse return error.TestUnexpectedResult;
         try std.testing.expectEqualStrings("a page reports: " ++ "a" ** 1000, mark.message());
         try mark.expect_hit();

@@ -98,7 +98,7 @@ fn stream_settled(h: *TestHarness, client: usize) bool {
 /// `client` asks for a stream of `path`, as a page of its own: its
 /// streams share no place with another client's (`live.zig`, `Key`).
 fn stream_request(h: *TestHarness, client: usize, path: []const u8) void {
-    h.io.inject_get_stream(client, path, App.engine_build);
+    h.io.inject_get_stream(client, path, App.engine_build());
 }
 
 /// Connect `client` and ask for a stream of `path`: it is open and its
@@ -1203,7 +1203,7 @@ test "streams: a first render whose query for one row finds two asks the client 
     h.connect_sidecar();
     const calls = h.sidecar.calls_processed;
     try client_connect(&h, client_first);
-    h.io.inject_get_stream(client_first, order_path, App.engine_build);
+    h.io.inject_get_stream(client_first, order_path, App.engine_build());
     try wait_closed(&h, client_first, true);
     try expect_first_render_retry(&h, client_first);
     try std.testing.expectEqual(calls, h.sidecar.calls_processed);

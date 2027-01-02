@@ -135,7 +135,7 @@ test "deterministic replay — same seed same result" {
     for (0..2) |run| {
         var seed_prng = PRNG.from_seed_testing();
         var io = SimIO.init(seed_prng.int(u64));
-        var storage = try App.Storage.init(":memory:");
+        var storage = try App.Storage.init(":memory:", App.schema());
         defer storage.deinit();
 
         var sm = StateMachine.init(&storage, 0, test_key);
@@ -176,7 +176,7 @@ test "deterministic replay — same seed same result" {
 test "pipelining — back-to-back requests on one connection" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -220,7 +220,7 @@ test "requests together: two and three in one write, each answered in order" {
     // found then, and is dispatched after the slot is reset.
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -306,7 +306,7 @@ test "requests together: two and three in one write, each answered in order" {
 fn native_page_connection(comptime request_line_rest: []const u8, keep: bool) !void {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -355,7 +355,7 @@ test "connection: a native page asked closed says so and closes; one not asked i
 test "connection drops and reconnects — state machine survives" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -405,7 +405,7 @@ test "connection drops and reconnects — state machine survives" {
 test "timeout — partial request triggers close" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -467,7 +467,7 @@ test "timeout — partial request triggers close" {
 test "mark: disconnect triggers recv peer closed" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -500,7 +500,7 @@ test "mark: disconnect triggers recv peer closed" {
 test "mark: send fault triggers send error" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -541,7 +541,7 @@ test "mark: send fault triggers send error" {
 test "mark: disconnected client triggers recv close" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -582,7 +582,7 @@ test "mark: disconnected client triggers recv close" {
 test "mark: garbage bytes trigger invalid HTTP" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -621,7 +621,7 @@ test "a request target without a leading / closes its connection, and the server
     const targets = [_][]const u8{ "x", "*", "http://shop.example/", "shop.example:443" };
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -681,7 +681,7 @@ test "headers: at most max_header_size bytes, however the bytes arrive" {
         var seed_prng = PRNG.from_seed_testing();
         var io = SimIO.init(seed_prng.int(u64));
         io.recv_whole = true;
-        var storage = try App.Storage.init(":memory:");
+        var storage = try App.Storage.init(":memory:", App.schema());
         defer storage.deinit();
 
         var sm = StateMachine.init(&storage, 0, test_key);
@@ -736,7 +736,7 @@ test "request body: the shop's limit is the default, 4,096 bytes" {
     for ([_]usize{ http.body_max, http.body_max + 1 }) |body_len| {
         var seed_prng = PRNG.from_seed_testing();
         var io = SimIO.init(seed_prng.int(u64));
-        var storage = try App.Storage.init(":memory:");
+        var storage = try App.Storage.init(":memory:", App.schema());
         defer storage.deinit();
 
         var sm = StateMachine.init(&storage, 0, test_key);
@@ -803,7 +803,7 @@ test "request body: the shop's limit is the default, 4,096 bytes" {
 test "mark: unknown route triggers unmapped request" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -846,7 +846,7 @@ test "mark: unknown route triggers unmapped request" {
 test "unmapped: requests no route takes do not fill the log, whatever addresses they ask" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -939,7 +939,7 @@ fn unmapped_ask(server: *Server, io: *SimIO, kind: usize, index: usize) !void {
 test "first request without cookie gets identity + Set-Cookie" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -977,7 +977,7 @@ test "first request without cookie gets identity + Set-Cookie" {
 test "request with valid cookie — no Set-Cookie header" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1016,7 +1016,7 @@ test "cross-site: a write from another site is refused and changes nothing; othe
     // outcome failed, no cookie (`Failures.cross_site_refuse`).
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1111,10 +1111,10 @@ test "no engine: the engine's headers name no engine call: a navigation" {
     // `Engine-Request` gives only the order of dispatch
     // (`Answers.client_of`), and the request is a navigation. No notice
     // of the engine's is ever written, nor its build checked.
-    comptime assert(App.engine_build == 0);
+    comptime assert(project_names.compiled.engine_build == 0);
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1178,7 +1178,7 @@ test "no engine: the engine's headers name no engine call: a navigation" {
 test "mark: accept failure logs warning" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1214,7 +1214,7 @@ test "mark: accept failure logs warning" {
 test "storage busy fault — prefetch retries next tick then succeeds" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1269,7 +1269,7 @@ test "storage busy fault — prefetch retries next tick then succeeds" {
 test "storage err fault — renders dashboard page" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1316,7 +1316,7 @@ test "storage err fault — renders dashboard page" {
 test "concurrent connections — busy client deferred, ready client served" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1374,7 +1374,7 @@ test "concurrent connections — busy client deferred, ready client served" {
 test "interleaved writes — update and delete same entity across connections" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1450,7 +1450,7 @@ test "operation time: a native handler's ctx.fw.now is the operation's time, in 
     // second (the floor), not the next one.
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1515,7 +1515,7 @@ test "operation time: a native handler's ctx.fw.now is the operation's time, in 
 test "two-phase order — create on client 0, complete on client 1" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1581,7 +1581,7 @@ test "two-phase order — create on client 0, complete on client 1" {
 test "two-phase order — failed completion restores inventory" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1642,7 +1642,7 @@ test "two-phase order — failed completion restores inventory" {
 test "two-phase order — completion after timeout expires" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1706,7 +1706,7 @@ test "two-phase order — completion after timeout expires" {
 test "two-phase order — idempotent same-result retry" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1776,7 +1776,7 @@ test "two-phase order — idempotent same-result retry" {
 test "two-phase order — poll pending then complete (worker pattern)" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1848,7 +1848,7 @@ test "two-phase order — poll pending then complete (worker pattern)" {
 test "cancel order — client cancels, worker completion rejected" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -1917,7 +1917,7 @@ test "cancel order — client cancels, worker completion rejected" {
 test "cancel order — cancel already confirmed is rejected" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -2644,7 +2644,7 @@ fn run_fuzz(seed: u64) !void {
     for (0..iterations) |_| {
         var prng = PRNG.from_seed(outer_prng.int(u64));
         var io = SimIO.init(prng.int(u64));
-        var storage = try App.Storage.init(":memory:");
+        var storage = try App.Storage.init(":memory:", App.schema());
         defer storage.deinit();
 
         var sim_fault_prng = PRNG.from_seed(prng.int(u64));
@@ -2712,7 +2712,7 @@ const test_uuid_c_missing = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
 test "list_products ?q= — empty database returns no matches" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -2747,7 +2747,7 @@ test "list_products ?q= — empty database returns no matches" {
 test "list_products ?q= — finds matching product by name" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -2785,7 +2785,7 @@ test "list_products ?q= — finds matching product by name" {
 test "list_collections — empty database returns 200" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -2818,7 +2818,7 @@ test "list_collections — empty database returns 200" {
 test "list_collections — created collection appears in list" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -2856,7 +2856,7 @@ test "list_collections — created collection appears in list" {
 test "get_collection — missing renders not-found body (always-200)" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -2892,7 +2892,7 @@ test "get_collection — missing renders not-found body (always-200)" {
 test "get_collection — happy path returns 200 with collection name" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -2930,7 +2930,7 @@ test "get_collection — happy path returns 200 with collection name" {
 test "list_orders — empty database returns 200" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -2963,7 +2963,7 @@ test "list_orders — empty database returns 200" {
 test "page_load_login — GET /login returns 200 with form" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);
@@ -2997,7 +2997,7 @@ test "page_load_login — GET /login returns 200 with form" {
 test "add_collection_member — product added appears in collection" {
     var seed_prng = PRNG.from_seed_testing();
     var io = SimIO.init(seed_prng.int(u64));
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, test_key);

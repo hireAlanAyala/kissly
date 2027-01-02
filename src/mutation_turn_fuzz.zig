@@ -977,7 +977,7 @@ fn server_init(env: *Env, seed: u64) !void {
     try std.fs.cwd().makePath(dir);
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
-    env.storage = try Storage.init(":memory:");
+    env.storage = try Storage.init(":memory:", App.schema());
     // A page read just after each tick's check: the work that follows
     // meets the reads held, and one that did not let them go is found
     // (`Storage.reads_held_check`, `slot_reads_begin`).
@@ -1616,7 +1616,7 @@ fn watcher_ask(env: *Env, index: u8) void {
         .user = 0,
         .issued_ms = sim_io.cookie_issued_ms,
     } };
-    env.io.inject_get_stream(watcher_client_first + index, path, App.engine_build);
+    env.io.inject_get_stream(watcher_client_first + index, path, App.engine_build());
     env.io.cookie = cookie;
     watcher.state = .opening;
     watcher.floor = env.model.commits;
@@ -1725,7 +1725,7 @@ fn watcher_event_check(env: *Env, index: u8, event: []const u8) void {
     var event_buffer: [2 * page_max]u8 = undefined;
     for (floor..env.model.commits + 1) |commit| {
         const page = watcher_page(env, index, commit, &page_buffer);
-        const expected = sim_io.page_event(&event_buffer, App.engine_build, page);
+        const expected = sim_io.page_event(&event_buffer, App.engine_build(), page);
         if (!std.mem.eql(u8, expected, event)) continue;
         // A page equal to the last one sent is not sent again.
         if (watcher.events > 0 and std.mem.eql(u8, page, watcher.page[0..watcher.page_len])) {
@@ -1987,7 +1987,7 @@ fn sidecar_connect(env: *Env) void {
         registry_checksum,
         env.process,
         0,
-        App.build_digest,
+        App.build_digest(),
         .requests,
     );
     var wire: [8 + protocol.ready_frame_size]u8 = undefined;

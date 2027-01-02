@@ -28,7 +28,6 @@ const pack_name = @import("dte/pack_name.zig");
 const storage_packs = @import("dte/storage_packs.zig");
 const App = @import("app.zig");
 const Storage = App.Storage;
-const schema = App.schema;
 const migrations = @import("dte/migrations.zig");
 const wal_testing = @import("wal_testing.zig");
 
@@ -414,7 +413,7 @@ fn replay(args: ReplayArgs) void {
 /// with: the log's SQL is for the tables as they were then. A new one is
 /// given this tool's.
 fn database_open(path: [:0]const u8, number: *u16) Storage {
-    var storage = Storage.open(path) catch fatal("failed to open database");
+    var storage = Storage.open(path, App.schema()) catch fatal("failed to open database");
     number.* = migrations.number_read(storage.db) catch
         fatal("the database's record of its migrations cannot be read");
     if (number.* > 0) {
@@ -431,8 +430,8 @@ fn database_open(path: [:0]const u8, number: *u16) Storage {
         return storage;
     }
     storage.deinit();
-    storage = Storage.init(path) catch fatal("failed to open database");
-    number.* = @intCast(schema.migrations.len);
+    storage = Storage.init(path, App.schema()) catch fatal("failed to open database");
+    number.* = @intCast(App.schema().migrations.len);
     return storage;
 }
 
@@ -794,7 +793,7 @@ fn fatal_ret(msg: []const u8) noreturn {
 // =====================================================================
 
 test "execute_entry_writes round trip" {
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     storage.script_execute("CREATE TABLE t (id INTEGER, name TEXT);");
@@ -873,7 +872,7 @@ test "replay stops where the log's migration changes, and says why" {
             "before migration 2 was applied\n" },
     }) |case| {
         const number, const rows, const stopped, const words = case;
-        var storage = try Storage.init(":memory:");
+        var storage = try Storage.init(":memory:", App.schema());
         defer storage.deinit();
 
         storage.script_execute("CREATE TABLE t (id INTEGER);");
@@ -935,7 +934,7 @@ test "replay passes over the empty entry of an old log" {
     const fd = open_wal(path);
     defer std.posix.close(fd);
 
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     storage.script_execute("CREATE TABLE t (id INTEGER);");
@@ -980,7 +979,7 @@ test "replay deletes the packed files an entry names, or refuses the entry whole
     defer std.posix.close(fd);
 
     for ([_]bool{ true, false }) |packs| {
-        var storage = try Storage.init(":memory:");
+        var storage = try Storage.init(":memory:", App.schema());
         defer storage.deinit();
 
         storage.script_execute("CREATE TABLE t (id INTEGER);");

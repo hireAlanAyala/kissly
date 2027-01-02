@@ -5,8 +5,8 @@
 //! by every command of a project's server (`main.zig`) and of its program
 //! for `check` (`check_main.zig`).
 //!
-//! A build makes both objects together, and the compiler still makes the
-//! same checks, so a person meets neither today.
+//! A build makes both objects together and refuses a mistake at its line, so a
+//! person meets none of these today. Nothing else makes the checks.
 
 const std = @import("std");
 const stdx = @import("stdx");

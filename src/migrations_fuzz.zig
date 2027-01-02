@@ -30,7 +30,7 @@ const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = @import("stdx").PRNG;
 
 /// No schema of its own: each start is given one.
-const Storage = @import("dte/storage.zig").SqliteStorageType(null);
+const Storage = @import("dte/storage.zig").SqliteStorage;
 
 const log = std.log.scoped(.fuzz);
 
@@ -601,7 +601,7 @@ fn start_other_build(project: *Project) !void {
 fn start(project: *Project, schema: *const migrations.Schema) !?migrations.Refusal {
     project.stats.starts += 1;
     assert(migrations.digests_verify(schema) == null);
-    var storage = try Storage.open(project.db_path);
+    var storage = try Storage.open(project.db_path, null);
     defer storage.deinit();
 
     if (migrations.check(storage.db, schema)) |refusal| {

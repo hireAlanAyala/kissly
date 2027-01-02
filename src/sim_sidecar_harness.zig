@@ -64,13 +64,13 @@ comptime {
 /// What the server under test expects in READY.
 pub const registry_checksum_compiled = protocol.registry_checksum(project.Operation);
 /// The build the server under test is of: what READY must state.
-pub const build_digest_compiled: u128 = App.build_digest;
+pub const build_digest_compiled: u128 = project_names.compiled.build_digest;
 
 /// The engine's build of the server under test (`App.engine_build`), as
 /// a call states it: the header line every engine's request here sends.
 pub const engine_build_header = std.fmt.comptimePrint(
     "Engine-Build: {x:0>32}\r\n",
-    .{App.engine_build},
+    .{project_names.compiled.engine_build},
 );
 
 /// What a simulated sidecar's READY says, where a test makes it say
@@ -2174,7 +2174,7 @@ pub const TestHarness = struct {
         h.seed = options.seed;
         h.tick_observer = null;
         h.kills_observer = null;
-        h.storage = try Storage.init(options.database);
+        h.storage = try Storage.init(options.database, App.schema());
         // A page was read just after each tick's check, as on a busy
         // server: the work of the tick and of the IO after it meets the
         // reads held. One that writes without letting them go is found
@@ -2906,7 +2906,7 @@ pub const TestHarness = struct {
             http_slot,
             "/products",
             h.post_body(&body_buf),
-            App.engine_build,
+            App.engine_build(),
         );
     }
 
@@ -4214,7 +4214,7 @@ pub fn expect_call_page(body: []const u8, page: []const u8) !void {
 /// The event of an answer of one html item, `page`, by the build of the
 /// server under test, written into `buf`.
 pub fn page_event(buf: []u8, page: []const u8) []const u8 {
-    return @import("sim_io.zig").page_event(buf, App.engine_build, page);
+    return @import("sim_io.zig").page_event(buf, App.engine_build(), page);
 }
 
 /// What the server gave up on, as its metrics count it

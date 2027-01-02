@@ -16,7 +16,7 @@ const sqlite = @import("sqlite.zig");
 const c = sqlite.c;
 
 /// No schema of its own: the test gives one to the functions below.
-const Storage = @import("storage.zig").SqliteStorageType(null);
+const Storage = @import("storage.zig").SqliteStorage;
 
 const Schema = migrations.Schema;
 const Migration = migrations.Migration;
@@ -76,7 +76,7 @@ const Env = struct {
     /// says as it refuses.
     fn start(env: *Env, wanted: *const Schema) !?[]const u8 {
         env.said = .empty;
-        var storage = try Storage.open(env.path);
+        var storage = try Storage.open(env.path, null);
         defer storage.deinit();
 
         // Not a second of waiting per test of a lock.
@@ -418,7 +418,7 @@ test "migrations: refused, a full disk, which says how much room a rebuild needs
         "WHERE i < 400) SELECT i, hex(zeroblob(2000)) FROM n;\n";
     const schema = try env.schema(items_1, &(one ++ [_]File{.{ "0002_grow.sql", grow }}));
 
-    var storage = try Storage.open(env.path);
+    var storage = try Storage.open(env.path, null);
     defer storage.deinit();
 
     try testing.expectEqual(null, storage.settings_begin());
@@ -619,7 +619,7 @@ test "settings: one SQLite answers otherwise for is refused by its name" {
     try env.init();
     defer env.deinit();
 
-    var storage = try Storage.open(env.path);
+    var storage = try Storage.open(env.path, null);
     defer storage.deinit();
 
     // Each set wrong by hand, as nothing but a different SQLite would
@@ -923,7 +923,7 @@ test "migrations: committed to the disk, and SQLite's -wal given back after each
     defer env.deinit();
 
     try env.serves(&try env.schema(items_1, &one));
-    var storage = try Storage.open(env.path);
+    var storage = try Storage.open(env.path, null);
     defer storage.deinit();
 
     try testing.expectEqual(null, storage.settings_begin());

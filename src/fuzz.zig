@@ -63,7 +63,7 @@ pub fn main(_: std.mem.Allocator, args: FuzzArgs) !void {
     const events_max = args.events_max orelse 50_000;
     var prng = PRNG.from_seed(seed);
 
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     // Enable fault injection at the dispatch boundary (app.zig module-level).

@@ -168,7 +168,7 @@ fn claim_check(comptime claim: *const Claim, comptime number: u8) void {
 /// `Storage.commit_or_full`, and the server that goes on instead.
 const commit_refused_stops =
     "std.debug.panic(\"sqlite3_exec failed: {s}\", .{c.sqlite3_errmsg(self.db)});\n" ++
-    "            }\n            assert(!self.in_transaction());";
+    "        }\n        assert(!self.in_transaction());";
 const commit_refused_ignored = "}";
 
 const sim_failures = "src/sim_sidecar_failures.zig";
@@ -1187,9 +1187,9 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = storage,
-                        .text = "            self.reads_hold_begin();\n" ++
-                            "            const statement = self.raw_begin(sql, by) orelse {",
-                        .wrong = "            const statement = self.raw_begin(sql, by) orelse {",
+                        .text = "        self.reads_hold_begin();\n" ++
+                            "        const statement = self.raw_begin(sql, by) orelse {",
+                        .wrong = "        const statement = self.raw_begin(sql, by) orelse {",
                         .fails = .{
                             .file = unit_guarantees,
                             .name = "guarantees: another program's save does not fall " ++
@@ -1326,9 +1326,9 @@ pub const guarantees = [_]Guarantee{
                     .{
                         .file = "src/dte/storage.zig",
                         .text = "if (c.sqlite3_stmt_readonly(real_stmt) == 0) " ++
-                            "{\n                self.raw_failed",
+                            "{\n            self.raw_failed",
                         .wrong = "if (c.sqlite3_column_count(real_stmt) == 0) " ++
-                            "{\n                self.raw_failed",
+                            "{\n            self.raw_failed",
                         .fails = .{
                             .file = unit_guarantees,
                             .name = "guarantees: a query that writes is refused by the server, " ++
@@ -1464,10 +1464,10 @@ pub const guarantees = [_]Guarantee{
                     .{
                         .file = "src/dte/storage.zig",
                         .text = "self.raw_failed(.several_rows, \"query_raw\", " ++
-                            "\"a query for one row, \" ++\n                            " ++
+                            "\"a query for one row, \" ++\n                        " ++
                             "\"found a second (read a list with the query for all rows)\", " ++
                             ".{});\n" ++
-                            "                        return null;",
+                            "                    return null;",
                         .wrong = "break;",
                         .fails = .{
                             .file = statement_cache,
@@ -2380,10 +2380,10 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/dte/storage.zig",
-                        .text = "checkpoint_on_close_set(self.db, true);\n            " ++
+                        .text = "checkpoint_on_close_set(self.db, true);\n        " ++
                             "authorizer.functions_replace(self.db);",
-                        .wrong = "migrations.foreign_keys_set(self.db, false);\n            " ++
-                            "checkpoint_on_close_set(self.db, true);\n            " ++
+                        .wrong = "migrations.foreign_keys_set(self.db, false);\n        " ++
+                            "checkpoint_on_close_set(self.db, true);\n        " ++
                             "authorizer.functions_replace(self.db);",
                         .fails = .{
                             .file = storage,
@@ -2469,8 +2469,8 @@ pub const guarantees = [_]Guarantee{
                     .{
                         .file = "src/dte/storage.zig",
                         .text = "if (c.sqlite3_stmt_readonly(real_stmt) != 0) " ++
-                            "{\n                self.raw_failed",
-                        .wrong = "if (false) {\n                self.raw_failed",
+                            "{\n            self.raw_failed",
+                        .wrong = "if (false) {\n            self.raw_failed",
                         .fails = .{
                             .file = unit_guarantees,
                             .name = "guarantees: no statement of a handler begins, ends or " ++

@@ -274,7 +274,7 @@ pub fn BeforeType(comptime Project: type) type {
 
         fn packs_check(before: *Before, packs: *const check_steps.Packs) Error!void {
             try before.person_note(packs.who);
-            if (!Project.uses_pack) {
+            if (!Project.uses_pack()) {
                 try before.refuse(.packs_unused, packs.name, "no file is taken here", .{}, "a " ++
                     "page adds one with `pack(input.files[0], {{ public: false }})` in the data " ++
                     "of an action's call: framework/guide/files.md", .{});
@@ -1029,7 +1029,7 @@ pub const SqlTokens = struct {
 // =====================================================================
 
 const testing = std.testing;
-const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
+const SqliteStorage = @import("dte/storage.zig").SqliteStorage;
 
 /// A project of each kind of action: two that share a path by another
 /// method, one with an id, a worker with one action it names and one it fails to,
@@ -1100,15 +1100,17 @@ const TestProject = struct {
     fn request_body_max() u32 {
         return 64;
     }
-    const uses_pack = true;
+    fn uses_pack() bool {
+        return true;
+    }
 };
 
 const test_tables = "CREATE TABLE lamps (id TEXT PRIMARY KEY, name TEXT NOT NULL, stock INTEGER)";
 
 /// Check a test of these steps against the project above.
 fn test_check(arena: std.mem.Allocator, steps: []const u8, refusals: *Refusals) ![]const u8 {
-    const Storage = SqliteStorageType(null);
-    var storage = try Storage.init(":memory:");
+    const Storage = SqliteStorage;
+    var storage = try Storage.init(":memory:", null);
     defer storage.deinit();
 
     storage.script_execute(test_tables);
@@ -1514,9 +1516,11 @@ test "check: a file is added only where the project takes them" {
         const worker_operations = TestProject.worker_operations;
         const cron_intervals_ms = TestProject.cron_intervals_ms;
         const request_body_max = TestProject.request_body_max;
-        const uses_pack = false;
+        fn uses_pack() bool {
+            return false;
+        }
     };
-    var storage = try SqliteStorageType(null).init(":memory:");
+    var storage = try SqliteStorage.init(":memory:", null);
     defer storage.deinit();
 
     var refusals: Refusals = .{};
@@ -1561,8 +1565,8 @@ fn test_check_list(
     steps: []const u8,
     refusals: *Refusals,
 ) !struct { list: check_lists.List, content: []const u8 } {
-    const Storage = SqliteStorageType(null);
-    var storage = try Storage.init(":memory:");
+    const Storage = SqliteStorage;
+    var storage = try Storage.init(":memory:", null);
     defer storage.deinit();
 
     storage.script_execute(test_tables);

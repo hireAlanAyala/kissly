@@ -303,7 +303,7 @@ fn run(
 
     // The migrations run here, once: every run of this command begins with
     // a copy of what they make.
-    var made = try check_made.Made.init(App.Storage);
+    var made = try check_made.Made.init(App.schema());
     defer made.deinit();
 
     const pages_process = if (pages) |*process| process else null;
@@ -354,7 +354,7 @@ fn run(
         .workers = if (arguments.workers != null and named.all)
             try check_worker_code.Runs.init(arena, try std.mem.concat(arena, u8, &.{
                 handlers_environment, arguments.workers.?,
-            }), App.build_digest, facts.workers)
+            }), App.build_digest(), facts.workers)
         else
             null,
     };
@@ -622,7 +622,7 @@ const Suite = struct {
                 path, result.left[0], file.path,
             });
         }
-        const newest = App.schema.migrations[App.schema.migrations.len - 1].name;
+        const newest = App.schema().migrations[App.schema().migrations.len - 1].name;
         const base = std.fs.path.basename(path);
         const head = try std.fmt.allocPrint(arena, "-- Rows kept by `kissly check " ++
             "--keep` from {s},\n-- as migration {s} left the tables.\n" ++
@@ -658,10 +658,10 @@ const Suite = struct {
         }
         // Pair: what is written is what a test will read.
         var refusals: check_refusal.Refusals = .{};
-        const number: u16 = @intCast(App.schema.migrations.len);
+        const number: u16 = @intCast(App.schema().migrations.len);
         const failed = try check_kept.rows_check(
             arena,
-            &App.schema,
+            App.schema(),
             number,
             path,
             written.text,
@@ -746,7 +746,7 @@ fn keep_takes(arena: std.mem.Allocator, path: []const u8, named: *const Named) !
             "--keep=tests/kept/0001_january.sql tests/ann_books.test`\n", .{});
         return false;
     }
-    if (try check_kept.keep_refused(arena, &App.schema, path)) |said| {
+    if (try check_kept.keep_refused(arena, App.schema(), path)) |said| {
         try stderr.writeAll(said);
         return false;
     }
@@ -841,7 +841,7 @@ fn tests_read(
     assert(paths.len > 0);
     assert(paths.len <= check_steps.tests_max);
     // The project's tables, and no row.
-    var storage = try made.storage(App.Storage);
+    var storage = try made.storage(App.schema());
     defer storage.deinit();
 
     const lists = try check_play.lists_read(arena, &storage) orelse return null;
@@ -856,7 +856,7 @@ fn tests_read(
 
     var files: std.ArrayListUnmanaged(check_notes.File) = .empty;
     var kept: std.ArrayListUnmanaged(?*const check_kept.File) = .empty;
-    var kept_files: check_kept.Files = .{ .arena = arena, .schema = &App.schema };
+    var kept_files: check_kept.Files = .{ .arena = arena, .schema = App.schema() };
     // The tests that begin from a kept file that is refused.
     var kept_held: std.ArrayListUnmanaged(KeptHeld) = .empty;
     var refused: std.ArrayListUnmanaged(u8) = .empty;

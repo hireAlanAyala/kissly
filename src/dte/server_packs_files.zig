@@ -60,7 +60,7 @@ pub fn ServerPacksFilesType(comptime App: type, comptime Server: type) type {
         /// that may be seen by its address alone. Null: it is not, and it
         /// goes on to the routes. Else as `Files.respond`.
         pub fn respond(server: *Server, conn: *Connection) ?Connection.Responded {
-            if (comptime !App.uses_pack) return null;
+            if (!App.uses_pack()) return null;
             assert(conn.state == .ready);
             assert(conn.identity == null);
             const request = &conn.request.?;

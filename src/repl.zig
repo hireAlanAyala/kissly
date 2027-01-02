@@ -317,7 +317,7 @@ const Start = struct {
 
     /// The first line of what `repl` prints: where it begins.
     fn say(start: *const Start, writer: anytype, kept: ?*const check_kept.File) !void {
-        const count = App.schema.migrations.len;
+        const count = App.schema().migrations.len;
         if (kept) |rows| {
             try writer.print("the rows of {s}, and the {d} {s} that follow them. ", .{
                 rows.path,
@@ -520,10 +520,10 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
     const stdout = std.io.getStdOut().writer();
     const start = try Start.read(arena, arguments.start, stderr) orelse return .refused;
 
-    var made = try check_made.Made.init(App.Storage);
+    var made = try check_made.Made.init(App.schema());
     defer made.deinit();
 
-    var storage = try made.storage(App.Storage);
+    var storage = try made.storage(App.schema());
     defer storage.deinit();
 
     const lists = try check_play.lists_read(arena, &storage) orelse return .refused;
@@ -540,7 +540,7 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
         .storage = &storage,
         .lists = lists,
         .shown = &shown,
-        .kept_files = .{ .arena = arena, .schema = &App.schema },
+        .kept_files = .{ .arena = arena, .schema = App.schema() },
     };
     const text = try text_read(&reader);
     const file = try start.file(arena);

@@ -188,8 +188,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         .connections_max = sidecar_connections_max,
         .requests_max = App.sidecar_count,
         .workers_max = constants.worker_processes_max,
-        .registry_checksum = App.registry_checksum,
-        .build_digest = App.build_digest,
     });
 
     // Socket bus — control plane for sidecar READY handshake and
@@ -805,7 +803,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// Its sidecar processes: who paired, who ended, whom to kill
         /// (`server_processes.zig`). Written by it alone.
-        processes: SidecarProcesses = .{},
+        processes: SidecarProcesses,
 
         /// Why the server stops, once it found that it cannot go on
         /// serving correctly; null while it can. Set once, by the server
@@ -1001,8 +999,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .connections_used = 0,
                 .bounds = .{
                     .request_body_max = App.request_body_max(),
-                    .engine = App.engine,
-                    .engine_build = App.engine_build,
+                    .engine = App.engine(),
+                    .engine_build = App.engine_build(),
                 },
                 .pipeline_slots = pipeline_slots,
                 .pipeline_slot_memory = pipeline_slot_memory,
@@ -1011,6 +1009,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .call_rows = call_rows,
                 .response_pool = response_pool,
                 .wal = wal,
+                .processes = .{
+                    .registry_checksum = App.registry_checksum(),
+                    .build_digest = App.build_digest(),
+                },
                 .pending_index = pending_index,
                 .tick_count = 0,
                 .cron_schedule = cron.Schedule.init(App.cron_intervals_ticks(), 0),
@@ -3204,7 +3206,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Whether a mutation's writes are kept as bytes, for the log or
         /// for the packed files they name.
         fn writes_recorded(server: *const Server) bool {
-            return server.wal != null or App.uses_pack;
+            return server.wal != null or App.uses_pack();
         }
 
         /// Begin the transaction of `slot`'s mutation. It ends in the
@@ -3641,7 +3643,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 });
                 return .violation;
             };
-            if (App.uses_pack and slot.sidecar.handle_pack) {
+            if (App.uses_pack() and slot.sidecar.handle_pack) {
                 return Packing.page_refused(server, slot, conn);
             }
             if (slot.stream != null) return StreamRenders.stream_page_refused(slot);
@@ -3667,7 +3669,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // A stream's page is sent from the connection's own buffer
             // (`stream_page_refused`).
             if (slot.stream != null) return true;
-            if (App.uses_pack and slot.sidecar.handle_pack) return true;
+            if (App.uses_pack() and slot.sidecar.handle_pack) return true;
             if (slot.sidecar.items_kept) {
                 if (Answers.fits_connection(slot, conn)) return true;
             } else {
@@ -4309,7 +4311,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // answer over the connection's own, and refused one over that.
             const buffer = slot.response_large;
             const send_buf: []u8 = if (buffer) |large| large else &conn.send_buf;
-            const response = if (App.uses_pack and slot.sidecar.handle_pack)
+            const response = if (App.uses_pack() and slot.sidecar.handle_pack)
                 Packing.page_write(server, slot, conn)
             else if (slot.sidecar.items_kept) response: {
                 const cookie_header = http_response.format_cookie_header(
@@ -4920,7 +4922,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .mutation_turn => waiting_turn += 1,
                 .pack => waiting_pack += 1,
             };
-            if (App.uses_pack) {
+            if (App.uses_pack()) {
                 assert(waiting_pack == server.packs.?.connections_waiting());
             } else {
                 assert(waiting_pack == 0);

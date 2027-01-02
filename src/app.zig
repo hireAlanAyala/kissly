@@ -17,11 +17,10 @@ const PRNG = @import("stdx").PRNG;
 
 const log = marks.wrap_log(std.log.scoped(.app));
 
-// Everything below is derived from the project: the module the build
-// names `project`, whose root gives the scanner's generated names and,
-// optionally, a body limit and a schema. Nothing here knows which
-// project it is.
-const project = @import("project");
+// What is below is read from the tables of the project this program is
+// linked with, when it runs. Nothing here imports the project: the compiler
+// knows of none, and no file of the framework does but the boundary of the
+// Zig handlers.
 const project_shapes = @import("dte/project.zig");
 const route_table = @import("dte/route_table.zig");
 const tables_file = @import("dte/tables.zig");
@@ -29,15 +28,14 @@ const tables_prepared = @import("dte/tables_prepared.zig");
 const framework_files = @import("dte/files.zig");
 const migrations = @import("dte/migrations.zig");
 const fw_message = @import("dte/message.zig");
-const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
+const SqliteStorage = @import("dte/storage.zig").SqliteStorage;
 const fw_worker = @import("dte/worker.zig");
 const native = @import("native.zig");
 
 /// An operation and a status are numbers, in every program and for every
 /// project. What they are called and which kind they are is in the linked
-/// tables. The project's own enums are met in two places: below, where the
-/// compiler reads the project file, and in `native.zig`, where a Zig handler
-/// is called.
+/// tables. The project's own enums are met in `native.zig` alone, where a Zig
+/// handler is called.
 pub const Operation = tables_file.Operation;
 pub const Status = tables_file.Status;
 
@@ -48,11 +46,6 @@ pub const Status = tables_file.Status;
 pub fn tables() *const tables_file.Tables {
     return tables_file.get();
 }
-
-// Until the framework is compiled with no project, only the names and the
-// kinds of the operations and statuses are read from the linked tables. What
-// else is below is read from the project file by the compiler, turned into
-// numbers, and is the same as the tables have (`tables_linked_test.zig`).
 
 // =====================================================================
 // The operations and statuses, as data
@@ -240,9 +233,6 @@ pub fn method_mutates(method: http.Method) bool {
     return tables_prepared.get().methods_mutate[@intFromEnum(method)];
 }
 
-/// The route table as the project file has it, for what the compiler checks.
-const routes_said = project.routes(project_shapes.RouteType(project.Operation));
-
 /// Whether a request can need the handlers' process: false when every
 /// route's handler is in Zig, in the server itself.
 pub fn routes_need_sidecar() bool {
@@ -251,12 +241,16 @@ pub fn routes_need_sidecar() bool {
 
 /// The checksum of the operations' numbers and names, which a sidecar
 /// states in READY: this server takes no other's.
-pub const registry_checksum: u32 = project.registry_checksum;
+pub fn registry_checksum() u32 {
+    return tables().registry_checksum;
+}
 
 /// The digest of the build this server is compiled from (the scanner's,
 /// `build_digest` in the project file): what a sidecar's READY must state;
 /// but where `build_learned`, the digest of this project file alone.
-pub const build_digest: u128 = project.build_digest;
+pub fn build_digest() u128 {
+    return tables().build_digest;
+}
 
 /// The queries the server runs itself before a sidecar handler, by
 /// operation value (see `dte/project.zig`).
@@ -399,18 +393,16 @@ pub fn is_live(operation: Operation) bool {
 /// Whether the application packs files (`docs/plans/pack.md`): its server
 /// then looks for their names in what every save writes, takes uploads,
 /// and has to have a store. The build is to declare it in the project file
-/// when a handler or a page of the project packs. Absent: it does not, and
-/// nothing of the framework's `pack` is compiled into its server.
-pub const uses_pack: bool = @hasDecl(project, "uses_pack") and project.uses_pack;
+/// when a handler or a page of the project packs.
+pub fn uses_pack() bool {
+    return tables().uses_pack;
+}
 
 /// Whether a handle of the application deletes packed files
 /// (`packDelete`): its start is then told how long their bytes are kept
 /// (`--pack-delete-days`). Declared by the build, as `uses_pack` is.
-pub const uses_pack_delete: bool = @hasDecl(project, "uses_pack_delete") and
-    project.uses_pack_delete;
-
-comptime {
-    if (uses_pack_delete) assert(uses_pack);
+pub fn uses_pack_delete() bool {
+    return tables().uses_pack_delete;
 }
 
 /// The browser engine of the project's pages (`docs/plans/client-travel.md`,
@@ -426,41 +418,22 @@ comptime {
 /// that writes the client's syntax, from the engine's file it joins
 /// (`annotation_files.zig`); the project of the sidecar simulation
 /// declares its own (`src/sim_sidecar_project.zig`).
-pub const engine_build: u128 = if (@hasDecl(project, "engine_build")) project.engine_build else 0;
+pub fn engine_build() u128 {
+    return tables().engine_build;
+}
 
 /// The project file is one that `kissly dev` compiles its server with: it
 /// leaves out what a save changes and no server is compiled for, the engine's
 /// build and its file among it. The server reads which build it serves from
 /// what the build left beside its files (`dte/server_dev_files.zig`,
-/// `Build`), and `engine_build` is zero. False in every other build, and
-/// nothing of it is compiled.
-pub const build_learned: bool = @hasDecl(project, "development_engine");
+/// `Build`), and `engine_build` is zero. False in every other build.
+pub fn build_learned() bool {
+    return tables().development_engine != null;
+}
 
 /// Whether the project's pages use the engine, whichever its build.
-pub const engine: bool = if (build_learned) project.development_engine else engine_build != 0;
-
-pub const engine_pages: [project.live_operations.len]bool = if (@hasDecl(project, "engine_pages"))
-    project.engine_pages
-else
-    .{false} ** project.live_operations.len;
-
-comptime {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    if (build_learned) assert(engine_build == 0);
-    if (build_learned) assert(development_assets != null);
-    project_shapes.engine_pages_check(project.Operation, engine, &engine_pages, routes_said);
-    // A page of the engine is a sidecar's operation: its answer is a
-    // render's list, which a Zig handler's render does not make (Open 4
-    // of the plan). A Zig handler still answers the engine's call, its
-    // page the list's one html item (`Answers.native_write`).
-    for (engine_pages, 0..) |page, value| {
-        if (!page) continue;
-        const operation: project.Operation = @enumFromInt(value);
-        if (!native.dispatch.is_sidecar_operation(operation)) {
-            @compileError("action " ++ @tagName(operation) ++ " is a page of the engine " ++
-                "and has a Zig handler: only a sidecar's action renders a list");
-        }
-    }
+pub fn engine() bool {
+    return tables().development_engine orelse (tables().engine_build != 0);
 }
 
 /// The files the server serves from its own binary
@@ -468,27 +441,25 @@ comptime {
 /// project's `assets/` directory, each at an address that holds its
 /// digest, sorted by address. The build writes the table into the
 /// project file with the files beside it; none when the project
-/// declares none. Checked where the server binds it
-/// (`dte/server_files.zig`).
-pub const files: []const framework_files.File = if (@hasDecl(project, "files"))
-    project.files(framework_files.File)
-else
-    &.{};
+/// declares none. Checked at the start (`tables_check.zig`).
+pub fn files() []const framework_files.File {
+    return tables().files;
+}
 
 /// The build is `kissly dev`'s: the directory its server sends the
 /// project's own files from (`dte/server_dev_files.zig`), which are then
-/// not among `files`. Null in every other build, and with it everything
-/// that a page and its server do for a developer who saves
-/// (`dte/server_changes.zig`): it is not compiled.
-pub const development_assets: ?[]const u8 = if (@hasDecl(project, "development_assets"))
-    project.development_assets
-else
-    null;
+/// not among `files`. Null in every other build, whose server does nothing
+/// of what a page and its server do for a developer who saves
+/// (`dte/server_changes.zig`).
+pub fn development_assets() ?[]const u8 {
+    return tables().development_assets;
+}
 
 /// Whether a navigation routed to `operation` is answered with the
 /// engine's document.
 pub fn engine_page(operation: Operation) bool {
-    return engine_pages[@intFromEnum(operation)];
+    assert(operation.said().exists);
+    return tables().engine_pages[@intFromEnum(operation)];
 }
 
 /// Handlers interface — passed to StateMachineType so the SM can call
@@ -667,22 +638,15 @@ pub const sidecar_count: u8 = @import("build_options").sidecar_count;
 // CLI arg. `sidecar-sim` always pairs one.
 //
 // The SHM transport plumbing (`shm_bus`, `worker_dispatch`, `sidecar_bus`)
-// is compiled into every binary unconditionally — the manifest declares
-// sidecar-runtime ops (workers) in every binary today, so there's no
-// build to dead-strip them from. A future binary with no sidecar
-// handlers AND no workers can re-introduce a comptime gate here.
+// is compiled into every binary unconditionally: whether a project has
+// handlers in a sidecar or workers is in its tables, which the compiler
+// does not see. A project without them starts no process for them.
 //
 // There is no build without the project's route table: every server is
 // built for one project and has that project's routes
 // (docs/internal/decision-project-compile.md).
 // =====================================================================
 
-comptime {
-    // Keep `has_sidecar_handlers` reachable so a future binary with no
-    // sidecar handlers AND no workers can reintroduce a comptime gate
-    // and dead-strip the SHM machinery.
-    _ = native.dispatch.has_sidecar_handlers;
-}
 /// Resolve the Handlers type. Always returns the native
 /// `HandlersType(StorageParam)`. A project with no native handlers
 /// has none to invoke: `try_dispatch`'s per-op fork sends its
@@ -727,12 +691,11 @@ fn validateHandlersInterface(comptime H: type) void {
 /// The project's tables, `schema.sql` and `migrations/` as the build
 /// read them; none when the project has neither, and its server then
 /// refuses a database that has tables (`dte/migrations.zig`).
-pub const schema: migrations.Schema = if (@hasDecl(project, "schema"))
-    project.schema(migrations.Schema, migrations.Migration)
-else
-    migrations.Schema.empty;
+pub fn schema() *const migrations.Schema {
+    return &tables().schema;
+}
 
-pub const Storage = SqliteStorageType(schema);
+pub const Storage = SqliteStorage;
 
 /// Pre-computed SM type for native-only consumers (tests, fuzz,
 /// benchmarks). SM is handler-agnostic — pure framework services.

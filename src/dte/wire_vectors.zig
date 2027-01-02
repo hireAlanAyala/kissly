@@ -78,7 +78,9 @@ const App = struct {
         break :statuses table;
     };
     /// The vectors have a packed file among a handle's items.
-    pub const uses_pack = true;
+    pub fn uses_pack() bool {
+        return true;
+    }
     pub const SessionChange = @import("message.zig").SessionChange;
     pub fn route_body_max() u32 {
         return http.body_max;

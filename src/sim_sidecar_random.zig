@@ -127,7 +127,7 @@ test "random: a native handle and render draw from the operation's seed, the sam
     // saved, the page is not shown, and the failure page names the
     // operation's reference.
     native_script.render_len = sidecar_harness.Server.Answers.native_page_max + 1;
-    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
+    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build());
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try response.expect_failure_notice(.saved_not_shown);
     const reference = response.reference() orelse return error.TestUnexpectedResult;

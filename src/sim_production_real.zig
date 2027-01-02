@@ -222,7 +222,7 @@ pub const Production = struct {
             });
         }
         var digest: [32]u8 = undefined;
-        _ = std.fmt.bufPrint(&digest, "{x:0>32}", .{App.engine_build}) catch unreachable;
+        _ = std.fmt.bufPrint(&digest, "{x:0>32}", .{App.engine_build()}) catch unreachable;
         try out.writeAll(try std.mem.replaceOwned(u8, arena, line.headers, "$build", &digest));
         const given = line.body orelse {
             try out.writeAll("\r\n");

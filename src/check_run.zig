@@ -660,7 +660,7 @@ pub const Runner = struct {
     ) !sim_project.Response {
         const response = try runner.sim.request_run(bytes);
         try runner.sim.settle();
-        if (comptime !App.uses_pack) return response;
+        if (!App.uses_pack()) return response;
         try runner.operations_take();
         const index = for (runner.operations.items, 0..) |*operation, index| {
             if (operation.kind != .request) continue;
@@ -707,14 +707,14 @@ pub const Runner = struct {
             check_steps.method_text(request.method),
             path,
         });
-        if (App.engine_build != 0 and from == .script and !request.opens) {
+        if (App.engine_build() != 0 and from == .script and !request.opens) {
             // Its page is the person's: a number that is never zero.
             person.calls += 1;
             const page = checksum(person.name) | 1;
             try writer.print("Engine-Request: {x:0>32} {d}\r\nEngine-Build: {x:0>32}\r\n", .{
                 page,
                 person.calls,
-                App.engine_build,
+                App.engine_build(),
             });
         }
         if (person.cookie) |cookie| try writer.print("Cookie: {s}\r\n", .{cookie});
@@ -848,7 +848,7 @@ pub const Runner = struct {
             // operation's, and has its answer.
             const answer = try runner.answer_of(record) orelse continue;
             known.answer = answer;
-            if (comptime !App.uses_pack) continue;
+            if (!App.uses_pack()) continue;
             if (answer == .status) known.deletes = try deletes_of(
                 arena,
                 runner.scratch.allocator(),
@@ -1634,7 +1634,7 @@ pub const Runner = struct {
     /// it. The server said its name then; here it is `$photo`.
     fn packs_play(runner: *Runner, packs: *const check_steps.Packs) !?Failure {
         // `check_before.zig` refuses it in a project that packs none.
-        if (comptime !App.uses_pack) unreachable;
+        assert(App.uses_pack());
         comptime assert(sim_project.packs_max >= check_steps.names_max);
         _ = runner.person_of(packs.who.text);
         const buffer = try runner.arena.create([pack_name.name_size_max]u8);

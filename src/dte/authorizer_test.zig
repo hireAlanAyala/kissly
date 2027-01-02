@@ -14,7 +14,7 @@ const marks = @import("marks.zig");
 const proto = @import("protocol.zig");
 const c = @import("sqlite.zig").c;
 
-const Storage = @import("storage.zig").SqliteStorageType(null);
+const Storage = @import("storage.zig").SqliteStorage;
 const SideEffect = authorizer.SideEffect;
 
 const tables: [:0]const u8 =
@@ -43,7 +43,7 @@ const tables: [:0]const u8 =
 ;
 
 fn storage_open() !Storage {
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", null);
     storage.script_execute(tables);
     return storage;
 }

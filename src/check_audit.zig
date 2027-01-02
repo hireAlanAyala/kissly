@@ -261,7 +261,7 @@ pub const Audit = struct {
         const queries = try queries_of(scratch, audit.facts, own.?);
 
         // Begun as the test's own was: with its kept rows, when it has any.
-        var storage = try audit.made.storage(App.Storage);
+        var storage = try audit.made.storage(App.schema());
         defer storage.deinit();
 
         const tables = try tables_open(scratch, queries, storage.db);
@@ -847,7 +847,7 @@ test "audit: the steps between two commits, by the row's key" {
         \\UPDATE pairs SET s = 'a' WHERE other = 1;
         \\UPDATE loose SET s = 'b' WHERE rowid = 2;
     );
-    var made = try check_made.Made.init(App.Storage);
+    var made = try check_made.Made.init(App.schema());
     defer made.deinit();
 
     var audit = try Audit.init(arena, &facts, &made);
@@ -893,7 +893,7 @@ test "audit: the asserts that ran, from the files of a test's own processes" {
         };
     }
     const facts: Facts = .{ .asserts = &asserts };
-    var made = try check_made.Made.init(App.Storage);
+    var made = try check_made.Made.init(App.schema());
     defer made.deinit();
 
     var audit = try Audit.init(arena, &facts, &made);
@@ -963,7 +963,7 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     try testing.expectEqual(@as(usize, 1), keys.len);
     try testing.expectEqualStrings("refunds", keys[0].table);
 
-    var made = try check_made.Made.init(App.Storage);
+    var made = try check_made.Made.init(App.schema());
     defer made.deinit();
 
     var audit = try Audit.init(arena, &facts, &made);

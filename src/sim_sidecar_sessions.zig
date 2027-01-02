@@ -182,7 +182,7 @@ test "sessions: who is signed in changes: the browser forgets its pages, in ever
                 .call => h.inject_post_call(),
                 .native_page => h.io.inject_post(slot, native_path, ""),
                 .native_call, .native_not_shown => {
-                    h.io.inject_post_call(slot, native_path, "", App.engine_build);
+                    h.io.inject_post_call(slot, native_path, "", App.engine_build());
                 },
             }
             const resp = h.wait_response() orelse return error.TestUnexpectedResult;
@@ -578,7 +578,7 @@ test "sessions: the page of writes saved and not shown carries the session's coo
     native_script.dispatch_count = 0;
     native_script.session = .{ .sign_in = user_signed_in };
     native_script.render_len = sidecar_harness.Server.Answers.native_page_max + 1;
-    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
+    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build());
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp.expect_failure_notice(.saved_not_shown);
     _ = try cookie_naming(&h, resp, .{

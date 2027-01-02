@@ -82,7 +82,7 @@ test "benchmark: state machine" {
 
     var prng = PRNG.from_seed(bench.seed);
 
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, bench_test_key);

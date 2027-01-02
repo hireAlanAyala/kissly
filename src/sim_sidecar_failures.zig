@@ -1519,7 +1519,7 @@ test "failures: without --development an answer is the production one, byte for 
         const len = if (case.call) failure_page.write_engine(
             &expected,
             .of(outcome, .outcome),
-            App.engine_build,
+            App.engine_build(),
             null,
             null,
             reference,

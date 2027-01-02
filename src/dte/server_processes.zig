@@ -203,10 +203,6 @@ pub fn SidecarProcessesType(comptime options: struct {
     /// Of each role, the most that are ready at once.
     requests_max: u8,
     workers_max: u8,
-    /// What a READY must state: the checksum of the compiled-in
-    /// operations, and the build the server was compiled from.
-    registry_checksum: u32,
-    build_digest: u128,
 }) type {
     comptime assert(options.requests_max > 0);
     comptime assert(options.requests_max + options.workers_max <= options.connections_max);
@@ -224,10 +220,12 @@ pub fn SidecarProcessesType(comptime options: struct {
         channels: [connections_max]SidecarChannel =
             .{@as(SidecarChannel, .{})} ** connections_max,
 
+        /// The checksum of the project's operations, which a READY must state.
+        registry_checksum: u32,
         /// The build a READY must state: the one the server was compiled
         /// from, for its whole life; but under `kissly dev`
         /// (`Server.Changes.build_learn`). All that are paired are of it.
-        build_digest: u128 = options.build_digest,
+        build_digest: u128,
 
         /// The sidecar processes the server gave up on for cause (no
         /// answer in time, an answer that breaks the protocol, a worker
@@ -349,14 +347,14 @@ pub fn SidecarProcessesType(comptime options: struct {
             // from another registry would have every one misread, so it
             // must never be marked ready. Warn, not err: the server keeps
             // running and recovers as soon as a matching sidecar pairs.
-            if (ready.registry_checksum != options.registry_checksum) {
+            if (ready.registry_checksum != processes.registry_checksum) {
                 log.mark.warn("sidecar: operation registry mismatch on slot {d}: " ++
                     "this binary was built with registry checksum 0x{x:0>8}, " ++
                     "the sidecar with 0x{x:0>8}. Refusing to pair; requests " ++
                     "are answered that nothing was applied. Rebuild the project " ++
                     "against this binary.", .{
                     connection_index,
-                    options.registry_checksum,
+                    processes.registry_checksum,
                     ready.registry_checksum,
                 });
                 return true;
@@ -1151,9 +1149,9 @@ const TestProcesses = SidecarProcessesType(.{
     .connections_max = 3,
     .requests_max = 1,
     .workers_max = 2,
-    .registry_checksum = 7,
-    .build_digest = 9,
 });
+
+const test_processes: TestProcesses = .{ .registry_checksum = 7, .build_digest = 9 };
 
 fn test_ready(process: u64, role: protocol.ProcessRole) protocol.ReadyPayload {
     return .{
@@ -1168,7 +1166,7 @@ fn test_ready(process: u64, role: protocol.ProcessRole) protocol.ReadyPayload {
 
 test "processes: only a process started, from its own group and itself, is paired" {
     const testing = std.testing;
-    var processes: TestProcesses = .{};
+    var processes = test_processes;
     processes.supervised_enable();
     processes.supervised_started(0, .{ .id = 11, .role = .requests, .group = 100 });
     processes.supervised_started(1, .{ .id = 12, .role = .worker, .group = 200 });
@@ -1209,7 +1207,7 @@ test "processes: only a process started, from its own group and itself, is paire
 
 test "processes: a kill names the process of its connection, and is asked once" {
     const testing = std.testing;
-    var processes: TestProcesses = .{};
+    var processes = test_processes;
     processes.supervised_enable();
     const roles = [_]protocol.ProcessRole{ .requests, .worker, .worker };
     for (roles, 0..) |role, place| {

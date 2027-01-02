@@ -930,7 +930,7 @@ pub const Random = struct {
         path: []const u8,
     ) !?check_notes.File {
         const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
-        var storage = try random.made.storage(App.Storage);
+        var storage = try random.made.storage(App.schema());
         defer storage.deinit();
 
         var refusals: check_refusal.Refusals = .{};
@@ -1096,7 +1096,7 @@ pub const Random = struct {
     /// mended or deleted.
     fn found_refused(random: *Random, arena: std.mem.Allocator, path: []const u8) !void {
         const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
-        var storage = try random.made.storage(App.Storage);
+        var storage = try random.made.storage(App.schema());
         defer storage.deinit();
 
         var refusals: check_refusal.Refusals = .{};

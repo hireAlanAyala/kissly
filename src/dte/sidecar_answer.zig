@@ -646,7 +646,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             if (refusal_unkept(slot, reference)) |refusal| return refusal;
             // Whether it can be shown is the server's to say, which has
             // the key of its name (`server_packs.zig`).
-            if (App.uses_pack and slot.handle_pack) return null;
+            if (App.uses_pack() and slot.handle_pack) return null;
             if (slot.items_kept) return items_unplaceable(slot, reference);
             return items_undeliverable(slot, reference);
         }
@@ -767,7 +767,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 // Nearly every item, and what every request pays.
                 if (kind == .html) {
                     page_len += len;
-                } else if (App.uses_pack and kind == .pack) {
+                } else if (App.uses_pack() and kind == .pack) {
                     if (count > 1) {
                         log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: .{s} " ++
                             "returned a file among {d} items: a file is the whole answer", .{
@@ -808,7 +808,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             slot.handle_items_checksum = checksum(answer[start..]);
             slot.html_offset = start;
             slot.html_len = 0;
-            if (slot.items_kept or (App.uses_pack and slot.handle_pack)) {
+            if (slot.items_kept or (App.uses_pack() and slot.handle_pack)) {
                 slot.items_offset = start;
                 slot.items_len = @intCast(answer.len - start);
                 return true;
@@ -917,7 +917,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
         fn pack_check(bytes: []const u8, reference: u128, operation: []const u8) bool {
             const pack_store = @import("pack_store.zig");
             const why = why: {
-                if (comptime !App.uses_pack) {
+                if (!App.uses_pack()) {
                     break :why "came to a server built when no code of the project packed a " ++
                         "file. Build it again";
                 }

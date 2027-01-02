@@ -1,7 +1,6 @@
 //! The tables a program is linked with are the project that is compiled into
-//! it: every field of `dte/tables.zig` says what `app.zig` reads of the
-//! project file. A pair assertion, for as long as a project is read both
-//! ways. Run with each project that is compiled into tests: the shop
+//! it: every field of `dte/tables.zig` says what the project file does, here
+//! read by the compiler. Run with each project that is compiled into tests: the shop
 //! (`unit_tests.zig`), the TypeScript example in production's mode
 //! (`memory_snapshot_test.zig`), and the sidecar simulation's
 //! (`sim_sidecar.zig`).
@@ -12,6 +11,7 @@ const testing = std.testing;
 const App = @import("app.zig");
 const files = @import("dte/files.zig");
 const http = @import("dte/http.zig");
+const migrations = @import("dte/migrations.zig");
 const native = @import("native.zig");
 /// The project file, whose enums the numbers and names came from.
 const given = @import("project");
@@ -33,7 +33,7 @@ test "linked tables: they are of this source and keep every rule" {
     try testing.expectEqualStrings("", said.sentence());
 }
 
-test "linked tables: every field is what the binding reads" {
+test "linked tables: every field is what the project file says" {
     // Each field there is: one that is added has to be compared here.
     for (std.enums.values(std.meta.FieldEnum(Tables))) |field| {
         errdefer std.debug.print("the field is {s}\n", .{@tagName(field)});
@@ -41,17 +41,27 @@ test "linked tables: every field is what the binding reads" {
     }
 }
 
+/// What the project file may leave out, and what is meant when it does.
+fn optional(comptime name: []const u8, comptime Value: type, comptime default: Value) Value {
+    return if (@hasDecl(given, name)) @field(given, name) else default;
+}
+
 fn expect_field(field: std.meta.FieldEnum(Tables), tables: *const Tables) !void {
     switch (field) {
         .source_id => try testing.expectEqual(tables_file.source_id, tables.source_id),
         .registry_checksum => {
-            try testing.expectEqual(App.registry_checksum, tables.registry_checksum);
+            try testing.expectEqual(given.registry_checksum, tables.registry_checksum);
         },
-        .build_digest => try testing.expectEqual(App.build_digest, tables.build_digest),
+        .build_digest => try testing.expectEqual(given.build_digest, tables.build_digest),
         .request_body_max => {
-            try testing.expectEqual(App.request_body_max(), tables.request_body_max);
+            const expected = optional("request_body_max", u32, http.body_max);
+            try testing.expectEqual(expected, tables.request_body_max);
         },
-        .route_body_max => try testing.expectEqual(App.route_body_max(), tables.route_body_max),
+        .route_body_max => {
+            const request_body_max = comptime optional("request_body_max", u32, http.body_max);
+            const expected = optional("body_max", u32, request_body_max);
+            try testing.expectEqual(expected, tables.route_body_max);
+        },
         .operations => try expect_operations(tables.operations),
         .status_names => try expect_status_names(tables.status_names),
         .routes => try expect_routes(tables.routes),
@@ -85,20 +95,39 @@ fn expect_field(field: std.meta.FieldEnum(Tables), tables: *const Tables) !void 
         .cron_intervals_ms => {
             try expect_list(?u32, &given.cron_intervals_ms, tables.cron_intervals_ms);
         },
-        .engine_build => try testing.expectEqual(App.engine_build, tables.engine_build),
-        .engine_pages => try expect_list(bool, &App.engine_pages, tables.engine_pages),
-        .files => try expect_list(files.File, App.files, tables.files),
-        .schema => try testing.expectEqualDeep(App.schema, tables.schema),
-        .uses_pack => try testing.expectEqual(App.uses_pack, tables.uses_pack),
+        .engine_build => {
+            const expected = optional("engine_build", u128, 0);
+            try testing.expectEqual(expected, tables.engine_build);
+        },
+        .engine_pages => {
+            const none = [_]bool{false} ** given.live_operations.len;
+            const expected = optional("engine_pages", [none.len]bool, none);
+            try expect_list(bool, &expected, tables.engine_pages);
+        },
+        .files => {
+            const expected: []const files.File =
+                if (@hasDecl(given, "files")) comptime given.files(files.File) else &.{};
+            try expect_list(files.File, expected, tables.files);
+        },
+        .schema => {
+            const expected = if (@hasDecl(given, "schema"))
+                comptime given.schema(migrations.Schema, migrations.Migration)
+            else
+                migrations.Schema.empty;
+            try testing.expectEqualDeep(expected, tables.schema);
+        },
+        .uses_pack => try testing.expectEqual(optional("uses_pack", bool, false), tables.uses_pack),
         .uses_pack_delete => {
-            try testing.expectEqual(App.uses_pack_delete, tables.uses_pack_delete);
+            const expected = optional("uses_pack_delete", bool, false);
+            try testing.expectEqual(expected, tables.uses_pack_delete);
         },
         .development_assets => {
-            try testing.expectEqualDeep(App.development_assets, tables.development_assets);
+            const expected = optional("development_assets", ?[]const u8, null);
+            try testing.expectEqualDeep(expected, tables.development_assets);
         },
         .development_engine => {
-            try testing.expectEqual(App.build_learned, tables.development_engine != null);
-            if (tables.development_engine) |engine| try testing.expectEqual(App.engine, engine);
+            const expected = optional("development_engine", ?bool, null);
+            try testing.expectEqual(expected, tables.development_engine);
         },
     }
 }

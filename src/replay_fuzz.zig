@@ -15,7 +15,8 @@ const assert = std.debug.assert;
 const constants = @import("dte/constants.zig");
 const wal_mod = @import("dte/wal.zig");
 const wt = @import("wal_testing.zig");
-const Storage = @import("app.zig").Storage;
+const App = @import("app.zig");
+const Storage = App.Storage;
 const replay = @import("replay.zig");
 const revocations = @import("dte/revocations.zig");
 const pack_fields = @import("dte/pack_fields.zig");
@@ -500,7 +501,7 @@ fn build_dispatch_payload(prng: *PRNG, buf: []u8, name: []const u8) usize {
 /// the file size (used by phase 4 as the truncation upper bound) and
 /// the count of entries successfully replayed.
 fn phase_2_replay_writes(wal_path: [:0]const u8, phase1: *const Phase1Result) !Phase2Result {
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     storage.script_execute("CREATE TABLE fuzz_t (val INTEGER);");

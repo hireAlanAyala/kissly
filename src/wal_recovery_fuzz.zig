@@ -52,7 +52,7 @@ const wt = @import("wal_testing.zig");
 const pack_fields = @import("dte/pack_fields.zig");
 const project_shapes = @import("dte/project.zig");
 const pd = @import("dte/pending_dispatch.zig");
-const Storage = @import("dte/storage.zig").SqliteStorageType(null);
+const Storage = @import("dte/storage.zig").SqliteStorage;
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = stdx.PRNG;
 
@@ -348,7 +348,7 @@ fn log_before_database(env: *Env) void {
         }) catch unreachable;
         wal.deinit();
     }
-    var storage = Storage.init(env.db) catch unreachable;
+    var storage = Storage.init(env.db, null) catch unreachable;
     defer storage.deinit();
 
     if (Wal.open(env.wal_path, null, &storage, lineage)) |_| {
@@ -705,7 +705,7 @@ fn log_foreign(env: *Env) !void {
     }
     const size_foreign = env.log_size();
 
-    env.storage = try Storage.init(env.db);
+    env.storage = try Storage.init(env.db, null);
     if (Wal.open(env.wal_path, null, &env.storage, lineage)) |_| {
         @panic("the log of another database was accepted");
     } else |err| switch (err) {
@@ -755,7 +755,7 @@ fn log_kind_unknown(env: *Env) !void {
     try wt.log_rewrite(env.wal_path, &marker, .{ .kind = .{ .op = last, .flags = flags } });
     const size_unknown = env.log_size();
 
-    env.storage = try Storage.init(env.db);
+    env.storage = try Storage.init(env.db, null);
     const identity = env.storage.log_identity_read() catch unreachable;
     if (Wal.open(env.wal_path, null, &env.storage, lineage)) |_| {
         @panic("an entry of a kind its version does not have was read");
@@ -781,7 +781,7 @@ fn stop(env: *Env) void {
 
 /// A server starts on the database and the log as they are.
 fn start(env: *Env) !void {
-    env.storage = try Storage.init(env.db);
+    env.storage = try Storage.init(env.db, null);
     env.storage.script_execute("CREATE TABLE IF NOT EXISTS effects (txid INTEGER PRIMARY KEY);");
 
     recovery_interrupt(env);

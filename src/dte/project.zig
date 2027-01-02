@@ -149,21 +149,6 @@ pub fn EnumOperationsType(comptime OperationEnum: type) type {
     };
 }
 
-/// The tables indexed by operation value have an entry for each
-/// operation: a table is as long as the highest value.
-fn entries_check(
-    comptime Operation: type,
-    comptime count: usize,
-    comptime table: []const u8,
-) void {
-    @setEvalBranchQuota(branches_max);
-    for (@typeInfo(Operation).@"enum".fields) |field| {
-        if (field.value >= count) {
-            @compileError("operation " ++ field.name ++ " has no entry in " ++ table);
-        }
-    }
-}
-
 /// A route is data for every language: the method and pattern that
 /// select an operation. Which runtime then serves the operation is the
 /// dispatch table's business (`handler_dispatch.zig`), not the route's.
@@ -242,48 +227,4 @@ comptime {
     assert(@intFromEnum(http.Method.post) == 2);
     assert(@intFromEnum(http.Method.delete) == 3);
     assert(@typeInfo(http.Method).@"enum".fields.len == 4);
-}
-
-/// The pages of the browser engine (`engine_pages`, by operation value,
-/// and `engine`, whether the project has the engine's file; `src/app.zig`):
-/// none without it, and each a GET's operation, the address a
-/// navigation reaches. Not a worker's: no browser asks for one.
-pub fn engine_pages_check(
-    comptime Operation: type,
-    comptime engine: bool,
-    comptime pages: anytype,
-    comptime routes: anytype,
-) void {
-    comptime {
-        @setEvalBranchQuota(branches_max);
-        entries_check(Operation, pages.len, "engine_pages");
-        const operations = operations_by_value(Operation, pages.len);
-        var routed = [_]bool{false} ** pages.len;
-        for (routes) |route| {
-            const value = @intFromEnum(route.operation);
-            if (route.method == .get and value < pages.len) routed[value] = true;
-        }
-        for (pages, 0..) |page, value| {
-            if (!page) continue;
-            if (!engine) {
-                @compileError(std.fmt.comptimePrint(
-                    "value {d} is a page of the engine, and the project has no engine_build",
-                    .{value},
-                ));
-            }
-            const operation: Operation = operations[value] orelse
-                @compileError(std.fmt.comptimePrint(
-                    "value {d}: no operation has it, and it is a page of the engine",
-                    .{value},
-                ));
-            const name = @tagName(operation);
-            if (operation.is_worker()) {
-                @compileError("operation " ++ name ++ " is a worker and a page of the engine");
-            }
-            if (!routed[value]) {
-                @compileError("operation " ++ name ++ " is a page of the engine and no GET " ++
-                    "route names it");
-            }
-        }
-    }
 }

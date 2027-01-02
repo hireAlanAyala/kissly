@@ -87,7 +87,6 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         pub fn form(conn: *const Connection, operation: App.Operation) Form {
             switch (conn.client()) {
                 .engine_call, .engine_stream => {
-                    comptime assert(@TypeOf(App.engine_build) == u128);
                     assert(conn.bounds.engine_build != 0);
                     return .engine_event;
                 },
@@ -384,7 +383,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// (`Server.Changes.build_learn`). A stream holds a place by now: it is
         /// told to ask again, and is told then.
         pub fn build_learned_respond(server: *Server, conn: *Connection) bool {
-            if (comptime !App.build_learned) return false;
+            if (!App.build_learned()) return false;
             const engine = conn.client().engine() orelse return false;
             if (engine.build == server.bounds.engine_build) return false;
             if (server.live.place_of(server.connections, conn) == .none) {

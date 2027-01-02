@@ -68,7 +68,7 @@ const live_two_trips = operation_number(project.live_operation_two_trips);
 const engine_page = operation_number(project.engine_page);
 
 comptime {
-    assert(App.engine_build != 0);
+    assert(project_names.compiled.engine_build != 0);
     assert(project_names.engine_page(engine_page));
     assert(project_names.engine_page(live_two_trips));
     assert(project_names.is_live(live_two_trips));
@@ -102,7 +102,7 @@ const items_ordered = [_]client_wire.Item{
 };
 
 fn stamp_of(items: []const client_wire.Item) client_wire.Stamp {
-    return .{ .build = App.engine_build, .sum = client_wire.sum(items) };
+    return .{ .build = App.engine_build(), .sum = client_wire.sum(items) };
 }
 
 fn event_of(buf: []u8, items: []const client_wire.Item) []const u8 {

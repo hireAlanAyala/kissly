@@ -80,7 +80,7 @@ const note_unnamed = "name it in a row to keep it (a row of its own for an old p
 /// The first that is wrong in `db`, the database of the run at rest: null
 /// when nothing is.
 pub fn look(runner: *Runner, db: [:0]const u8) !?Found {
-    if (comptime !App.uses_pack) return null;
+    if (!App.uses_pack()) return null;
     const key = &runner.sim.packs.packs.key;
     const wrong = try wrong_find(runner.arena, db, key) orelse return null;
     assert(runner.steps.items.len > 0); // A file is packed by a step.

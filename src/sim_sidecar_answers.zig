@@ -1266,7 +1266,7 @@ fn random_client_step(h: *TestHarness, prng: *PRNG, client: usize, answers: []co
         var body_buf: [128]u8 = undefined;
         const body = h.post_body(&body_buf);
         if (prng.boolean()) {
-            h.io.inject_post_call(client, "/products", body, App.engine_build);
+            h.io.inject_post_call(client, "/products", body, App.engine_build());
         } else {
             h.io.inject_post(client, "/products", body);
         }

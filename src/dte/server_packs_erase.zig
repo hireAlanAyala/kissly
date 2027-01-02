@@ -167,7 +167,7 @@ pub fn ServerPacksEraseType(comptime App: type, comptime Server: type) type {
     return struct {
         /// Once a tick, after the store's own (`Server.Packing.tick`).
         pub fn tick(server: *Server) void {
-            if (comptime !App.uses_pack) unreachable;
+            assert(App.uses_pack());
             const erase = &server.packs.?.erase;
             if (erase.asked) {
                 if (erase.call.answer == null) return;

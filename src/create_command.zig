@@ -49,7 +49,7 @@ pub fn create(
     const db = try data_folder.database_path(arena, data);
     try database_make(arena, errors, db, .site, null);
     if (made) try folder_sync(errors, std.fs.path.dirname(folder) orelse ".");
-    const count = App.schema.migrations.len;
+    const count = App.schema().migrations.len;
     if (count > 0) {
         out.print("{s}: a new database, made from schema.sql (migrations 1 to {d})\n", .{
             db, count,
@@ -58,7 +58,7 @@ pub fn create(
         // A project without tables: it has no schema.sql.
         out.print("{s}: a new database, with no tables of the project's\n", .{db}) catch {};
     }
-    start_command.after_write(out, folder, .new, App.uses_pack, App.uses_pack_delete) catch {};
+    start_command.after_write(out, folder, .new, App.uses_pack(), App.uses_pack_delete()) catch {};
 }
 
 /// The database of `kissly dev`, which is there to be thrown away: when
@@ -173,7 +173,7 @@ fn database_fill(
     mark: Mark,
     report: *const migrations.Report,
 ) Error!void {
-    var storage = App.Storage.open(path) catch |err| {
+    var storage = App.Storage.open(path, App.schema()) catch |err| {
         return refuse(errors, db, "could not be made", err);
     };
     defer storage.deinit();
@@ -190,7 +190,7 @@ fn refused_write(
     refusal: *const migrations.Refusal,
     db: []const u8,
 ) error{Refused} {
-    migrations.refusal_write(errors, refusal, &App.schema, db) catch {};
+    migrations.refusal_write(errors, refusal, App.schema(), db) catch {};
     return error.Refused;
 }
 

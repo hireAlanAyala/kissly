@@ -818,7 +818,7 @@ fn server_init(env: *Env, seed: u64) !void {
     const db_path = try std.fmt.bufPrintZ(&env.db_path_buf, "{s}/app.db", .{dir});
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
-    env.storage = try Storage.init(db_path);
+    env.storage = try Storage.init(db_path, App.schema());
     // A page read just after each tick's check: the work that follows
     // meets the reads held, and one that did not let them go is found
     // (`Storage.reads_held_check`, `slot_reads_begin`).
@@ -832,7 +832,7 @@ fn server_init(env: *Env, seed: u64) !void {
         ));
     }
     assert(version_read(env) == env.version);
-    env.outside = try Storage.init(db_path);
+    env.outside = try Storage.init(db_path, App.schema());
 
     env.io.init_in_place(env.prng.int(u64));
     env.io.send_now_fault_probability = PRNG.ratio(env.prng.int_inclusive(u64, 3), 4);
@@ -1722,7 +1722,7 @@ fn watcher_ask(env: *Env, index: u8) void {
         .user = user,
         .issued_ms = issued_ms,
     } };
-    env.io.inject_get_stream(watcher_client_first + index, path, App.engine_build);
+    env.io.inject_get_stream(watcher_client_first + index, path, App.engine_build());
     env.io.cookie = cookie;
     const pipelined = env.prng.chance(env.swarm.pipelined);
     if (pipelined) env.io.inject_bytes(watcher_client_first + index, "x");
@@ -2077,7 +2077,7 @@ fn event_version(env: *Env, index: u8, event: []const u8) i64 {
         watcher.nonce,
     );
     var event_buffer: [2 * page_max]u8 = undefined;
-    const expected = sim_io.page_event(&event_buffer, App.engine_build, page);
+    const expected = sim_io.page_event(&event_buffer, App.engine_build(), page);
     if (!std.mem.eql(u8, expected, event)) event_panic(env, index, event);
     return version;
 }
@@ -2324,7 +2324,7 @@ fn sidecar_connect(env: *Env) void {
         registry_checksum,
         env.process,
         0,
-        App.build_digest,
+        App.build_digest(),
         .requests,
     );
     var wire: [8 + protocol.ready_frame_size]u8 = undefined;

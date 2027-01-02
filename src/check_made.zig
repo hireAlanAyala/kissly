@@ -27,6 +27,7 @@ const assert = std.debug.assert;
 
 const migrations = @import("dte/migrations.zig");
 const sqlite = @import("dte/sqlite.zig");
+const Storage = @import("dte/storage.zig").SqliteStorage;
 const c = sqlite.c;
 
 pub const Made = struct {
@@ -37,8 +38,8 @@ pub const Made = struct {
     kept: bool,
 
     /// Made by the migrations, with no row but theirs.
-    pub fn init(comptime Storage: type) !Made {
-        var opened = try Storage.open(":memory:");
+    pub fn init(schema: *const migrations.Schema) !Made {
+        var opened = try Storage.open(":memory:", schema);
         errdefer opened.deinit();
 
         if (opened.check() != null) return error.DatabaseRefused;
@@ -84,8 +85,8 @@ pub const Made = struct {
 
     /// A storage of a copy in memory, ready: for what reads the tables,
     /// or writes to them as a run did.
-    pub fn storage(made: *const Made, comptime Storage: type) !Storage {
-        var opened = try Storage.open(":memory:");
+    pub fn storage(made: *const Made, schema: *const migrations.Schema) !Storage {
+        var opened = try Storage.open(":memory:", schema);
         errdefer opened.deinit();
 
         try made.copy(opened.db);
@@ -115,7 +116,6 @@ fn empty(db: *c.sqlite3) bool {
 // =====================================================================
 
 const testing = std.testing;
-const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
 
 fn test_schema(comptime files: []const migrations.Migration) migrations.Schema {
     comptime {
@@ -147,10 +147,10 @@ const test_lamps =
 ;
 const test_names = "ALTER TABLE lamps ADD COLUMN name TEXT;\n";
 
-const TestStorage = SqliteStorageType(test_schema(&.{
+const test_migrations = test_schema(&.{
     .{ .number = 1, .name = "0001_lamps.sql", .sql = test_lamps, .digest = 0 },
     .{ .number = 2, .name = "0002_names.sql", .sql = test_names, .digest = 0 },
-}));
+});
 
 /// What `db` holds of a project's and the framework's: each object, and
 /// the rows of the tables that the migrations wrote.
@@ -183,12 +183,12 @@ test "check made: a copy is what the migrations give, in memory and in a file" {
     defer arena_instance.deinit();
 
     const arena = arena_instance.allocator();
-    var made = try Made.init(TestStorage);
+    var made = try Made.init(&test_migrations);
     defer made.deinit();
 
     try testing.expect(!made.kept);
     // As a server makes it, with no copy between.
-    var migrated = try TestStorage.init(":memory:");
+    var migrated = try Storage.init(":memory:", &test_migrations);
     defer migrated.deinit();
 
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_set_authorizer(migrated.db, null, null));
@@ -196,7 +196,7 @@ test "check made: a copy is what the migrations give, in memory and in a file" {
     try testing.expect(std.mem.indexOf(u8, wanted, "post first\n") != null);
     try testing.expect(std.mem.indexOf(u8, wanted, "\n2 0002_names.sql ") != null);
 
-    var in_memory = try made.storage(TestStorage);
+    var in_memory = try made.storage(&test_migrations);
     defer in_memory.deinit();
 
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_set_authorizer(in_memory.db, null, null));
@@ -207,7 +207,7 @@ test "check made: a copy is what the migrations give, in memory and in a file" {
 
     const folder = try tmp.dir.realpathAlloc(arena, ".");
     const path = try std.fs.path.joinZ(arena, &.{ folder, "site.db" });
-    var in_file = try TestStorage.open(path);
+    var in_file = try Storage.open(path, &test_migrations);
     defer in_file.deinit();
 
     try made.copy(in_file.db);
@@ -225,11 +225,11 @@ test "check made: no run sees another's rows, and the one they are copied from t
     defer arena_instance.deinit();
 
     const arena = arena_instance.allocator();
-    var made = try Made.init(TestStorage);
+    var made = try Made.init(&test_migrations);
     defer made.deinit();
 
     const made_before = try test_contents(arena, made.db);
-    var first = try made.storage(TestStorage);
+    var first = try made.storage(&test_migrations);
     defer first.deinit();
 
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_set_authorizer(first.db, null, null));
@@ -239,7 +239,7 @@ test "check made: no run sees another's rows, and the one they are copied from t
     const written = try test_contents(arena, first.db);
     try testing.expect(std.mem.indexOf(u8, written, "lamp mine first 1 -\n") != null);
 
-    var second = try made.storage(TestStorage);
+    var second = try made.storage(&test_migrations);
     defer second.deinit();
 
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_set_authorizer(second.db, null, null));
@@ -252,23 +252,23 @@ test "check made: no run sees another's rows, and the one they are copied from t
 
 test "check made: a copy of other migrations is refused by the start that is given it" {
     // The first migration edited, after the database was made.
-    const Edited = SqliteStorageType(test_schema(&.{
+    const edited = comptime test_schema(&.{
         .{ .number = 1, .name = "0001_lamps.sql", .sql = test_lamps ++ "-- \n", .digest = 0 },
         .{ .number = 2, .name = "0002_names.sql", .sql = test_names, .digest = 0 },
-    }));
-    var made = try Made.init(TestStorage);
+    });
+    var made = try Made.init(&test_migrations);
     defer made.deinit();
 
-    try testing.expectError(error.DatabaseRefused, made.storage(Edited));
+    try testing.expectError(error.DatabaseRefused, made.storage(&edited));
 
     // One fewer, and the start applies the one that is missing.
-    const Before = SqliteStorageType(test_schema(&.{
+    const before = comptime test_schema(&.{
         .{ .number = 1, .name = "0001_lamps.sql", .sql = test_lamps, .digest = 0 },
-    }));
-    var made_before = try Made.init(Before);
+    });
+    var made_before = try Made.init(&before);
     defer made_before.deinit();
 
-    var behind = try TestStorage.open(":memory:");
+    var behind = try Storage.open(":memory:", &test_migrations);
     defer behind.deinit();
 
     try made_before.copy(behind.db);

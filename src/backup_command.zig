@@ -118,7 +118,7 @@ fn copy_check(
             "  = help: {}\n", .{ db, said, migrations.Restore{ .folder = folder } });
         return error.Refused;
     }
-    var storage = App.Storage.open_existing(copy) catch {
+    var storage = App.Storage.open_existing(copy, App.schema()) catch {
         return failure.set(copy, "could not be opened", "it was written a moment ago");
     };
     defer storage.deinit();

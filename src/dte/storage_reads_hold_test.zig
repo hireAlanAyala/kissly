@@ -12,7 +12,7 @@ const testing = std.testing;
 const storage_packs = @import("storage_packs.zig");
 const c = @import("sqlite.zig").c;
 
-const Storage = @import("storage.zig").SqliteStorageType(null);
+const Storage = @import("storage.zig").SqliteStorage;
 
 const tables = "CREATE TABLE entry (id INTEGER PRIMARY KEY, body TEXT);" ++
     "INSERT INTO entry VALUES (1, 'a');";
@@ -35,7 +35,7 @@ const Env = struct {
         var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
         const folder = try env.tmp.dir.realpath(".", &folder_buffer);
         env.path = try std.fmt.bufPrintZ(&env.path_buffer, "{s}/app.db", .{folder});
-        env.storage = try Storage.init(env.path);
+        env.storage = try Storage.init(env.path, null);
         errdefer env.storage.deinit();
         env.storage.script_execute(tables);
         env.storage.changes_check();
@@ -133,7 +133,7 @@ test "reads hold: begins at a query outside a transaction, never in one, and not
 }
 
 test "reads hold: a database in memory is held and let go as one in a file" {
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", null);
     defer storage.deinit();
 
     var buffer: [256]u8 = undefined;

@@ -11,7 +11,7 @@ const sqlite = @import("sqlite.zig");
 const stdx = @import("stdx");
 const c = sqlite.c;
 
-const Storage = @import("storage.zig").SqliteStorageType(null);
+const Storage = @import("storage.zig").SqliteStorage;
 
 const bookings_1 =
     \\CREATE TABLE people (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);
@@ -53,7 +53,7 @@ const january = ann ++
     "(1, 'b01', 1, 8000, 1772323200000, NULL);\n";
 
 fn open() !Storage {
-    var storage = try Storage.open(":memory:");
+    var storage = try Storage.open(":memory:", null);
     errdefer storage.deinit();
 
     try testing.expect(migrations.settings_set(storage.db) == null);

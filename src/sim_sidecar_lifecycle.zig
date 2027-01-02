@@ -73,7 +73,7 @@ test "project: the server under test is a TypeScript project's" {
     try std.testing.expect(App.prefetch_specs()[@intFromEnum(ops.get_product)] != null);
 
     // Its tables are compiled in, as every project's.
-    try std.testing.expect(App.schema.migrations.len > 0);
+    try std.testing.expect(App.schema().migrations.len > 0);
 }
 
 test "project: an address may write when a route of it is a mutation's, its id or not" {

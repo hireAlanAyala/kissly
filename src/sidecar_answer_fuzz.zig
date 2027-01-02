@@ -276,7 +276,7 @@ const BuildMode = enum { right, wrong, absent };
 /// `Engine-Request` is the engine's, whatever else it says; any other
 /// is a navigation.
 fn client_model(headers: Headers) RequestForm {
-    comptime assert(App.engine_build != 0);
+    comptime assert(project_names.compiled.engine_build != 0);
     return if (headers.client_wire != null) .engine else .page;
 }
 
@@ -1820,7 +1820,7 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     try std.fs.cwd().makePath(dir);
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
-    env.storage = try Storage.init(":memory:");
+    env.storage = try Storage.init(":memory:", App.schema());
     // A page read just after each tick's check: the work that follows
     // meets the reads held, and one that did not let them go is found
     // (`Storage.reads_held_check`, `slot_reads_begin`).
@@ -2031,7 +2031,7 @@ fn sidecar_connect(env: *Env) void {
         registry_checksum,
         env.process,
         env.handlers_fingerprint,
-        App.build_digest,
+        App.build_digest(),
         .requests,
     );
     var wire: [8 + protocol.ready_frame_size]u8 = undefined;
@@ -2117,7 +2117,7 @@ fn worker_connect(env: *Env) void {
         registry_checksum,
         env.worker_process,
         0,
-        App.build_digest,
+        App.build_digest(),
         .worker,
     );
     var wire: [8 + protocol.ready_frame_size]u8 = undefined;
@@ -2612,12 +2612,12 @@ pub fn headers_write(headers: Headers, buf: *[256]u8) []const u8 {
             unreachable;
     }
     switch (headers.build) {
-        .right => writer.print("Engine-Build: {x:0>32}\r\n", .{App.engine_build}) catch
+        .right => writer.print("Engine-Build: {x:0>32}\r\n", .{App.engine_build()}) catch
             unreachable,
         .wrong => if (engine_page_parity(headers)) {
-            writer.print("Engine-Build: {X:0>32}\r\n", .{App.engine_build}) catch unreachable;
+            writer.print("Engine-Build: {X:0>32}\r\n", .{App.engine_build()}) catch unreachable;
         } else {
-            const other = App.engine_build ^ (headers_other_bits(headers) | 1);
+            const other = App.engine_build() ^ (headers_other_bits(headers) | 1);
             writer.print("Engine-Build: {x:0>32}\r\n", .{other}) catch unreachable;
         },
         .absent => {},
@@ -2630,7 +2630,7 @@ pub fn headers_write(headers: Headers, buf: *[256]u8) []const u8 {
 /// draw of its own: the capitals need a digit that is a letter.
 fn engine_page_parity(headers: Headers) bool {
     comptime {
-        const digits = std.fmt.comptimePrint("{x:0>32}", .{App.engine_build});
+        const digits = std.fmt.comptimePrint("{x:0>32}", .{project_names.compiled.engine_build});
         assert(std.mem.indexOfAny(u8, digits, "abcdef") != null);
     }
     const stated = headers.client_wire orelse return false;
@@ -5166,7 +5166,7 @@ pub const ModelOut = struct {
     }
 
     pub fn stamp(out: *ModelOut, sum: u128) void {
-        out.hex(App.engine_build);
+        out.hex(App.engine_build());
         out.raw(" ");
         out.hex(sum);
     }
@@ -5242,7 +5242,7 @@ fn markup_lines_model(out: *ModelOut, markup: []const u8, first: []const u8) voi
 fn engine_document_model(out: *ModelOut, sum: u128, live: bool, items: []const ModelItem) void {
     if (engine_document_wraps(items)) {
         out.raw("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><script src=/engine-");
-        out.hex(App.engine_build);
+        out.hex(App.engine_build());
         out.raw(".js></script></head><body>");
     }
     for (items) |item| {

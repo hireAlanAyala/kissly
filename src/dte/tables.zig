@@ -4,9 +4,8 @@
 //!
 //! The value is an object of its own, compiled apart from
 //! `src/tables_object.zig` and linked to every program that has a project
-//! (`project_add` in `build_project.zig`). The framework is to be compiled
-//! once, with no project; until then `src/app.zig` also reads the project
-//! file when it is compiled.
+//! (`project_add` in `build_project.zig`). The framework is compiled with no
+//! project: what it knows of one it reads here, when it runs.
 //!
 //! `Tables` is an ordinary struct, whose layout is the compiler's choice. It
 //! is the same in the two objects because one compiler makes both from one
@@ -141,8 +140,8 @@ pub const Tables = struct {
     /// limit, and a connection's buffer.
     request_body_max: u32,
     /// The most bytes of the body a `route` returns. What a message holds
-    /// follows from it, and from whether there is a worker (`body_max` in
-    /// `src/app.zig`).
+    /// follows from it, and from whether there is a worker
+    /// (`body_max_of` in `tables_prepared.zig`).
     route_body_max: u32,
     /// By operation: its name, and what kind it is. Read wherever an
     /// operation is told apart or named. The last entry is an operation's.

@@ -760,7 +760,7 @@ fn project_current(arena: std.mem.Allocator) !void {
     const path = project_path ++ "/framework/project.generated.zig";
     const text = try std.fs.cwd().readFileAlloc(arena, path, 4 * 1024 * 1024);
     const digest = std.fmt.comptimePrint("build_digest: u128 = 0x{x:0>32};", .{
-        dte.app.build_digest,
+        dte.app.build_digest(),
     });
     if (std.mem.indexOf(u8, text, digest) != null) return;
     std.debug.print("the example's generated files were out of date, and are written now " ++

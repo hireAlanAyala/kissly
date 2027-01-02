@@ -14,11 +14,11 @@ const proto = @import("dte/protocol.zig");
 const storage_module = @import("dte/storage.zig");
 const c = @import("dte/sqlite.zig").c;
 
-const Storage = storage_module.SqliteStorageType(null);
+const Storage = storage_module.SqliteStorage;
 const Value = proto.Value;
 
 fn opened(path: [*:0]const u8, script: [*:0]const u8) !Storage {
-    var storage = try Storage.init(path);
+    var storage = try Storage.init(path, null);
     storage.script_execute(script);
     return storage;
 }
@@ -134,7 +134,7 @@ fn process_killed(path: [:0]const u8, killed: Killed) !void {
 }
 
 fn save_and_die(path: [:0]const u8, killed: Killed) !void {
-    var storage = try Storage.init(path);
+    var storage = try Storage.init(path, null);
     storage.begin();
     if (!write(&storage, write_large, &.{}, 4000)) return error.WriteFailed;
     if (killed == .after_commit) {
@@ -156,7 +156,7 @@ fn expect_after_kill(killed: Killed, rows: i64) !void {
     const log = try file.tmp.dir.statFile("app.db-wal");
     try testing.expect(log.size > 1024 * 1024);
 
-    var storage = try Storage.init(file.path);
+    var storage = try Storage.init(file.path, null);
     defer storage.deinit();
 
     try expect_read(&storage, "SELECT count(*) AS n FROM entry", &.{}, &.{.{ .integer = rows }});
@@ -215,7 +215,7 @@ test "guarantees: a damaged file is the database's fault, in a query and in a wr
         const damage: [page_size]u8 = @splat(0xff);
         for (1..pages) |page| try database.pwriteAll(&damage, page * page_size);
     }
-    var storage = try Storage.init(file.path);
+    var storage = try Storage.init(file.path, null);
     defer storage.deinit();
 
     const list = "SELECT id FROM entry ORDER BY id LIMIT 10";

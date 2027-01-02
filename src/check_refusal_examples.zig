@@ -24,7 +24,7 @@ const http = @import("dte/http.zig");
 const project_shapes = @import("dte/project.zig");
 const migrations = @import("dte/migrations.zig");
 const route_table = @import("dte/route_table.zig");
-const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
+const SqliteStorage = @import("dte/storage.zig").SqliteStorage;
 
 const Kind = check_refusal.Kind;
 const Refusals = check_refusal.Refusals;
@@ -133,7 +133,9 @@ fn ShopType(comptime packs: bool) type {
         pub fn request_body_max() u32 {
             return 4096;
         }
-        pub const uses_pack = packs;
+        pub fn uses_pack() bool {
+            return packs;
+        }
     };
 }
 
@@ -380,7 +382,7 @@ fn example_of(kind: Kind) Example {
 /// tests'): the text first, and the project only for a text that reads.
 fn example_refusals(arena: std.mem.Allocator, kind: Kind) !Refusals {
     const example = example_of(kind);
-    var storage = try SqliteStorageType(null).init(":memory:");
+    var storage = try SqliteStorage.init(":memory:", null);
     defer storage.deinit();
 
     storage.script_execute(shop_tables);
@@ -559,7 +561,7 @@ test "check refusals: the shop's list, and a test that plays it, are refused not
     defer arena_instance.deinit();
 
     const arena = arena_instance.allocator();
-    var storage = try SqliteStorageType(null).init(":memory:");
+    var storage = try SqliteStorage.init(":memory:", null);
     defer storage.deinit();
 
     storage.script_execute(shop_tables);
