@@ -6,6 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#291](https://github.com/hireAlanAyala/kissly/pull/291)
+
+  Inside the build, and nothing you see changes: `zig build test-compile -- --second=app` also
+  changes each project a little and builds it again, many times in one folder, with what the
+  application remembers of the builds before. Some builds are killed, and so is the application's
+  server. A short form of it runs before each commit, and a long one each night.
+
 - [#290](https://github.com/hireAlanAyala/kissly/pull/290)
 
   Two wrong words in `audit.txt` about how a query finds its rows are right now. The next `check`

@@ -1024,9 +1024,6 @@ framework's, and mended there, never by an exception for the compiler.
   files, and with `app` two more name its port and a file to say in what it did
   (`KISSLY_COMPILE_APP`, `KISSLY_COMPILE_SAID`). None is in a help or the guide. Say if you
   want them another way.
-- [ ] With the application as the second way (`--second=app`) every project is built from
-  nothing only. Still to come: small changes in one folder, builds that are killed, and the
-  application's own server killed in the middle of a build.
 - [ ] The projects it does not take are in `src/testdata/compile_compare_app.txt`, each with
   why. The list is to become empty.
 

@@ -50,3 +50,8 @@ jobs:
         with: { node-version: '22' }
       - run: bash src/scripts/rust_toolchain.sh
       - run: ./zig/zig build test-compile -- "--seed=$GITHUB_RUN_ID" --edits=150
+      # And with the application of packages/compiler, whose server is killed
+      # now and then too. Also when the scanner alone failed: they are two
+      # questions.
+      - if: success() || failure()
+        run: ./zig/zig build test-compile -- --second=app "--seed=$GITHUB_RUN_ID" --edits=150
