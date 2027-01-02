@@ -2361,6 +2361,7 @@ const DeadFilesDetector = struct {
             "packages/zig/kit_app/worker/src/",
             "packages/zig/test/replay/src/",
             "examples/first-app-zig/src/",
+            "packages/compiler/src/",
         }) |folder| {
             if (!std.mem.startsWith(u8, file.path, folder)) continue;
             (try detector.file_state(file.path)).import_count += 1;

@@ -1,0 +1,16 @@
+test: a sealed build is shown with its files, and takes nothing more
+
+from kept/0001_sealed.sql
+at 2027-01-02 12:00
+kissly GET /builds/$build
+    -> show_build ok
+    shows "2 files"
+    shows "0 errors"
+    shows "src/a.zig: 1 facts"
+    shows "src/b.zig: 0 facts"
+kissly POST /builds/$build/names {"files": [["src/c.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
+    -> name_files build_sealed
+kissly POST /pieces {"text_hash": "dba152f916d2e7be8804123f0bd582ce", "part": 0, "parts": 1, "bytes": 95, "text": "W1swLDEwLDMsMCwwLG51bGwsMCwzLDEsMCwiYWRkX3ZvdGUiLCJEYXRlIiwiIl0sWzEsMTAsMywwLDAsbnVsbCwwLDMsMSwwLCJhZGRfdm90ZSIsIk1hdGgiLCIiXV0="}
+    -> put_piece ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+    -> save_file build_sealed
