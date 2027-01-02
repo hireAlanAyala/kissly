@@ -633,8 +633,21 @@ how often it is met, times how long it is.
   | The compiler, without what a debugger reads | 9.2 s | 9.7 s | 11.1 s | 16.9 s |
   | The project's tables compiled apart, and linked with a framework compiled once | 0.95 s | 1.05 s | 1.74 s | 4.41 s |
 
-  Linked tables are the way, if a server that reads them answers as many requests a second:
-  one read is built so first, and measured. It stays one program, the same here and where it
+  Then one read was built so for real, on a rented machine: as many requests a second as today
+  (33,400 and 33,300 at 50 actions, 19,800 both at 900, no wrong answer in 16 million), and a
+  query saved to its page in 2.8 s in place of 14.0 at 50 actions, 7.9 in place of 22.8 at
+  900. Linked tables are the way. Not proved: writes, reads in two trips, and a load where the
+  server and not the handlers' process is the limit. In order:
+
+  - [ ] The tables compile without the server's whole binding: that is 3.9 of the 7.9 s, and
+    why it is not yet the stand-in's second. The aim (owner, 2027-01-01: "Lets aim for
+    that"): every save on its page in under 1 s at 50 actions, and under 2 s at 900.
+  - [ ] Writes and reads in two trips, measured the same way.
+  - [ ] A load where the server is the limit, before anything is said in public.
+  - [ ] The rest: workers, crons, live pages, packs, Zig's actions, the other commands, the
+    simulations and the fuzzers. Three to five times the work of the one read.
+
+  It stays one program, the same here and where it
   is deployed. A server of `dev`'s own is not built: it ends 0.2 s sooner and is another
   program. The compiler's setting for building only what changed loses every second save on
   Zig 0.14.1 while it says the build succeeded: never use it there.
@@ -669,6 +682,25 @@ how often it is met, times how long it is.
   carried out wastefully: 1, 2 and 5. Worth its price: 4 and 7.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
+
+## Attack the App (owner, 2027-01-01)
+
+"Make a section called Attack the App and it's a recipe for fuzzing and CFO patrol."
+
+- [ ] The recipe, with its app and test: a script makes up steps from a seed, `kissly repl`
+  plays them, a loop runs it with new seeds and keeps those that failed. With what is there,
+  and no new command. The app, its test and the script are on the branch `attack-the-app`.
+  The page waits for the owner's word on its draft, and the branch lands with the page.
+- OWNER: the names of the attack commands, and whether the one that attacks until it is
+  stopped is built. They called "a small tool takes a file, a big one takes the project and
+  its settings" sensible (2027-01-01). Until they choose, `check` is not renamed.
+- [ ] **That command needs a place for a question about all the rows**, asked when a run ends.
+  Without it, and without an `assert`, no seed finds a refund that is paid twice: each row is
+  allowed, and only their sum is wrong. Checking the rules against a live site's data needs
+  the same place. Where the question is written is new syntax: design it, then the owner.
+- [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
+  steps cannot end workers. Pass over such a step with a note.
+- `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
 
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
 
