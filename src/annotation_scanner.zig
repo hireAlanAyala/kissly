@@ -58,6 +58,7 @@ const std = @import("std");
 const product = @import("product.zig");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
+const lists = @import("compile").scan;
 const parse = @import("dte/parse.zig");
 const route_table = @import("dte/route_table.zig");
 const protocol = @import("dte/protocol.zig");
@@ -127,57 +128,19 @@ pub const Diagnostic = diagnostic.Diagnostic;
 pub const Kind = diagnostic.Kind;
 pub const Span = diagnostic.Span;
 
-/// Phases the scanner recognizes.
-pub const Phase = enum {
-    translate,
-    prefetch,
-    execute,
-    render,
-    worker,
-    /// `// [cron] .name`: the operation runs on a schedule, its
-    /// `// every` directive's, instead of for a request. It annotates
-    /// no function of its own: the operation's `[prefetch]` and
-    /// `[handle]` follow it in the file.
-    cron,
-};
+pub const Phase = lists.Phase;
 
-/// Parsed route match directive — `// match GET /products/:id`.
-/// Optional query param names — `// query q` extracts ?q= into params.
-pub const RouteMatch = struct {
-    method: Method,
-    pattern: []const u8,
-    /// The `// match` comment, in its annotation's file.
-    span: Span,
-    /// The `// query` names: with the path's parameters, at most
-    /// `parse.max_route_params` (`Walk.query_take`). The list and
-    /// each name are the scan's allocator's (an arena, in the build),
-    /// as `pattern` is: a copy of this struct, or of the annotation it
-    /// is in, holds the same list, and nothing here points into the
-    /// struct itself.
-    query_params: []const []const u8 = &.{},
+pub const RouteMatch = lists.RouteMatch;
 
-    /// One more `// query` name, which the match takes (`deinit`).
-    fn query_add(self: *RouteMatch, allocator: std.mem.Allocator, name: []const u8) !void {
-        assert(self.query_params.len < parse.max_route_params);
-        const names = try allocator.alloc([]const u8, self.query_params.len + 1);
-        for (names[0..self.query_params.len], self.query_params) |*to, from| to.* = from;
-        names[self.query_params.len] = name;
-        allocator.free(self.query_params);
-        self.query_params = names;
-    }
-
-    /// HTTP methods recognized in match directives: the framework's
-    /// http.Method, which the comptime assertion below checks.
-    const Method = enum { get, post, put, delete };
-
-    /// Free the duped pattern. Single free site for the single dupe site.
-    pub fn deinit(self: RouteMatch, allocator: std.mem.Allocator) void {
-        allocator.free(self.pattern);
-        // query param names are duped too, and their list
-        for (self.query_params) |name| allocator.free(name);
-        allocator.free(self.query_params);
-    }
-};
+/// One more `// query` name, which the match takes (`deinit`).
+fn route_query_add(match: *RouteMatch, allocator: std.mem.Allocator, name: []const u8) !void {
+    assert(match.query_params.len < parse.max_route_params);
+    const names = try allocator.alloc([]const u8, match.query_params.len + 1);
+    for (names[0..match.query_params.len], match.query_params) |*to, from| to.* = from;
+    names[match.query_params.len] = name;
+    allocator.free(match.query_params);
+    match.query_params = names;
+}
 
 const http = @import("dte/http.zig");
 comptime {
@@ -188,30 +151,9 @@ comptime {
     }
 }
 
-/// Extracted prefetch query specification — used to generate
-/// project.generated.zig for 1-RT dispatch. The framework
-/// executes these SQL queries natively instead of calling
-/// the sidecar for the prefetch phase.
-pub const PrefetchQuery = struct {
-    sql: []const u8,
-    mode: enum { query, query_all },
-    params: []const ParamSpec,
-    key: []const u8, // return key name e.g. "product", "products"
-};
+pub const PrefetchQuery = lists.PrefetchQuery;
 
-pub const ParamSpec = struct {
-    /// `now` is `ctx.now`, the operation's time, used as it is: no
-    /// arithmetic on it (`ctx.now - 1000` is not read, and the
-    /// operation takes two round trips, where the sidecar runs the
-    /// prefetch and the arithmetic is the handler's own). `visitor`
-    /// and `user` are `ctx.visitor` and `ctx.user`, who is asking, used
-    /// as they are, in the same way.
-    source: enum { id, body_field, literal_int, body_json_array, now, visitor, user },
-    field: []const u8, // body field name when source = .body_field or .body_json_array
-    /// Nested field for body_json_array (e.g. "product_id" from items[].product_id).
-    subfield: []const u8 = "",
-    int_val: i64, // value when source = .literal_int
-};
+pub const ParamSpec = lists.ParamSpec;
 
 /// A scanned source file, kept for the passes that read handler bodies.
 /// Its index in the scan's files is what a diagnostic names it by.
@@ -220,85 +162,11 @@ pub const FileRecord = diagnostic.File;
 /// says who reads which.
 pub const CodeRecord = annotation_code.CodeRecord;
 
-/// A registered annotation with its source location.
-pub const Annotation = struct {
-    phase: Phase,
-    operation: []const u8,
-    file: []const u8,
-    line: u32,
-    /// Its file's index in the scan's files.
-    file_index: u16,
-    /// Its text, `[handle] .place_order`: where a diagnostic about the
-    /// annotation is, and what a diagnostic under it says it is in.
-    span: Span,
-    /// The function under the annotation, its name and where its header
-    /// and its body are in the file, which every check of the phase's
-    /// code reads; or none (a `[cron]`, a skipped `[handle]`).
-    binding: Binding,
-    route_match: ?RouteMatch = null,
-    /// A prefetch the server cannot run ahead of the sidecar, and why:
-    /// its operation takes two round trips. Null: one, or not a
-    /// prefetch.
-    two_trips: ?TwoTrips = null,
-    prefetch_queries: []const PrefetchQuery = &.{},
-    /// The same queries' parameters as the server takes them from the
-    /// request, one list per query. See "Following `route`".
-    prefetch_server_queries: []const []const ServerParam = &.{},
-    /// The names a sidecar handler's prefetch returns its queries
-    /// under, in the order it makes them. One or two round trips alike.
-    prefetch_keys: []const PrefetchKey = &.{},
-    /// A Zig file's, whose project's Zig runs in a program of its own
-    /// (`annotation_placement.zig`), or a Rust file's, which always does
-    /// (`annotation_rust.zig`): a sidecar's operation to the server.
-    zig_in_process: bool = false,
-    param_hints: [max_annotation_param_hints]?ParamHint = .{null} ** max_annotation_param_hints,
-    param_hint_count: u8 = 0,
-    /// A worker's `// timeout` directive, in milliseconds. Null on every
-    /// other phase; a worker without one is refused when it is read.
-    timeout_ms: ?u32 = null,
-    /// A worker's `// failed` directive: the operation the framework
-    /// submits when a run of it fails. Null on every other phase; a
-    /// worker without one is refused when it is read.
-    failed: ?[]const u8 = null,
-    /// Where the `// failed` directive names it, in the annotation's
-    /// file. Null exactly when `failed` is.
-    failed_span: ?Span = null,
-    /// A cron's `// every` directive, in milliseconds. Null on every
-    /// other phase; a cron without one is refused when it is read.
-    every_ms: ?u32 = null,
-    /// A `[route]`'s `// live` directive: a page of the operation that
-    /// a browser holds open is sent again when what it read changes.
-    /// False on every other phase.
-    live: bool = false,
-    /// A comment under the annotation was refused: a directive not
-    /// written as the build reads it, or a comment that is none (which
-    /// may be a mistyped one). What the annotation's directives would
-    /// have said is not known, so a check that would refuse it for a
-    /// directive it lacks does not: the refusal is the one error, and
-    /// the build stops on it.
-    directive_refused: bool = false,
-};
+pub const Annotation = lists.Annotation;
 
-/// A worker's timeout: its directive's. A worker that has none is
-/// refused when it is read (`file_scan`), and nothing is emitted for a
-/// scan with an error.
-pub fn worker_timeout_ms(ann: Annotation) u32 {
-    assert(ann.phase == .worker);
-    return ann.timeout_ms.?;
-}
+pub const worker_timeout_ms = lists.worker_timeout_ms;
 
-/// An operation a worker names, and how: `failure` for its `// failed`
-/// directive, else an `action.<name>(` of its body
-/// (`worker_targets`). The framework submits it for a run of the worker
-/// (`worker_targets_check` says what it may be).
-pub const WorkerTarget = struct {
-    worker: []const u8,
-    operation: []const u8,
-    failure: bool,
-    /// Where the worker names it, in the worker's file: its `// failed`
-    /// directive's name, or the name of its call.
-    site: Span,
-};
+pub const WorkerTarget = lists.WorkerTarget;
 
 /// A diagnostic at an annotation's text, under it, with the kind's one
 /// name or none.
@@ -338,12 +206,8 @@ pub const DirectiveContext = struct {
     }
 };
 
-pub const max_annotation_param_hints = 4;
-pub const ParamHint = struct {
-    source: enum { json_array },
-    field: []const u8,
-    subfield: []const u8,
-};
+pub const max_annotation_param_hints = lists.max_annotation_param_hints;
+pub const ParamHint = lists.ParamHint;
 
 /// Comment prefix by file extension.
 /// Comment-line prefix per source file extension. Derives directly
@@ -1063,16 +927,7 @@ pub const StatusSet = struct {
     }
 };
 
-/// Per-operation status extraction result. `statuses` is a list in the
-/// scan's allocator (an arena, in the build), of names that are slices
-/// of the handler file's content, which the file records keep.
-pub const OperationStatuses = struct {
-    operation: []const u8,
-    statuses: []const []const u8,
-    /// Where the `[handle]` names each, in its file: read once the build
-    /// has no error (`compile_facts_scan.statuses_place`), and empty before.
-    places: []const Span = &.{},
-};
+pub const OperationStatuses = lists.OperationStatuses;
 
 /// Language-specific pattern for extracting status literals.
 /// The scanner searches for `prefix` in each byte position, then reads
@@ -1090,6 +945,8 @@ const StatusPattern = struct {
     suffix: ?[]const u8 = null,
 };
 
+pub const Runtime = lists.Runtime;
+
 /// Language adapter — extraction patterns for handle and render phases.
 ///
 /// Adding a new sidecar language: define one LanguageAdapter with the
@@ -1104,17 +961,6 @@ const StatusPattern = struct {
 /// Render patterns must match EXPLICIT status references only — not
 /// negation, not default/else, not catch-all. If the scanner can't see
 /// which status a branch handles, it can't verify the branch exists.
-/// Runtime where handlers in a given language execute. Closed enum —
-/// matches TB's `Language` enum at `tigerbeetle/src/scripts/release.zig:32`
-/// and `ci.zig:16`. New adapters add a tag here; Phase 2's dispatcher
-/// switches on this enum exhaustively, catching mis-routed handlers at
-/// compile time. Manifest emission stringifies via `@tagName`.
-pub const Runtime = enum {
-    native,
-    sidecar,
-    // Polyglot future: `python`, `ruby`, `go`, etc. — added when adapters land.
-};
-
 pub const LanguageAdapter = struct {
     extensions: []const []const u8,
     /// Comment-line prefix for this language ("//" for C-family,
@@ -1241,6 +1087,11 @@ const adapters = [_]LanguageAdapter{ zig_adapter, ts_adapter, rust_adapter };
 
 comptime {
     for (adapters) |a| {
+        // What writes the generated files knows a file's runtime by its
+        // path alone.
+        for (a.extensions) |extension| {
+            assert(lists.runtime_of("a" ++ extension) == a.runtime);
+        }
         assert(a.extensions.len > 0);
         assert(a.comment_prefix.len > 0);
         // A sidecar's handle and render are read as statements
@@ -1726,7 +1577,7 @@ const Walk = struct {
         }
         const owned = try walk.allocator.dupe(u8, name);
         errdefer walk.allocator.free(owned);
-        try match.query_add(walk.allocator, owned);
+        try route_query_add(match, walk.allocator, owned);
     }
 
     /// Code under an annotation is its function, or is refused (the
@@ -2314,12 +2165,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     null,
                     adapter.comment_prefix,
                 );
-                var read = extract_statuses_from_handle(
-                    function.body.text(content),
-                    adapter.handle_patterns,
-                );
-                try annotation_placement.statuses_chosen(allocator, content, &ann, &read);
-                break :statuses read;
+                break :statuses try annotation_placement.statuses_read(allocator, content, &ann);
             },
             .sidecar => statuses: {
                 var code = try handle_checks.handle_read(
@@ -3126,7 +2972,7 @@ pub fn two_trips_report(
         try writer.print("  .{s}", .{ann.operation});
         try writer.writeByteNTimes(' ', name_width - ann.operation.len);
         try writer.print("  {s} ({s}:{d})\n", .{
-            ann.two_trips.?.reason(), ann.file, ann.line,
+            two_trips_reason(ann.two_trips.?), ann.file, ann.line,
         });
     }
 }
@@ -3275,105 +3121,15 @@ fn sql_identifier_char(char: u8) bool {
 // so a shape read wrongly here costs a round trip, not a wrong row.
 // A shape not read at all makes the operation take two round trips.
 
-/// What the server does when a body field is not in the request (or is
-/// not a JSON string), or a query parameter is not in the request's
-/// query, mirroring what `route` does with it.
-const Absent = enum {
-    /// `parsed.field ?? null`, `req.params.name ?? null`: the query
-    /// gets NULL. `parsed.field`, `req.params.name`: the handler sees
-    /// undefined, which the SDK gives no query: it refuses the server's
-    /// NULL, and the action fails where its prefetch gives the value.
-    null_value,
-    /// `String(parsed.field || "")`.
-    empty,
-    /// `req.params.name ?? "text"`: the text when it is absent.
-    fallback,
-    /// `req.params.name || "text"`: the text when it is absent or
-    /// empty.
-    fallback_or_empty,
-};
+const Absent = lists.Absent;
 
-/// A `// query` parameter of the route as `route` passes it on: its
-/// value, or `fallback` when it is absent (or empty, for `||`).
-pub const QueryValue = struct {
-    name: []const u8,
-    absent: Absent,
-    /// The fallback's text, decoded as JavaScript reads it.
-    fallback: []const u8,
-};
+pub const QueryValue = lists.QueryValue;
 
-/// Where one value in `route`'s result comes from in the request.
-pub const RouteValue = union(enum) {
-    /// Not a shape the scanner follows.
-    unknown,
-    /// `req.params.name`, where `name` is in the route pattern.
-    path_param: []const u8,
-    /// A field of the JSON request body.
-    body_field: struct { field: []const u8, absent: Absent },
-    /// `req.params.name`, where `name` is a `// query` of the route.
-    query_param: QueryValue,
-    /// `null`, or no value at all, where an id is expected.
-    no_id,
-};
+pub const RouteValue = lists.RouteValue;
 
-pub const RouteTrace = struct {
-    id: RouteValue,
-    body: Body,
+pub const RouteTrace = lists.RouteTrace;
 
-    const Body = union(enum) {
-        unknown,
-        /// The handler sees the request's body: a handler language the
-        /// scanner does not follow, whose server reads the body itself
-        /// (`request_shaped`). A followed `route` that returns no
-        /// `data` gives `{}`: no fields.
-        request,
-        /// `route` built its `data`, field by field.
-        fields: []const Field,
-    };
-    pub const Field = struct { name: []const u8, value: RouteValue };
-
-    pub const unknown: RouteTrace = .{ .id = .unknown, .body = .unknown };
-
-    /// What the server assumed before the scanner followed `route`:
-    /// the id is the path's, the body is the request's. Still right for
-    /// a handler language the scanner does not follow.
-    pub const request_shaped: RouteTrace = .{ .id = .{ .path_param = "id" }, .body = .request };
-
-    pub fn field(trace: *const RouteTrace, name: []const u8) RouteValue {
-        return switch (trace.body) {
-            .unknown => .unknown,
-            .request => .{ .body_field = .{ .field = name, .absent = .null_value } },
-            .fields => |fields| for (fields) |entry| {
-                if (std.mem.eql(u8, entry.name, name)) break entry.value;
-            } else .unknown,
-        };
-    }
-};
-
-/// Where the server takes a query parameter from. `ParamSpec` says the
-/// same thing in terms of `route`'s result; this is in terms of the
-/// request, which is all the server has.
-pub const ServerParam = union(enum) {
-    /// The path's `:id`, as 32 hex digits. A path whose `:id` is not an
-    /// id matches no route (`parse.route_params_id`).
-    path_id,
-    path_param: []const u8,
-    body_field: struct { field: []const u8, absent: Absent },
-    /// Read from the request's query as the sidecar reads it
-    /// (`dte/query_string.zig`).
-    query_param: QueryValue,
-    /// NULL: the action is given no id.
-    no_id,
-    literal_int: i64,
-    body_json_array: struct { field: []const u8, subfield: []const u8 },
-    /// The operation's time: not the request's, and not `route`'s to
-    /// change, so whatever `route` does it is known.
-    now,
-    /// Who is asking (`ctx.visitor`, `ctx.user`): the server's, from
-    /// the cookie, and not `route`'s to change, as the time.
-    visitor,
-    user,
-};
+pub const ServerParam = lists.ServerParam;
 
 /// Null when the server cannot predict the parameter.
 fn server_param(spec: ParamSpec, trace: *const RouteTrace) ?ServerParam {
@@ -3988,67 +3744,30 @@ fn route_trace_for(
 pub const max_prefetch_queries = protocol.queries_ahead_max;
 pub const max_prefetch_params = 8;
 
-/// How the server gets the rows an operation's prefetch asks for.
-pub const PrefetchPlan = union(enum) {
-    /// The server runs these queries itself, before it calls the
-    /// sidecar. Empty for a prefetch that asks for nothing.
-    one_trip: []const PrefetchQuery,
-    /// The scanner cannot tell what the queries are; the sidecar
-    /// declares them at run time. Why, for the build to say.
-    two_trips: TwoTrips,
-};
+pub const PrefetchPlan = lists.PrefetchPlan;
 
-/// Why an operation takes two round trips: what the build could not
-/// read of its prefetch. The build prints each operation that takes
-/// two with its reason (`two_trips_report`), so the fallback is never
-/// silent.
-pub const TwoTrips = enum {
-    /// A `for` loop: how many queries it makes is known when it runs.
-    loop,
-    /// A query whose SQL is not one SELECT written out as its first
-    /// argument, which `annotation_sql.calls_check` refuses as well
-    /// (`sql_not_literal`, `prefetch_sql_not_select`).
-    sql_built,
-    /// Of a Zig prefetch (`annotation_zig_plan.zig`): a query a branch or an
-    /// early return may leave out.
-    sometimes,
-    /// Of a Zig prefetch: its storage is given to a function, or renamed.
-    database_given,
-    /// More queries than the server runs ahead of a handler.
-    queries_many,
-    /// A parameter that is not one the server can take from the request
-    /// as it is.
-    parameter,
-    /// The object the prefetch returns, whose names the server's rows
-    /// are given under, could not be read.
-    returned_object,
-    /// A parameter comes from `route` in a way the build does not
-    /// follow (`server_queries`).
-    route,
-    /// The names the build read differ from the names the prefetch
-    /// declares its queries under (`prefetch_declared`).
-    keys,
+pub const TwoTrips = lists.TwoTrips;
 
-    pub fn reason(two_trips: TwoTrips) []const u8 {
-        return switch (two_trips) {
-            .loop => "a loop (`for`): how many queries it makes is known only when it runs",
-            .sql_built => "a query's SQL is not one SELECT written out, the SQL the build " ++
-                "reads",
-            .sometimes => "a query is not asked on every way through it, as far as the build reads",
-            .database_given => "its storage is given to other code, whose queries the build " ++
-                "does not read",
-            .queries_many => std.fmt.comptimePrint(
-                "more than {d} queries, the most the server runs ahead of a handler",
-                .{max_prefetch_queries},
-            ),
-            .parameter => "a parameter that is not ctx.id, ctx.data.<field>, ctx.now, " ++
-                "ctx.visitor, ctx.user or a number, as it is",
-            .returned_object => "the object it returns could not be read",
-            .route => "a parameter comes from `route` in a way the build does not follow",
-            .keys => "the names it returns its queries under are not the ones the build read",
-        };
-    }
-};
+/// The reason as the build prints it.
+pub fn two_trips_reason(two_trips: TwoTrips) []const u8 {
+    return switch (two_trips) {
+        .loop => "a loop (`for`): how many queries it makes is known only when it runs",
+        .sql_built => "a query's SQL is not one SELECT written out, the SQL the build " ++
+            "reads",
+        .sometimes => "a query is not asked on every way through it, as far as the build reads",
+        .database_given => "its storage is given to other code, whose queries the build " ++
+            "does not read",
+        .queries_many => std.fmt.comptimePrint(
+            "more than {d} queries, the most the server runs ahead of a handler",
+            .{max_prefetch_queries},
+        ),
+        .parameter => "a parameter that is not ctx.id, ctx.data.<field>, ctx.now, " ++
+            "ctx.visitor, ctx.user or a number, as it is",
+        .returned_object => "the object it returns could not be read",
+        .route => "a parameter comes from `route` in a way the build does not follow",
+        .keys => "the names it returns its queries under are not the ones the build read",
+    };
+}
 
 /// Decide between them from a sidecar's prefetch function's body.
 ///
@@ -4403,33 +4122,15 @@ pub fn has_name(ss: *const StatusSet, name: []const u8) bool {
 // its entry.
 // =====================================================================
 
-/// One operation of the project: its registry entry plus what the scan
-/// derived about it.
-pub const OperationEntry = struct {
-    name: []const u8,
-    value: OperationValue,
-    /// False only when the scanned `[handle]` provably cannot write. An
-    /// operation with no scanned handler (deleted, or served by another
-    /// handler set) has nothing to prove it, so it stays a write.
-    mutation: bool = true,
-    /// The scan holds a `[worker]` phase for it: it is run for a
-    /// worker dispatch, never by a request.
-    worker: bool = false,
-    /// A worker names it (`WorkerTarget`): the framework submits it for
-    /// a run of that worker, and it is a mutation whatever its handle
-    /// writes, so its commit is in the log with the run it records.
-    submitted: bool = false,
-};
+pub const OperationEntry = lists.OperationEntry;
 
 /// The most bytes of the operations file: every name it may hold, each
 /// as long as one may be, with its number and its punctuation
 /// (`  "name": 1000,`). A longer file was not written by the build.
 const registry_file_size_max = (protocol.operations_max + 1) *
     (protocol.operation_name_max + 16);
-pub const registry_value_root = 0;
-/// What an operation's number is stored as: in the generated enum, in
-/// a WAL entry, in a frame.
-pub const OperationValue = u16;
+pub const registry_value_root = lists.registry_value_root;
+pub const OperationValue = lists.OperationValue;
 /// The highest number an action has: numbers are given one after
 /// another from 1 and never again, so it is how many actions a project
 /// may have had.
@@ -4589,22 +4290,12 @@ fn operation_name_valid(name: []const u8) bool {
     // The bound a worker's failure body is sized by
     // (`protocol.worker_failure_body_max`).
     comptime assert(protocol.operation_name_max == diagnostic.operation_name_size_max);
+    comptime assert(lists.name_bytes_max == diagnostic.operation_name_size_max);
     if (!snake_case_valid(name)) return false;
     return !operation_name_reserved(name);
 }
 
-/// Lowercase letters, digits and `_`, not beginning with a digit, and
-/// at most `diagnostic.operation_name_size_max` long: what an
-/// operation's and a status's name is.
-pub fn snake_case_valid(name: []const u8) bool {
-    if (name.len == 0) return false;
-    if (name.len > diagnostic.operation_name_size_max) return false;
-    if (std.ascii.isDigit(name[0])) return false;
-    for (name) |char| {
-        if (!std.ascii.isLower(char) and !std.ascii.isDigit(char) and char != '_') return false;
-    }
-    return true;
-}
+pub const snake_case_valid = lists.snake_case_valid;
 
 /// The names of `snake_case_valid` that cannot be an operation's. The
 /// TypeScript adapter keeps operations in objects by name
@@ -4621,11 +4312,7 @@ fn operation_name_reserved(name: []const u8) bool {
     return false;
 }
 
-/// The same of a status, for the generated list of them
-/// (`emit_status_enum`).
-pub fn status_name_reserved(name: []const u8) bool {
-    return std.mem.eql(u8, name, "_") or std.mem.eql(u8, name, "from_string");
-}
+pub const status_name_reserved = lists.status_name_reserved;
 
 /// Why an annotation's operation name cannot be an operation's, by
 /// the first rule it breaks, or null when it can be. An annotation's
@@ -4648,9 +4335,7 @@ fn operation_entry_value_less(_: void, a: OperationEntry, b: OperationEntry) boo
     return a.value < b.value;
 }
 
-pub fn string_less(_: void, a: []const u8, b: []const u8) bool {
-    return std.mem.lessThan(u8, a, b);
-}
+pub const string_less = lists.string_less;
 
 fn registry_find(registry: []const OperationEntry, name: []const u8) ?usize {
     for (registry, 0..) |entry, index| {

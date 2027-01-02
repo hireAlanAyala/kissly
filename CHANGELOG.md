@@ -13,6 +13,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   trace` and by a browser. Those lines also held a number of each visitor's, which a trace
   never should. It also traces the server `kissly dev` runs, in a project that was never built.
 
+- [#289](https://github.com/hireAlanAyala/kissly/pull/289)
+
+  Inside the build, and nothing you see changes: the compiler that is a Kissly application
+  (`packages/compiler`) closes a build when every file is named and read, and the lists and the
+  text of a project's generated files are made by functions both compilers use. Nothing uses it
+  yet. It sends each request in one write.
+
 - [#288](https://github.com/hireAlanAyala/kissly/pull/288)
 
   `kissly check` no longer says now and then, on a busy computer, that a worker sent nothing and

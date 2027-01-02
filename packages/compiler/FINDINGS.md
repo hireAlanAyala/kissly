@@ -59,7 +59,8 @@ Each finding says where the guide was no help, and what showed it
 9. **A wrong piece stays.** A piece of a text of several is kept under the
    whole text's hash before anybody can compare the two. Rows are never
    changed, so a wrong one stays there for good: facts under that hash are
-   refused (`facts_differ`) at every later try.
+   refused (`facts_differ`) at every later try. Mended on 2027-01-02: a piece
+   is its build's alone, and a text counts once `check_text` has hashed it.
    Exposed by: the shape of an action (decide: what can I know of this piece
    now?).
 10. **What a caller can cause is no assert.** The design had an assert that the
@@ -75,7 +76,8 @@ Each finding says where the guide was no help, and what showed it
    reader.
    Exposed by: a reviewer (that it must be this one's), and writing its test.
 13. **`show_build` has nothing to show yet.** No action seals a build tonight,
-    so its `ok` is reached from rows written by hand (`tests/kept/`).
+    so its `ok` is reached from rows written by hand (`tests/kept/`). Mended
+    on 2027-01-02: `seal_build`.
     Exposed by: writing its test.
 
 ## Mistakes in this project's code
@@ -98,7 +100,8 @@ Counted also when small.
 19. The first `start_build` took any `made_by` above zero (number 12).
     Exposed by: a reviewer.
 20. `save_file` refused facts with a plan and let in a query or a parameter,
-    which are not a file's own either.
+    which were not a file's own either (a query under what its file asks,
+    `asked`, now is).
     Exposed by: a reviewer (the list of invariants).
 21. `save_file` asserted that the facts' pieces are parts 0 to n-1, and had
     only counted them. A piece says itself how many parts its text has, so
@@ -108,6 +111,30 @@ Counted also when small.
     (`pieces_from_first.test`)
     Exposed by: a reviewer. `kissly check`'s random requests do not find it:
     it needs two requests that agree on a hash.
+
+22. Pieces can be right in number and in sum and still be cut wrongly: each
+    request says for itself how long the whole text is, so a piece that is
+    the last of a shorter text can stand in the middle of a longer one. Three
+    pieces of 12,000, 1 and 12,000 bytes are as many, and as many bytes, as a
+    text of 24,001 has. Each piece is held to its own length now, in
+    `check_text` and in `save_file`. (`one_cut.test`, `pieces_from_first.test`)
+    Exposed by: writing the assert (every piece but the last is 12,000 bytes)
+    and asking which request could reach it.
+23. `save_file` kept facts that no build could be made of: a query with no
+    name for its answer, or a handle that asks as a prefetch does. Each fact is
+    right alone and stands under one it may stand under, which is all that was
+    asked. What makes a build's files of them counts on more, and would have
+    ended the program at the seal, with the file long since saved. All it
+    counts on is one function now (`takeable` in `compile_take.zig`), asked
+    where the facts come in. (`list_unmade.test`)
+    Exposed by: the builder's reading, while moving the code the seal will run.
+    The good list of `asked_kept.test` was such a list itself: it was written
+    by hand, and passed for one a reader makes until the function refused it.
+24. `save_file` said `facts_differ` of two things: a piece of the facts' text
+    that changed on the way, which the next build mends, and facts that are
+    not the scanner's, which none does. Whoever sends stopped for both. The
+    first is `text_differs` now, as it is of a source. (`facts_differ.test`)
+    Exposed by: a reviewer.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes

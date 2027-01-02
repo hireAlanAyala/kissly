@@ -4,13 +4,16 @@
 //! sent. The application holds no file and no clock; what it is told comes
 //! from here.
 //!
-//! Nothing calls this but its tests yet. It stops before a build is sealed,
-//! because no action seals one: what it leaves is every file's facts, in
-//! the application's database, each with the hash the scanner gives them.
+//! Nothing calls this but its tests yet. What it leaves is a sealed build:
+//! every file's facts, in the application's database, each with the hash the
+//! scanner gives them. It asks for no generated file, which no action makes
+//! yet.
 //!
 //! - **The bytes hashed are the bytes sent.** A file's text is given once,
 //!   read by whoever calls. It is hashed, cut in pieces and read for its
 //!   facts from that one buffer, and hashed again before it is sent.
+//! - **A source counts once the application has hashed it** (`check_text`).
+//!   One it has hashed for any build is not sent again.
 //! - **A file is sent or is known**, and none is both.
 //! - **Every loop has a bound.** Each is a constant below, with its reason.
 //! - **An answer that is not known is an error**, and never taken for `ok`.
@@ -18,20 +21,22 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-const facts = @import("compile_facts");
-const limits = @import("compile_limits");
+const facts = @import("compile").facts;
+const limits = @import("compile").limits;
 
 /// The files sent at the same time. Their pieces do not hang on each
 /// other, and the server saves one at a time whatever we do, so more would
 /// win only the trips.
 pub const sending_max = 4;
 
-/// How often one file is sent. The application forgets no piece, so one
-/// that is missing after it was sent was lost on the way, once; twice is a
-/// fault that a third time does not mend.
+/// How often one file is sent in one build. The application forgets no
+/// piece, so one that is missing after it was sent was lost on the way,
+/// once; twice is a fault that a third time does not mend.
 pub const file_tries_max = 2;
 
-/// How often a build is begun anew, when files that were sent are missing.
+/// How many builds are begun: another when files that were sent are missing,
+/// or when a piece came in wrong. A piece is its build's alone and is never
+/// changed, so a wrong one is left behind with its build.
 pub const builds_max = 3;
 
 /// The bytes of one request's names. They are counted twice against the
@@ -63,7 +68,9 @@ comptime {
 pub const Source = struct { path: []const u8, text: []const u8 };
 
 /// What reads the sources for their facts, asked at most once a build and
-/// not at all when every file is known.
+/// not at all when every file is known. It reads the texts of
+/// `Options.files` and never the disk again: a file saved during the build
+/// would be another one than was hashed (`Run.sources_read` asserts it).
 pub const Reader = struct {
     context: *anyopaque,
     read: *const fn (
@@ -134,16 +141,20 @@ pub const Error = error{
     TextNotUtf8,
     /// Sent `file_tries_max` times, and pieces of it are still missing.
     PiecesMissing,
-    /// A piece is there under this text's hash, and is of another text. It
-    /// stays for good (`packages/compiler/RULES.md`, 2): the application's
-    /// database is thrown away, and the project built anew.
-    PieceDiffers,
     /// The application made other facts of what it was sent.
     FactsDiffer,
-    /// `builds_max` builds were begun, and each missed a file.
+    /// `builds_max` builds were begun, and each missed a file, or had a
+    /// wrong piece of one.
     FilesMissing,
     /// It said what this version does not know, or what cannot be.
     AnswerUnknown,
+};
+
+/// Why a file was not sent.
+const SendError = Error || error{
+    /// The application holds another piece of this text than ours. This
+    /// build cannot end well, and the next one has pieces of its own.
+    PieceWrong,
 };
 
 /// A text and its name. Made by `of` alone.
@@ -176,7 +187,7 @@ const File = struct {
 };
 
 /// Build the project: when this returns, the application holds the facts of
-/// every file. `gpa` is used by several threads at once. For an error that
+/// every file, and the build is sealed. `gpa` is used by several threads at once. For an error that
 /// names a file, `file_refused` is its path.
 pub fn build(
     gpa: std.mem.Allocator,
@@ -223,8 +234,10 @@ const Run = struct {
     /// What the reader gave, once it was asked.
     read: ?[]const facts.File = null,
 
-    /// One build, or null when a file it sent is missing at its end.
+    /// One build, sealed, or null when the application says at its end that
+    /// it lacks a file, or a piece of one came in wrong.
     fn build_once(run: *Run) Error!?Result {
+        run.file_refused.* = "";
         const id = std.fmt.bytesToHex(random: {
             var bytes: [16]u8 = undefined;
             std.crypto.random.bytes(&bytes);
@@ -241,7 +254,7 @@ const Run = struct {
         };
         if (unread.items.len > 0) {
             if (run.read == null) run.read = try run.sources_read();
-            try run.files_send(&id, unread.items);
+            if (!try run.files_send(&id, unread.items)) return null;
         }
 
         var result: Result = .{
@@ -259,12 +272,26 @@ const Run = struct {
         assert(result.sent + result.known == result.named);
         assert(result.sent == unread.items.len);
 
-        // The same is asked of the application: it has read every file.
-        if (result.sent > 0) {
-            try run.name(&id);
-            for (run.files) |*file| if (file.state != .known) return null;
+        // The application counts for itself: it has read every file.
+        return if (try run.seal(&id)) result else null;
+    }
+
+    /// End the build, which is then shown and takes nothing more. False when
+    /// a file it named has no reading.
+    fn seal(run: *Run, id: *const [32]u8) Error!bool {
+        const path = try std.fmt.allocPrint(run.arena, "/builds/{s}/seal", .{id});
+        const answer = try Answer.read(
+            enum { ok, exists, build_unknown, made_by_other, names_short, files_missing },
+            try run.options.sender.send(run.arena, .POST, path, ""),
+        );
+        switch (answer.status) {
+            // Sealed already is as good: the id is ours alone.
+            .ok, .exists => return true,
+            .files_missing => return false,
+            .made_by_other => return error.MadeByOther,
+            // Every file was named, or `name` had failed.
+            .build_unknown, .names_short => return error.AnswerUnknown,
         }
-        return result;
     }
 
     fn start(run: *Run, id: *const [32]u8) Error!void {
@@ -371,8 +398,8 @@ const Run = struct {
         return read;
     }
 
-    /// Send the files, `sending_max` at once.
-    fn files_send(run: *Run, id: *const [32]u8, files: []const *File) Error!void {
+    /// Send the files, `sending_max` at once. False: a piece came in wrong.
+    fn files_send(run: *Run, id: *const [32]u8, files: []const *File) Error!bool {
         var next = std.atomic.Value(u32).init(0);
         var senders: [sending_max]FileSender = undefined;
         for (&senders) |*sender| sender.* = .{
@@ -392,11 +419,18 @@ const Run = struct {
         senders[0].work();
         for (threads[0..started]) |thread| thread.join();
 
+        var wrong = false;
         for (&senders) |*sender| if (sender.failed) |failed| {
             run.file_refused.* = failed.path;
-            return failed.cause;
+            switch (failed.cause) {
+                error.PieceWrong => wrong = true,
+                // What another build does not mend goes first.
+                else => |cause| return cause,
+            }
         };
+        if (wrong) return false;
         for (files) |file| assert(file.state == .sent);
+        return true;
     }
 };
 
@@ -408,7 +442,7 @@ const FileSender = struct {
     files: []const *File,
     /// The next file nobody has taken, for all of the threads.
     next: *std.atomic.Value(u32),
-    failed: ?struct { path: []const u8, cause: Error } = null,
+    failed: ?struct { path: []const u8, cause: SendError } = null,
 
     fn work(sender: *FileSender) void {
         var arena_state = std.heap.ArenaAllocator.init(sender.run.gpa);
@@ -435,7 +469,7 @@ const FileSender = struct {
         sender: *const FileSender,
         arena: std.mem.Allocator,
         file: *const File,
-    ) Error!void {
+    ) SendError!void {
         const own = own: {
             var own = sender.run.facts_of(file).*;
             // What follows from another file is never kept under this one.
@@ -455,11 +489,51 @@ const FileSender = struct {
         if (facts_text.bytes.len > limits.facts_bytes_max) return error.FactsTooLarge;
 
         for (0..file_tries_max) |_| {
-            try sender.text_send(arena, &file.text);
+            // Asked first: a text any build sent before is not sent again.
+            if (!try sender.text_check(arena, &file.text)) {
+                try sender.text_send(arena, &file.text);
+                if (!try sender.text_check(arena, &file.text)) continue;
+            }
+            // Joined and hashed by `save_file`, which reads them.
             try sender.text_send(arena, &facts_text);
             if (try sender.file_save(arena, file, &own, &facts_text)) return;
         }
         return error.PiecesMissing;
+    }
+
+    /// Whether the application has the text whole: it joined the pieces and
+    /// they hash to its name, now or for an earlier build. False when a
+    /// piece is missing.
+    fn text_check(
+        sender: *const FileSender,
+        arena: std.mem.Allocator,
+        text: *const Text,
+    ) SendError!bool {
+        const path = try std.fmt.allocPrint(arena, "/builds/{s}/texts", .{sender.id});
+        const answer = try Answer.read(
+            enum {
+                ok,
+                known,
+                build_unknown,
+                build_sealed,
+                malformed,
+                too_large,
+                pieces_missing,
+                text_differs,
+            },
+            try sender.run.options.sender.send(arena, .POST, path, try json(arena, .{
+                .text_hash = @as([]const u8, &text.hash),
+                .bytes = text.bytes.len,
+                .parts = text.parts(),
+            })),
+        );
+        switch (answer.status) {
+            .ok, .known => return true,
+            .pieces_missing => return false,
+            .text_differs => return error.PieceWrong,
+            .build_unknown, .build_sealed => return error.AnswerUnknown,
+            .malformed, .too_large => return error.AnswerUnknown,
+        }
     }
 
     /// Send a text in its pieces. One that is there already is `known`.
@@ -467,7 +541,8 @@ const FileSender = struct {
         sender: *const FileSender,
         arena: std.mem.Allocator,
         text: *const Text,
-    ) Error!void {
+    ) SendError!void {
+        const path = try std.fmt.allocPrint(arena, "/builds/{s}/pieces", .{sender.id});
         // The bytes hashed are the bytes sent.
         assert(std.mem.eql(u8, &limits.hash_of(text.bytes), &text.hash));
         var sent: usize = 0;
@@ -476,8 +551,17 @@ const FileSender = struct {
             const size = std.base64.standard.Encoder.calcSize(piece.len);
             const base64 = try arena.alloc(u8, size);
             const answer = try Answer.read(
-                enum { ok, known, malformed, too_large, text_differs, piece_differs },
-                try sender.run.options.sender.send(arena, .POST, "/pieces", try json(arena, .{
+                enum {
+                    ok,
+                    known,
+                    build_unknown,
+                    build_sealed,
+                    malformed,
+                    too_large,
+                    text_differs,
+                    piece_differs,
+                },
+                try sender.run.options.sender.send(arena, .POST, path, try json(arena, .{
                     .text_hash = @as([]const u8, &text.hash),
                     .part = index,
                     .parts = text.parts(),
@@ -487,8 +571,10 @@ const FileSender = struct {
             );
             switch (answer.status) {
                 .ok, .known => {},
-                .piece_differs => return error.PieceDiffers,
-                .malformed, .too_large, .text_differs => return error.AnswerUnknown,
+                // Another piece is there, or this one changed on the way.
+                .piece_differs, .text_differs => return error.PieceWrong,
+                .build_unknown, .build_sealed => return error.AnswerUnknown,
+                .malformed, .too_large => return error.AnswerUnknown,
             }
             sent += piece.len;
         }
@@ -502,7 +588,7 @@ const FileSender = struct {
         file: *const File,
         own: *const facts.File,
         facts_text: *const Text,
-    ) Error!bool {
+    ) SendError!bool {
         const path = try std.fmt.allocPrint(arena, "/builds/{s}/files", .{sender.id});
         const body = try json(arena, .{
             .path = file.path,
@@ -523,6 +609,7 @@ const FileSender = struct {
                 build_sealed,
                 made_by_other,
                 pieces_missing,
+                text_differs,
                 facts_differ,
                 facts_damaged,
                 too_large,
@@ -539,6 +626,8 @@ const FileSender = struct {
             .pieces_missing => return false,
             .made_by_other => return error.MadeByOther,
             .too_large => return error.FactsTooLarge, // More lists than one action writes.
+            // A piece of the facts' text came in wrong, as one of a source can.
+            .text_differs => return error.PieceWrong,
             .facts_differ, .facts_damaged => return error.FactsDiffer,
             .build_unknown, .build_sealed => return error.AnswerUnknown,
             .malformed, .path_refused => return error.AnswerUnknown,
@@ -616,6 +705,31 @@ pub const Http = struct {
         };
     }
 
+    /// A whole request, as it is written.
+    fn request_text(
+        arena: std.mem.Allocator,
+        method: Method,
+        path: []const u8,
+        body: []const u8,
+    ) error{OutOfMemory}![]const u8 {
+        // Ours: an id in hex, and the names of actions.
+        for (path) |byte| assert(byte > ' ' and byte < 0x7f);
+        assert(path[0] == '/');
+        if (method == .GET) assert(body.len == 0);
+        return switch (method) {
+            .GET => std.fmt.allocPrint(
+                arena,
+                "GET {s} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                .{path},
+            ),
+            .POST => std.fmt.allocPrint(
+                arena,
+                "POST {s} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {d}\r\n\r\n{s}",
+                .{ path, body.len, body },
+            ),
+        };
+    }
+
     fn request(
         http: *Http,
         arena: std.mem.Allocator,
@@ -649,10 +763,13 @@ pub const Http = struct {
         });
         defer sent.deinit();
 
-        if (method == .POST) sent.transfer_encoding = .{ .content_length = body.len };
-        try sent.send();
-        if (method == .POST) try sent.writeAll(body);
-        try sent.finish();
+        // The head and the body in one write, which the library's own `send`
+        // does not do. Of several, the kernel holds each back until the
+        // one before is acknowledged, and the other side acknowledges on a timer
+        // when it has nothing to say: that wait was nearly all of a build.
+        // With one there is nothing to hold, whatever the connection's
+        // options are.
+        try connection.stream.writeAll(try request_text(arena, method, path, body));
         try sent.wait();
         if (sent.response.status != .ok) return error.StatusUnknown;
         return sent.reader().readAllAlloc(arena, answer_bytes_max);

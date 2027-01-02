@@ -125,9 +125,10 @@ fn examples_add(samples: *std.ArrayList(Sample)) !void {
     try samples.append(.{ .name = "examples/first-app-zig", .steps = &.{
         .{ .copy = .{ .from = "examples/first-app-zig" } }, version_file,
     } });
-    // The compiler's own application: what it is to build first is itself.
+    // The compiler's own application: what it is to build first is itself. It
+    // has its `.framework`, which its limits rest on.
     try samples.append(.{ .name = "packages/compiler", .steps = &.{
-        .{ .copy = .{ .from = "packages/compiler" } }, version_file,
+        .{ .copy = .{ .from = "packages/compiler" } },
     } });
     // As `ci -- scan` scans it (build.zig), and from nothing.
     const shop = "examples/ecommerce-zig";

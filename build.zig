@@ -1485,7 +1485,7 @@ fn build_fuzz(
     // tree-sitter.
     tree_sitter_link(b, fuzz_exe);
     client_engine_add(b, fuzz_exe);
-    compile_facts_add(b, fuzz_exe);
+    compile_add(b, fuzz_exe);
     steps.install.dependOn(&b.addInstallArtifact(fuzz_exe, .{}).step);
 
     const fuzz_sidecar_exe = b.addExecutable(.{
@@ -1610,6 +1610,7 @@ fn build_project_tests(
         .optimize = options.optimize,
         .filters = if (options.project_filter) |*name| name[0..1] else &.{},
     });
+    compile_add(b, project_tests);
     project_tests.root_module.addImport("stdx", options.stdx_module);
     project_tests.root_module.addOptions("test_options", project_tests_options);
     // `constants.zig`, which a limit the tests read is worked out from.
@@ -1740,7 +1741,7 @@ fn build_cli(
     // `kissly build` reads the page's JavaScript (`client_js.zig`).
     tree_sitter_link(b, cli_exe);
     client_engine_add(b, cli_exe);
-    compile_facts_add(b, cli_exe);
+    compile_add(b, cli_exe);
 
     cli_exe.step.dependOn(options.native_addon_step);
     const cli_install = build_project.HandedOut.add(b, cli_exe, cli_install_dir);
@@ -2018,7 +2019,7 @@ fn build_scanner(
     link_sqlite(exe);
     tree_sitter_link(b, exe);
     client_engine_add(b, exe);
-    compile_facts_add(b, exe);
+    compile_add(b, exe);
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
 
     const cmd = b.addRunArtifact(exe);
@@ -2049,6 +2050,7 @@ fn build_build_errors(
         .target = options.target,
         .optimize = options.optimize,
     });
+    compile_add(b, exe);
     exe.root_module.addImport("stdx", options.stdx_module);
     const cmd = b.addRunArtifact(exe);
     cmd.setCwd(b.path("."));
@@ -2148,17 +2150,19 @@ fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     });
 }
 
-/// The facts of a compile (`packages/compiler/src/compile_facts.zig`), a
-/// module of their own for the same reason. `compile_facts_source` is its
-/// text, which the test of `readers_digest` hashes. `compile_limits` is how
-/// the compiler's application cuts and names a text, for who sends it one.
-fn compile_facts_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
-    const path = b.path("packages/compiler/src/compile_facts.zig");
-    compile.root_module.addAnonymousImport("compile_facts", .{ .root_source_file = path });
-    compile.root_module.addAnonymousImport("compile_facts_source", .{ .root_source_file = path });
-    compile.root_module.addAnonymousImport("compile_limits", .{
-        .root_source_file = b.path("packages/compiler/src/limits.zig"),
+/// What the build takes from the compiler's application
+/// (`packages/compiler/src/compile.zig`), a module of its own for the same
+/// reason. `compile_facts_source` and the like are the text of its files
+/// that decide what a fact says, which the test of `readers_digest` hashes.
+fn compile_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
+    compile.root_module.addAnonymousImport("compile", .{
+        .root_source_file = b.path("packages/compiler/src/compile.zig"),
     });
+    for ([_][]const u8{ "compile_facts", "compile_scan", "compile_take" }) |name| {
+        compile.root_module.addAnonymousImport(b.fmt("{s}_source", .{name}), .{
+            .root_source_file = b.path(b.fmt("packages/compiler/src/{s}.zig", .{name})),
+        });
+    }
 }
 
 /// The guide's reference pages, written from the code (`main` of
@@ -2396,14 +2400,15 @@ fn add_module_tests(
         t.root_module.addImport("stdx", options.stdx_module);
         t.root_module.addOptions("build_options", options.build_options);
         switch (linkage) {
-            .pure => {},
+            // `build_diagnostic.zig` names a place in a file as the lists do.
+            .pure => compile_add(b, t),
             .libc => t.linkLibC(),
             .sqlite => link_sqlite(t),
             .tree_sitter => {
                 link_sqlite(t);
                 tree_sitter_link(b, t);
                 client_engine_add(b, t);
-                compile_facts_add(b, t);
+                compile_add(b, t);
             },
         }
         const run = test_run(b, t, "unit-test");
@@ -2558,7 +2563,7 @@ fn unit_test_binary_add(
     unit_test_binary.linkLibC();
     tree_sitter_link(b, unit_test_binary);
     client_engine_add(b, unit_test_binary);
-    compile_facts_add(b, unit_test_binary);
+    compile_add(b, unit_test_binary);
     return unit_test_binary;
 }
 
@@ -3298,7 +3303,7 @@ fn adapter_app_pages(
     link_sqlite(scanner);
     tree_sitter_link(b, scanner);
     client_engine_add(b, scanner);
-    compile_facts_add(b, scanner);
+    compile_add(b, scanner);
     const scan = b.addRunArtifact(scanner);
     scan.addDirectoryArg(project.getDirectory());
     const built = scan.addOutputDirectoryArg("project");
@@ -3658,10 +3663,11 @@ fn build_ci(
     const CIMode = enum {
         smoke, // Fast-fail: fmt + compile-check + scripts --help. Mirrors TB.
         @"test", // Main test suite: scan, unit tests, sim tests, fuzz smoke.
-        // `test` in two halves of about as long, each for a machine of
-        // its own in CI. Each step of `test` is in one of the two.
+        // `test` in three parts of about as long, each for a machine of
+        // its own in CI. Each step of `test` is in one of the three.
         @"test-unit", // The scan and what is generated, unit tests.
         @"test-sim", // The simulations, adapter tests, fuzz smoke, bench.
+        @"test-compile", // Every project built two ways.
         fuzz, // Fuzz smoke + commit-SHA seeded fuzz run.
         clients, // Example project tests (adapter + integration), the browser engine.
         // `clients` without test-project, which CI divides over machines
@@ -3678,7 +3684,7 @@ fn build_ci(
     const mode: CIMode = if (b.args) |args| mode: {
         if (args.len != 1) {
             const usage = "ci: expected 1 argument " ++
-                "(smoke|test|test-unit|test-sim|fuzz|clients|examples|scan)";
+                "(smoke|test|test-unit|test-sim|test-compile|fuzz|clients|examples|scan)";
             step_ci.dependOn(&b.addFail(usage).step);
             return;
         }
@@ -3715,6 +3721,7 @@ fn build_ci(
 
     const test_unit = default or mode == .@"test" or mode == .@"test-unit";
     const test_sim = default or mode == .@"test" or mode == .@"test-sim";
+    const test_compile = default or mode == .@"test" or mode == .@"test-compile";
 
     if (test_unit or mode == .scan) {
         // Scan annotations — regenerate what the scanner writes for the
@@ -3842,11 +3849,13 @@ fn build_ci(
         // The core as a library, between separate processes
         // (`build_core`): the everyday count, and every planted fault.
         build_ci_step(b, step_ci, &.{"test-transfer"});
+    }
+
+    if (test_compile) {
         // Every project built two ways (`build_compile_compare`). Once: the
-        // files a build writes are the same on every processor.
-        if (b.graph.host.result.cpu.arch == .x86_64) {
-            build_ci_step(b, step_ci, &.{"test-compile"});
-        }
+        // files a build writes are the same on every processor, so CI's job
+        // on arm64 has no such part.
+        build_ci_step(b, step_ci, &.{"test-compile"});
     }
 
     if (test_sim) {

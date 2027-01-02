@@ -36,6 +36,7 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
+const lists = @import("compile").scan;
 const protocol = @import("dte/protocol.zig");
 const client = @import("build_diagnostic_client.zig");
 const client_rust = @import("build_diagnostic_client_rust.zig");
@@ -78,28 +79,7 @@ pub const files_max = std.math.maxInt(u16) + 1;
 /// error that says this: it is about the file, not a line of it.
 pub const file_size_max = 1024 * 1024;
 
-/// A part of a file's content, by byte offsets: `start <= end <=
-/// content.len`.
-pub const Span = struct {
-    start: u32,
-    end: u32,
-
-    pub fn text(span: Span, content: []const u8) []const u8 {
-        assert(span.start <= span.end);
-        assert(span.end <= content.len);
-        return content[span.start..span.end];
-    }
-
-    /// The span of `slice`, which is a part of `content`.
-    pub fn of(content: []const u8, slice: []const u8) Span {
-        const content_start = @intFromPtr(content.ptr);
-        const slice_start = @intFromPtr(slice.ptr);
-        assert(slice_start >= content_start);
-        assert(slice_start + slice.len <= content_start + content.len);
-        const start: u32 = @intCast(slice_start - content_start);
-        return .{ .start = start, .end = start + @as(u32, @intCast(slice.len)) };
-    }
-};
+pub const Span = lists.Span;
 
 /// A scanned file: its path as the build names it, and its content.
 pub const File = struct { path: []const u8, content: []const u8 };
@@ -528,15 +508,29 @@ fn place_write(
     name: Name,
 ) !void {
     assert(label.len > 0);
-    try place_caret_write(writer, gutter, file, span);
+    try place_caret_write(writer, gutter, file, .{ .start = span.start, .end = span.end });
     try filled_write(writer, label, name);
     try writer.writeAll("\n");
 }
 
+/// What the caret is under, by byte offsets in the file. Not a `Span`:
+/// `kissly check` draws its own failures with these functions, in a program
+/// compiled on a user's machine, which is not given the module `Span` is in.
+pub const Underlined = struct {
+    start: u32,
+    end: u32,
+
+    pub fn text(underlined: Underlined, content: []const u8) []const u8 {
+        assert(underlined.start <= underlined.end);
+        assert(underlined.end <= content.len);
+        return content[underlined.start..underlined.end];
+    }
+};
+
 /// A place as `place_write` shows it, to the space after its caret: the
 /// caller writes the label. Also what a written test is refused with
 /// (`check_refusal.zig`), so that every error of the CLI looks the same.
-pub fn place_caret_write(writer: anytype, gutter: u32, file: File, span: Span) !void {
+pub fn place_caret_write(writer: anytype, gutter: u32, file: File, span: Underlined) !void {
     const start = line_start(file.content, span.start);
     const above = if (start > 0) line_start(file.content, start - 1) else start;
     try place_caret_from_write(writer, gutter, file, above, span);
@@ -554,7 +548,7 @@ pub fn place_caret_from_write(
     gutter: u32,
     file: File,
     from: u32,
-    span: Span,
+    span: Underlined,
 ) !void {
     assert(from <= span.start);
     const content = file.content;

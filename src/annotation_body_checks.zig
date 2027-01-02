@@ -21,6 +21,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const lists = @import("compile").scan;
 const protocol = @import("dte/protocol.zig");
 const scanner = @import("annotation_scanner.zig");
 const Phase = scanner.Phase;
@@ -1700,10 +1701,9 @@ fn nondeterministic_end(body: []const u8, pos: usize) usize {
 /// why 16). A prefetch the build reads with more is a build error.
 pub const prefetch_declared_max = protocol.queries_max;
 
-pub const PrefetchMode = @TypeOf(@as(PrefetchQuery, undefined).mode);
+pub const PrefetchMode = lists.PrefetchMode;
 
-/// The name a prefetch returns a query under, and how the query reads.
-pub const PrefetchKey = struct { key: []const u8, mode: PrefetchMode };
+pub const PrefetchKey = lists.PrefetchKey;
 
 pub const PrefetchDeclared = struct {
     keys: [prefetch_declared_max]PrefetchKey = undefined,
