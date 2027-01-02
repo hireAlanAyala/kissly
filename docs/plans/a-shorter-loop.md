@@ -41,11 +41,13 @@ From GitHub's own records, 31 December to 2 January, for planning and not to be 
   comparing what they broke. Small to medium.
 - [ ] **5. `check` does not play again what cannot have changed.** The largest gain, for every
   application. Designed: `check-what-changed.md`. A test that passed is kept with a hash of
-  everything its run read; while that is the same it is said as `held`, never as passed now. The
+  everything its run read; while that is the same it is said as `skipped`, never as passed now. The
   random requests stay whole. When it is not certain, every test is played and a line says why.
   Its first four steps change nothing a developer sees and can begin at once, for TypeScript. A
   changed query, a helper file, Zig and Rust wait for the new compiler in users' builds.
-  - `OWNER:` the option `--all` (play everything) and the word `held`.
+  - `skipped` is the word (owner, 2027-01-02), and every safety invariant is asserted and tested:
+    "Faster not unsafe". The list is in the design.
+  - `OWNER:` the option `--all` (play everything).
   - `OWNER:` whether `kissly build` says one line when no whole check of this exact code passed here.
 - [ ] **6. Ask Snag what to build next.** 131 things that went wrong are recorded in 30 days and none
   has been sorted by what would have prevented it. Sort them, and let the largest group name the next

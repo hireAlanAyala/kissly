@@ -7,7 +7,7 @@ recorded in the repository, with its place. "Read" means I read it at that place
 ## In short
 
 - **Do not select. Hold.** A test that passed is kept with a hash of everything its run read.
-  While that hash is the same, the test is not played again and is said as `held`, never as
+  While that hash is the same, the test is not played again and is said as `skipped`, never as
   passed now. Played again it would give the same bytes: `check` already promises that, and
   already tests it. So this form is as sure as today, and it is the only one of the four that is.
 - **What a test read is known from its last run, not guessed from the code.** A test names the
@@ -90,8 +90,8 @@ place only with the comparison of section 5 running for good.
 **What the developer sees.** One changed word, one added line:
 
 ```output
-71 tests passed, 412 steps: 6 played, 65 held
-held  65 tests: nothing they ran has changed since they passed
+71 tests, 412 steps: 6 passed, 65 skipped
+skipped  65 tests: nothing they ran has changed since they passed
 6,400 random requests in 32 runs: no mistake
 ```
 
@@ -119,7 +119,8 @@ is not what the code does. Recommended: it stays so, and the whole run is `kissl
 in CI, which on a fresh clone plays everything anyway.
 
 - `OWNER:` the option `--all`: play everything, hold nothing.
-- `OWNER:` the word `held`. The compiler already says it of a build that sent nothing.
+- The word a developer reads is `skipped` (owner, 2027-01-02). "Hold" on this page is our own word
+  for the mechanism, and is in no output.
 - `OWNER:` whether `build` says one line when no whole check of this exact code passed here.
 - `OWNER:` whether the plan's sentence about `kissly build` is changed to `check --all`.
 
@@ -127,7 +128,7 @@ in CI, which on a fresh clone plays everything anyway.
 
 **One rule, as the compiler's design has it: the short run says what the whole run says.** After
 any change, `check` and `check --all` must end with the same code, the same `audit.txt`,
-`workers.txt` and found tests, and the same output once `held` lines are set beside `played`
+`workers.txt` and found tests, and the same output once `skipped` lines are set beside `passed`
 ones. Any difference is a miss, and a miss is a fault of the design.
 
 - **The generator** makes rows of edits to real applications (the shop, the booking
@@ -151,6 +152,26 @@ ones. Any difference is a miss, and a miss is a fault of the design.
 4. A new route that takes a held test's request. Closed: routes are in the build's digest.
 5. The kept folder carried from another branch, cut short by a kill, or edited by hand. The first
    two are closed by content keys and a checksum. The third is why CI starts without the folder.
+
+## The invariants: each asserted, and each with a test that breaks it
+
+The owner, 2027-01-02: "when we work on this make sure to assert and write tests for all our safety
+invariants. Faster not unsafe". For each: an assertion where the code relies on it, a test, and the
+rule broken once on purpose to see the test fail. None is left for later.
+
+| # | What always holds | How the test tries to break it |
+|---|---|---|
+| 1 | A test is skipped only when its whole key is equal; never for a part of it | each part of the key changed alone, one test for each part; a part without a test does not compile |
+| 2 | Only a test that passed is ever kept | one that failed, was refused, ran out of time, or whose run was killed |
+| 3 | Passed and skipped and failed add up to the tests there are, and none is in two | random sets of tests and edits |
+| 4 | Skipped is never counted or printed as passed, in the lines and in the exit code | a run where all are skipped, and one where the only failure is beside skipped ones |
+| 5 | Not certain means play: a key that cannot be made whole, a file that cannot be read | each file unreadable, missing, or changed while it is read |
+| 6 | A kept record is whole and of this Kissly, or is not used | cut short at every length, one bit changed, another version's, another project's, another test's |
+| 7 | A kept record equals what a fresh run gives | the run beside it, always on in CI: any difference fails |
+| 8 | `audit.txt`, `workers.txt` and what the random requests learn are the same bytes as with `--all` | every edit of section 5's generator |
+| 9 | Every planted fault the whole run finds is found by the short one | the faults on record, each as an edit |
+| 10 | The random requests are never fewer | their count asserted at the end of each run |
+| 11 | What is kept has a limit, and a full disk or a kill while writing costs only speed | no room, no right to write, killed at each write |
 
 ## 6. What can be built now, and what waits
 
