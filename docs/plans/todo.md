@@ -1466,6 +1466,11 @@ would break a promise.
 - [ ] A server lives on when its `kissly dev` is killed.
 - [ ] Nobody can ask what a build that was refused or killed left behind.
 - [ ] Of 364 kinds of build error, building a project reaches only about 75: why not the rest?
+- [ ] **In the compiler's application, a wrong piece of a text stays for good**, and every later
+  save of that text is refused. With the step where the application reads sources itself: a
+  piece belongs to a build, and a saved file names the build whose pieces were right. That
+  step also has to hash a source of several pieces before anything reads it: nothing does
+  yet. Only our own build sends there.
 
 Found by writing the application itself (`packages/compiler/FINDINGS.md`). Mend in the
 next SDK batch; any project meets them:
