@@ -951,19 +951,8 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   - OWNER, when it is designed: where it is sent and kept, and how a developer turns it on.
 - [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
   steps cannot end workers. Pass over such a step with a note.
-- [ ] **The attacking agent looks where nothing else can** (owner, 2027-01-01: "a testing agent in
-  [the agents md] that understands what kind of problems aren't easily caught by other means
-  (fuzzing, asserting, etc.) and specifically targets those problems"). Level Serious has an
-  attacker (`docs/guide/level-serious.md`, step 2), but its brief does not say what the tools have
-  covered already. To write, as a change to that brief and not a new agent:
-  - First it reads what is held: the asserts, `audit.txt`, the tests, what `attack` reached.
-  - Then it spends its time on what those cannot show: a rule nobody wrote; an assert or a test
-    that states the wrong rule; an amount that breaks no rule and is wrong; two rules at odds; rare
-    events in a chain (a room closed and opened again, a mail that did not come); an outside
-    service that lies; a page whose words are untrue; who sees what.
-  - For each find it says which tool could hold it from now on: a check, an assert or a test.
-  - Tried beside today's brief on the booking application, same tokens: which finds more that no
-    tool found. It is shipped only if it wins.
+- [ ] **A testing agent that looks where nothing else can, and the loop round it** (owner, 2027-01-01).
+  Six stages, the mending first: [agent-loop.md](agent-loop.md).
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
 
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
