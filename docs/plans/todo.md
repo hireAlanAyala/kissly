@@ -987,25 +987,28 @@ server at any size.
   (`fingerprint_files_max`, `packages/ts/src/fingerprint.ts`).
 - [ ] **`kissly check` takes four times as long for twice the project** (500 to 1,000
   actions): "How long a developer waits", row 3.
-- [x] **A page late among the routes is slower.** With 900 actions the last list page gave
-  15,800 requests a second where the first page gave 48,500. Every route was tried in turn,
-  by the handlers' process (`routeFind`: 63% of its time at the last route) and by the
-  server (34%). Both look a route up now
+- [x] **A page late among the routes is slower.** With 900 actions the last list page
+  gave 15,782 requests a second, and the page of the first `GET` route 48,479 (the first
+  row below). Every route was tried in turn, by the handlers' process (`routeFind`: 63% of
+  its time at the last list page) and by the server (34%). Both look a route up now
   (`docs/internal/decision-annotation-routing.md`, "The table is looked up, not read
   through").
-  - Requests a second, an empty list page, the middle of three rounds (lowest to highest),
-    before and after in turn. Rented machine (Vultr voc-c-8c-16gb-150s-amd, 8 processors,
-    Linux 6.8), ReleaseSafe, `wrk` with 32 connections, the server and one handler process
-    on two processors; before is ffc5c673. Every server gave the same pages.
+  - Requests a second, each an empty list page but for the first row: the middle of three
+    rounds (lowest to highest), before and after in turn. Rented machine (Vultr
+    voc-c-8c-16gb-150s-amd, 8 processors, Linux 6.8), ReleaseSafe, `wrk` with 32
+    connections, the server and one handler process on two processors; before is ffc5c673.
+    Every server gave the same pages.
 
-    | TypeScript, which list page | Before | Server alone | SDK alone | Both |
+    | TypeScript, which page | Before | Server alone | SDK alone | Both |
     |---|---|---|---|---|
-    | 900 actions, first | 25,401 (25,215 to 25,446) | 25,084 | 32,952 | 57,869 (57,399 to 58,367) |
-    | 900 actions, middle | 19,168 (18,841 to 19,209) | 18,829 | 27,108 | 56,915 (54,932 to 57,471) |
-    | 900 actions, last | 15,782 (15,744 to 16,026) | 15,690 | 24,854 | 58,029 (56,100 to 58,161) |
-    | 50 actions, last | 56,073 (54,658 to 56,674) | 57,724 | 56,723 | 57,241 (57,084 to 57,740) |
+    | 900 actions, the first `GET` route: one item's page, the item not there | 48,479 (47,752 to 48,538) | 55,661 | 48,350 | 57,185 (55,032 to 57,614) |
+    | 900 actions, first list: the 181st of the 360 `GET` routes | 25,401 (25,215 to 25,446) | 25,084 | 32,952 | 57,869 (57,399 to 58,367) |
+    | 900 actions, middle list: the 270th | 19,168 (18,841 to 19,209) | 18,829 | 27,108 | 56,915 (54,932 to 57,471) |
+    | 900 actions, last list: the 359th | 15,782 (15,744 to 16,026) | 15,690 | 24,854 | 58,029 (56,100 to 58,161) |
+    | 50 actions, last list | 56,073 (54,658 to 56,674) | 57,724 | 56,723 | 57,241 (57,084 to 57,740) |
 
-    The server's lookup alone gains nothing there, and is needed once the SDK has its own.
+    The server's lookup alone gains nothing on a list page of 900 actions, and is needed
+    once the SDK has its own.
     A Zig project of 250 actions, last page: 50,032 (48,729 to 52,064) before, 62,468
     (62,411 to 64,159) after.
   - [ ] Rust's SDK still tries each route in turn (`packages/rust/sdk/src/route.rs`,

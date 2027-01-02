@@ -10,9 +10,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
   A page of a large application is served as fast as one of a small application. The server and
   the TypeScript handlers tried the routes one after another for every request, so with 900
-  actions the last pages gave a third of the requests a second that the first gave. Now each
-  looks the route up, and where it is among the others makes no difference. Every address goes to
-  the action it went to before. Rust's handlers still try each in turn.
+  actions the last list page gave a third of the requests a second that the page of the first
+  `GET` route gave (15,782 and 48,479). Now each looks the route up, and where it is among the
+  others makes no difference (58,029 and 57,185). Every address goes to the action it went to
+  before. Rust's handlers still try each in turn.
 
 - [#279](https://github.com/hireAlanAyala/kissly/pull/279)
 
