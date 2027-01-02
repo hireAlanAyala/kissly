@@ -158,6 +158,13 @@ Counted also when small.
     checked now, and `put_piece` takes none beside them. 6,400 random requests
     had not put the four together. (`piece_beside.test`)
     Exposed by: a reviewer, reading.
+28. What is right for a large file was asked of every file: five requests, one
+    each to ask for the source, send it, have it hashed, send the facts and
+    save. 900 small files were 4,508 requests. What fits is within the request
+    that saves the file now, and nothing is asked that an answer before it has
+    said: naming the files says which sources are there, and the seal which of
+    its three texts are not. (`saved_at_once.test`, `held_said.test`)
+    Exposed by: a test that counts the requests of a build.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes

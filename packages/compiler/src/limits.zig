@@ -13,6 +13,12 @@ const assert = std.debug.assert;
 pub const piece_bytes = 12_000;
 pub const piece_text_bytes = std.base64.standard.Encoder.calcSize(piece_bytes);
 
+/// A file's two texts, its source and its facts', when they are short enough
+/// to be sent within the request that saves the file (`save_file`): both as
+/// base64, together. The rest of a body of 16,384 is for the path, three
+/// hashes and the numbers. Either is then a text of one piece.
+pub const save_text_bytes_max = 15_000;
+
 /// A source file. All of it is to be read in one action later, whose rows
 /// have room for no more: the scanner takes a project with a larger one.
 pub const source_bytes_max = 128 * 1024;
@@ -71,6 +77,7 @@ comptime {
     assert(output_parts_max * (output_part_bytes - 3) >= outputs_bytes_max);
     assert(output_text_bytes == 80_000);
     assert(piece_text_bytes == 16_000);
+    assert(save_text_bytes_max <= piece_text_bytes);
     assert(source_parts_max == 11);
     assert(facts_parts_max == 17);
 }

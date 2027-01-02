@@ -14,9 +14,12 @@ What must hold in the record of builds, whoever asks. Each has a test in
 5. A build's number is greater than every earlier one. (`numbers_grow.test`)
 6. A reading is never made twice for one path, text, reader and place where
    the project's Zig runs. (`read_once.test`, `read_by_another.test`)
-7. A text counts only once its pieces were joined and hash to its name, and
-   a piece counts only in the build that sent it. (`text_checked.test`,
-   `piece_wrong.test`, `read_by_text.test`, `piece_beside.test`)
+7. A text counts only once it was whole in one action and hashed to its name:
+   joined from its pieces, or within the request that saves its file. A piece
+   counts only in the build that sent it. (`text_checked.test`,
+   `piece_wrong.test`, `read_by_text.test`, `saved_at_once.test`,
+   `sent_wrong.test`, `sent_before.test`,
+   `sent_before_wrong.test`, `piece_beside.test`)
 8. A build is sealed only when every file it said it has is named, and each
    was read by the Kissly the build is of. (`seal_refused.test`,
    `read_by_another.test`)
