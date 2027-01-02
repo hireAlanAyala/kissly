@@ -861,6 +861,21 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   - `patrol`: the same, until it is stopped, on the newest code, and it tells when it finds one.
   - What TigerBeetle's reviewer and GPT said is in the design folder (`attack-the-app/`). Both:
     an `assert` is not enough, a few rules over all the rows are needed (`expect` exists).
+  - Designed (2027-01-01), with trials on one seed each: with no test, a learner reached in
+    five small apps what the tests reach today, and 15 of the shop's 25 actions. A planted
+    double refund was found with 5 seeds of 5 with its asserts, 0 of 5 without them, and 5 of
+    5 with one rule asked after every step.
+  - [ ] 1. `attack`: a seed printed first, the command that repeats it, the exit codes, and
+    64 runs for each process, which gave twice the requests for the same work.
+  - [ ] 2. What an action is sent is learned: from the pages' calls and values, the words of
+    its file, the tables and the answers. Not the shop's orders: their body is a list.
+  - [ ] 3. Rules over all rows, asked after every step. OWNER: a file `tests/always.test` with
+    `expect` steps only, no new word? Advised: yes.
+  - [ ] 4. The report says what it never reached, and what is written and nothing checks.
+  - [ ] 5. Old pages, a worker that ends twice, a stop halfway.
+  - [ ] 6. `patrol`. It prints and rings at first. OWNER, later: a command of the developer's
+    that it runs when it finds something (`patrol_tell`)?
+  - [ ] 7. `check` is `test`, `repl` is `play`.
 - [ ] **The command line's tools, as the owner agreed** (2027-01-01: "make a to-do to fix the
   CLI tools like we agreed"; then "Yes to all" to this list, which two advisers had read).
 
