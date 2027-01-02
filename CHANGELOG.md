@@ -19,6 +19,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     (`0.1 + 0.2 || ''`) has up to 17 digits, not 15. Numbers that stay numbers are the same. An
     index on such a text was filled with the old digits: if you have one, run `REINDEX <index>` in a
     migration.
+  - A query whose `LIMIT` is a parameter (`LIMIT ?1`) is faster when it is given the same number as
+    the time before: it is no longer prepared again.
   - `audit.txt` says `NOT KNOWN` of some joins it named a plan for. SQLite now plans a query by
     whether a value compared with `=` is 0 or 1, and the list names only a plan that holds for
     every value.

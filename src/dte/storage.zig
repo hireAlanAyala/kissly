@@ -279,12 +279,13 @@ pub const Commits = struct {
 /// (`prepare_captured`) and while it runs, from its binding to its
 /// last step (`run_begin`, `run_end`). SQLite prepares a statement
 /// again inside a step when the schema changed since it was prepared,
-/// and also when a value bound to it may change its plan: a statement
-/// with `LIMIT ?1` is prepared again when it is given another value than
-/// at its last run. What it reads and
-/// writes after is joined to its sets, so they only grow: a table it
-/// read before a schema change stays in them (more is sent, never
-/// less).
+/// and also when a value bound to it may change its plan: another
+/// number in LIMIT than at the run before, a number compared with `=`
+/// that was 0 or 1 and is not now, or the other way (from 3.54), any
+/// text given to LIKE. A value that is cleared counts as another, so
+/// `StatementCache.end` leaves the numbers. What it reads and writes
+/// after is joined to its sets, so they only grow: a table it read
+/// before a schema change stays in them (more is sent, never less).
 const Capture = struct {
     names: *TableNames,
     sets: *TableSets,
@@ -2520,6 +2521,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 self.raw_failed(.sql, "query_raw", "the statement returns no columns", .{});
                 return null;
             }
+            self.statements.given_assert();
             self.run_begin(&statement.sets, by);
             defer self.run_end();
 
@@ -2725,6 +2727,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             }
 
             if (!self.bind_raw_params(real_stmt, params_buf, params_count)) return false;
+            self.statements.given_assert();
             self.run_begin(&statement.sets, .handler);
             defer self.run_end();
 
@@ -2965,14 +2968,21 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 });
                 return false;
             }
-            if (bind_raw_values(stmt, params_buf, params_count)) return true;
+            if (self.bind_raw_values(stmt, params_buf, params_count)) return true;
             self.raw_failed(.sql, "bind_raw_params", "its parameters cannot be read", .{});
             return false;
         }
 
         /// The values of `bind_raw_params`; false when the bytes are not
-        /// `params_count` whole ones.
-        fn bind_raw_values(stmt: *c.sqlite3_stmt, params_buf: []const u8, params_count: u8) bool {
+        /// `params_count` whole ones. The cache is told of each, which it
+        /// clears or leaves when the run ends (`StatementCache.end`).
+        fn bind_raw_values(
+            self: *Storage,
+            stmt: *c.sqlite3_stmt,
+            params_buf: []const u8,
+            params_count: u8,
+        ) bool {
+            assert(self.statements.running.?.stmt == stmt);
             var buf_pos: usize = 0;
             for (0..params_count) |i| {
                 const col: c_int = @intCast(i + 1);
@@ -3017,6 +3027,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                         bind_ok(c.sqlite3_bind_null(stmt, col));
                     },
                 }
+                self.statements.bound(tag);
             }
             return true;
         }
