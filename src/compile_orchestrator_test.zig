@@ -29,6 +29,8 @@ const StandIn = struct {
     /// By the path and the text's hash: the hash of the facts.
     readings: std.StringHashMapUnmanaged([]const u8) = .empty,
 
+    /// Requests answered, whatever they were told.
+    requests: u32 = 0,
     /// Requests being answered, and the most there were.
     active: std.atomic.Value(u32) = .init(0),
     active_max: std.atomic.Value(u32) = .init(0),
@@ -93,6 +95,7 @@ const StandIn = struct {
 
         if (app.faults.sends_max == 0) return error.SendFailed;
         app.faults.sends_max -= 1;
+        app.requests += 1;
         assert(method == .POST);
         const said = app.faults.answer orelse
             app.answer(path, body) catch |err| switch (err) {
@@ -296,6 +299,8 @@ const Project = struct {
     arena: std.mem.Allocator,
     files: []const Source,
     reads: u32 = 0,
+    /// Files whose facts were asked for.
+    files_read: u32 = 0,
 
     fn read(
         context: *anyopaque,
@@ -303,6 +308,7 @@ const Project = struct {
     ) error{ ReadFailed, OutOfMemory }![]const facts.File {
         const project: *Project = @ptrCast(@alignCast(context));
         project.reads += 1;
+        project.files_read += @intCast(project.files.len);
         // A file with text has one fact, and a `plan` after it, which is not
         // its own.
         const read_files = try arena.alloc(facts.File, project.files.len);
@@ -404,6 +410,59 @@ test "compile orchestrator: a file is sent once, and never when it is known" {
     try testing.expectEqual(300, third.known);
     try testing.expectEqual(2, third.sent);
     try testing.expectEqual(303, app.saves);
+}
+
+// What a build asks of the application and of the reader, counted: time is
+// judged on a machine of its own, and these on every change. A number that
+// grows is a build that became slower, and one that falls is written down.
+test "compile orchestrator: how many requests a build is, and how many files it reads" {
+    // A build's start and its seal.
+    const build_requests = 2;
+    // Of a file whose source and facts are a piece each: the source asked
+    // for, sent, and hashed; its facts sent; the file saved.
+    const file_requests = 5;
+    for ([_]struct { files: u32, nothing_known: u32, one_changed: u32, nothing_changed: u32 }{
+        .{ .files = 7, .nothing_known = 38, .one_changed = 8, .nothing_changed = 3 },
+        .{ .files = 150, .nothing_known = 753, .one_changed = 8, .nothing_changed = 3 },
+        // One more than a request names.
+        .{ .files = 151, .nothing_known = 759, .one_changed = 9, .nothing_changed = 4 },
+        .{ .files = 900, .nothing_known = 4508, .one_changed = 13, .nothing_changed = 8 },
+    }) |case| {
+        const names = try std.math.divCeil(u32, case.files, limits.names_max);
+        const fixed = build_requests + names;
+        try testing.expectEqual(case.nothing_known, fixed + case.files * file_requests);
+        try testing.expectEqual(case.one_changed, fixed + file_requests);
+        try testing.expectEqual(case.nothing_changed, fixed);
+
+        var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena_state.deinit();
+
+        const arena = arena_state.allocator();
+        var app = StandIn.init();
+        defer app.deinit();
+
+        var refused: []const u8 = "";
+        var project = try project_small(arena, case.files, &.{});
+        _ = try project.build(&app, &refused);
+        try testing.expectEqual(case.nothing_known, app.requests);
+        try testing.expectEqual(case.files, project.files_read);
+
+        const files = try arena.dupe(Source, project.files);
+        files[case.files / 2].text = "const changed = true;\n";
+        var changed: Project = .{ .arena = arena, .files = files };
+        app.requests = 0;
+        _ = try changed.build(&app, &refused);
+        try testing.expectEqual(case.one_changed, app.requests);
+        // All of them, for one: the reader is asked for a project, and not
+        // for a file. It is 1 when it can be asked for one.
+        try testing.expectEqual(case.files, changed.files_read);
+
+        app.requests = 0;
+        changed.files_read = 0;
+        _ = try changed.build(&app, &refused);
+        try testing.expectEqual(case.nothing_changed, app.requests);
+        try testing.expectEqual(0, changed.files_read);
+    }
 }
 
 test "compile orchestrator: a project with no file is a build" {
