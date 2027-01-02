@@ -20,7 +20,9 @@ pub const Status = enum {
     piece_differs,
 };
 
-const BuildRow = struct { sealed: bool };
+/// `checked`: the text was whole already, in this build, and hashed to its
+/// name (`check_text`).
+const BuildRow = struct { sealed: bool, checked: bool };
 const PieceRow = struct { part_bytes: t.Blob };
 
 pub const Prefetch = struct { build: ?BuildRow, piece: ?PieceRow };
@@ -55,8 +57,9 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
     return .{
         .build = storage.query(
             BuildRow,
-            "SELECT sealed FROM builds WHERE id = ?1",
-            .{ctx.id},
+            "SELECT sealed, EXISTS (SELECT 1 FROM texts WHERE texts.text_hash = ?2 " ++
+                "AND texts.build = builds.build) AS checked FROM builds WHERE id = ?1",
+            .{ ctx.id, ctx.data.text_hash },
         ),
         .piece = storage.query(
             PieceRow,
@@ -98,6 +101,10 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
         if (!std.mem.eql(u8, there.part_bytes.bytes, piece)) return .{ .status = .piece_differs };
         return .{ .status = .known };
     }
+    // Rule 7: every piece of a text that was checked is there, so this is one
+    // of another text, whatever the request says. Whoever joins the pieces
+    // finds the ones that were checked.
+    if (build.checked) return .{ .status = .text_differs };
     db.execute(
         "INSERT INTO pieces (build, text_hash, part, part_bytes) SELECT build, " ++
             "?2, ?3, ?4 FROM builds WHERE id = ?1 AND sealed = 0",

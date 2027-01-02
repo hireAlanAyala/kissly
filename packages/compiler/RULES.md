@@ -16,7 +16,7 @@ What must hold in the record of builds, whoever asks. Each has a test in
    the project's Zig runs. (`read_once.test`, `read_by_another.test`)
 7. A text counts only once its pieces were joined and hash to its name, and
    a piece counts only in the build that sent it. (`text_checked.test`,
-   `piece_wrong.test`, `read_by_text.test`)
+   `piece_wrong.test`, `read_by_text.test`, `piece_beside.test`)
 8. A build is sealed only when every file it said it has is named, and each
    was read by the Kissly the build is of. (`seal_refused.test`,
    `read_by_another.test`)

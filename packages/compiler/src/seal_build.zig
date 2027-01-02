@@ -107,9 +107,11 @@ const readings_sql =
     "ON files.path = named.path AND files.text_hash = named.text_hash " ++
     "AND files.made_by = builds.made_by AND files.zig = builds.zig ";
 
+/// The pieces that were joined and hashed when the text was checked.
 const pieces_sql =
     "FROM texts JOIN pieces ON pieces.build = texts.build " ++
-    "AND pieces.text_hash = texts.text_hash WHERE texts.text_hash IN (?2, ?3, ?4) ";
+    "AND pieces.text_hash = texts.text_hash AND pieces.part < texts.parts " ++
+    "WHERE texts.text_hash IN (?2, ?3, ?4) ";
 
 /// What the rows of the files, the facts and the pieces take.
 const bytes_sql =

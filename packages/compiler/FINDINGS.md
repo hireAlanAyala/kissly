@@ -150,6 +150,12 @@ Counted also when small.
     newest action has the number 1,000 has 300,000 bytes of them. The seal says
     `too_large`, and the build outside takes such a project. (`seal_large.test`)
     Exposed by: working out a test for the limit of both files.
+27. Four requests could stop the seal. A piece says itself how long its text
+    is, so one more piece could be put beside a text that was checked, and the
+    seal joined all of them and asserted the hash. It joins the ones that were
+    checked now, and `put_piece` takes none beside them. 6,400 random requests
+    had not put the four together. (`piece_beside.test`)
+    Exposed by: a reviewer, reading.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes

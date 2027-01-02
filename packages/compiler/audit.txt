@@ -43,12 +43,12 @@ rule     check_text build_sealed  src/check_text.zig                    reached 
 rule     check_text malformed  src/check_text.zig                       reached by one_cut.test, text_checked.test
 rule     check_text too_large  src/check_text.zig                       reached by text_checked.test, once
 rule     check_text text_differs  src/check_text.zig                    reached by piece_wrong.test, text_checked.test
-rule     check_text known  src/check_text.zig                           reached by read_by_another.test, read_once.test, text_checked.test and more
+rule     check_text known  src/check_text.zig                           reached by piece_beside.test, read_by_another.test, read_once.test and more
 rule     check_text pieces_missing  src/check_text.zig                  reached by one_cut.test, pieces_from_first.test, text_checked.test
 rule     check_text ok  src/check_text.zig                              reached by asked_kept.test, facts_differ.test, facts_whole.test and more
 rule     get_output not_found  src/get_output.zig                       reached by files_made.test
 rule     get_output not_sealed  src/get_output.zig                      reached by files_made.test, once
-rule     get_output ok  src/get_output.zig                              reached by files_made.test
+rule     get_output ok  src/get_output.zig                              reached by files_made.test, piece_beside.test
 rule     name_files build_unknown  src/name_files.zig                   reached by build_limits.test, once
 rule     name_files build_sealed  src/name_files.zig                    reached by sealed.test, sealed_read.test
 rule     name_files malformed  src/name_files.zig                       reached by build_limits.test
@@ -61,9 +61,9 @@ rule     put_piece build_unknown  src/put_piece.zig                     reached 
 rule     put_piece build_sealed  src/put_piece.zig                      reached by sealed.test, sealed_read.test
 rule     put_piece malformed  src/put_piece.zig                         reached by one_cut.test, piece_is_the_text.test
 rule     put_piece too_large  src/put_piece.zig                         reached by piece_is_the_text.test, once
-rule     put_piece text_differs  src/put_piece.zig                      reached by piece_is_the_text.test, once
-rule     put_piece piece_differs  src/put_piece.zig                     reached by piece_unchanged.test, piece_wrong.test
-rule     put_piece known  src/put_piece.zig                             reached by piece_unchanged.test, once
+rule     put_piece text_differs  src/put_piece.zig                      reached by piece_beside.test, piece_is_the_text.test
+rule     put_piece piece_differs  src/put_piece.zig                     reached by piece_beside.test, piece_unchanged.test, piece_wrong.test
+rule     put_piece known  src/put_piece.zig                             reached by piece_beside.test, piece_unchanged.test
 rule     put_piece ok  src/put_piece.zig                                reached by asked_kept.test, facts_differ.test, facts_whole.test and more
 rule     save_file build_unknown  src/save_file.zig                     reached by file_refused.test, once
 rule     save_file build_sealed  src/save_file.zig                      reached by sealed.test, sealed_read.test
@@ -88,7 +88,7 @@ rule     seal_build too_large  src/seal_build.zig                       reached 
 rule     seal_build inputs_missing  src/seal_build.zig                  reached by inputs_refused.test, once
 rule     seal_build input_damaged  src/seal_build.zig                   reached by inputs_refused.test
 rule     seal_build not_emittable  src/seal_build.zig                   reached by not_emittable.test
-rule     seal_build ok  src/seal_build.zig                              reached by files_made.test, inputs_refused.test, seal_large.test and more
+rule     seal_build ok  src/seal_build.zig                              reached by files_made.test, inputs_refused.test, piece_beside.test and more
 rule     show_build not_found  src/show_build.zig                       reached by unsealed_unread.test, once
 rule     show_build not_sealed  src/show_build.zig                      reached by seal_refused.test, sealed.test, two_builds.test and more
 rule     show_build ok  src/show_build.zig                              reached by seal_refused.test, sealed.test, sealed_read.test and more
@@ -260,15 +260,18 @@ reads    pieces.part_bytes put_piece  src/put_piece.zig                 in its S
 reads    pieces.part_bytes save_file  src/save_file.zig                 in its SQL
 reads    pieces.part_bytes seal_build  src/seal_build.zig               in its SQL
 reads    texts.text_hash check_text  src/check_text.zig                 in its SQL
+reads    texts.text_hash put_piece  src/put_piece.zig                   in its SQL
 reads    texts.text_hash save_file  src/save_file.zig                   in its SQL
 reads    texts.text_hash seal_build  src/seal_build.zig                 in its SQL
 reads    texts.build check_text  src/check_text.zig                     in its SQL
+reads    texts.build put_piece  src/put_piece.zig                       in its SQL
 reads    texts.build save_file  src/save_file.zig                       in its SQL
 reads    texts.build seal_build  src/seal_build.zig                     in its SQL
 reads    texts.bytes check_text  src/check_text.zig                     in its SQL
 reads    texts.bytes save_file  src/save_file.zig                       in its SQL
 reads    texts.parts check_text  src/check_text.zig                     in its SQL
 reads    texts.parts save_file  src/save_file.zig                       in its SQL
+reads    texts.parts seal_build  src/seal_build.zig                     in its SQL
 reads    facts.version seal_build  src/seal_build.zig                   in its SQL
 reads    facts.version show_build  src/show_build.zig                   in its SQL
 reads    facts.seq seal_build  src/seal_build.zig                       in its SQL
@@ -315,6 +318,7 @@ query    name_files unread  src/name_files.zig                          finds by
 query    name_files unread  src/name_files.zig                          sorts for ORDER BY
 query    name_files INSERT named  src/name_files.zig                    finds by builds.id
 query    put_piece build  src/put_piece.zig                             finds by builds.id
+query    put_piece build  src/put_piece.zig                             finds by texts.text_hash
 query    put_piece piece  src/put_piece.zig                             finds by builds.id
 query    put_piece piece  src/put_piece.zig                             finds by pieces.build, pieces.text_hash, pieces.part
 query    put_piece INSERT pieces  src/put_piece.zig                     finds by builds.id
@@ -332,19 +336,19 @@ query    seal_build files  src/seal_build.zig                           finds by
 query    seal_build files  src/seal_build.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
 query    seal_build files  src/seal_build.zig                           finds by facts.version
 query    seal_build files  src/seal_build.zig                           finds by texts.text_hash
-query    seal_build files  src/seal_build.zig                           finds by pieces.build, pieces.text_hash
+query    seal_build files  src/seal_build.zig                           finds by pieces.build, pieces.text_hash, and a range of pieces.part
 query    seal_build facts  src/seal_build.zig                           finds by builds.id
 query    seal_build facts  src/seal_build.zig                           finds by named.build
 query    seal_build facts  src/seal_build.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
 query    seal_build facts  src/seal_build.zig                           finds by facts.version
 query    seal_build facts  src/seal_build.zig                           finds by texts.text_hash
-query    seal_build facts  src/seal_build.zig                           finds by pieces.build, pieces.text_hash
+query    seal_build facts  src/seal_build.zig                           finds by pieces.build, pieces.text_hash, and a range of pieces.part
 query    seal_build pieces  src/seal_build.zig                          finds by texts.text_hash
 query    seal_build pieces  src/seal_build.zig                          finds by builds.id
 query    seal_build pieces  src/seal_build.zig                          finds by named.build
 query    seal_build pieces  src/seal_build.zig                          finds by files.path, files.text_hash, files.made_by, files.zig
 query    seal_build pieces  src/seal_build.zig                          finds by facts.version
-query    seal_build pieces  src/seal_build.zig                          finds by pieces.build, pieces.text_hash
+query    seal_build pieces  src/seal_build.zig                          finds by pieces.build, pieces.text_hash, and a range of pieces.part
 query    seal_build INSERT named  src/seal_build.zig                    finds by builds.id
 query    seal_build UPDATE builds  src/seal_build.zig                   finds by builds.id
 query    show_build build  src/show_build.zig                           finds by builds.id
@@ -352,5 +356,5 @@ query    show_build files  src/show_build.zig                           NOT KNOW
 query    start_build same  src/start_build.zig                          finds by builds.id
 query    start_build highest  src/start_build.zig                       reads all of builds
 step     builds.sealed (new) -> 0 start_build                           seen in asked_kept.test, build_limits.test, facts_differ.test and more
-step     builds.sealed 0 -> 1 seal_build                                seen in files_made.test, inputs_refused.test, seal_large.test and more
+step     builds.sealed 0 -> 1 seal_build                                seen in files_made.test, inputs_refused.test, piece_beside.test and more
 step     builds.sealed 1                                                NEVER LEFT in a test
