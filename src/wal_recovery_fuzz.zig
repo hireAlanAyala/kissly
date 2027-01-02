@@ -214,7 +214,8 @@ const Env = struct {
     wal_path: [:0]const u8 = undefined,
     storage: Storage = undefined,
     wal: Wal = undefined,
-    recovered: Wal.PendingIndex = .{},
+    recovered_entries: [pending_max]pd.PendingDispatch = undefined,
+    recovered: Wal.PendingIndex = undefined,
     /// The dispatches the running server holds pending, by op, and the
     /// end each has (from an entry 5), beside it.
     pending: [pending_max]u64 = undefined,
@@ -785,7 +786,7 @@ fn start(env: *Env) !void {
 
     recovery_interrupt(env);
 
-    env.recovered = .{};
+    env.recovered = .{ .entries = &env.recovered_entries };
     env.log_broken = false;
     env.wal = Wal.open(env.wal_path, &env.recovered, &env.storage, lineage) catch |err| {
         std.debug.panic("files of one history were refused: {}", .{err});

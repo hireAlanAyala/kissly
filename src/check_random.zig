@@ -1404,7 +1404,7 @@ const Run = struct {
             };
             if (good) try run.mistakes.append(run.arena, .{ .step = @intCast(index), .mistake = .{
                 .action = if (runner.sim.call_operation) |operation|
-                    @tagName(operation)
+                    App.operation_name(operation)
                 else
                     check_run.Runner.step_at(step).text,
                 .kind = .stopped,

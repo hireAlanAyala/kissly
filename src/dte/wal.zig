@@ -831,7 +831,15 @@ pub fn WalType(comptime App: type) type {
             return root;
         }
 
-        pub const PendingIndex = pd.PendingIndexType(pd.entries_max(App));
+        pub const PendingIndex = pd.PendingIndex;
+
+        /// An empty index, with room for what this project's workers may
+        /// have unresolved.
+        pub fn pending_index_create(
+            allocator: std.mem.Allocator,
+        ) error{OutOfMemory}!*PendingIndex {
+            return PendingIndex.create(allocator, pd.entries_max(App));
+        }
 
         /// The format this log writes, and the oldest it reads, for
         /// whoever reports `error.LogVersionUnsupported`.

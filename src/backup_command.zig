@@ -148,7 +148,7 @@ pub fn workers_beside(
     // ever dispatched, and there may be no log yet.
     if (identity.marker_op == 0) return .{ .kinds = &.{} };
     const log_path = try std.mem.concatWithSentinel(arena, u8, &.{ db, wal_suffix }, 0);
-    const pending = try App.Wal.PendingIndex.create(arena);
+    const pending = try App.Wal.pending_index_create(arena);
     App.Wal.pending_read(log_path, pending, .{
         .lineage = identity.lineage,
         .marker_op = identity.marker_op,

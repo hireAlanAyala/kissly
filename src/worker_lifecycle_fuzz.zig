@@ -167,10 +167,7 @@ const row_taken = "INSERT INTO login_codes (email, code, expires_at) VALUES ('t'
 const answers_malformed = [_][]const u8{ "\x02", "\x00\x00", "\x00\x00\x00{}" };
 
 /// As many dispatches as the server can hold unresolved.
-const dispatches_max = entries: {
-    const Entries = std.meta.fieldInfo(App.Wal.PendingIndex, .entries).type;
-    break :entries @typeInfo(Entries).array.len;
-};
+const dispatches_max = pd.entries_max(App);
 
 /// A request waits at most this long for its answer: past the time
 /// limit of a submitted operation that holds the mutation turn, and the

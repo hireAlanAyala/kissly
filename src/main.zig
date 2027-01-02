@@ -525,7 +525,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     try runs_say(arena, &runs, runs_word, &runs_context);
     // Here, with SQLite's own files made and before the first request.
     try data_folder.files_private(arena, db);
-    const pending_index = try App.Wal.PendingIndex.create(allocator);
+    const pending_index = try App.Wal.pending_index_create(allocator);
     const wal_opened = App.Wal.open(
         wal_path,
         pending_index,

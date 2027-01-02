@@ -47,8 +47,10 @@ const Operation = enum(u16) {
     }
 };
 const Operations = project_shapes.EnumOperationsType(Operation);
+
+/// As many dispatches as an index of these workers has room for.
+const pending_max = pd.entries_max(Operations);
 const WorkerDispatch = wd_mod.WorkerDispatchType(constants.worker_processes_max);
-const PendingIndex = Wal.PendingIndex;
 
 const DummyStorage = @import("fuzz_lib.zig").DummyStorage;
 
@@ -106,7 +108,8 @@ test "worker lifecycle: dispatch → CALL → RESULT naming an operation → WAL
     defer cleanup_wal();
 
     // --- Phase 1: Record a dispatch in the WAL ---
-    var pending = PendingIndex{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     var wal = try Wal.init(test_wal_path(), &pending, marker.identity());
     defer wal.deinit();
 
@@ -228,7 +231,8 @@ test "worker lifecycle: dispatch → CALL → RESULT naming an operation → WAL
 
     // --- Phase 6: Verify WAL recovery rebuilds correctly ---
     {
-        var recovered_pending = PendingIndex{};
+        var recovered_pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var recovered_pending: pd.PendingIndex = .{ .entries = &recovered_pending_entries };
         var wal2 = try Wal.init(test_wal_path(), &recovered_pending, marker.identity());
         defer wal2.deinit();
 
@@ -241,7 +245,8 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
     cleanup_wal();
     defer cleanup_wal();
 
-    var pending = PendingIndex{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     var wal = try Wal.init(test_wal_path(), &pending, marker.identity());
     defer wal.deinit();
 
@@ -344,7 +349,8 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
 
     // Verify recovery.
     {
-        var recovered = PendingIndex{};
+        var recovered_entries: [pending_max]pd.PendingDispatch = undefined;
+        var recovered: pd.PendingIndex = .{ .entries = &recovered_entries };
         var wal2 = try Wal.init(test_wal_path(), &recovered, marker.identity());
         defer wal2.deinit();
 

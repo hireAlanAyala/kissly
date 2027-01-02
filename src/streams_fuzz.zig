@@ -837,7 +837,7 @@ fn server_init(env: *Env, seed: u64) !void {
     env.sm = StateMachine.init(&env.storage, 0, sim_io.test_key);
     env.tracer = try Trace.Tracer.init(env.allocator, env.time_sim.time(), .{});
 
-    const pending_index = try App.Wal.PendingIndex.create(env.allocator);
+    const pending_index = try App.Wal.pending_index_create(env.allocator);
     env.wal = try App.Wal.open(wal_path, pending_index, &env.storage, env.prng.int(u128) | 1);
     env.wal_fd = try std.posix.open(wal_path, .{ .ACCMODE = .RDONLY }, 0);
     // Past the log's root: every entry from here on is a commit.

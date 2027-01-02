@@ -1829,7 +1829,7 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     env.sm = StateMachine.init(&env.storage, 0, test_key);
     env.tracer = try Trace.Tracer.init(allocator, env.time_sim.time(), .{});
 
-    const pending_index = try App.Wal.PendingIndex.create(allocator);
+    const pending_index = try App.Wal.pending_index_create(allocator);
     env.wal = try App.Wal.open(wal_path, pending_index, &env.storage, env.prng.int(u128) | 1);
     env.wal_read_fd = try std.posix.open(wal_path, .{ .ACCMODE = .RDONLY }, 0);
     env.server = try Server.init(

@@ -376,7 +376,7 @@ pub const Production = struct {
     /// its end in the log, and a tick has passed since (`tick_wait`).
     fn settle(production: *Production) !void {
         const log_path = try production.arena.dupeZ(u8, try production.path(".wal"));
-        const pending = try App.Wal.PendingIndex.create(production.arena);
+        const pending = try App.Wal.pending_index_create(production.arena);
         for (0..polls_max) |_| {
             pending.len = 0;
             _ = try App.Wal.inspect(log_path, pending);

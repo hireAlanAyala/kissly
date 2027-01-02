@@ -336,11 +336,11 @@ fn inspect(args: InspectArgs) void {
 
     // Worker summary — rebuild pending index from the WAL and display.
     if (args.workers) {
-        const pending = Wal.PendingIndex.create(std.heap.page_allocator) catch |err| {
+        const pending = Wal.pending_index_create(std.heap.page_allocator) catch |err| {
             stdout.print("{s}: {s}\n", .{ args.path, @errorName(err) }) catch {};
             return;
         };
-        defer std.heap.page_allocator.destroy(pending);
+        defer pending.destroy(std.heap.page_allocator);
         // Read only: this tool has no database, so it cannot know
         // which entries committed, and it changes nothing. A server
         // starting on this log may hold fewer dispatches pending.

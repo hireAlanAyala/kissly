@@ -295,9 +295,9 @@ pub fn SimulationType(comptime Driver: type) type {
             if (sim.storage.check() != null) return error.DatabaseRefused;
             if (sim.storage.settings_begin() != null) return error.DatabaseRefused;
             // The server's once it has it: until then this start's to free.
-            const pending_index = try App.Wal.PendingIndex.create(sim.allocator);
+            const pending_index = try App.Wal.pending_index_create(sim.allocator);
             var pending_index_taken = false;
-            errdefer if (!pending_index_taken) sim.allocator.destroy(pending_index);
+            errdefer if (!pending_index_taken) pending_index.destroy(sim.allocator);
             sim.wal = try App.Wal.open(
                 wal_path,
                 pending_index,

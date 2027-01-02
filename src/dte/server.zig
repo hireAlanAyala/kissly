@@ -905,7 +905,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Initialize the server. Allocates the connection pool on the heap.
         /// `pending_index_recovered`, what the log left unresolved, is
         /// the server's from here, `allocator`'s memory
-        /// (`PendingIndex.create`); null for none.
+        /// (`Wal.pending_index_create`); null for none.
         /// `wire_sidecar` is a separate two-phase step (after Server is at
         /// its final address) — it initializes the SHM bus + worker
         /// dispatch and starts the Unix listener.
@@ -922,8 +922,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             pending_index_recovered: ?*Wal.PendingIndex,
         ) !Server {
             const pending_index = pending_index_recovered orelse
-                try Wal.PendingIndex.create(allocator);
-            errdefer allocator.destroy(pending_index);
+                try Wal.pending_index_create(allocator);
+            errdefer pending_index.destroy(allocator);
             assert(listen_fd > 0);
             comptime assert(connections_max > 0);
             comptime assert(pipeline_slots_max > 0);
@@ -2280,7 +2280,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     server.io.close(conn.fd);
                 }
             }
-            allocator.destroy(server.pending_index);
+            server.pending_index.destroy(allocator);
             allocator.free(server.connections);
             allocator.free(server.pipeline_slots);
             allocator.free(server.pipeline_slot_memory);

@@ -2203,7 +2203,7 @@ pub const TestHarness = struct {
         h.sm = StateMachine.init(&h.storage, 0, test_key);
         h.tracer = try Trace.Tracer.init(h.allocator, h.time_sim.time(), .{});
 
-        const pending_index = try App.Wal.PendingIndex.create(h.allocator);
+        const pending_index = try App.Wal.pending_index_create(h.allocator);
         assert(h.wal == null);
         if (wal) {
             const lineage = seed_prng.int(u128) | 1;

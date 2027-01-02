@@ -12,9 +12,6 @@
 2097152 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copies of the answers, allocated once
 2097152 memset x5 replay_command.run_all  # command: `replay --all`, its processes' frames
 1048576 memset x1 dte.server.ServerType.init  # startup: the large response buffers, allocated once
-807952 memset x1 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
-807952 memset x1 dte.pending_dispatch.PendingIndexType.create  # startup: the index of dispatches, allocated once: 32 a worker
-807952 memset x1 dte.server.ServerType.init  # startup: the same, for a server given no index that the log was read into
 670944 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
 670944 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames

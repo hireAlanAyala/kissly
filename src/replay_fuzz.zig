@@ -51,6 +51,9 @@ const Operation = enum(u16) {
 };
 const Operations = project_shapes.EnumOperationsType(Operation);
 
+/// As many dispatches as an index of these workers has room for.
+const pending_max = pd.entries_max(Operations);
+
 /// Every log opened here was written by this fuzzer, whole or cut
 /// short at a random byte. Recovery must take all of them.
 fn wal_open(path: [:0]const u8, pending: ?*Wal.PendingIndex) Wal {
@@ -90,7 +93,7 @@ const EntryRecord = struct {
 /// held to. Sized as the index recovery fills, so the two are full at
 /// the same moment.
 const Model = struct {
-    ids: [pd.entries_max(Operations)]DispatchId = undefined,
+    ids: [pending_max]DispatchId = undefined,
     len: u8 = 0,
 
     fn room(model: *const Model) u8 {
@@ -551,7 +554,8 @@ fn phase_2_replay_writes(wal_path: [:0]const u8, phase1: *const Phase1Result) !P
 /// Phase 3: rebuild the pending index via `Wal.init` recovery and
 /// assert the count matches phase 1's manual tracking.
 fn phase_3_verify_pending_index(wal_path: [:0]const u8, expected_pending_count: usize) void {
-    var pending = Wal.PendingIndex{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     var wal2 = wal_open(wal_path, &pending);
     defer wal2.deinit();
 
@@ -620,7 +624,8 @@ fn crash_restart_equivalence(
         // stronger than `pending.invariants()` (it enforces structural
         // validity transitively via the model), so no separate
         // invariants call is needed here.
-        var pending_a = Wal.PendingIndex{};
+        var pending_a_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending_a: pd.PendingIndex = .{ .entries = &pending_a_entries };
         var wal_a = wal_open(trunc_a_path, &pending_a);
         assert_pending_matches_model(&pending_a, expected);
         const op_a = wal_a.op;
@@ -630,7 +635,8 @@ fn crash_restart_equivalence(
         // same output: TB's first-class determinism principle. Both
         // recoveries reach `expected`; transitive equality on op is
         // also asserted explicitly below.
-        var pending_b = Wal.PendingIndex{};
+        var pending_b_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending_b: pd.PendingIndex = .{ .entries = &pending_b_entries };
         var wal_b = wal_open(trunc_b_path, &pending_b);
         defer wal_b.deinit();
 
