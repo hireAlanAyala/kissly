@@ -145,7 +145,7 @@ pub fn ServerRoutesType(comptime App: type, comptime Server: type) type {
                 // handler, whose input is the worker's result.
                 if (route.operation.is_worker()) {
                     @compileError("route " ++ route.pattern ++ " names ." ++
-                        @tagName(route.operation) ++ ", a worker action");
+                        App.operation_name(route.operation) ++ ", a worker action");
                 }
             }
         }

@@ -194,7 +194,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                 "{s} of .{s} is {d} bytes, the limit is {d}{s}", .{
                 slot.reference,
                 @tagName(form_value),
-                @tagName(slot.sidecar.operation),
+                App.operation_name(slot.sidecar.operation),
                 if (fits_buffer) client_wire.event_size(list) else answer_size,
                 if (fits_buffer) http_response.stream_event_max else http.response_large_max,
                 if (fits_buffer) " for a live page's event" else "",
@@ -216,7 +216,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: the event of .{s} " ++
                 "is {d} bytes, a stream's limit is {d}", .{
                 slot.reference,
-                @tagName(slot.sidecar.operation),
+                App.operation_name(slot.sidecar.operation),
                 client_wire.event_size(list),
                 http_response.stream_event_max,
             });
@@ -443,7 +443,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             const one = declined orelse native: {
                 if (Server.native_route(request.method, request.path)) |match| {
                     break :native Declined{
-                        .action = @tagName(match.operation),
+                        .action = App.operation_name(match.operation),
                         .words = failure_page.declined_words(.returned_null),
                     };
                 }
@@ -460,7 +460,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                     return true;
                 };
                 break :native Declined{
-                    .action = @tagName(missed.operation),
+                    .action = App.operation_name(missed.operation),
                     .words = failure_page.declined_id_write(
                         &server.failure_text_buf,
                         .address_id_malformed,
@@ -556,7 +556,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                 assert(method != request.method);
                 others += 1;
                 try writer.print(".{s} takes {s}, at this address\n", .{
-                    @tagName(match.operation),
+                    App.operation_name(match.operation),
                     method_word(method),
                 });
             }
@@ -571,7 +571,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                 try writer.print("  {s} {s} is .{s}\n", .{
                     method_word(route.method),
                     route.pattern,
-                    @tagName(route.operation),
+                    App.operation_name(route.operation),
                 });
             }
             if (App.routes.len == 0) try writer.writeAll("  none\n");

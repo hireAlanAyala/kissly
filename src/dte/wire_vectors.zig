@@ -52,20 +52,20 @@ const App = struct {
         pub fn is_mutation(operation: Operation) bool {
             return operation == .create_order or operation == .complete_order;
         }
-        pub fn from_string(name: []const u8) ?Operation {
-            return std.meta.stringToEnum(Operation, name);
-        }
     };
     pub const Status = enum(u8) {
         ok = 1,
         storage_error = 2,
         insufficient_inventory = 3,
         not_found = 4,
-
-        pub fn from_string(name: []const u8) ?Status {
-            return std.meta.stringToEnum(Status, name);
-        }
     };
+    const operations_named = @import("project.zig").EnumOperationsType(Operation);
+    pub const operation_name = operations_named.operation_name;
+    pub const operation_from_value = operations_named.operation_from_value;
+    pub const operation_from_name = operations_named.operation_from_name;
+    pub fn status_name(status: Status) []const u8 {
+        return @tagName(status);
+    }
     /// Each action's statuses, by its value.
     pub const operation_statuses = statuses: {
         var table: [@intFromEnum(Operation.create_order) + 1][]const Status = @splat(&.{});

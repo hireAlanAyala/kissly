@@ -168,7 +168,7 @@ pub const PendingDispatch = struct {
     /// the field). Null when the name is not one of the project's
     /// workers.
     pub fn init(
-        comptime Operation: type,
+        comptime App: type,
         id: DispatchId,
         parsed: ParsedDispatch,
         dispatched_at: i64,
@@ -179,7 +179,7 @@ pub const PendingDispatch = struct {
         assert(parsed.name.len <= constants.worker_name_max);
         assert(parsed.args.len <= constants.worker_args_max);
         assert(parsed.args.len >= dispatch_args_id_size);
-        const operation = worker_operation(Operation, parsed.name) orelse return null;
+        const operation = worker_operation(App, parsed.name) orelse return null;
         var dispatch = PendingDispatch{
             .id = id,
             .operation = @intFromEnum(operation),
@@ -445,7 +445,7 @@ pub const PendingDispatch = struct {
 /// What a run named, as its failure operation is told when the named
 /// operation did not commit: `named` in the body.
 pub const FailureNamed = struct {
-    /// The operation's name (`@tagName`).
+    /// The operation's name.
     operation: []const u8,
     id: u128,
     data: []const u8,
@@ -568,11 +568,11 @@ fn failure_reason_write(
 /// The entries of a project's index: `constants.worker_dispatches_max`
 /// for each of its workers. One for a project with none, which never
 /// uses it (an array of none cannot be indexed).
-pub fn entries_max(comptime Operation: type) u16 {
+pub fn entries_max(comptime App: type) u16 {
     comptime {
         @setEvalBranchQuota(project_shapes.branches_max);
         var workers: u16 = 0;
-        for (std.enums.values(Operation)) |operation| {
+        for (App.operations()) |operation| {
             if (operation.is_worker()) workers += 1;
         }
         assert(workers <= protocol.workers_max);
@@ -780,9 +780,9 @@ pub fn PendingIndexType(comptime max_in_flight: u16) type {
 /// worker process; what its run names (or its failure operation) is
 /// what runs in the server afterwards. Null when the name is no
 /// operation, or an operation that is not a worker.
-pub fn worker_operation(comptime Operation: type, name: []const u8) ?Operation {
+pub fn worker_operation(comptime App: type, name: []const u8) ?App.Operation {
     assert(name.len > 0);
-    const operation = Operation.from_string(name) orelse return null;
+    const operation = App.operation_from_name(name) orelse return null;
     if (!operation.is_worker()) return null;
     return operation;
 }

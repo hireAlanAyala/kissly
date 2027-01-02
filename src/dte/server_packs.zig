@@ -946,7 +946,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 // The request's own line says it to the developer (`slot_failed`).
                 log.mark.debug("ref={x:0>32}: .{s}: {s}", .{
                     slot.reference,
-                    @tagName(done.operation),
+                    App.operation_name(done.operation),
                     packs.refused_text,
                 });
                 return .pack_not_deleted;
@@ -1142,7 +1142,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             // The request's own line says it to the developer (`slot_failed`).
             log.mark.debug("ref={x:0>32}: .{s}: {s}", .{
                 slot.reference,
-                @tagName(operation),
+                App.operation_name(operation),
                 packs.refused_text,
             });
         }
@@ -1161,7 +1161,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 "file's name and are not one of this server's: stored as text, and no file " ++
                 "is kept for them. Names from another database are no names here", .{
                 slot.reference,
-                @tagName(operation),
+                App.operation_name(operation),
                 count,
             });
         }

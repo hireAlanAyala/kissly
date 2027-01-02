@@ -25,13 +25,14 @@ const revocations = @import("dte/revocations.zig");
 const pack_fields = @import("dte/pack_fields.zig");
 const pack_name = @import("dte/pack_name.zig");
 const storage_packs = @import("dte/storage_packs.zig");
-const Storage = @import("app.zig").Storage;
-const schema = @import("app.zig").schema;
+const App = @import("app.zig");
+const Storage = App.Storage;
+const schema = App.schema;
 const migrations = @import("dte/migrations.zig");
 const wal_testing = @import("wal_testing.zig");
 
 const EntryHeader = wal_mod.EntryHeader;
-const Wal = wal_mod.WalType(message.Operation);
+const Wal = App.Wal;
 
 const log = std.log.scoped(.replay);
 
@@ -709,10 +710,7 @@ fn read_header(fd: std.posix.fd_t, offset: u64) ?EntryHeader {
 }
 
 fn op_name_or_unknown(operation: u16) []const u8 {
-    return if (std.meta.intToEnum(message.Operation, operation)) |op|
-        @tagName(op)
-    else |_|
-        "unknown";
+    return App.operation_name(App.operation_from_value(operation) orelse return "unknown");
 }
 
 fn print_writes(writer: anytype, data: []const u8, write_count: u8) void {

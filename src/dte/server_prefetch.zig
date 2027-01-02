@@ -77,7 +77,7 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
                 var stream = std.io.fixedBufferStream(&failure.text_buf);
                 // A full buffer cuts the text: the rest is not written.
                 stream.writer().print("[prefetch] .{s}: \"{s}\", {s}: {s}", .{
-                    @tagName(operation),
+                    App.operation_name(operation),
                     // The build's names, in the prefetch's order. A
                     // sidecar that declared more queries has none.
                     if (index < keys.len) keys[index] else "?",
@@ -109,7 +109,7 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
             // A full buffer cuts the text: the rest is not written.
             stream.writer().print("[{s}] .{s}: {s}: {s}", .{
                 @tagName(lifecycle),
-                @tagName(operation),
+                App.operation_name(operation),
                 storage.raw_error(),
                 sql,
             }) catch {};

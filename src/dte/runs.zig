@@ -30,6 +30,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const project_shapes = @import("project.zig");
+const protocol = @import("protocol.zig");
 
 /// What the failure action of a worker that was not run is told, as its
 /// `reason`, beside `ended: "no_answer"`: the word every failure action
@@ -37,34 +38,26 @@ const project_shapes = @import("project.zig");
 pub const reason_not_run = "not run: this database is a trial, and its start did not name " ++
     "this worker";
 
-pub fn RunsType(comptime Operation: type) type {
+/// `App` gives `Operation` and `operations`.
+pub fn RunsType(comptime App: type) type {
     return struct {
         const Runs = @This();
+        const Operation = App.Operation;
 
         /// Every operation of the project.
-        pub const operations: []const Operation = operations: {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            break :operations std.enums.values(Operation);
-        };
+        pub const operations = App.operations;
 
         /// The places of a table that an operation's value is the index
-        /// of: one more than the greatest value, and not how many there
-        /// are. A project that deleted an action keeps the values of the
-        /// others, and so has a gap.
-        pub const operations_count = count: {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            var count: usize = 0;
-            for (operations) |operation| count = @max(count, @intFromEnum(operation) + 1);
-            assert(count >= operations.len);
-            break :count count;
-        };
+        /// of: one for each that any project may have, used or not. 5 KiB
+        /// of the server's memory in all (`named`, `not_run`).
+        const places_count = protocol.operations_max + 1;
 
         /// False: a site, or development data. Every cron and worker
         /// runs, and `named` is empty.
         trial: bool,
         /// Of a trial: the crons and workers this start runs, each by its
         /// operation's value. Only crons and workers (the start's check).
-        named: [operations_count]bool,
+        named: [places_count]bool,
 
         /// What a server is until it is told: a trial whose start named
         /// none.
@@ -99,7 +92,7 @@ pub fn RunsType(comptime Operation: type) type {
             /// Dispatches ended because their worker is not run, by the
             /// worker, since the start. Saturating: they are for a line
             /// of the log.
-            not_run: [operations_count]u32 = @splat(0),
+            not_run: [places_count]u32 = @splat(0),
             not_run_total: u64 = 0,
             /// `not_run_total` when it was last said: the line is silent
             /// while it does not move.
@@ -112,7 +105,7 @@ const testing = std.testing;
 
 test "runs: a site runs every one, a trial the ones named, a server not told none" {
     const Operation = enum(u8) { root = 0, pay = 1, charge = 2, purge = 3 };
-    const Runs = RunsType(Operation);
+    const Runs = RunsType(project_shapes.EnumOperationsType(Operation));
 
     const site = Runs.everything;
     site.invariants();
@@ -135,9 +128,8 @@ test "runs: a site runs every one, a trial the ones named, a server not told non
 
 test "runs: an action was deleted, and the others kept their values" {
     const Operation = enum(u16) { root = 0, pay = 3, charge = 900 };
-    const Runs = RunsType(Operation);
-    try testing.expectEqual(@as(usize, 3), Runs.operations.len);
-    try testing.expectEqual(@as(usize, 901), Runs.operations_count);
+    const Runs = RunsType(project_shapes.EnumOperationsType(Operation));
+    try testing.expectEqual(@as(usize, 3), Runs.operations().len);
 
     var trial = Runs.nothing;
     trial.name(.charge);

@@ -29,7 +29,6 @@ const check_made = @import("check_made.zig");
 const check_notes = @import("check_notes.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
-const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const sim_records = @import("sim_records.zig");
 const sqlite = @import("dte/sqlite.zig");
@@ -97,9 +96,9 @@ pub const Audit = struct {
             const failure = failure_maybe orelse continue;
             const worker: App.Operation = @enumFromInt(value);
             for (actions) |action| try named.append(arena, .{
-                .worker = @tagName(worker),
-                .action = @tagName(action),
-                .failure = @tagName(failure),
+                .worker = App.operation_name(worker),
+                .action = App.operation_name(action),
+                .failure = App.operation_name(failure),
             });
         }
         return .{
@@ -565,10 +564,7 @@ fn assert_at(facts: *const Facts, file: []const u8, line: u32, column: u32) ?usi
 }
 
 fn action_name(value: protocol.OperationValue) ?[]const u8 {
-    // A project may have hundreds, each looked at.
-    @setEvalBranchQuota(project_shapes.branches_max);
-    const operation = std.meta.intToEnum(App.Operation, value) catch return null;
-    return @tagName(operation);
+    return App.operation_name(App.operation_from_value(value) orelse return null);
 }
 
 fn value_keep(arena: std.mem.Allocator, value: Value) !Value {

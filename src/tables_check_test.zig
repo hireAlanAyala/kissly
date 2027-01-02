@@ -37,6 +37,51 @@ test "tables: the compiler can make the check" {
     }
 }
 
+test "app: what is asked of an operation and a status is what the enums say" {
+    const operations = std.enums.values(App.Operation);
+    try testing.expectEqualSlices(App.Operation, operations, App.operations());
+    for (operations) |operation| {
+        const name = @tagName(operation);
+        try testing.expectEqualStrings(name, App.operation_name(operation));
+        try testing.expectEqual(operation, App.operation_from_name(name).?);
+        try testing.expectEqual(operation, App.operation_from_value(@intFromEnum(operation)).?);
+        try testing.expect(@intFromEnum(operation) < App.operation_values_end());
+        try testing.expect(App.operation_is_native(operation) !=
+            App.operation_is_sidecar(operation));
+    }
+    inline for (comptime std.enums.values(App.Operation)) |operation| {
+        const sidecar = comptime App.handler_dispatch.is_sidecar_operation(operation);
+        try testing.expectEqual(sidecar, App.operation_is_sidecar(operation));
+    }
+    const statuses = std.enums.values(App.Status);
+    try testing.expectEqualSlices(App.Status, statuses, App.statuses());
+    for (statuses) |status| {
+        try testing.expectEqualStrings(@tagName(status), App.status_name(status));
+        try testing.expect(@intFromEnum(status) < App.status_values_end());
+    }
+
+    // None of the project's: a number past the last, and no name.
+    var found: usize = 0;
+    for (0..std.math.maxInt(protocol.OperationValue) + 1) |value| {
+        found += @intFromBool(App.operation_from_value(@intCast(value)) != null);
+    }
+    try testing.expectEqual(operations.len, found);
+    try testing.expectEqual(null, App.operation_from_name(""));
+    try testing.expectEqual(null, App.operation_from_name("no_such_operation"));
+}
+
+test "app: a test's own operations answer as an enum with gaps" {
+    const Gap = enum(protocol.OperationValue) { root = 0, later = 300, sooner = 1 };
+    const Operations = project.EnumOperationsType(Gap);
+    try testing.expectEqualSlices(Gap, &.{ .root, .sooner, .later }, Operations.operations());
+    try testing.expectEqual(@as(u32, 301), Operations.operation_values_end());
+    try testing.expectEqual(Gap.later, Operations.operation_from_value(300).?);
+    try testing.expectEqual(null, Operations.operation_from_value(2));
+    try testing.expectEqual(null, Operations.operation_from_value(65_535));
+    try testing.expectEqual(Gap.sooner, Operations.operation_from_name("sooner").?);
+    try testing.expectEqual(null, Operations.operation_from_name(""));
+}
+
 test "tables: the checksum of the tables is the enum's" {
     const of_enum = comptime protocol.registry_checksum(App.Operation);
     const operations = App.tables_value.operations;

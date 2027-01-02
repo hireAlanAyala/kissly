@@ -34,8 +34,117 @@ const fw_worker = @import("dte/worker.zig");
 pub const Operation = project.Operation;
 pub const Status = project.Status;
 
-/// The project's tables as data. The server does not read it yet.
+/// The project's tables as data. The server reads the names and the kinds
+/// of the operations and statuses from it, and the rest from the project.
 pub const tables_value = @import("tables_object.zig").value;
+
+// =====================================================================
+// The operations and statuses, as data
+//
+// The framework asks these, and never the compiler, what an operation or
+// a status is called, which there are, and how many: the types are to be
+// numbers, which a server compiled for no project can hold, and the
+// answers are in the project's tables. A module that knows no `App` is
+// given one, or whatever else answers the same questions
+// (`project_shapes.EnumOperationsType`, for a test's own operations).
+// Only what is compiled with a project's Zig handlers asks the types.
+// =====================================================================
+
+/// An operation's name, as `operations.json` has it.
+pub fn operation_name(operation: Operation) []const u8 {
+    const said = &tables_value.operations[@intFromEnum(operation)];
+    assert(said.exists);
+    return said.name;
+}
+
+/// A status's name, which is what crosses the wire.
+pub fn status_name(status: Status) []const u8 {
+    const name = tables_value.status_names[@intFromEnum(status)];
+    assert(name.len > 0);
+    return name;
+}
+
+/// The operation whose number is `value`, of the bytes of a frame, a log
+/// or a record; null when the project has none.
+pub fn operation_from_value(value: protocol.OperationValue) ?Operation {
+    if (value >= operation_values_end()) return null;
+    if (!tables_value.operations[value].exists) return null;
+    return @enumFromInt(value);
+}
+
+/// The operation of that name; null when the project has none.
+pub fn operation_from_name(name: []const u8) ?Operation {
+    // A number no operation has is named by the empty text.
+    if (name.len == 0) return null;
+    for (tables_value.operations, 0..) |*said, value| {
+        if (std.mem.eql(u8, said.name, name)) return @enumFromInt(value);
+    }
+    return null;
+}
+
+/// The operations there are, `root` first, in the order of their values.
+pub fn operations() []const Operation {
+    return &operations_list;
+}
+
+/// The statuses there are, in the order of their values.
+pub fn statuses() []const Status {
+    return &statuses_list;
+}
+
+/// One past the highest value an operation has: the length of a table by
+/// value, which may have places no operation has the value of.
+pub fn operation_values_end() u32 {
+    return tables_value.operations.len;
+}
+
+/// One past the highest value a status has, as `operation_values_end`.
+pub fn status_values_end() u32 {
+    return tables_value.status_names.len;
+}
+
+/// Whether the operation has a Zig handler, compiled into the server.
+pub fn operation_is_native(operation: Operation) bool {
+    const said = &tables_value.operations[@intFromEnum(operation)];
+    assert(said.exists);
+    return said.native;
+}
+
+/// Whether the operation is a sidecar's: every one that is not native,
+/// `root` among them.
+pub fn operation_is_sidecar(operation: Operation) bool {
+    return !operation_is_native(operation);
+}
+
+const operations_list = list: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var count: u32 = 0;
+    for (tables_value.operations) |said| count += @intFromBool(said.exists);
+    var list: [count]Operation = undefined;
+    var index: u32 = 0;
+    for (tables_value.operations, 0..) |said, value| {
+        if (!said.exists) continue;
+        list[index] = @enumFromInt(value);
+        index += 1;
+    }
+    assert(index == count);
+    break :list list;
+};
+
+const statuses_list = list: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var count: u32 = 0;
+    for (tables_value.status_names) |name| count += @intFromBool(name.len > 0);
+    var list: [count]Status = undefined;
+    var index: u32 = 0;
+    for (tables_value.status_names, 0..) |name, value| {
+        if (name.len == 0) continue;
+        list[index] = @enumFromInt(value);
+        index += 1;
+    }
+    assert(index == count);
+    break :list list;
+};
 
 /// The most bytes of an HTTP request's body the server reads. A longer
 /// body is not read: its request is answered that it is too large, with
@@ -161,6 +270,10 @@ pub const routes_need_sidecar: bool = need: {
 
 comptime {
     project_shapes.size_check(Operation, Status);
+    // What a name is written into is sized by this, for any project.
+    for (operations()) |operation| {
+        assert(operation_name(operation).len <= protocol.operation_name_max);
+    }
     project_shapes.routes_check(routes);
 
     // Pair assertion across the two paths: the scanner hashed
@@ -169,6 +282,10 @@ comptime {
     // without re-running the scanner fails to compile.
     assert(project.registry_checksum == protocol.registry_checksum(Operation));
 }
+
+/// The checksum of the operations' numbers and names, which a sidecar
+/// states in READY: this server takes no other's.
+pub const registry_checksum: u32 = tables_value.registry_checksum;
 
 /// The digest of the build this server is compiled from (the scanner's,
 /// `build_digest` in the project file): what a sidecar's READY must state;
@@ -804,7 +921,7 @@ pub const Storage = SqliteStorageType(schema);
 /// benchmarks). SM is handler-agnostic — pure framework services.
 pub const SM = state_machine.StateMachineType(Storage);
 
-pub const Wal = @import("dte/wal.zig").WalType(Operation);
+pub const Wal = @import("dte/wal.zig").WalType(@This());
 
 /// Translate an HTTP request into a typed Message. Returns null if the
 /// request doesn't map to a valid operation.

@@ -84,28 +84,65 @@ fn operations_by_value(comptime Operation: type, comptime count: usize) [count]?
     }
 }
 
-/// The operation whose number is `value`, of the bytes of a frame, a log
-/// or a record; null when the project has none. `std.meta.intToEnum`
-/// compiles for at most 1,000 values, and looks through all of them.
-pub fn operation_from_value(
-    comptime Operation: type,
-    value: protocol.OperationValue,
-) ?Operation {
-    const operations = comptime operations_by_value(Operation, protocol.operations_max + 1);
-    if (value >= operations.len) return null;
-    const operation = operations[value] orelse return null;
-    assert(@intFromEnum(operation) == value);
-    return operation;
-}
+/// The questions the framework asks a project's binding about its
+/// operations (`src/app.zig`, "The operations and statuses, as data"),
+/// answered from an enum: for a test, a fuzzer or a tool whose operations
+/// are its own and no project's.
+pub fn EnumOperationsType(comptime OperationEnum: type) type {
+    return struct {
+        pub const Operation = OperationEnum;
 
-/// The operation of that name; null when the project has none. As
-/// `std.meta.stringToEnum`, which does not compile past 1,000 values.
-pub fn operation_from_name(comptime Operation: type, name: []const u8) ?Operation {
-    @setEvalBranchQuota(branches_max);
-    for (comptime std.enums.values(Operation)) |operation| {
-        if (std.mem.eql(u8, @tagName(operation), name)) return operation;
-    }
-    return null;
+        const by_value = operations_by_value(Operation, protocol.operations_max + 1);
+
+        const values_end = end: {
+            @setEvalBranchQuota(branches_max);
+            var end: u32 = 0;
+            for (by_value, 0..) |operation, value| {
+                if (operation != null) end = value + 1;
+            }
+            assert(end > 0);
+            break :end end;
+        };
+
+        const list = list: {
+            @setEvalBranchQuota(branches_max);
+            var made: [@typeInfo(Operation).@"enum".fields.len]Operation = undefined;
+            var count: u32 = 0;
+            for (by_value) |operation_maybe| {
+                const operation = operation_maybe orelse continue;
+                made[count] = operation;
+                count += 1;
+            }
+            assert(count == made.len);
+            break :list made;
+        };
+
+        pub fn operation_name(operation: Operation) []const u8 {
+            return @tagName(operation);
+        }
+
+        /// `std.meta.intToEnum` compiles for at most 1,000 values, and
+        /// looks through all of them.
+        pub fn operation_from_value(value: protocol.OperationValue) ?Operation {
+            if (value >= by_value.len) return null;
+            return by_value[value];
+        }
+
+        pub fn operation_from_name(name: []const u8) ?Operation {
+            for (operations()) |operation| {
+                if (std.mem.eql(u8, operation_name(operation), name)) return operation;
+            }
+            return null;
+        }
+
+        pub fn operations() []const Operation {
+            return &list;
+        }
+
+        pub fn operation_values_end() u32 {
+            return values_end;
+        }
+    };
 }
 
 /// The tables indexed by operation value have an entry for each

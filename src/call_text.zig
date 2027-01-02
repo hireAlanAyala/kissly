@@ -121,16 +121,12 @@ pub fn ProjectType(comptime App: type) type {
         pub const request_body_max: u32 = App.request_body_max;
         pub const body_max: u32 = App.body_max;
         pub const prefetch_keys = App.prefetch_keys;
+        pub const operation_name = App.operation_name;
+        pub const operation_from_value = App.operation_from_value;
+        pub const operation_from_name = App.operation_from_name;
 
         pub fn role(operation: Operation) Role {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            switch (operation) {
-                inline else => |comptime_operation| {
-                    if (!App.handler_dispatch.is_sidecar_operation(comptime_operation)) {
-                        return .native;
-                    }
-                },
-            }
+            if (App.operation_is_native(operation)) return .native;
             if (operation.is_worker()) return .worker;
             if (App.is_cron(operation)) return .cron;
             return .request;
@@ -378,7 +374,7 @@ pub fn CallTextType(comptime Project: type) type {
                 return;
             };
             assert(call.kind != .route_prefetch);
-            const name = @tagName(operation);
+            const name = Project.operation_name(operation);
             if (@intFromEnum(operation) == 0) {
                 return refuse(arena, d, "operation: .{s} is never given to the handlers", .{name});
             }
@@ -411,7 +407,7 @@ pub fn CallTextType(comptime Project: type) type {
         /// `handle_render` with no request.
         fn request_check(arena: std.mem.Allocator, call: *const Call, d: *Diagnostic) Error!void {
             const operation = call.operation.?;
-            const name = @tagName(operation);
+            const name = Project.operation_name(operation);
             assert(Project.role(operation) == .request);
             assert(call.kind != .route_prefetch);
             if (call.context.visitor != 0) {
@@ -480,7 +476,7 @@ pub fn CallTextType(comptime Project: type) type {
                 return refuse(arena, d, "route.params: {d} lists; the prefetch of .{s} makes " ++
                     "{d} queries ({s}), one list each", .{
                     params.len,
-                    @tagName(call.operation.?),
+                    Project.operation_name(call.operation.?),
                     keys.len,
                     try keys_list(arena, keys),
                 });
@@ -577,7 +573,7 @@ pub fn CallTextType(comptime Project: type) type {
                 return refuse(arena, d, "rows: {d} row sets; the prefetch of .{s} makes {d} " ++
                     "queries ({s}), one row set each", .{
                     call.rows.len,
-                    @tagName(operation),
+                    Project.operation_name(operation),
                     keys.len,
                     try keys_list(arena, keys),
                 });
@@ -589,7 +585,7 @@ pub fn CallTextType(comptime Project: type) type {
                         "its query {d} \"{s}\"", .{
                         index,
                         row_set.key,
-                        @tagName(operation),
+                        Project.operation_name(operation),
                         index + 1,
                         key,
                     });
@@ -886,7 +882,7 @@ pub fn CallTextType(comptime Project: type) type {
         }
 
         fn operation_decode(arena: std.mem.Allocator, d: *Diagnostic, value: u16) Error!Operation {
-            return project_shapes.operation_from_value(Operation, value) orelse
+            return Project.operation_from_value(value) orelse
                 refuse(arena, d, "frame: action {d}: no action of this build has it", .{
                     value,
                 });
@@ -949,7 +945,7 @@ pub fn CallTextType(comptime Project: type) type {
                 return refuse(arena, d, "frame: {d} row sets, and the prefetch of .{s} names " ++
                     "{d} queries ({s}): the text names a row set by its query's key", .{
                     row_set_count,
-                    @tagName(operation),
+                    Project.operation_name(operation),
                     keys.len,
                     try keys_list(arena, keys),
                 });
@@ -1162,7 +1158,7 @@ pub fn CallTextType(comptime Project: type) type {
             }
             if (kind != .route_prefetch) {
                 const name = try string_of(arena, d, top.get("operation").?, "operation");
-                const named = project_shapes.operation_from_name(Operation, name);
+                const named = Project.operation_from_name(name);
                 call.operation = named orelse return refuse(
                     arena,
                     d,
@@ -1688,7 +1684,7 @@ pub fn CallTextType(comptime Project: type) type {
             try w.print("  \"kind\": \"{s}\",\n", .{@tagName(call.kind)});
             try w.print("  \"request_id\": {d},\n", .{call.request_id});
             if (call.operation) |operation| {
-                try w.print("  \"operation\": \"{s}\",\n", .{@tagName(operation)});
+                try w.print("  \"operation\": \"{s}\",\n", .{Project.operation_name(operation)});
                 if (call.id == 0) {
                     try w.writeAll("  \"id\": null,\n");
                 } else {
@@ -1964,6 +1960,10 @@ pub const TestProject = struct {
         add_thing = 6,
         thing_made = 7,
     };
+    const operations_named = project_shapes.EnumOperationsType(Operation);
+    pub const operation_name = operations_named.operation_name;
+    pub const operation_from_value = operations_named.operation_from_value;
+    pub const operation_from_name = operations_named.operation_from_name;
     pub const request_body_max: u32 = 64;
     pub const body_max: u32 = 128;
     pub const prefetch_keys = [_][]const []const u8{

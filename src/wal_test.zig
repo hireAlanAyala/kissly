@@ -4,10 +4,11 @@ const stdx = @import("stdx");
 const testing = std.testing;
 const assert = std.debug.assert;
 const wal_mod = @import("dte/wal.zig");
-const Wal = wal_mod.WalType(Operation);
+const Wal = wal_mod.WalType(Operations);
 const pd = @import("dte/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
 const checksum = @import("dte/checksum.zig").checksum;
+const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const marks = @import("dte/marks.zig");
 const pack_fields = @import("dte/pack_fields.zig");
@@ -27,10 +28,6 @@ const Operation = enum(u16) {
     /// Past one byte: an operation's number is two.
     worker_b = 300,
 
-    pub fn from_string(name: []const u8) ?Operation {
-        return std.meta.stringToEnum(Operation, name);
-    }
-
     /// Everything here writes: a handler that dispatches, and a
     /// worker's completion.
     pub fn is_mutation(operation: Operation) bool {
@@ -44,6 +41,7 @@ const Operation = enum(u16) {
         };
     }
 };
+const Operations = project_shapes.EnumOperationsType(Operation);
 
 fn test_path() [:0]const u8 {
     // The process's id in the name: two test binaries, or the gates of
@@ -1157,7 +1155,7 @@ test "WAL: a log written when all workers shared their places is recovered whole
     const placed = pending.placed(@intFromEnum(Operation.worker_b));
     try testing.expectEqual(old_most, placed.counted());
     // Fewer places than that of one worker, and never fewer in all.
-    comptime assert(pd.entries_max(Operation) >= old_most);
+    comptime assert(pd.entries_max(Operations) >= old_most);
 }
 
 test "WAL: more than this project's workers may hold: what has no room is dropped, and said" {
@@ -1167,7 +1165,7 @@ test "WAL: more than this project's workers may hold: what has no room is droppe
     cleanup();
     defer cleanup();
 
-    const room = comptime pd.entries_max(Operation);
+    const room = comptime pd.entries_max(Operations);
     {
         var wal = try Wal.init(test_path(), null, marker.identity());
         defer wal.deinit();

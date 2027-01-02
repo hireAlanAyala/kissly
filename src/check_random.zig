@@ -73,7 +73,7 @@ const run_requests = 200;
 const crons: [App.crons.len]check_random_steps.Cron = crons: {
     var list: [App.crons.len]check_random_steps.Cron = undefined;
     for (App.crons, &list) |operation, *cron| cron.* = .{
-        .name = @tagName(operation),
+        .name = App.operation_name(operation),
         .interval_ms = App.cron_intervals_ms[@intFromEnum(operation)].?,
     };
     break :crons list;
@@ -304,7 +304,7 @@ pub const Random = struct {
     /// need more are the ones named in the report (`report_write`).
     fn routes_add(random: *Random) !void {
         for (App.routes) |*route| {
-            const name = @tagName(route.operation);
+            const name = App.operation_name(route.operation);
             if (random.inputs.actions.getPtr(name)) |action| {
                 if (action.templates.items.len > 0) continue;
             }
@@ -322,10 +322,10 @@ pub const Random = struct {
             const failure = failure_maybe orelse continue;
             const worker: App.Operation = @enumFromInt(index);
             const names = try arena.alloc([]const u8, named.len);
-            for (names, named) |*name, action| name.* = @tagName(action);
+            for (names, named) |*name, action| name.* = App.operation_name(action);
             try built.append(arena, .{
-                .name = @tagName(worker),
-                .failure = @tagName(failure),
+                .name = App.operation_name(worker),
+                .failure = App.operation_name(failure),
                 .named = names,
             });
         }

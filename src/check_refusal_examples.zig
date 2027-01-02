@@ -21,6 +21,7 @@ const check_refusal = @import("check_refusal.zig");
 const check_shown = @import("check_shown.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("dte/http.zig");
+const project_shapes = @import("dte/project.zig");
 const migrations = @import("dte/migrations.zig");
 const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
 
@@ -73,6 +74,13 @@ fn ShopType(comptime packs: bool) type {
             }
         };
         pub const Status = enum { ok, not_found, order_paid, code_expired };
+        const operations_named = project_shapes.EnumOperationsType(Operation);
+        pub const operations = operations_named.operations;
+        pub const operation_name = operations_named.operation_name;
+        pub const operation_from_name = operations_named.operation_from_name;
+        pub fn status_name(status: Status) []const u8 {
+            return @tagName(status);
+        }
         pub const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
         pub const routes: []const Route = &.{
             .{ .operation = .list_products, .method = .get, .pattern = "/products" },

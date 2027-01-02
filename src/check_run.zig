@@ -838,7 +838,7 @@ pub const Runner = struct {
                 break :known added;
             };
             const action: App.Operation = @enumFromInt(record.header.operation);
-            known.action = @tagName(action);
+            known.action = App.operation_name(action);
             known.dispatch = .{
                 .op = record.header.dispatch_op,
                 .index = @intCast(record.header.dispatch_index),
@@ -955,15 +955,15 @@ pub const Runner = struct {
         // are now: before its end is played, which changes them.
         if (runner.workers) |workers| try workers.step(&.{
             .worker = end.worker.text,
-            .failure_action = @tagName(App.worker_failures[
-                @intFromEnum(App.Operation.from_string(end.worker.text).?)
+            .failure_action = App.operation_name(App.worker_failures[
+                @intFromEnum(App.operation_from_name(end.worker.text).?)
             ].?),
             .id = id,
             .data = told,
             .given = runner.given.?.text,
             .now_ms = @intCast(@divFloor(runner.sim.clock.now_us, std.time.us_per_ms)),
             .timeout_ms = App.worker_timeouts_ms[
-                @intFromEnum(App.Operation.from_string(end.worker.text).?)
+                @intFromEnum(App.operation_from_name(end.worker.text).?)
             ].?,
             .context = &runner.sim.storage,
             .ask = worker_ask,
@@ -996,18 +996,18 @@ pub const Runner = struct {
         const said = runner.written.steps[index].answer == .said;
         if (!said) assert(end.status.text.len == 0);
         const action: App.Operation = switch (end.ending) {
-            .named => |named| App.Operation.from_string(named.action.text).?,
+            .named => |named| App.operation_from_name(named.action.text).?,
             else => App.worker_failures[
-                @intFromEnum(App.Operation.from_string(end.worker.text).?)
+                @intFromEnum(App.operation_from_name(end.worker.text).?)
             ].?,
         };
         const answer = for (runner.operations.items) |*operation| {
             if (!operation.dispatch.eql(id_copy)) continue;
-            if (std.mem.eql(u8, operation.action, @tagName(action))) break operation;
+            if (std.mem.eql(u8, operation.action, App.operation_name(action))) break operation;
         } else {
             const at = if (said) end.status else runner.written.steps[index].line;
             const failure = try runner.fail(index, at, "`{s}` did not run", .{
-                @tagName(action),
+                App.operation_name(action),
             });
             return failure.whole();
         };
@@ -1183,7 +1183,7 @@ pub const Runner = struct {
             .named => |named| .{
                 .result = .{
                     .named = .{
-                        .operation = @intFromEnum(App.Operation.from_string(named.action.text).?),
+                        .operation = @intFromEnum(App.operation_from_name(named.action.text).?),
                         // The test says no other: the action's id is the run's.
                         .id = id,
                         .data = if (named.data) |data|
@@ -1294,7 +1294,7 @@ pub const Runner = struct {
         var left: std.ArrayListUnmanaged([]const u8) = .empty;
         for (index.entries[0..index.len]) |*dispatch| {
             if (runner.asked_by_clock(log[log_start..], dispatch.id)) {
-                const name = @tagName(@as(App.Operation, @enumFromInt(dispatch.operation)));
+                const name = App.operation_name(@enumFromInt(dispatch.operation));
                 const said = for (left.items) |other| {
                     if (other.ptr == name.ptr) break true;
                 } else false;
@@ -1321,7 +1321,7 @@ pub const Runner = struct {
         assert(first.state == .running or first.state == .pending);
         const words = "`{s} {s}` still {s} at the end of the test";
         var failure = try runner.fail(step, line, words, .{
-            @tagName(worker),
+            App.operation_name(worker),
             id,
             if (first.state == .running) "runs" else "waits to run",
         });
@@ -1332,11 +1332,11 @@ pub const Runner = struct {
         try writer.writeAll("say how it ends, one of:\n");
         for (App.worker_operations[first.operation]) |action| {
             try writer.print("{s} {s} ends {s} {{...}}\n", .{
-                @tagName(worker), id, @tagName(action),
+                App.operation_name(worker), id, App.operation_name(action),
             });
         }
         try writer.print("{s} {s} ends threw   (or: timed out, no answer), which runs {s}", .{
-            @tagName(worker), id, @tagName(failure_action),
+            App.operation_name(worker), id, App.operation_name(failure_action),
         });
         try writer.writeAll("\nunder it, `given {...}`: what your rule says the worker was " ++
             "told; then its `->`");
@@ -1411,7 +1411,7 @@ pub const Runner = struct {
     fn runs_late_play(runner: *Runner, late: *const check_steps.RunsLate, index: u32) !?Failure {
         assert(index < runner.written.steps.len);
         const place = for (App.crons, 0..) |operation, place| {
-            if (std.mem.eql(u8, @tagName(operation), late.cron.text)) break place;
+            if (std.mem.eql(u8, App.operation_name(operation), late.cron.text)) break place;
         } else unreachable; // A cron of the project: `check_before.zig`.
         const ticks = late.late.seconds() * std.time.ms_per_s / constants.tick_ms;
         assert(ticks > 0);
@@ -1834,7 +1834,9 @@ fn simulation_error(
     operation: ?App.Operation,
 ) !?struct { label: []const u8, note: []const u8 } {
     const ran = if (operation) |value|
-        try std.fmt.allocPrint(arena, "`{s}` ran: ", .{@tagName(value)})
+        try std.fmt.allocPrint(arena, "`{s}` ran: ", .{
+            App.operation_name(value),
+        })
     else
         "";
     const printed = "what the handlers print is not shown here, and `kissly dev` shows it";

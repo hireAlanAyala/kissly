@@ -1653,7 +1653,7 @@ error[port_denied]: this user may not listen on port {d}
 
 error[run_unknown]: --run names `{s}`, which is no cron and no worker of this project
   = saved: nothing was changed, and nothing ran
-  = help: {s}<names_all>
+  = help: {s}{}
 
 error[run_twice]: --run names `{s}` twice
   = saved: nothing was changed, and nothing ran
@@ -1661,7 +1661,7 @@ error[run_twice]: --run names `{s}` twice
 
 error[run_empty]: --run has a comma with no name before or after it
   = saved: nothing was changed, and nothing ran
-  = help: write the names with one comma between two, and nothing else: --run=<example>. Of this project, <names_all>
+  = help: write the names with one comma between two, and nothing else: --run={s}. Of this project, {}
 
 error[run_on_site]: --run was given, and this database is not a trial: it runs every cron and worker
   --> {s}

@@ -25,10 +25,11 @@ const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
+const project_shapes = @import("dte/project.zig");
 const pd = @import("dte/pending_dispatch.zig");
 const DispatchId = pd.DispatchId;
 
-const Wal = wal_mod.WalType(Operation);
+const Wal = wal_mod.WalType(Operations);
 
 /// The log takes any project's operations. These are the fuzzer's own:
 /// operations that write (and may dispatch), and the one worker their
@@ -40,10 +41,6 @@ const Operation = enum(u16) {
     write_c = 3,
     fuzz_worker = 4,
 
-    pub fn from_string(name: []const u8) ?Operation {
-        return std.meta.stringToEnum(Operation, name);
-    }
-
     pub fn is_mutation(operation: Operation) bool {
         return operation != .root;
     }
@@ -52,6 +49,7 @@ const Operation = enum(u16) {
         return operation == .fuzz_worker;
     }
 };
+const Operations = project_shapes.EnumOperationsType(Operation);
 
 /// Every log opened here was written by this fuzzer, whole or cut
 /// short at a random byte. Recovery must take all of them.
@@ -71,7 +69,7 @@ var marker = wt.Marker{};
 const name_no_worker = "write_a";
 
 comptime {
-    assert(Operation.from_string(name_no_worker).? == .write_a);
+    assert(Operations.operation_from_name(name_no_worker).? == .write_a);
     assert(!Operation.write_a.is_worker());
 }
 
@@ -92,7 +90,7 @@ const EntryRecord = struct {
 /// held to. Sized as the index recovery fills, so the two are full at
 /// the same moment.
 const Model = struct {
-    ids: [pd.entries_max(Operation)]DispatchId = undefined,
+    ids: [pd.entries_max(Operations)]DispatchId = undefined,
     len: u8 = 0,
 
     fn room(model: *const Model) u8 {

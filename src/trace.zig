@@ -111,7 +111,8 @@ pub const EventTimingAggregate = @import("trace_event.zig").EventTimingAggregate
 pub const EventMetricAggregate = @import("trace_event.zig").EventMetricAggregate;
 const Operation = @import("trace_event.zig").Operation;
 const Status = @import("trace_event.zig").Status;
-const project_branches_max = @import("dte/project.zig").branches_max;
+const App = @import("app.zig");
+const protocol = @import("dte/protocol.zig");
 
 // Ours: pub, so that `main.zig` holds a trace file's bound to at least
 // one event of the largest size (`trace_size_min`).
@@ -142,8 +143,11 @@ requests: [EventTracing.slots_max]?Request = @splat(null),
 /// and their bytes together (`answer_count`). `kissly benchmark` holds
 /// what its sender was answered against what the developer's program
 /// was (`answers_write`, the admin socket's `answers_counted`). One
-/// place for each action and status there is, the action's first.
+/// place for each action and status, by their values, the action's first
+/// (`answers_statuses` of them to an action).
 answers: []Answers,
+/// The places of one action: one past the highest value of a status.
+answers_statuses: u32,
 
 /// One action's answers of one status.
 pub const Answers = struct {
@@ -152,24 +156,13 @@ pub const Answers = struct {
     bytes: u64 = 0,
 };
 
-/// One past the largest value of an enum of the project's: its actions
-/// count from 0 and its statuses from 1, with no gap, so a value is its
-/// own place in a table. At most 1,000 of each (`protocol.zig`).
-fn values_end(comptime Enum: type) u32 {
-    @setEvalBranchQuota(project_branches_max);
-    var end: u32 = 0;
-    for (std.meta.fields(Enum)) |field| end = @max(end, field.value + 1);
-    assert(end > 0);
-    return end;
-}
-
-const answers_operations = values_end(Operation);
-const answers_statuses = values_end(Status);
-
 /// How an action is reached, as the routes say: `kissly benchmark` plays
 /// the GETs as reads. `none`: no route names it (a worker's action, a
 /// cron's).
 pub const AnswersMethod = enum { none, get, other, both };
+
+/// By an action's value: a place for each that any project may have.
+pub const AnswersMethods = [protocol.operations_max + 1]AnswersMethod;
 
 /// A request that is being timed.
 const Request = struct {
@@ -201,11 +194,16 @@ pub fn init(
     const buffer = try allocator.alloc(u8, trace_span_size_max);
     errdefer allocator.free(buffer);
 
+    const operations_end: usize = App.operation_values_end();
+    const statuses_end: u32 = App.status_values_end();
+    assert(operations_end <= protocol.operations_max + 1);
+    assert(statuses_end <= protocol.statuses_max + 1);
     // Ours. 16 bytes for each action and status: 19 KiB for the example,
-    // and 16 MiB for a project at both limits. All of it is written here
+    // and 16 MiB for a project at both limits, so it is made for what the
+    // project has. All of it is written here
     // once, at the start; a request then writes the one place of its
     // action and status (`answer_count`).
-    const answers = try allocator.alloc(Answers, answers_operations * answers_statuses);
+    const answers = try allocator.alloc(Answers, operations_end * statuses_end);
     errdefer allocator.free(answers);
     @memset(answers, .{});
 
@@ -214,6 +212,7 @@ pub fn init(
         .options = options,
         .buffer = buffer,
         .answers = answers,
+        .answers_statuses = statuses_end,
         .time_start = time.monotonic(),
         .log_trace = options.log_trace,
     };
@@ -402,7 +401,8 @@ pub fn answer_count(
     status_answered: Status,
     bytes: u32,
 ) void {
-    const index = @as(usize, @intFromEnum(operation)) * answers_statuses +
+    assert(@intFromEnum(status_answered) < tracer.answers_statuses);
+    const index = @as(usize, @intFromEnum(operation)) * tracer.answers_statuses +
         @intFromEnum(status_answered);
     const answers = &tracer.answers[index];
     answers.count += 1;
@@ -419,22 +419,21 @@ pub fn answer_count(
 pub fn answers_write(
     tracer: *const Tracer,
     writer: anytype,
-    methods: *const [answers_operations]AnswersMethod,
+    methods: *const AnswersMethods,
 ) !void {
-    assert(tracer.answers.len == answers_operations * answers_statuses);
+    assert(tracer.answers.len % tracer.answers_statuses == 0);
     // Bounded: 1,000 actions by 1,000 statuses at the most.
-    @setEvalBranchQuota(project_branches_max);
-    for (comptime std.enums.values(Operation)) |operation| {
-        const first = @as(usize, @intFromEnum(operation)) * answers_statuses;
-        for (comptime std.enums.values(Status)) |status| {
+    for (App.operations()) |operation| {
+        const first = @as(usize, @intFromEnum(operation)) * tracer.answers_statuses;
+        for (App.statuses()) |status| {
             const answers = tracer.answers[first + @intFromEnum(status)];
             if (answers.count == 0) {
                 assert(answers.bytes == 0);
                 continue;
             }
             try writer.print("answers {s} {s} {s} {d} {d}\n", .{
-                @tagName(operation),
-                @tagName(status),
+                App.operation_name(operation),
+                App.status_name(status),
                 @tagName(methods[@intFromEnum(operation)]),
                 answers.count,
                 answers.bytes,
@@ -445,9 +444,8 @@ pub fn answers_write(
 
 /// Ours: how each action is reached, from the project's routes: the
 /// table `answers_write` takes.
-pub fn answers_methods(routes: anytype) [answers_operations]AnswersMethod {
-    @setEvalBranchQuota(project_branches_max);
-    var methods: [answers_operations]AnswersMethod = @splat(.none);
+pub fn answers_methods(routes: anytype) AnswersMethods {
+    var methods: AnswersMethods = @splat(.none);
     for (routes) |route| {
         const method = &methods[@intFromEnum(route.operation)];
         const reached: AnswersMethod = if (route.method == .get) .get else .other;
@@ -457,7 +455,7 @@ pub fn answers_methods(routes: anytype) [answers_operations]AnswersMethod {
 }
 
 pub fn answers_clear(tracer: *Tracer) void {
-    assert(tracer.answers.len == answers_operations * answers_statuses);
+    assert(tracer.answers.len % tracer.answers_statuses == 0);
     @memset(tracer.answers, .{});
 }
 
@@ -519,8 +517,8 @@ pub fn request_stop(
     assert(slot < EventTracing.slots_max);
     // The names are looked up here, after the question: a site's request
     // does not pay for them.
-    const action = @tagName(operation);
-    const status = @tagName(status_answered);
+    const action = App.operation_name(operation);
+    const status = App.status_name(status_answered);
     assert(action.len > 0);
     assert(status.len > 0);
     const request = tracer.requests[slot] orelse return;
@@ -1002,4 +1000,41 @@ test "answers counted: by action and status, their bytes, how each is reached, a
     written.clearRetainingCapacity();
     try tracer.answers_write(written.writer(), &methods);
     try std.testing.expectEqualStrings("", written.items);
+}
+
+test "metrics by operation and status: each one's line names it, in the order of their values" {
+    var sim = init_time(.{ .resolution = 1000 });
+    var tracer = try Tracer.init(std.testing.allocator, sim.time(), .{});
+    defer tracer.deinit(std.testing.allocator);
+
+    // The enums are still compiled in: what they say is what the tables
+    // must. The server's own code asks the tables alone.
+    for (std.enums.values(Operation)) |operation| {
+        tracer.count(.{ .requests_by_operation = .{ .operation = operation } }, 1);
+    }
+    for (std.enums.values(Status)) |status| {
+        tracer.count(.{ .requests_by_status = .{ .status = status } }, 1);
+    }
+    var index: usize = 0;
+    for (tracer.events_metric) |metric_maybe| {
+        const metric = metric_maybe orelse continue;
+        var expected_buffer: [metric_line_max]u8 = undefined;
+        const operations = std.enums.values(Operation);
+        const expected = if (index < operations.len) try std.fmt.bufPrint(
+            &expected_buffer,
+            "metric: requests_by_operation operation={s} value=1",
+            .{@tagName(operations[index])},
+        ) else try std.fmt.bufPrint(
+            &expected_buffer,
+            "metric: requests_by_status status={s} value=1",
+            .{@tagName(std.enums.values(Status)[index - operations.len])},
+        );
+        var line_buffer: [metric_line_max]u8 = undefined;
+        try std.testing.expectEqualStrings(expected, metric_line(metric, &line_buffer));
+        index += 1;
+    }
+    try std.testing.expectEqual(
+        std.enums.values(Operation).len + std.enums.values(Status).len,
+        index,
+    );
 }

@@ -1,14 +1,14 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("dte/constants.zig");
-const project = @import("project");
-const project_shapes = @import("dte/project.zig");
+const protocol = @import("dte/protocol.zig");
+const App = @import("app.zig");
 
 /// Domain types — imported directly, same as TB's trace/event.zig
 /// imports from tigerbeetle.zig, vsr.zig, and state_machine.zig.
 /// The event definitions describe the system, which includes domain types.
-pub const Operation = project.Operation;
-pub const Status = project.Status;
+pub const Operation = App.Operation;
+pub const Status = App.Status;
 /// Ours: how a request, worker completion or cron run the server gave
 /// up on ended (the failure counters below).
 pub const CancelOutcome = @import("dte/server.zig").CancelOutcome;
@@ -25,8 +25,6 @@ fn index_from_enum(enum_tag: anytype) u16 {
         @typeInfo(type_info.@"union".tag_type.?).@"enum";
     assert(Enum.is_exhaustive);
 
-    // Ours: the project's operations and statuses are two of the enums.
-    @setEvalBranchQuota(project_shapes.branches_max);
     inline for (Enum.fields, 0..) |enum_field, i| {
         if (enum_field.value == @intFromEnum(enum_tag)) {
             return i;
@@ -350,12 +348,14 @@ pub const EventMetric = union(enum) {
     connections_ready,
     connections_sending,
 
-    // Per-operation counters — one slot per Operation variant.
-    // Exact cardinality from the domain enum, same as TB's
-    // table_count_visible using enum_count(TreeEnum).
+    // Per-operation counters — one slot per value an operation may have.
+    // Ours: TB's cardinality is its enum's (enum_count(TreeEnum)). Which
+    // operations and statuses there are is data here, read when the server
+    // runs (`app.zig`), so there is a slot for each that any project may
+    // have, and one's slot is its value: 2,002 slots of 48 bytes, 94 KiB.
     requests_by_operation: struct { operation: Operation },
 
-    // Per-status counters — one slot per Status variant.
+    // Per-status counters — one slot per value a status may have.
     requests_by_status: struct { status: Status },
 
     // Ours (TB has no answer that is not a reply): every answer is HTTP
@@ -427,8 +427,8 @@ pub const EventMetric = union(enum) {
         .connections_receiving = 1,
         .connections_ready = 1,
         .connections_sending = 1,
-        .requests_by_operation = enum_count(Operation),
-        .requests_by_status = enum_count(Status),
+        .requests_by_operation = protocol.operations_max + 1,
+        .requests_by_status = protocol.statuses_max + 1,
         .requests_by_failure = enum_count(CancelOutcome),
         .submitted_by_failure = enum_count(CancelOutcome),
         .cron_runs_by_failure = enum_count(CancelOutcome),
@@ -474,12 +474,12 @@ pub const EventMetric = union(enum) {
     pub fn slot(event: *const EventMetric) u32 {
         switch (event.*) {
             inline .requests_by_operation => |data| {
-                const offset = index_from_enum(data.operation);
+                const offset: u32 = @intFromEnum(data.operation);
                 assert(offset < slot_limits.get(.requests_by_operation));
                 return slot_bases.get(.requests_by_operation) + offset;
             },
             inline .requests_by_status => |data| {
-                const offset = index_from_enum(data.status);
+                const offset: u32 = @intFromEnum(data.status);
                 assert(offset < slot_limits.get(.requests_by_status));
                 return slot_bases.get(.requests_by_status) + offset;
             },
@@ -500,7 +500,7 @@ pub const EventMetric = union(enum) {
     }
 };
 
-/// Format event data fields as "key=value" pairs. Enums use @tagName.
+/// Format event data fields as "key=value" pairs. Enums use their names.
 /// Copied from TB's trace/event.zig format_data.
 pub fn format_data(
     data: anytype,
@@ -520,7 +520,12 @@ pub fn format_data(
         try writer.writeAll(data_field.name);
         try writer.writeByte('=');
 
-        if (@typeInfo(data_field.type) == .@"enum" or
+        // Ours: an operation's and a status's name is the tables' to say.
+        if (data_field.type == Operation) {
+            try writer.writeAll(App.operation_name(data_field_value));
+        } else if (data_field.type == Status) {
+            try writer.writeAll(App.status_name(data_field_value));
+        } else if (@typeInfo(data_field.type) == .@"enum" or
             @typeInfo(data_field.type) == .@"union")
         {
             try writer.print("{s}", .{@tagName(data_field_value)});

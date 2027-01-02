@@ -96,10 +96,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             assert(@sizeOf(App.Operation) <= @sizeOf(protocol.OperationValue));
             // The development page shows an operation's and a stage's
             // name whole.
-            @setEvalBranchQuota(project_shapes.branches_max);
-            for (std.meta.fieldNames(App.Operation)) |name| {
-                assert(name.len <= failure_page.name_max);
-            }
+            assert(protocol.operation_name_max <= failure_page.name_max);
             for (std.meta.fieldNames(CommitStage)) |name| {
                 assert(name.len <= failure_page.name_max);
             }
@@ -227,7 +224,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             const name_start = phase_end + "] .".len;
             const name_end = std.mem.indexOfScalarPos(u8, text, name_start, ':') orelse
                 return null;
-            return App.Operation.from_string(text[name_start..name_end]);
+            return App.operation_from_name(text[name_start..name_end]);
         }
 
         /// A RESULT with the failure flag, to a request region's CALL:
@@ -250,7 +247,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 log.mark.warn("ref={x:0>32}: .{s}: sidecar: a failure whose {d} bytes are " ++
                     "not one of protocol {d}", .{
                     slot.reference,
-                    @tagName(slot.sidecar.operation),
+                    App.operation_name(slot.sidecar.operation),
                     data.len,
                     protocol.protocol_version,
                 });
@@ -294,7 +291,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             );
             if (line_wanted) log.mark.warn("ref={x:0>32}: .{s}: turned away: {s}", .{
                 slot.reference,
-                @tagName(operation),
+                App.operation_name(operation),
                 text,
             });
             return .{ .cause = cause, .text = text, .operation = operation };
@@ -345,7 +342,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 request.path,
                 conn.fd,
                 if (said == .root) "" else ": .",
-                if (said == .root) "" else @tagName(said),
+                if (said == .root) "" else App.operation_name(said),
                 failure_page.declined_id_write(
                     &server.failure_text_buf,
                     declined,
@@ -454,7 +451,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 slot.reference,
                 @tagName(failure.cause),
                 @tagName(slot.kind),
-                @tagName(operation),
+                App.operation_name(operation),
                 @tagName(failure_record.kind_of(failure.cause)),
                 @tagName(slot.stage),
                 failure_words.Line{
@@ -477,7 +474,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             const development = server.failure_development orelse return;
             development.shown_set(.{
                 .reference = record.reference,
-                .operation = @tagName(operation),
+                .operation = App.operation_name(operation),
                 .stage = @tagName(slot.stage),
                 .cause = failure.cause,
                 .applied_op = record.applied_op,
@@ -839,7 +836,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             log.mark.warn("ref={x:0>32}: error[{s}]: cron .{s} ({s}, prefetch): {}", .{
                 slot.reference,
                 @tagName(cause),
-                @tagName(operation),
+                App.operation_name(operation),
                 @tagName(failure_record.kind_of(cause)),
                 failure_words.Line{
                     .cause = cause,

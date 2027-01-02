@@ -28,6 +28,7 @@ const check_refusal = @import("check_refusal.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("dte/http.zig");
+const project_shapes = @import("dte/project.zig");
 const paths = @import("dte/testing/paths.zig");
 const sqlite = @import("dte/sqlite.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
@@ -70,6 +71,13 @@ const Project = struct {
         }
     };
     pub const Status = enum { ok };
+    const operations_named = project_shapes.EnumOperationsType(Operation);
+    pub const operations = operations_named.operations;
+    pub const operation_name = operations_named.operation_name;
+    pub const operation_from_name = operations_named.operation_from_name;
+    pub fn status_name(status: Status) []const u8 {
+        return @tagName(status);
+    }
     pub const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
     pub const routes: []const Route = &.{
         .{ .operation = .make_lamp, .method = .post, .pattern = "/lamps" },

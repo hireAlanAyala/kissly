@@ -56,13 +56,17 @@ pub fn of(comptime Project: type) *const Names {
             var status: []const u8 = "ok";
             for (statuses, 0..) |value, index| {
                 if (index > 0) try list.appendSlice(arena, ", ");
-                try list.appendSlice(arena, @tagName(value));
-                if (index == 0) status = @tagName(value);
+                try list.appendSlice(arena, Project.status_name(value));
+                if (index == 0) status = Project.status_name(value);
             }
             for (statuses) |value| {
-                if (std.mem.eql(u8, @tagName(value), "ok")) status = "ok";
+                if (std.mem.eql(u8, Project.status_name(value), "ok")) status = "ok";
             }
-            return .{ .action = @tagName(operation), .status = status, .statuses = list.items };
+            return .{
+                .action = Project.operation_name(operation),
+                .status = status,
+                .statuses = list.items,
+            };
         }
 
         fn reached(arena: std.mem.Allocator, method: http.Method, text: []const u8) Error!?Answer {
@@ -91,25 +95,24 @@ pub fn of(comptime Project: type) *const Names {
         }
 
         fn worker(arena: std.mem.Allocator, name: []const u8) Error!?Worker {
-            const operation = project_shapes.operation_from_name(Operation, name) orelse
+            const operation = Project.operation_from_name(name) orelse
                 return null;
             if (!operation.is_worker()) return null;
             const index = @intFromEnum(operation);
             const named = Project.worker_operations[index];
             return .{
-                .name = @tagName(operation),
-                .action = if (named.len > 0) @tagName(named[0]) else null,
+                .name = Project.operation_name(operation),
+                .action = if (named.len > 0) Project.operation_name(named[0]) else null,
                 .failure = try answer(arena, Project.worker_failures[index].?),
             };
         }
 
         fn workers(arena: std.mem.Allocator) Error![]const u8 {
             var list: std.ArrayListUnmanaged(u8) = .empty;
-            @setEvalBranchQuota(project_shapes.branches_max);
-            for (comptime std.enums.values(Operation)) |operation| {
+            for (Project.operations()) |operation| {
                 if (!operation.is_worker()) continue;
                 if (list.items.len > 0) try list.appendSlice(arena, ", ");
-                try list.appendSlice(arena, @tagName(operation));
+                try list.appendSlice(arena, Project.operation_name(operation));
             }
             return list.items;
         }

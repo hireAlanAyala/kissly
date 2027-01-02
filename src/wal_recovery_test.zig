@@ -11,6 +11,7 @@ const stdx = @import("stdx");
 const testing = std.testing;
 const assert = std.debug.assert;
 const wal_mod = @import("dte/wal.zig");
+const project_shapes = @import("dte/project.zig");
 const pd = @import("dte/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
 const marks = @import("dte/marks.zig");
@@ -22,10 +23,6 @@ const Operation = enum(u16) {
     create_order = 1,
     charge_payment = 2,
 
-    pub fn from_string(name: []const u8) ?Operation {
-        return std.meta.stringToEnum(Operation, name);
-    }
-
     pub fn is_mutation(operation: Operation) bool {
         return operation != .root;
     }
@@ -34,8 +31,9 @@ const Operation = enum(u16) {
         return operation == .charge_payment;
     }
 };
+const Operations = project_shapes.EnumOperationsType(Operation);
 
-const Wal = wal_mod.WalType(Operation);
+const Wal = wal_mod.WalType(Operations);
 
 /// A log in a directory of its own, and the marker its database would
 /// hold.
@@ -557,10 +555,6 @@ const OperationWithout = enum(u16) {
     root = 0,
     create_order = 1,
 
-    pub fn from_string(name: []const u8) ?OperationWithout {
-        return std.meta.stringToEnum(OperationWithout, name);
-    }
-
     pub fn is_mutation(operation: OperationWithout) bool {
         return operation != .root;
     }
@@ -571,7 +565,7 @@ const OperationWithout = enum(u16) {
 };
 
 test "recovery: of a worker that was taken out, only the work that never ended is said" {
-    const WalWithout = wal_mod.WalType(OperationWithout);
+    const WalWithout = wal_mod.WalType(project_shapes.EnumOperationsType(OperationWithout));
     const said = "Skipped: it can never complete";
     var f: Fixture = undefined;
     try f.init();

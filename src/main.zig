@@ -31,7 +31,6 @@ const panic_bounded = stdx.panic_bounded;
 const framework_files = @import("dte/files.zig");
 const migrations = @import("dte/migrations.zig");
 const processor = @import("dte/processor.zig");
-const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const secrets = @import("dte/secrets.zig");
 const call_text = @import("call_text.zig");
@@ -563,7 +562,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             // A call record is its frames: calls keep inputs.
             .inputs = opts.failures.keeps(.inputs),
             .calls = opts.failures.keeps(.calls),
-            .registry_checksum = comptime protocol.registry_checksum(App.Operation),
+            .registry_checksum = App.registry_checksum,
         }) catch |err| switch (err) {
             // Said by `open`; the server runs without a record.
             error.FailuresNoSpace => break :blk null,
@@ -1050,7 +1049,7 @@ fn worker_processes_count(opts: ServerOptions, runs: *const start_runs.Runs) u8 
 
 /// Whether this start runs any of the project's workers.
 fn workers_run(runs: *const start_runs.Runs) bool {
-    for (start_runs.Runs.operations) |operation| {
+    for (start_runs.Runs.operations()) |operation| {
         if (operation.is_worker() and runs.has(operation)) return true;
     }
     return false;
@@ -1411,8 +1410,7 @@ fn cmd_failures(cli: FailuresArgs) void {
 
 /// The operations' names, for a record of this server's registry.
 fn operation_name(operation: u16) ?[]const u8 {
-    const value = project_shapes.operation_from_value(App.Operation, operation) orelse return null;
-    return @tagName(value);
+    return App.operation_name(App.operation_from_value(operation) orelse return null);
 }
 
 /// The names of an action's queries, for the same commands.
@@ -1599,7 +1597,7 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     const slot_count = try failures_slot_count(file, source, stderr, path) orelse
         std.process.exit(1);
     const names = command.Names{
-        .registry_checksum = comptime protocol.registry_checksum(App.Operation),
+        .registry_checksum = App.registry_checksum,
         .name_of = &operation_name,
         .keys_of = &operation_keys,
     };
@@ -1806,7 +1804,7 @@ fn failures_export_text(
 fn replay_project() @import("replay_command.zig").Project {
     return .{
         .names = .{
-            .registry_checksum = comptime protocol.registry_checksum(App.Operation),
+            .registry_checksum = App.registry_checksum,
             .name_of = &operation_name,
             .keys_of = &operation_keys,
         },
@@ -1856,13 +1854,7 @@ fn cmd_replay(cli: ReplayArgs) void {
 /// The operation's handler is native Zig: the server calls it with no
 /// CALL, so a record of it holds nothing to replay.
 fn operation_native(operation: u16) bool {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    const value = project_shapes.operation_from_value(App.Operation, operation) orelse return false;
-    switch (value) {
-        inline else => |comptime_value| {
-            return !App.handler_dispatch.is_sidecar_operation(comptime_value);
-        },
-    }
+    return App.operation_is_native(App.operation_from_value(operation) orelse return false);
 }
 
 fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_command.zig").Exit {
@@ -2738,7 +2730,7 @@ fn answers_counted_write(state: *RunState, client: admin.Client, path: []const u
     if (!state.development) {
         return state.admin.respond(client, "error: not a development server\n");
     }
-    const methods = comptime Trace.Tracer.answers_methods(App.routes);
+    const methods = Trace.Tracer.answers_methods(App.routes);
     const written = written: {
         const file = std.fs.createFileAbsolute(path, .{ .exclusive = true }) catch |err|
             break :written err;

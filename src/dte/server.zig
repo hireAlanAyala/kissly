@@ -30,7 +30,6 @@ const ConnectionType = @import("connection.zig").ConnectionType;
 const ResponsePool = @import("response_pool.zig").ResponsePool;
 const Time = @import("time.zig").Time;
 const constants = @import("constants.zig");
-const project_shapes = @import("project.zig");
 const marks = @import("marks.zig");
 const fw_worker = @import("worker.zig");
 const cron = @import("cron.zig");
@@ -167,7 +166,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
     }
 
     const Connection = ConnectionType(IO, App.request_body_max, App.engine);
-    const ServerStreams = ServerStreamsType(Connection, App.live_operations.len);
+    const ServerStreams = ServerStreamsType(
+        Connection,
+        // By operation: a place for each that any project may have, 8 KiB.
+        @import("protocol.zig").operations_max + 1,
+    );
     const HandleRender = @import("sidecar_dispatch.zig").HandleRenderType(App.body_max);
     // Resolved Handlers — native or sidecar, selected at comptime.
     // Handlers are per-slot on the server. The SM doesn't see handlers.
@@ -185,9 +188,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         .connections_max = sidecar_connections_max,
         .requests_max = App.sidecar_count,
         .workers_max = constants.worker_processes_max,
-        // Derived from the compiled-in enum: there is no second list
-        // of operations that could disagree with the one dispatched on.
-        .registry_checksum = @import("protocol.zig").registry_checksum(App.Operation),
+        .registry_checksum = App.registry_checksum,
         .build_digest = App.build_digest,
     });
 
@@ -597,7 +598,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Pages that wait for a save, under `kissly dev`.
         changes: Changes.State = .{},
         /// Requests a route turned away: their lines (`declines.zig`).
-        declines: @import("declines.zig").DeclinesType(App.Operation) = .{},
+        declines: @import("declines.zig").DeclinesType(App) = .{},
         /// The connections' bounds in time, and refusals in progress.
         bounds: @import("connection_bounds.zig").Bounds = .{ .engine_build = App.engine_build },
         /// Assembly scratch — used by wal.append_writes to build the entry
@@ -1128,12 +1129,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Its route, and a stream's place, before any handler runs.
             if (Routes.admit(conn)) |route_result| {
                 const op = route_result.operation;
-                @setEvalBranchQuota(project_shapes.branches_max);
-                const is_sidecar_op = switch (op) {
-                    inline else => |comptime_op| App.handler_dispatch
-                        .is_sidecar_operation(comptime_op),
-                };
-                if (is_sidecar_op and
+                if (App.operation_is_sidecar(op) and
                     StreamRenders.stream_open(server, conn, op) == .refused)
                 {
                     return .answered;
@@ -1182,13 +1178,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // lives inside `dispatch_sidecar` — native dispatch is
             // unaffected by sidecar-pairing state.
             if (Routes.admitted(conn)) |route_result| {
-                const handlers_gen = App.handler_dispatch;
                 const op = route_result.operation;
-                @setEvalBranchQuota(project_shapes.branches_max);
-                const is_sidecar_op = switch (op) {
-                    inline else => |comptime_op| handlers_gen.is_sidecar_operation(comptime_op),
-                };
-                if (is_sidecar_op) {
+                if (App.operation_is_sidecar(op)) {
                     if (server.live.ended_take(server.connections, conn)) {
                         // Its stream was ended (a session change, its
                         // lifetime) while it waited for a slot.
@@ -1847,7 +1838,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(slot.sidecar.request_id == server.shm_bus.sent_request_ids[bus_index]);
             log.mark.warn("ref={x:0>32}: .{s}: its answer is not one ({s})", .{
                 slot.reference,
-                @tagName(slot.sidecar.operation),
+                App.operation_name(slot.sidecar.operation),
                 why,
             });
             Failures.call_answered(server, slot);
@@ -1988,7 +1979,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (!route_requested) {
                 log.warn(
                     "ref={x:0>32}: .{s}: sidecar: rerouted a CALL that carried no route, at {s}",
-                    .{ slot.reference, @tagName(slot.sidecar.operation), @tagName(slot.stage) },
+                    .{
+                        slot.reference,
+                        App.operation_name(slot.sidecar.operation),
+                        @tagName(slot.stage),
+                    },
                 );
                 // An answer the CALL did not allow: the SDK sends one
                 // only for a CALL that carried a route.
@@ -2000,7 +1995,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(slot.connection != null);
             log.mark.debug(
                 "sidecar: rerouted from .{s}, slot={d}",
-                .{ @tagName(slot.sidecar.operation), server.slot_index(slot) },
+                .{ App.operation_name(slot.sidecar.operation), server.slot_index(slot) },
             );
             server.tracer.stop(.{ .pipeline_stage = .{
                 .stage = .handle_pending,
@@ -2045,7 +2040,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (!route_requested) {
                 log.warn(
                     "ref={x:0>32}: sidecar: declined a route it was not given, .{s}",
-                    .{ slot.reference, @tagName(slot.sidecar.operation) },
+                    .{ slot.reference, App.operation_name(slot.sidecar.operation) },
                 );
                 server.cancel_slot(slot, .out_of_dispatch, .violation, .{
                     .cause = .answer_violation,
@@ -2060,7 +2055,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 log.mark.warn(
                     "ref={x:0>32}: .{s}: sidecar: a declined route whose {d} bytes do not " ++
                         "say which action's and how",
-                    .{ slot.reference, @tagName(slot.sidecar.operation), data.len },
+                    .{ slot.reference, App.operation_name(slot.sidecar.operation), data.len },
                 );
                 server.cancel_slot(slot, .out_of_dispatch, .violation, .{
                     .cause = .answer_violation,
@@ -2076,10 +2071,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// or null for a number that is neither.
         fn declined_operation(declined: protocol.RouteDeclined) ?App.Operation {
             if (declined.decline == .no_match) return .root;
-            const operation = project_shapes.operation_from_value(
-                App.Operation,
-                declined.operation,
-            ) orelse return null;
+            const operation = App.operation_from_value(declined.operation) orelse return null;
             if (operation == .root or operation.is_worker()) return null;
             if (App.is_cron(operation)) return null;
             return operation;
@@ -3088,7 +3080,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     "bytes), {d} dispatches ({d} bytes) and a revoke ({d} bytes) come to {d} " ++
                     "bytes, the limit is {d}", .{
                     reference,
-                    @tagName(operation),
+                    App.operation_name(operation),
                     write_view.record_count,
                     write_view.record_pos,
                     dispatches.count,
@@ -3114,14 +3106,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .writes_too_many => log.mark.warn("ref={x:0>32}: handle refused: .{s}: " ++
                     "write {d}: a handle makes at most {d} writes", .{
                     reference,
-                    @tagName(operation),
+                    App.operation_name(operation),
                     write_view.refused_write,
                     proto_limits.writes_max,
                 }),
                 .value_too_large => log.mark.warn("ref={x:0>32}: handle refused: .{s}: " ++
                     "write {d}: a text or blob parameter of {d} bytes, the limit is {d}", .{
                     reference,
-                    @tagName(operation),
+                    App.operation_name(operation),
                     write_view.refused_write,
                     write_view.refused_size,
                     proto_limits.cell_value_max,
@@ -3129,7 +3121,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .writes_too_large => log.mark.warn("ref={x:0>32}: handle refused: .{s}: " ++
                     "write {d}: the writes come to {d} bytes, the limit is {d}", .{
                     reference,
-                    @tagName(operation),
+                    App.operation_name(operation),
                     write_view.refused_write,
                     write_view.refused_size,
                     Storage.WriteView.writes_size_max,
@@ -3462,7 +3454,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     "limit is {d} for the engine's call of one line (each line break takes " ++
                     "more)", .{
                     slot.reference,
-                    @tagName(msg.operation),
+                    App.operation_name(msg.operation),
                     html.len,
                     Answers.native_page_max,
                 });
@@ -3606,7 +3598,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: .{s} answered " ++
                     "{d} items, and has no browser (a submitted action or a cron)", .{
                     slot.reference,
-                    @tagName(slot.sidecar.operation),
+                    App.operation_name(slot.sidecar.operation),
                     slot.sidecar.handle_item_count,
                 });
                 return .violation;
@@ -3652,7 +3644,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     "is over a connection's buffer, and all {d} large response " ++
                     "buffers are in use", .{
                     slot.reference,
-                    @tagName(slot.sidecar.operation),
+                    App.operation_name(slot.sidecar.operation),
                     ResponsePool.count,
                 });
                 const text = std.fmt.bufPrint(&server.failure_text_buf, "its page is over a " ++
@@ -3705,7 +3697,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 log.mark.warn("ref={x:0>32}: sidecar: the route result names .{s}, a write no " ++
                     "route of the request names", .{
                     slot.reference,
-                    @tagName(slot.sidecar.operation),
+                    App.operation_name(slot.sidecar.operation),
                 });
                 return .violation;
             }
@@ -4121,7 +4113,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 log.mark.warn("ref={x:0>32}: sidecar: protocol violation by .{s}: closing the " ++
                     "connection of its process", .{
                     slot.reference,
-                    @tagName(slot.sidecar.operation),
+                    App.operation_name(slot.sidecar.operation),
                 });
                 // The slot the RESULT came on is held for its process,
                 // before anything here could give it to another.
@@ -4210,7 +4202,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     }
                 } else {
                     server.unmapped_respond(told.conn, if (failure) |value| .{
-                        .action = @tagName(value.operation.?),
+                        .action = App.operation_name(value.operation.?),
                         .words = value.text,
                     } else null);
                 }
@@ -4627,7 +4619,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         slot.reference,
                         sidecar_response_timeout_ticks,
                         @tagName(slot.stage),
-                        @tagName(slot.sidecar.operation),
+                        App.operation_name(slot.sidecar.operation),
                     });
                     // A stream's render: its operation is paused from
                     // now, before the close lets another channel take a
@@ -4666,7 +4658,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     "mutation turn in its slot, op={s}", .{
                     slot.reference,
                     server.tick_count -% conn.dispatched_tick,
-                    @tagName(slot.sidecar.operation),
+                    App.operation_name(slot.sidecar.operation),
                 });
                 server.cancel_slot(slot, .out_of_dispatch, .nothing_applied, .{
                     .cause = .request_deadline,

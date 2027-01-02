@@ -50,6 +50,7 @@ const stdx = @import("stdx");
 const wal_mod = @import("dte/wal.zig");
 const wt = @import("wal_testing.zig");
 const pack_fields = @import("dte/pack_fields.zig");
+const project_shapes = @import("dte/project.zig");
 const pd = @import("dte/pending_dispatch.zig");
 const Storage = @import("dte/storage.zig").SqliteStorageType(null);
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
@@ -63,10 +64,6 @@ const Operation = enum(u16) {
     fuzz_worker = 2,
     fuzz_worker_second = 3,
 
-    pub fn from_string(name: []const u8) ?Operation {
-        return std.meta.stringToEnum(Operation, name);
-    }
-
     pub fn is_mutation(operation: Operation) bool {
         return operation != .root;
     }
@@ -75,12 +72,13 @@ const Operation = enum(u16) {
         return operation == .fuzz_worker or operation == .fuzz_worker_second;
     }
 };
+const Operations = project_shapes.EnumOperationsType(Operation);
 
-const Wal = wal_mod.WalType(Operation);
+const Wal = wal_mod.WalType(Operations);
 
 const lineage: u128 = 0x6c696e65616765;
 const lineage_foreign: u128 = 0x666f726569676e;
-const pending_max = pd.entries_max(Operation);
+const pending_max = pd.entries_max(Operations);
 const snapshots_max = 3;
 
 /// One thing the schedule did that could be in the log.

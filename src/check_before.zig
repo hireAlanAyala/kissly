@@ -34,7 +34,8 @@ const Word = check_steps.Word;
 /// that was meant, those that begin as it does first.
 const paths_shown_max = 12;
 
-/// `Project` gives `Operation` (with `is_worker`), `routes`,
+/// `Project` gives `Operation` (with `is_worker`), `operations`,
+/// `operation_name`, `operation_from_name`, `status_name`, `routes`,
 /// `operation_statuses`, `worker_failures`, `worker_operations`,
 /// `cron_intervals_ms`, `request_body_max` and `uses_pack`, as `app.zig` does.
 pub fn BeforeType(comptime Project: type) type {
@@ -325,10 +326,7 @@ pub fn BeforeType(comptime Project: type) type {
                 .sees => {},
             }
             for (page.expected) |answer| {
-                const operation = project_shapes.operation_from_name(
-                    Operation,
-                    answer.action.text,
-                ) orelse {
+                const operation = Project.operation_from_name(answer.action.text) orelse {
                     try before.refuse(.action_unreached, answer.action, "the project has no " ++
                         "action `{s}`", .{answer.action.text}, "write the action the press " ++
                         "calls and the status it answers: `-> retry_payment ok`", .{});
@@ -391,16 +389,16 @@ pub fn BeforeType(comptime Project: type) type {
                 return before.path_refuse(request);
             if (!said) return;
             const expected = request.expected;
-            if (std.mem.eql(u8, expected.action.text, @tagName(reached))) {
+            if (std.mem.eql(u8, expected.action.text, Project.operation_name(reached))) {
                 return before.status_check(reached, expected.status);
             }
             try before.refuse(
                 .action_unreached,
                 expected.action,
                 "this path reaches `{s}`",
-                .{@tagName(reached)},
+                .{Project.operation_name(reached)},
                 "write `-> {s} <status>`, one of its statuses: {s}",
-                .{ @tagName(reached), try before.statuses_list(reached) },
+                .{ Project.operation_name(reached), try before.statuses_list(reached) },
             );
         }
 
@@ -494,28 +492,31 @@ pub fn BeforeType(comptime Project: type) type {
 
         fn status_check(before: *Before, operation: Operation, status: Word) Error!void {
             for (Project.operation_statuses[@intFromEnum(operation)]) |answered| {
-                if (std.mem.eql(u8, @tagName(answered), status.text)) return;
+                if (std.mem.eql(u8, Project.status_name(answered), status.text)) return;
             }
             try before.refuse(.status_never, status, "`{s}` does not answer `{s}`", .{
-                @tagName(operation),
+                Project.operation_name(operation),
                 status.text,
             }, "its statuses: {s}", .{try before.statuses_list(operation)});
         }
 
         fn statuses_list(before: *Before, operation: Operation) Error![]const u8 {
-            return before.tags_list(Project.operation_statuses[@intFromEnum(operation)]);
+            const statuses = Project.operation_statuses[@intFromEnum(operation)];
+            const names = try before.arena.alloc([]const u8, statuses.len);
+            for (names, statuses) |*name, status| name.* = Project.status_name(status);
+            return before.names_list(names);
+        }
+
+        fn operations_list(before: *Before, operations: []const Operation) Error![]const u8 {
+            const names = try before.arena.alloc([]const u8, operations.len);
+            for (names, operations) |*name, operation| name.* = Project.operation_name(operation);
+            return before.names_list(names);
         }
 
         /// `ok, not_found`, or `none`.
-        fn tags_list(before: *Before, values: anytype) Error![]const u8 {
-            if (values.len == 0) return "none";
-            return std.mem.join(before.arena, ", ", try before.tags(values));
-        }
-
-        fn tags(before: *Before, values: anytype) Error![]const []const u8 {
-            const names = try before.arena.alloc([]const u8, values.len);
-            for (names, values) |*name, value| name.* = @tagName(value);
-            return names;
+        fn names_list(before: *Before, names: []const []const u8) Error![]const u8 {
+            if (names.len == 0) return "none";
+            return std.mem.join(before.arena, ", ", names);
         }
 
         // --- Workers ---
@@ -541,7 +542,7 @@ pub fn BeforeType(comptime Project: type) type {
                 },
                 .threw, .timed_out, .no_answer => {},
             }
-            const operation = project_shapes.operation_from_name(Operation, end.worker.text);
+            const operation = Project.operation_from_name(end.worker.text);
             if (operation == null or !operation.?.is_worker()) {
                 return before.refuse(
                     .worker_unknown,
@@ -575,11 +576,10 @@ pub fn BeforeType(comptime Project: type) type {
 
         fn workers_list(before: *Before) Error![]const u8 {
             var workers: std.ArrayListUnmanaged(Operation) = .empty;
-            @setEvalBranchQuota(project_shapes.branches_max);
-            for (comptime std.enums.values(Operation)) |operation| {
+            for (Project.operations()) |operation| {
                 if (operation.is_worker()) try workers.append(before.arena, operation);
             }
-            return before.tags_list(workers.items);
+            return before.operations_list(workers.items);
         }
 
         fn ending_check(
@@ -593,27 +593,30 @@ pub fn BeforeType(comptime Project: type) type {
             switch (end.ending) {
                 .named => |ending| {
                     for (named) |operation| {
-                        if (!std.mem.eql(u8, @tagName(operation), ending.action.text)) continue;
+                        const name = Project.operation_name(operation);
+                        if (!std.mem.eql(u8, name, ending.action.text)) continue;
                         // The action is on the step's own line: said or not.
                         if (!said) return;
                         return before.status_check(operation, end.status);
                     }
                     try before.refuse(.ending_never, ending.action, "`{s}` never names it", .{
-                        @tagName(worker),
+                        Project.operation_name(worker),
                     }, "the actions it names: {s}; or `ends threw`, `ends timed out`, `ends no " ++
                         "answer`, which run `{s}`", .{
-                        try before.tags_list(named), @tagName(failure),
+                        try before.operations_list(named), Project.operation_name(failure),
                     });
                 },
                 .threw, .timed_out, .no_answer => |action| {
                     if (!said) return;
-                    if (std.mem.eql(u8, action.text, @tagName(failure))) {
+                    if (std.mem.eql(u8, action.text, Project.operation_name(failure))) {
                         return before.status_check(failure, end.status);
                     }
                     try before.refuse(.ending_never, action, "a failed run of `{s}` runs " ++
-                        "`{s}`", .{ @tagName(worker), @tagName(failure) }, "write `-> {s} " ++
+                        "`{s}`", .{
+                        Project.operation_name(worker), Project.operation_name(failure),
+                    }, "write `-> {s} " ++
                         "<status>`, one of its statuses: {s}", .{
-                        @tagName(failure), try before.statuses_list(failure),
+                        Project.operation_name(failure), try before.statuses_list(failure),
                     });
                 },
             }
@@ -639,7 +642,7 @@ pub fn BeforeType(comptime Project: type) type {
         /// ever holds one back (`cron.Schedule.invariants`): its interval,
         /// or the longest wait after a run that failed.
         fn runs_late_check(before: *Before, late: *const check_steps.RunsLate) Error!void {
-            const operation = project_shapes.operation_from_name(Operation, late.cron.text);
+            const operation = Project.operation_from_name(late.cron.text);
             const interval_ms = if (operation) |found|
                 Project.cron_intervals_ms[@intFromEnum(found)]
             else
@@ -681,12 +684,11 @@ pub fn BeforeType(comptime Project: type) type {
 
         fn crons_list(before: *Before) Error![]const u8 {
             var crons: std.ArrayListUnmanaged(Operation) = .empty;
-            @setEvalBranchQuota(project_shapes.branches_max);
-            for (comptime std.enums.values(Operation)) |operation| {
+            for (Project.operations()) |operation| {
                 if (Project.cron_intervals_ms[@intFromEnum(operation)] == null) continue;
                 try crons.append(before.arena, operation);
             }
-            return before.tags_list(crons.items);
+            return before.operations_list(crons.items);
         }
 
         /// A length of time as a step writes it: in the largest unit that
@@ -1048,6 +1050,13 @@ const TestProject = struct {
         }
     };
     const Status = enum { ok, not_found, sold_out };
+    const operations_named = project_shapes.EnumOperationsType(Operation);
+    pub const operations = operations_named.operations;
+    pub const operation_name = operations_named.operation_name;
+    pub const operation_from_name = operations_named.operation_from_name;
+    pub fn status_name(status: Status) []const u8 {
+        return @tagName(status);
+    }
     const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
     pub const routes: []const Route = &.{
         .{ .operation = .get_lamp, .method = .get, .pattern = "/lamps/:id" },
@@ -1142,7 +1151,15 @@ const TestProjectBare = struct {
     };
     const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
     pub const routes: []const Route = &.{.{ .operation = .home, .method = .get, .pattern = "/" }};
-    pub const operation_statuses = [_][]const enum { ok }{&.{.ok}};
+    const Status = enum { ok };
+    const operations_named = project_shapes.EnumOperationsType(Operation);
+    pub const operations = operations_named.operations;
+    pub const operation_name = operations_named.operation_name;
+    pub const operation_from_name = operations_named.operation_from_name;
+    pub fn status_name(status: Status) []const u8 {
+        return @tagName(status);
+    }
+    pub const operation_statuses = [_][]const Status{&.{.ok}};
     pub const worker_failures = [_]?Operation{null};
     pub const worker_operations = [_][]const Operation{&.{}};
 };
@@ -1450,6 +1467,10 @@ test "check: a file is added only where the project takes them" {
     const Without = struct {
         const Operation = TestProject.Operation;
         const Status = TestProject.Status;
+        const operations = TestProject.operations;
+        const operation_name = TestProject.operation_name;
+        const operation_from_name = TestProject.operation_from_name;
+        const status_name = TestProject.status_name;
         const routes = TestProject.routes;
         const operation_statuses = TestProject.operation_statuses;
         const worker_failures = TestProject.worker_failures;
