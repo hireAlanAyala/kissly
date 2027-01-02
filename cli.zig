@@ -49,6 +49,9 @@ const data_folder = @import("src/data_folder.zig");
 const pack_start = @import("src/pack_start.zig");
 const dev_machine = @import("src/dev_machine.zig");
 const build_lock = @import("src/build_lock.zig");
+const compile_record = @import("src/compile_record.zig");
+const compile_record_feed = @import("src/compile_record_feed.zig");
+const compile_way = @import("src/compile_way.zig");
 const check_folders = @import("src/check_folders.zig");
 const check_none = @import("src/check_none.zig");
 const check_units = @import("src/check_units.zig");
@@ -164,6 +167,8 @@ pub fn main() !u8 {
     var args = try std.process.argsWithAllocator(gpa);
     defer args.deinit();
 
+    // This program, started by itself after a build: no command.
+    if (compile_record_feed.feed_asked(gpa, std.os.argv[1..])) return 0;
     // Before a command is looked for: one that is gone is told what is
     // typed now.
     if (arguments_gone.find(std.os.argv[1..])) |refusal| {
@@ -988,27 +993,37 @@ fn generate_only() bool {
 
 /// What makes a project's files from its source. The scanner is in this
 /// program. The application is `packages/compiler`, a project of Kissly
-/// that the scanner builds; it is not made yet.
+/// that the scanner builds; with it the two files it can make are its own
+/// (`src/compile_way.zig`).
 const CompileWith = enum { scanner, app };
 
 /// The one `zig build test-compile` asks for, or the scanner. What it
 /// cannot be given ends the process: a comparison of the scanner with
 /// itself must not pass for one with the application.
-fn compile_with() CompileWith {
-    const value = std.posix.getenv(product.env_compile_with) orelse return .scanner;
+fn compile_with(gpa: std.mem.Allocator) ?compile_way.Way {
+    const value = std.posix.getenv(product.env_compile_with) orelse return null;
     const with = std.meta.stringToEnum(CompileWith, value) orelse {
         command_error.write(stderr, .compile_with_unknown, product.env_compile_with ++
             " names no way to make a project's files\n" ++
             "  = help: set it to `scanner` or `app`, or leave it unset\n", .{}) catch {};
         std.process.exit(2);
     };
-    if (with == .app) {
-        command_error.write(stderr, .compile_with_unbuilt, "the application is not built\n" ++
-            "  = why: " ++ product.env_compile_with ++ " is `app`\n" ++
-            "  = help: leave it unset: the scanner makes the same files\n", .{}) catch {};
+    if (with == .scanner) return null;
+    const port = std.fmt.parseInt(
+        u16,
+        std.posix.getenv(product.env_compile_app) orelse "",
+        10,
+    ) catch 0;
+    const said_path = std.posix.getenv(product.env_compile_said) orelse "";
+    if (port == 0 or said_path.len == 0) {
+        command_error.write(stderr, .compile_with_unbuilt, "the application is not there\n" ++
+            "  = why: " ++ product.env_compile_with ++ " is `app`, and " ++
+            product.env_compile_app ++ " is no port it listens on, or " ++
+            product.env_compile_said ++ " names no file to say in what it did\n" ++
+            "  = help: leave all three unset: the scanner makes the same files\n", .{}) catch {};
         std.process.exit(2);
     }
-    return with;
+    return compile_way.Way.init(gpa, port, said_path);
 }
 
 /// Scan the handlers and write the project's generated files: the
@@ -1071,10 +1086,16 @@ fn project_generate(
         .build_learned = options.build_learned,
         .zig = zig,
     });
-    switch (compile_with()) {
-        .scanner => {},
-        .app => unreachable, // Refused when it was read.
-    }
+    var way = compile_with(gpa);
+    defer if (way) |*app| app.deinit();
+
+    // Only where the application was built to keep a record, which is in no
+    // project of anybody's but ours.
+    var recorder = if (way == null and std.mem.eql(u8, options.into, build_dir))
+        compile_record.Recorder.init(allocator)
+    else
+        null;
+
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
         .scan_dir = actions_dir ++ "/",
@@ -1090,6 +1111,12 @@ fn project_generate(
         .client = generated.client,
         .schema_dir = ".",
         .audit_path = options.audit_path,
+        .texts_maker = if (way) |*app|
+            app.maker()
+        else if (recorder) |*recording|
+            recording.maker()
+        else
+            null,
     }) catch |err| switch (err) {
         // The scan says itself what it cannot read: this is a write.
         error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
@@ -1107,6 +1134,8 @@ fn project_generate(
     // Step 3: the copy of the handlers the scan made, put in place of
     // the one that ran, now that the module importing it is written.
     try scanner.client_swap(allocator, generated.client);
+    // The build is as it is without.
+    if (recorder) |*recording| if (recording.finish()) compile_record_feed.feed_start(gpa);
     return lock;
 }
 
@@ -3231,6 +3260,7 @@ const guide_pages = pages: {
         "reference-limits.md",
         "rules.md",
         "scaling.md",
+        "seems-impossible.md",
         "sessions.md",
         "sign-in-with-a-code.md",
         "start.md",

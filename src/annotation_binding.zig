@@ -20,10 +20,12 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const lists = @import("compile").scan;
 const scanner = @import("annotation_scanner.zig");
 const mistakes = @import("annotation_mistakes.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
+const emit = @import("compile").emit;
 const Kind = diagnostic.Kind;
 const Diagnostics = diagnostic.List;
 
@@ -42,42 +44,11 @@ const skip_string_literal = body_checks.skip_string_literal;
 /// A part of a file's content, by byte offsets: the diagnostics' own.
 pub const Span = diagnostic.Span;
 
-pub const BodyKind = enum { block, expression };
+pub const BodyKind = lists.BodyKind;
 
-/// The function an annotation binds, as its declaration writes it.
-pub const Function = struct {
-    /// What the adapter imports it by: a slice of the content.
-    name: []const u8,
-    /// The line of the declaration's first byte, counted from 1.
-    line: u32,
-    /// From the declaration's first byte to the end of its body, and the
-    /// `;` that follows it, when one does.
-    declaration: Span,
-    /// From the declaration's first byte to where its body begins: its
-    /// name, parameters and return type (an arrow's `=>` too).
-    header: Span,
-    /// A block: past its `{`, through the `}` that closes it. An
-    /// expression: from its first byte after the `=>` to the `;` that
-    /// ends it.
-    body: Span,
-    body_kind: BodyKind,
-};
+pub const Function = lists.Function;
 
-/// What an annotation binds.
-pub const Binding = union(enum) {
-    /// A `[cron]`: it annotates no function of its own.
-    none,
-    /// A request's `[handle]` with no function: nothing to write.
-    skipped,
-    function: Function,
-    /// What is under the annotation was refused: a declaration the build
-    /// cannot bind, or nothing under a phase that needs a function
-    /// (`file_scan`). The annotation is registered all the same, so that
-    /// its operation is not also said to lack the phase, or to be of
-    /// another kind; nothing reads a body it does not have. The build
-    /// stops on the refusal before it writes anything.
-    refused,
-};
+pub const Binding = lists.Binding;
 
 /// Why the declaration under an annotation is not a function the build
 /// can bind.
@@ -780,13 +751,10 @@ pub fn refusal_place(
 // The phases an operation needs
 // =====================================================================
 
-/// What an operation is, by its annotations and the workers that name
-/// it: a request is routed, read, written and rendered; a worker is one
-/// function, run for a dispatch; a cron runs on its schedule, reads and
-/// writes; a submitted operation is read and written for a worker's run
-/// (the one the worker names, or its `// failed` one), which the
-/// framework submits, and nothing routes or renders it.
-pub const OperationKind = enum { request, worker, cron, submitted };
+/// Of the lists (`compile_emit.zig`), which the table of handlers asks too.
+pub const OperationKind = emit.OperationKind;
+pub const operation_kind = emit.operation_kind;
+pub const worker_target_find = emit.worker_target_find;
 
 pub const PhaseNeed = enum {
     /// An annotation, and the function under it.
@@ -799,45 +767,6 @@ pub const PhaseNeed = enum {
     /// No annotation.
     forbidden,
 };
-
-/// An operation with a `[cron]` is a cron; one with a `[worker]` (and
-/// no `[cron]`) a worker. Any other is a request when it has a
-/// `[route]`, and submitted when it has none and a worker names it
-/// (`targets`). A request a worker names stays a request: it is routed
-/// and rendered for its own requests, and also submitted for a run.
-pub fn operation_kind(
-    annotations: []const Annotation,
-    targets: []const WorkerTarget,
-    operation: []const u8,
-) OperationKind {
-    assert(operation.len > 0);
-    var worker = false;
-    var routed = false;
-    for (annotations) |ann| {
-        if (!std.mem.eql(u8, ann.operation, operation)) continue;
-        switch (ann.phase) {
-            .cron => return .cron,
-            .worker => worker = true,
-            .translate => routed = true,
-            .prefetch, .execute, .render => {},
-        }
-    }
-    if (worker) return .worker;
-    if (routed) return .request;
-    if (worker_target_find(targets, operation) != null) return .submitted;
-    return .request;
-}
-
-/// The first of `targets` that names `operation`, as a call or as a
-/// `// failed`: the worker an error about the operation names.
-pub fn worker_target_find(targets: []const WorkerTarget, operation: []const u8) ?WorkerTarget {
-    assert(operation.len > 0);
-    for (targets) |target| {
-        assert(target.worker.len > 0);
-        if (std.mem.eql(u8, target.operation, operation)) return target;
-    }
-    return null;
-}
 
 /// What a phase of an operation of `kind` must be (`OperationKind`
 /// says what each kind is).

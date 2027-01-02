@@ -1,0 +1,65 @@
+test: a build whose files were all read is sealed and shown, and takes nothing more
+
+kissly POST /builds/$build {"files": 2, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"]]}
+    -> name_files ok
+kissly POST /builds/$build/pieces {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "part": 0, "parts": 1, "bytes": 13, "text": "Y29uc3QgYSA9IDE7Cg=="}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/pieces {"text_hash": "83f6ad638d897015a0a884539277d9b8", "part": 0, "parts": 1, "bytes": 13, "text": "Y29uc3QgYSA9IDI7Cg=="}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/pieces {"text_hash": "dba152f916d2e7be8804123f0bd582ce", "part": 0, "parts": 1, "bytes": 95, "text": "W1swLDEwLDMsMCwwLG51bGwsMCwzLDEsMCwiYWRkX3ZvdGUiLCJEYXRlIiwiIl0sWzEsMTAsMywwLDAsbnVsbCwwLDMsMSwwLCJhZGRfdm90ZSIsIk1hdGgiLCIiXV0="}
+    -> put_piece ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
+    -> save_file ok
+kissly POST /builds/$build/files {"path": "src/b.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
+    -> save_file ok
+kissly GET /builds/$build
+    -> show_build not_sealed
+kissly POST /builds/$build/pieces {"text_hash": "0ea4905f23961ee330a3cb0163240c8c", "part": 0, "parts": 1, "bytes": 10, "text": "eyJyb290IjowfQ=="}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "0ea4905f23961ee330a3cb0163240c8c", "bytes": 10, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "part": 0, "parts": 1, "bytes": 38, "text": "eyJib2R5X21heCI6bnVsbCwiZm9sZGVyIjoiZnJhbWV3b3JrIn0="}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "bytes": 38, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/pieces {"text_hash": "e3b0c44298fc1c149afbf4c8996fb924", "part": 0, "parts": 1, "bytes": 0, "text": ""}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "e3b0c44298fc1c149afbf4c8996fb924", "bytes": 0, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/seal {"operations": "0ea4905f23961ee330a3cb0163240c8c", "options": "d3e930dc9cf80a14cd731ebfad4bb45f", "project": "e3b0c44298fc1c149afbf4c8996fb924"}
+    -> seal_build ok
+kissly GET /builds/$build
+    -> show_build ok
+    shows "2 files"
+    shows "0 errors"
+    shows "src/a.zig: 2 facts"
+    shows "src/b.zig: 2 facts"
+kissly POST /builds/$build/seal {"operations": "0ea4905f23961ee330a3cb0163240c8c", "options": "d3e930dc9cf80a14cd731ebfad4bb45f", "project": "e3b0c44298fc1c149afbf4c8996fb924"}
+    -> seal_build exists
+kissly POST /builds/$build {"files": 2, "zig": 2}
+    -> start_build exists
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"]]}
+    -> name_files build_sealed
+kissly POST /builds/$build/pieces {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "part": 0, "parts": 1, "bytes": 13, "text": "Y29uc3QgYSA9IDE7Cg=="}
+    -> put_piece build_sealed
+kissly POST /builds/$build/texts {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1}
+    -> check_text build_sealed
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
+    -> save_file build_sealed
+expect SELECT sealed, count(*) FROM builds
+    -> 1, 1
+kissly POST /builds/$later {"files": 2, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$later/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"]]}
+    -> name_files ok
+kissly POST /builds/$later/seal {"operations": "0ea4905f23961ee330a3cb0163240c8c", "options": "d3e930dc9cf80a14cd731ebfad4bb45f", "project": "e3b0c44298fc1c149afbf4c8996fb924"}
+    -> seal_build ok
+expect SELECT build, sealed FROM builds ORDER BY build
+    -> 1, 1
+    -> 2, 1

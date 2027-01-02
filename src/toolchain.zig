@@ -274,17 +274,22 @@ fn download(
     return error.DownloadFailed;
 }
 
-/// A part at a time: kept in memory, the archive took up to twice its
-/// 49 MB there.
-fn download_in_child(url: []const u8, file: std.fs.File, silence_s: u32) !void {
-    // Whoever started this program may have had the alarm ignored or
-    // blocked, which a process inherits. Then it would bound nothing.
+/// Have `alarm(2)` end this process. Whoever started this program may have
+/// had the alarm ignored or blocked, which a process inherits. Then it would
+/// bound nothing.
+pub fn alarm_own() void {
     std.posix.sigaction(std.posix.SIG.ALRM, &.{
         .handler = .{ .handler = std.posix.SIG.DFL },
         .mask = std.posix.empty_sigset,
         .flags = 0,
     }, null);
     std.posix.sigprocmask(std.posix.SIG.SETMASK, &std.posix.empty_sigset, null);
+}
+
+/// A part at a time: kept in memory, the archive took up to twice its
+/// 49 MB there.
+fn download_in_child(url: []const u8, file: std.fs.File, silence_s: u32) !void {
+    alarm_own();
     _ = std.c.alarm(silence_s);
 
     // Its own memory, which the process's end gives back: a thread of the

@@ -461,11 +461,20 @@ pub fn answers_clear(tracer: *Tracer) void {
     @memset(tracer.answers, .{});
 }
 
+/// Ours: whether the file being written is the one of the requests'
+/// lines, which only `kissly benchmark` asks for and reads. A trace
+/// (`kissly trace`) is a file of spans and nothing else: a line of
+/// another shape makes it one that neither our reader nor a browser's
+/// opens, and the line has the visitor's number in it.
+fn requests_timed(tracer: *const Tracer) bool {
+    return tracer.options.writer != null and tracer.options.requests_only;
+}
+
 /// A request took the slot: its time begins. From here to
 /// `request_stop` is what `kissly benchmark` calls the request's time:
 /// the wait for a slot before it is not in it.
 pub fn request_start(tracer: *Tracer, slot: u8) void {
-    if (tracer.options.writer == null) return;
+    if (!tracer.requests_timed()) return;
     assert(slot < EventTracing.slots_max);
     // One that was begun and never stopped (a stream's first page, a
     // slot given back) is written over.
@@ -475,7 +484,7 @@ pub fn request_start(tracer: *Tracer, slot: u8) void {
 /// The request's statements begin to run: its queries, or its writes
 /// with their commit.
 pub fn request_queries_start(tracer: *Tracer, slot: u8) void {
-    if (tracer.options.writer == null) return;
+    if (!tracer.requests_timed()) return;
     assert(slot < EventTracing.slots_max);
     // Null: the trace began after the request did, or the slot runs a
     // cron or a worker's operation, which is no request.
@@ -485,7 +494,7 @@ pub fn request_queries_start(tracer: *Tracer, slot: u8) void {
 }
 
 pub fn request_queries_stop(tracer: *Tracer, slot: u8) void {
-    if (tracer.options.writer == null) return;
+    if (!tracer.requests_timed()) return;
     assert(slot < EventTracing.slots_max);
     const request = if (tracer.requests[slot]) |*request| request else return;
     // Null: the trace began between the start and here.
@@ -495,7 +504,8 @@ pub fn request_queries_stop(tracer: *Tracer, slot: u8) void {
 }
 
 /// The request's answer is written, in `bytes`: it is counted
-/// (`answer_count`), and it is one line of the trace, whole.
+/// (`answer_count`), and where the requests are timed
+/// (`requests_timed`) it is one line of the file, whole.
 ///
 ///     request <start> <duration> <queries> <visitor> <action> <status>
 ///
@@ -515,7 +525,8 @@ pub fn request_stop(
     bytes: u32,
 ) void {
     tracer.answer_count(operation, status_answered, bytes);
-    const writer = tracer.options.writer orelse return;
+    if (!tracer.requests_timed()) return;
+    const writer = tracer.options.writer.?;
     assert(slot < EventTracing.slots_max);
     // The names are looked up here, after the question: a site's request
     // does not pay for them.

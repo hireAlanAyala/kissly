@@ -923,6 +923,32 @@ test "trace: what our tracer wrote is read back, every number known" {
     );
 }
 
+// The shop's own server never had these lines in a trace: only a page an
+// action's program made is timed by them (`server.zig`).
+test "trace: a request answered while it is written leaves no line of the benchmark's" {
+    var traced: TracerTest = undefined;
+    try traced.init();
+    defer traced.deinit();
+
+    try traced.begin();
+    try testing.expect(!traced.tracer.options.requests_only);
+    traced.tracer.request_start(0);
+    traced.tracer.request_queries_start(0);
+    traced.span(stage_event(.execute_writes, 0, 1), 5);
+    traced.tracer.request_queries_stop(0);
+    traced.span(stage_event(.render, 0, 1), 3);
+    traced.tracer.request_stop(0, .create_product, .ok, 7, 100);
+    try testing.expectEqual(null, std.mem.indexOf(u8, traced.text.items, "request "));
+
+    var summary: Summary = undefined;
+    var diagnostic: Diagnostic = .{};
+    errdefer std.debug.print("said: {s}\n", .{diagnostic.message});
+    try read_test(&summary, traced.text.items, &diagnostic);
+    defer summary.deinit();
+
+    try testing.expectEqual(2, summary.kinds.count());
+}
+
 test "trace: every event and value the tracer can write is read" {
     var traced: TracerTest = undefined;
     try traced.init();

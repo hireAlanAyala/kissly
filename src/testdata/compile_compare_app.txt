@@ -1,0 +1,7 @@
+generated/1000-actions FactsTooLarge
+generated/40-actions-zig ProjectTooLarge
+examples/ecommerce-zig ScannedByItsOwnProgram
+packages/zig/app ScannedByItsOwnProgram
+packages/ts/kit_app ScannedByItsOwnProgram
+packages/zig/kit_app ScannedByItsOwnProgram
+packages/rust/kit_app ScannedByItsOwnProgram

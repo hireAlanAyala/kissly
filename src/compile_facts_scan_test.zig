@@ -15,7 +15,7 @@ const annotation_zig_plan = @import("annotation_zig_plan.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const compile_facts_scan = @import("compile_facts_scan.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const facts = @import("compile_facts");
+const facts = @import("compile").facts;
 const handle_checks = @import("annotation_handle_checks.zig");
 const scanner = @import("annotation_scanner.zig");
 
@@ -122,9 +122,7 @@ fn statuses_of(
 
         read = handle_checks.handle_statuses(diagnostics, ann.*, code, &handle);
     } else {
-        const body = function.body.text(code);
-        read = scanner.extract_statuses_from_handle(body, adapter.handle_patterns);
-        try annotation_placement.statuses_chosen(arena, code, ann, &read);
+        read = try annotation_placement.statuses_read(arena, code, ann);
     }
     return read.owned(arena);
 }
