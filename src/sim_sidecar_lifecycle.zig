@@ -73,6 +73,28 @@ test "project: the server under test is a TypeScript project's" {
     try std.testing.expect(App.schema.migrations.len > 0);
 }
 
+test "project: an address may write when a route of it is a mutation's, its id or not" {
+    const parse = @import("dte/parse.zig");
+    var writes: u32 = 0;
+    for (std.enums.values(@import("dte/http.zig").Method)) |method| {
+        for (App.routes) |address| {
+            // A pattern is an address of its own, whose `:id` is no id.
+            var expected = false;
+            inline for (App.routes) |route| {
+                if (route.method == method and route.operation.is_mutation() and
+                    parse.match_route(address.pattern, route.pattern) != null) expected = true;
+            }
+            try std.testing.expectEqual(
+                expected,
+                Server.Routes.may_write(method, address.pattern),
+            );
+            writes += @intFromBool(expected);
+        }
+        try std.testing.expect(!Server.Routes.may_write(method, "/nowhere/at/all?a=/"));
+    }
+    try std.testing.expect(writes > 0);
+}
+
 test "CRC wire frame: SimSidecar build agrees with Connection validate" {
     // Pair assertion: build_wire_frame_into (SimSidecar's encoder) must
     // produce frames that Connection.advance (the real decoder) accepts.

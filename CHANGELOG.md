@@ -6,6 +6,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  A page of a large application is served as fast as one of a small application. The server and
+  the TypeScript handlers tried the routes one after another for every request, so with 900
+  actions the last pages gave a third of the requests a second that the first gave. Now each
+  looks the route up, and where it is among the others makes no difference. Every address goes to
+  the action it went to before. Rust's handlers still try each in turn.
+
 - [#279](https://github.com/hireAlanAyala/kissly/pull/279)
 
   What a handler or a worker answered is kept when its process ends right after. On a busy

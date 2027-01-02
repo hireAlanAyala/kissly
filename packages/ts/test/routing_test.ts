@@ -5,7 +5,7 @@
 //
 // If this fails, the TypeScript matchRoute() diverges from Zig's match_route().
 
-import { matchRoute, routeFind, routeOrder } from "../src/routing.ts";
+import { idParse, matchRoute, routeFind, routeIndex, routeOrder } from "../src/routing.ts";
 import { readFileSync } from "fs";
 import { vectorPath } from "./vectors_folder.ts";
 
@@ -75,9 +75,112 @@ for (const v of vectors.no_match) {
   }
   assert(table.requests.length > 0, "requests");
   for (const request of table.requests) {
-    const found = routeFind(routes, request.method, request.target)?.operation ?? null;
+    const found = routeFind(routeIndex(routes), request.method, request.target)?.operation ?? null;
     assert(found === request.action,
       `${request.method} ${request.target}: ${found}, not ${request.action}`);
+  }
+}
+
+// The index (`routeIndex`) against what it stands for: each route tried in
+// turn, the first that matches being the one, over tables and addresses
+// made from a seed. That was the SDK's way until 2027-01-01.
+{
+  type Route = { operation: string; method: string; pattern: string };
+  const inTurn = (routes: Route[], method: string, path: string): Route | null => {
+    for (const route of routes) {
+      if (route.method !== method) continue;
+      const params = matchRoute(path, route.pattern);
+      if (params === null) continue;
+      if (params.id === undefined || idParse(params.id) !== null) return route;
+    }
+    return null;
+  };
+  let state = 20270101;
+  // Park and Miller's: enough to pick with, and the same everywhere.
+  const pick = (below: number): number => {
+    state = (state * 48271) % 2147483647;
+    return state % below;
+  };
+  const id = "0123456789abcdef0123456789abcdef";
+  const words = ["a", "b", "a", "b", "ab", "new", "constructor", "__proto__", id];
+  const names = [":id", ":ref", ":name"];
+  const others = [...words, "", "12", "A", ":id", id.toUpperCase(), "0".repeat(32)];
+  let found = 0;
+  let several = 0;
+  for (let table = 0; table < 400; table++) {
+    const routes: Route[] = [];
+    const taken = new Set<string>();
+    for (let count = pick(40); count > 0; count--) {
+      let pattern = "";
+      for (let segments = pick(5); segments > 0; segments--) {
+        pattern += "/" + (pick(3) === 0 ? names[pick(names.length)] : words[pick(words.length)]);
+      }
+      if (pattern === "") pattern = "/";
+      const method = pick(2) === 0 ? "get" : "post";
+      // The build refuses two that take the same addresses.
+      const addresses = method + pattern.replace(/:[a-z]+/g, ":");
+      if (taken.has(addresses)) continue;
+      taken.add(addresses);
+      routes.push({ operation: `action_${routes.length}`, method, pattern });
+    }
+    if (table % 2 === 0) routes.sort(routeOrder);
+    const index = routeIndex(routes);
+    for (let count = 0; count < 200; count++) {
+      let path = "";
+      if (routes.length > 0 && pick(8) > 0) {
+        path = routes[pick(routes.length)].pattern.replace(/:[a-z]+/g, () =>
+          pick(2) === 0 ? id : others[pick(others.length)]);
+      } else {
+        for (let segments = pick(6); segments > 0; segments--) {
+          path += "/" + others[pick(others.length)];
+        }
+      }
+      path += ["", "", "", "", "/", "//", "/a", "?a=/b", "?"][pick(9)];
+      if (pick(20) === 0) path = path.slice(1);
+      for (const method of ["get", "post", "put"]) {
+        const expected = inTurn(routes, method, path);
+        const actual = routeFind(index, method, path);
+        if (expected !== null) found++;
+        const matching = routes.filter((route) =>
+          route.method === method && matchRoute(path, route.pattern) !== null);
+        if (matching.length > 1) several++;
+        if (actual === expected) continue;
+        assert(false, `index: ${method} ${JSON.stringify(path)}: ` +
+          `${actual?.pattern}, not ${expected?.pattern} of ` +
+          routes.map((route) => `${route.method} ${route.pattern}`).join(", "));
+      }
+    }
+  }
+  assert(found > 10_000, `index: ${found} addresses were a route's`);
+  assert(several > 1_000, `index: ${several} addresses had several routes`);
+
+  let refused = false;
+  try {
+    routeIndex([
+      { method: "get", pattern: "/orders/:id" }, { method: "get", pattern: "/orders/:ref" },
+    ]);
+  } catch { refused = true; }
+  assert(refused, "index: two routes that take the same addresses");
+}
+
+// A late route of a large table costs what an early one does: counted, in
+// the steps the lookup takes, not timed.
+{
+  const routes = Array.from({ length: 1000 }, (_, at) => (
+    { method: "get", pattern: `/page_${at}/:id` }));
+  const index = routeIndex(routes);
+  const get = Map.prototype.get;
+  const steps = (path: string): number => {
+    let count = 0;
+    Map.prototype.get = function (key) { count++; return get.call(this, key); };
+    try { routeFind(index, "get", path); } finally { Map.prototype.get = get; }
+    return count;
+  };
+  const id = "0123456789abcdef0123456789abcdef";
+  for (const route of [routes[0], routes[500], routes[999], { pattern: "/page_1000/:id" }]) {
+    const count = steps(route.pattern.replace(":id", id));
+    // The method's, and one for each segment.
+    assert(count <= 3, `index: ${route.pattern} took ${count} steps`);
   }
 }
 

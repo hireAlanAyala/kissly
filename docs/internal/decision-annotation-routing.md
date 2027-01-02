@@ -76,7 +76,7 @@ offered to another action.
 
 The rule is `src/dte/route_table.zig`. The build writes the table
 with the winner first, on every machine in one order; the server and
-`kissly check` take the first route that matches, and so does each
+`kissly check` give the first route that matches, and so does each
 SDK, which is held to `packages/vectors/route_table_vectors.json`. An
 SDK given a one-trip CALL for an action its own table does not find by
 the address fails the CALL: the two do not agree, and no handler runs.
@@ -93,9 +93,37 @@ These were redundant with annotations, required cross-validation, and
 weren't available for non-Zig languages. One source of truth (annotations)
 eliminates the mismatch class of bugs.
 
-The performance difference is unmeasurable — pattern matching is not
-the bottleneck in any HTTP server. One code path for all languages,
-one place to test, is worth more than theoretical zero-overhead routing.
+One code path for all languages, one place to test, is worth more than
+what a handler's own constants could save.
+
+## The table is looked up, not read through
+
+Until 2027-01-01 each route was tried in turn: twice a request by the
+server, and once more by the TypeScript SDK, which holds the server's
+choice to its own table. This page said that pattern matching is not
+the bottleneck of any HTTP server. With 900 actions it was: 63% of the
+handlers' process and a third of the server's, at the last route.
+
+Both now find a route by an index of the patterns' segments, a tree:
+by the method, then segment by segment, fixed text and a parameter
+side by side where the table has both. The rule is unchanged, and tests
+hold the index to trying each in turn.
+
+- **The server's** (`route_table.zig`, `Index`) is plain data made from
+  the table when it is compiled. A segment is found among its siblings
+  by halving: no hash, so no address is dearer than another by design of
+  whoever sends it. An address is looked up where the request is
+  admitted, and its connection keeps what was found
+  (`server_routes.zig`).
+- **The SDK's** (`routing.ts`, `routeIndex`) is maps, made when the
+  process starts. Their keys are the table's and never a visitor's, so
+  nothing a visitor sends can make one slow.
+- **The Zig adapter** asks the server's own file, and so has its index.
+- **The Rust SDK** still tries each in turn (`route.rs`, `route_find`).
+
+Either alone was not enough, for a request needs both: figures in
+`docs/plans/todo.md`, "Found by making projects as large as the limits
+allow".
 
 ## Consequences
 

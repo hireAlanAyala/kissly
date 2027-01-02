@@ -78,22 +78,95 @@ function exactness(pattern: string): number {
   return score;
 }
 
+/** A route's place in a `RouteIndex`, and where its path has its `:id`:
+ *  which segment, or -1. */
+interface RoutePlace<Route> { route: Route; order: number; idSegment: number }
+
+/** One place in the tree of the patterns' segments: what follows it, by
+ *  fixed text and by a parameter of any name, and the route whose pattern
+ *  ends there. */
+interface RouteNode<Route> {
+  fixed: Map<string, RouteNode<Route>>;
+  parameter: RouteNode<Route> | null;
+  ends: RoutePlace<Route> | null;
+}
+
+/** A project's routes, made once (`routeIndex`): by method, a tree. */
+export type RouteIndex<Route> = ReadonlyMap<string, RouteNode<Route>>;
+
 /**
- * The one route of `routes`, in `routeOrder`, that a request is for, or
- * null: the first whose method and pattern match, and whose `:id` is an
- * id. Its `route` may still refuse the request; no other route is then
- * tried.
+ * The index of `routes`, which are in `routeOrder`. A process answers
+ * every request by it: with each route tried in turn, a project of 900
+ * actions spent most of this process's time here.
  */
-export function routeFind<Route extends { method: string; pattern: string }>(
-  routes: readonly Route[], method: string, path: string,
+export function routeIndex<Route extends { method: string; pattern: string }>(
+  routes: readonly Route[],
+): RouteIndex<Route> {
+  const empty = (): RouteNode<Route> => ({ fixed: new Map(), parameter: null, ends: null });
+  const index = new Map<string, RouteNode<Route>>();
+  routes.forEach((route, order) => {
+    let node = index.get(route.method);
+    if (node === undefined) index.set(route.method, node = empty());
+    const segments = pathSegments(route.pattern);
+    for (const segment of segments) {
+      if (segment.startsWith(":")) {
+        node = node.parameter ??= empty();
+      } else {
+        let next = node.fixed.get(segment);
+        if (next === undefined) node.fixed.set(segment, next = empty());
+        node = next;
+      }
+    }
+    // The build refuses two that take the same addresses.
+    if (node.ends !== null) {
+      throw new Error("error[handlers_stale]: what was built here cannot be used\n" +
+        `  = cause: two routes take the same addresses: ${route.method} ${route.pattern}\n` +
+        "  = help: `kissly build` writes it again");
+    }
+    node.ends = { route, order, idSegment: segments.lastIndexOf(":id") };
+  });
+  return index;
+}
+
+/** The segments of a path that begins with a slash: none for "/". */
+function pathSegments(path: string): string[] {
+  return path === "/" ? [] : path.slice(1).split("/");
+}
+
+/**
+ * The one route a request is for, or null: the first, in `routeOrder`,
+ * whose method and pattern match, and whose `:id` is an id. Its `route`
+ * may still refuse the request; no other route is then tried.
+ */
+export function routeFind<Route>(
+  index: RouteIndex<Route>, method: string, rawPath: string,
 ): Route | null {
-  for (const route of routes) {
-    if (route.method !== method) continue;
-    const params = matchRoute(path, route.pattern);
-    if (params === null) continue;
-    if (params.id === undefined || idParse(params.id) !== null) return route;
+  const root = index.get(method);
+  if (root === undefined || rawPath[0] !== "/") return null;
+  const query = rawPath.indexOf("?");
+  const segments = pathSegments(query >= 0 ? rawPath.slice(0, query) : rawPath);
+  return placeFind(root, segments, 0)?.route ?? null;
+}
+
+/** The first of the routes under `node` that the segments from `depth`
+ *  on match. As deep as the patterns are, which the build bounds. */
+function placeFind<Route>(
+  node: RouteNode<Route>, segments: string[], depth: number,
+): RoutePlace<Route> | null {
+  if (depth === segments.length) {
+    const ends = node.ends;
+    if (ends === null || ends.idSegment < 0) return ends;
+    return idParse(segments[ends.idSegment]) === null ? null : ends;
   }
-  return null;
+  const segment = segments[depth];
+  // "//", or a slash at the end: no pattern has an empty segment.
+  if (segment === "") return null;
+  const next = node.fixed.get(segment);
+  const fixed = next === undefined ? null : placeFind(next, segments, depth + 1);
+  const parameter = node.parameter === null
+    ? null : placeFind(node.parameter, segments, depth + 1);
+  if (fixed === null) return parameter;
+  return parameter === null || fixed.order < parameter.order ? fixed : parameter;
 }
 
 const idPattern = /^[0-9a-f]{32}$/;

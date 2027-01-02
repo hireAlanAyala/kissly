@@ -31,7 +31,6 @@ const ResponsePool = @import("response_pool.zig").ResponsePool;
 const Time = @import("time.zig").Time;
 const constants = @import("constants.zig");
 const project_shapes = @import("project.zig");
-const route_table = @import("route_table.zig");
 const marks = @import("marks.zig");
 const fw_worker = @import("worker.zig");
 const cron = @import("cron.zig");
@@ -39,6 +38,7 @@ const database_files = @import("database_files.zig");
 const protocol = @import("protocol.zig");
 const revocations = @import("revocations.zig");
 const ServerStreamsType = @import("server_streams.zig").ServerStreamsType;
+const ServerRoutesType = @import("server_routes.zig").ServerRoutesType;
 const ServerMutationsType = @import("server_mutations.zig").ServerMutationsType;
 const ServerPrefetchType = @import("server_prefetch.zig").ServerPrefetchType;
 const ServerWorkersType = @import("server_workers.zig").ServerWorkersType;
@@ -245,6 +245,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Its mutation turn, and the time taken with it
         /// (`server_mutations.zig`).
         pub const Mutations = ServerMutationsType(App, Server);
+        pub const Routes = ServerRoutesType(App, Server);
+        const RouteMatch = Routes.RouteMatch;
+        pub const native_route = Routes.native_route;
         const MutationQueue = @import("server_mutations.zig")
             .MutationQueueType(pipeline_slots_max);
         pub const Prefetch = ServerPrefetchType(App, Server);
@@ -1129,8 +1132,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
             // The framework's own address: no route of the project's sees it.
             if (Packing.request_take(server, conn)) return .answered;
-            // A stream's place, before any handler runs.
-            if (native_route(request.method, request.path)) |route_result| {
+            // Its route, and a stream's place, before any handler runs.
+            if (Routes.admit(conn)) |route_result| {
                 const op = route_result.operation;
                 @setEvalBranchQuota(project_shapes.branches_max);
                 const is_sidecar_op = switch (op) {
@@ -1175,8 +1178,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(conn.waiting == .none);
             if (constants.verify) assert(!server.connection_dispatched(conn));
 
-            // Per-op routing: parse HTTP + native_route to determine the
-            // op, then fork on whether the op has a Zig handler (native)
+            // Per-op routing: the route it was admitted with gives the op,
+            // then fork on whether the op has a Zig handler (native)
             // or routes to a sidecar runtime.
             //
             // Per-kind dispatch: native and sidecar each have their own
@@ -1185,9 +1188,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // native dispatch acquires only a slot. The readiness gate
             // lives inside `dispatch_sidecar` — native dispatch is
             // unaffected by sidecar-pairing state.
-            const request = &conn.request.?;
-
-            if (native_route(request.method, request.path)) |route_result| {
+            if (Routes.admitted(conn)) |route_result| {
                 const handlers_gen = App.handler_dispatch;
                 const op = route_result.operation;
                 @setEvalBranchQuota(project_shapes.branches_max);
@@ -1436,7 +1437,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 return server.suspend_connection(conn);
             };
             const request = &conn.request.?;
-            const route = native_route(request.method, request.path).?;
+            const route = Routes.admitted(conn).?;
             assert(route.operation == slot.sidecar.operation);
             slot.sidecar.operation = .root;
             slot.channel = channel;
@@ -1793,74 +1794,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .slot = slot_idx,
                 .op = null,
             } });
-        }
-
-        /// What a request matched in the project's route table.
-        const RouteMatch = struct {
-            operation: App.Operation,
-            id: u128,
-            /// Slices of the request's path.
-            path_params: @import("parse.zig").RouteParams,
-        };
-
-        /// The operation a request is for, by its method and path alone
-        /// (`route_table.zig`): no handler runs. Null when no route
-        /// matches. A pattern with no `:id` gives zero, no id.
-        pub fn native_route(method: http.Method, path: []const u8) ?RouteMatch {
-            assert(path.len > 0);
-            assert(path[0] == '/');
-            const query_sep = std.mem.indexOfScalar(u8, path, '?');
-            const clean_path = if (query_sep) |q| path[0..q] else path;
-
-            @setEvalBranchQuota(project_shapes.branches_max);
-            const found = route_table.find(App.routes, method, clean_path) orelse return null;
-            return .{
-                .operation = App.routes[found.index].operation,
-                .id = found.id,
-                .path_params = found.params,
-            };
-        }
-
-        // The build refuses two routes of one method and pattern
-        // (`route_shared`). A project file with a Zig handler and a
-        // sidecar's on one is refused here too.
-        comptime {
-            const handlers_gen = App.handler_dispatch;
-            const route_pattern_max = @import("protocol.zig").route_pattern_max;
-            // Every pair of routes, and each pattern's bytes: only where
-            // the project has Zig handlers, whose routes are compared
-            // with the others'. With none there is nothing to tell apart.
-            const mixed = handlers_gen.has_native_handlers;
-            // The compiler keeps the allowance in 32 bits, which the most
-            // routes there may be do not reach.
-            const routes_max = @import("protocol.zig").operations_max;
-            assert(project_shapes.branches_max + routes_max * routes_max * route_pattern_max <=
-                std.math.maxInt(u32));
-            assert(App.routes.len <= routes_max);
-            @setEvalBranchQuota(project_shapes.branches_max +
-                App.routes.len * App.routes.len * route_pattern_max);
-            for (App.routes, 0..) |route, route_index| {
-                // Pair with the scanner, which refuses a [route] on a
-                // worker: a request never runs a worker's completion
-                // handler, whose input is the worker's result.
-                if (route.operation.is_worker()) {
-                    @compileError("route " ++ route.pattern ++ " names ." ++
-                        @tagName(route.operation) ++ ", a worker action");
-                }
-                if (!mixed) continue;
-                for (App.routes[route_index + 1 ..]) |other| {
-                    if (other.method != route.method) continue;
-                    if (!std.mem.eql(u8, other.pattern, route.pattern)) continue;
-                    if (handlers_gen.is_sidecar_operation(other.operation) !=
-                        handlers_gen.is_sidecar_operation(route.operation))
-                    {
-                        @compileError("routes for ." ++ @tagName(route.operation) ++
-                            " and ." ++ @tagName(other.operation) ++ " share " ++
-                            route.pattern ++ " but one is a Zig handler and the other" ++
-                            " runs in the sidecar");
-                    }
-                }
-            }
         }
 
         /// Poll SHM for new sidecar responses and worker completions.
@@ -2873,13 +2806,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
             const request = &conn.request.?;
             slot.msg_memory.* = handler.handler_route(
-                request.method,
+                Routes.admitted_found(conn).?,
                 request.path,
                 request.body,
             ) orelse {
                 if (handler.is_handler_pending()) return false;
-                // `try_dispatch` found the action by the same table.
-                const route = native_route(request.method, request.path).?;
+                const route = Routes.admitted(conn).?;
                 Failures.request_unmapped(server, conn, route.operation);
                 // The slot is let go before its answer is sent, at every
                 // site (`encode_and_respond`).

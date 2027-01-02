@@ -612,21 +612,19 @@ pub fn HandlersType(comptime StorageParam: type) type {
 
         pub fn handler_route(
             _: *@This(),
-            method: http.Method,
+            /// The route the request is for (`route_table.zig`): one that
+            /// gives no message has refused the request, and no other is
+            /// tried.
+            found: *const route_table.Found,
             raw_path: []const u8,
             body: []const u8,
         ) ?Message {
             const parse = @import("dte/parse.zig");
 
             const query_sep = std.mem.indexOfScalar(u8, raw_path, '?');
-            const path = if (query_sep) |q| raw_path[0..q] else raw_path;
             const query_string = if (query_sep) |q| raw_path[q + 1 ..] else "";
 
-            // The address decides which route it is (`route_table.zig`):
-            // one that gives no message has refused the request, and no
-            // other is tried.
             @setEvalBranchQuota(project_shapes.branches_max);
-            const found = route_table.find(routes, method, path) orelse return null;
             inline for (routes, 0..) |route, index| {
                 // A route is data; the native handler, if the operation
                 // has one, is found through the dispatch table: its
@@ -797,7 +795,9 @@ pub const Wal = @import("dte/wal.zig").WalType(Operation);
 /// The server calls sm.handlers.handler_route() directly.
 pub fn translate(method: http.Method, raw_path: []const u8, body: []const u8) ?Message {
     var h: HandlersType(Storage) = .{};
-    return h.handler_route(method, raw_path, body);
+    const path = raw_path[0 .. std.mem.indexOfScalar(u8, raw_path, '?') orelse raw_path.len];
+    const found = route_table.find(routes, method, path) orelse return null;
+    return h.handler_route(&found, raw_path, body);
 }
 
 // =====================================================================

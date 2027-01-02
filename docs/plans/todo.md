@@ -987,10 +987,31 @@ server at any size.
   (`fingerprint_files_max`, `packages/ts/src/fingerprint.ts`).
 - [ ] **`kissly check` takes four times as long for twice the project** (500 to 1,000
   actions): "How long a developer waits", row 3.
-- [ ] **A page late among the routes is slower.** The same empty page gave 23,900 requests a
-  second at place 740 of 930 and 14,800 at place 928: the server tries the routes one by
-  one, three times a request (`src/dte/route_table.zig`, `find`). Look a route up by its
-  first part, and once.
+- [x] **A page late among the routes is slower.** With 900 actions the last list page gave
+  15,800 requests a second where the first page gave 48,500. Every route was tried in turn,
+  by the handlers' process (`routeFind`: 63% of its time at the last route) and by the
+  server (34%). Both look a route up now
+  (`docs/internal/decision-annotation-routing.md`, "The table is looked up, not read
+  through").
+  - Requests a second, an empty list page, the middle of three rounds (lowest to highest),
+    before and after in turn. Rented machine (Vultr voc-c-8c-16gb-150s-amd, 8 processors,
+    Linux 6.8), ReleaseSafe, `wrk` with 32 connections, the server and one handler process
+    on two processors; before is ffc5c673. Every server gave the same pages.
+
+    | TypeScript, which list page | Before | Server alone | SDK alone | Both |
+    |---|---|---|---|---|
+    | 900 actions, first | 25,401 (25,215 to 25,446) | 25,084 | 32,952 | 57,869 (57,399 to 58,367) |
+    | 900 actions, middle | 19,168 (18,841 to 19,209) | 18,829 | 27,108 | 56,915 (54,932 to 57,471) |
+    | 900 actions, last | 15,782 (15,744 to 16,026) | 15,690 | 24,854 | 58,029 (56,100 to 58,161) |
+    | 50 actions, last | 56,073 (54,658 to 56,674) | 57,724 | 56,723 | 57,241 (57,084 to 57,740) |
+
+    The server's lookup alone gains nothing there, and is needed once the SDK has its own.
+    A Zig project of 250 actions, last page: 50,032 (48,729 to 52,064) before, 62,468
+    (62,411 to 64,159) after.
+  - [ ] Rust's SDK still tries each route in turn (`packages/rust/sdk/src/route.rs`,
+    `route_find`). Give it the index too, and measure it at 900 actions.
+  - Not measured: saves, pages of two trips, and an address no route has (its connection
+    is closed after each answer, which hid the lookup: 3,186 a second in every server).
 - [ ] **`check` makes up 6,400 requests whatever the project's size**: about 6 an action at
   1,000. Let the number grow with the actions, and say what it costs in time.
 - [ ] Not measured: Rust, Zig's `dev` and `check` at 1,000, the rate of writes.
