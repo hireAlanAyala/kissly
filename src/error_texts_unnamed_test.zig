@@ -33,10 +33,10 @@ const head =
 /// Programs for who works on the framework: none of their texts reaches a
 /// developer who uses it.
 const tools = [_][]const u8{
-    "src/adapter_replay.zig",  "src/docs_check.zig",  "src/kit_runner.zig",
-    "src/source_archive.zig",  "src/tidy.zig",        "src/transfer_driver.zig",
-    "src/write_ledger.zig",    "src/zig_sidecar.zig", "src/test_runner.zig",
-    "src/compile_compare.zig",
+    "src/adapter_replay.zig",  "src/docs_check.zig",          "src/kit_runner.zig",
+    "src/source_archive.zig",  "src/tidy.zig",                "src/transfer_driver.zig",
+    "src/write_ledger.zig",    "src/zig_sidecar.zig",         "src/test_runner.zig",
+    "src/compile_compare.zig", "src/compile_compare_app.zig",
 };
 
 const Counts = std.StringArrayHashMapUnmanaged(u32);

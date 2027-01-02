@@ -1028,6 +1028,17 @@ framework's, and mended there, never by an exception for the compiler.
   though every correctness rule it asks is met (2027-01-01). A real fault would look the same.
   Write the benchmark, then keep the report, as Rust and TypeScript have.
 
+**The application that keeps the record of builds (`packages/compiler/`), 2027-01-02**
+
+- [ ] `packages/compiler/BROKEN` (why, and the date), for a day when the application cannot
+  be built: nothing reads it yet. It comes with the second way in `test-compile` and with
+  `dev` starting the application, which are what it turns off; `tidy` refuses it after 7 days.
+- [ ] F1 and F2, the two checks of the fixed point, wait for an application that writes the
+  files of a build.
+- [ ] Each change of Kissly or of the application leaves a `compiler-<id>` folder in the
+  cache. In `.zig-cache` the gates empty it. In a user's cache something has to, before
+  the application is handed out.
+
 **The compiler's: the scan**
 
 - [ ] It remembers nothing between two builds.
@@ -1042,7 +1053,14 @@ framework's, and mended there, never by an exception for the compiler.
 
 - [ ] OWNER: `KISSLY_GENERATE_ONLY` and `KISSLY_COMPILE_WITH` are variables for that test alone: the
   first ends `build` and `dev` before the server is compiled, the second says what makes the
-  files. Neither is in a help or the guide. Say if you want them another way.
+  files, and with `app` two more name its port and a file to say in what it did
+  (`KISSLY_COMPILE_APP`, `KISSLY_COMPILE_SAID`). None is in a help or the guide. Say if you
+  want them another way.
+- [ ] With the application as the second way (`--second=app`) every project is built from
+  nothing only. Still to come: small changes in one folder, builds that are killed, and the
+  application's own server killed in the middle of a build.
+- [ ] The projects it does not take are in `src/testdata/compile_compare_app.txt`, each with
+  why. The list is to become empty.
 
 What its series found in today's build: three things a used `framework/` keeps that one
 from nothing does not have. Nothing reads any of them, so no build and no running site is
@@ -1562,8 +1580,6 @@ next SDK batch; any project meets them:
   is broken decides whether it builds.
 - [ ] **A text in a plain Zig unit test is held to a page's rules**: `"a<b"` in a `test`
   block is refused as markup cut inside a tag (`client_literal_ends_in_tag`).
-- [ ] `audit.txt` says `NOT KNOWN` of a search by the primary key of a table `WITHOUT ROWID`,
-  which is the best search there is.
 - [ ] The guide does not say that a route's data is counted as JSON against `body_max`, so a
   body that fits can still be refused; nor that bytes are given as `t.Blob` in Zig; nor
   where an action takes more memory than its stack holds.

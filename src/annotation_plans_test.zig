@@ -13,6 +13,8 @@ const audit_facts = @import("audit_facts.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const scanner = @import("annotation_scanner.zig");
+const sqlite = @import("dte/sqlite.zig");
+const c = sqlite.c;
 
 const Database = annotation_migrations.Database;
 const Planner = annotation_plans.Planner;
@@ -129,7 +131,23 @@ const cases = [_]Case{
     .{
         .sql = "SELECT max(id) FROM orders",
         .steps = &.{"SEARCH orders USING COVERING INDEX sqlite_autoindex_orders_1"},
-        .lines = "reads all of orders, in the order of orders.id",
+        .lines = "reads one row of orders",
+    },
+    .{
+        .sql = "SELECT max(at) FROM orders",
+        .steps = &.{"SEARCH orders USING COVERING INDEX orders_of_user"},
+        .lines = "reads all of orders, in the order of orders.user_id, orders.at",
+    },
+    .{
+        .sql = "SELECT max(order_id) FROM lines",
+        .steps = &.{"SEARCH lines USING PRIMARY KEY"},
+        .lines = "reads one row of lines",
+    },
+    // The same step as `max(words)`, which reads every row.
+    .{
+        .sql = "SELECT coalesce(max(id), 0) + 1 AS next FROM users",
+        .steps = &.{"SEARCH users"},
+        .lines = "reads one row of users",
     },
     .{
         .sql = "SELECT max(words) FROM notes",
@@ -271,6 +289,27 @@ const cases = [_]Case{
             "SELECT * FROM n AS m",
         .lines = "",
     },
+    // A column named as a table is.
+    .{
+        .sql = "SELECT id, (SELECT count(*) FROM lines WHERE lines.order_id = orders.id) " ++
+            "AS lines FROM orders WHERE id = ?1",
+        .lines = "finds by orders.id; finds by lines.order_id",
+    },
+    .{
+        .sql = "UPDATE orders SET total = 1 WHERE id = ?1 " ++
+            "RETURNING (SELECT count(*) FROM lines WHERE order_id = ?1) AS lines",
+        .lines = "finds by orders.id; finds by lines.order_id",
+    },
+    .{
+        .sql = "SELECT * FROM (SELECT words, count(*) AS n FROM notes GROUP BY words) AS lines " ++
+            "WHERE n > 1",
+        .lines = "NOT KNOWN: SQLite says `SCAN lines` of it, which is not read here",
+    },
+    .{
+        .sql = "SELECT * FROM users JOIN (SELECT words, count(*) AS n FROM notes " ++
+            "GROUP BY words) AS lines ON n = users.id",
+        .lines = "NOT KNOWN: SQLite says `SCAN lines` of it, which is not read here",
+    },
     // Views, by the names their SQL gives.
     .{
         .sql = "SELECT * FROM large WHERE user_id = ?1",
@@ -342,6 +381,90 @@ test "plans: SQLite's words, and what is said of each" {
         }
         try testing.expectEqualStrings(case.lines, try statement_text(&planner, case.sql));
     }
+}
+
+/// What a `max` or a `min` is said to read, and whether it reads more
+/// where there are more rows: SQLite is made to run it.
+const extremes = [_]struct { sql: []const u8, one_row: bool }{
+    .{ .sql = "SELECT max(id) FROM t", .one_row = true },
+    .{ .sql = "SELECT min(id) FROM t", .one_row = true },
+    .{ .sql = "SELECT max(rowid), name FROM main.t;", .one_row = true },
+    .{ .sql = "SELECT max(x.\"id\") FROM t AS x", .one_row = true },
+    .{ .sql = "SELECT max(a) FROM t x", .one_row = true },
+    .{ .sql = "SELECT min(a) FROM t", .one_row = true },
+    .{ .sql = "SELECT max(down) FROM t", .one_row = true },
+    .{ .sql = "SELECT min(down) FROM t", .one_row = true },
+    .{ .sql = "SELECT max(p) FROM w", .one_row = true },
+    .{ .sql = "SELECT min(p) FROM w", .one_row = true },
+    .{ .sql = "SELECT max(0, (SELECT coalesce(max(id), 0) FROM t))", .one_row = true },
+    .{ .sql = "SELECT 1 AS n WHERE 1 < (SELECT max(id) FROM t) ", .one_row = true },
+    .{ .sql = "SELECT (SELECT max(id) FROM t), (SELECT min(p) FROM w)", .one_row = true },
+    // A condition, a join: the first row may not be the one.
+    .{ .sql = "SELECT max(id) FROM t WHERE c = 'none'", .one_row = false },
+    .{ .sql = "SELECT max(t.id) FROM t JOIN w ON w.q = t.c", .one_row = false },
+    .{ .sql = "SELECT max(id) FILTER (WHERE c = 'none') FROM t", .one_row = false },
+    // No order that helps.
+    .{ .sql = "SELECT max(c) FROM t", .one_row = false },
+    .{ .sql = "SELECT max(b) FROM t", .one_row = false },
+    .{ .sql = "SELECT max(q) FROM w", .one_row = false },
+    .{ .sql = "SELECT max(id + 0) FROM t", .one_row = false },
+    // The index is in the order of another collation than the column's.
+    .{ .sql = "SELECT max(name) FROM t", .one_row = false },
+    // One that reads a row and one that reads all, of one table.
+    .{ .sql = "SELECT (SELECT max(id) FROM t), (SELECT max(c) FROM t)", .one_row = false },
+    .{ .sql = "SELECT max(id), max(a) FROM t", .one_row = false },
+};
+
+test "plans: a max said to read one row reads no more of a larger table" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const empty =
+        \\CREATE TABLE t (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, c TEXT, name TEXT,
+        \\  down INTEGER);
+        \\CREATE INDEX t_ab ON t (a, b);
+        \\CREATE INDEX t_name ON t (name COLLATE NOCASE);
+        \\CREATE INDEX t_down ON t (down DESC);
+        \\CREATE TABLE w (p INTEGER, q TEXT, PRIMARY KEY (p)) WITHOUT ROWID;
+    ;
+    const rows =
+        \\WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {d})
+        \\  INSERT INTO t SELECT i, i, i, 'c' || i, 'n' || i, i FROM n;
+        \\WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {d})
+        \\  INSERT INTO w SELECT i, 'c' || i FROM n;
+    ;
+    var databases: [2]Database = undefined;
+    for (&databases, [_]u32{ 10, 1_000 }) |*database, count| {
+        database.* = try Database.open(.early);
+        errdefer database.close();
+        const filled = try std.fmt.allocPrint(arena, empty ++ rows, .{ count, count });
+        try testing.expect(database.script_run(filled) == null);
+    }
+    defer for (databases) |database| database.close();
+
+    for (extremes) |extreme| {
+        errdefer std.debug.print("{s}\n", .{extreme.sql});
+        const few = try work_of(databases[0], extreme.sql);
+        const many = try work_of(databases[1], extreme.sql);
+        // A row takes some instructions at the least.
+        try testing.expectEqual(extreme.one_row, many < few + 990);
+        const lines = try lines_text(arena, empty, extreme.sql);
+        const all = std.mem.indexOf(u8, lines, "reads all of") != null;
+        try testing.expectEqual(!extreme.one_row, all);
+        try testing.expectEqual(extreme.one_row, std.mem.startsWith(u8, lines, "reads one row of"));
+    }
+}
+
+/// The instructions SQLite runs for the statement.
+fn work_of(database: Database, sql: []const u8) !i64 {
+    var stmt: ?*c.sqlite3_stmt = null;
+    const code = c.sqlite3_prepare_v2(database.db, sql.ptr, @intCast(sql.len), &stmt, null);
+    if (code != c.SQLITE_OK) return error.TestStatementRefused;
+    defer _ = c.sqlite3_finalize(stmt);
+
+    while (c.sqlite3_step(stmt) == c.SQLITE_ROW) {}
+    return c.sqlite3_stmt_status(stmt, c.SQLITE_STMTSTATUS_VM_STEP, 0);
 }
 
 test "plans: a step that is not one known here whole claims nothing" {

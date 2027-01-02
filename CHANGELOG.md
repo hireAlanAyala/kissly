@@ -6,6 +6,44 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#290](https://github.com/hireAlanAyala/kissly/pull/290)
+
+  Two wrong words in `audit.txt` about how a query finds its rows are right now. The next `check`
+  writes the lines again.
+
+  - `SELECT max(id) FROM orders` was `reads all of orders`. SQLite reads one row for it, the last,
+    and the line says so: `reads one row of orders`. A `max` or a `min` with a condition, a join or
+    no index in its order still says `reads all of`.
+  - A query that gives a count the name of a table, `(SELECT count(*) FROM lines ...) AS lines`,
+    was `NOT KNOWN`. It says what it finds by.
+
+- [#290](https://github.com/hireAlanAyala/kissly/pull/290)
+
+  Inside the build, and nothing you see changes: the application that is to compile projects
+  (`packages/compiler`) makes the project file and the manifest. `zig build test-compile --
+  --second=app` builds every project of the repository with it and with the scanner, and compares
+  every file. What it does not take yet is a list of names.
+
+- [#290](https://github.com/hireAlanAyala/kissly/pull/290)
+
+  The guide has a page for the moment it seems that Kissly cannot do something
+  (`seems-impossible.md`): ten things people build, each said as what is remembered, what
+  changes it and who sees it. `start.md` and a new project's `AGENTS.md` name it.
+
+- [#289](https://github.com/hireAlanAyala/kissly/pull/289)
+
+  `kissly trace` works again for a project in TypeScript or Rust. The server put a line only
+  `kissly benchmark` reads into every trace, so the file was refused as damaged, by `kissly
+  trace` and by a browser. Those lines also held a number of each visitor's, which a trace
+  never should. It also traces the server `kissly dev` runs, in a project that was never built.
+
+- [#289](https://github.com/hireAlanAyala/kissly/pull/289)
+
+  Inside the build, and nothing you see changes: the compiler that is a Kissly application
+  (`packages/compiler`) closes a build when every file is named and read, and the lists and the
+  text of a project's generated files are made by functions both compilers use. Nothing uses it
+  yet. It sends each request in one write.
+
 - [#288](https://github.com/hireAlanAyala/kissly/pull/288)
 
   `kissly check` no longer says now and then, on a busy computer, that a worker sent nothing and

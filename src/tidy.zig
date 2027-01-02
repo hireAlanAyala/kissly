@@ -288,8 +288,20 @@ const Errors = struct {
 
     pub fn add_emitter_source(errors: *Errors, file: SourceFile, offset: usize) void {
         errors.emit(
-            "{s}:{d}: error: takes a source file's code; an emitter is given facts\n",
+            "{s}:{d}: error: takes source code; an emitter is given facts\n",
             .{ file.path, file.line_number(offset) },
+        );
+    }
+
+    pub fn add_compiler_import(
+        errors: *Errors,
+        file: SourceFile,
+        offset: usize,
+        import_path: []const u8,
+    ) void {
+        errors.emit(
+            "{s}:{d}: error: imports '{s}'; the compiler takes only its own\n",
+            .{ file.path, file.line_number(offset), import_path },
         );
     }
 
@@ -380,6 +392,7 @@ fn tidy_file(
         tidy_vector_writes(file, errors);
         tidy_fact_fields(file, errors);
         tidy_emitter_source(file, errors);
+        tidy_compiler_imports(file, errors);
         tidy_database_opens(file, errors);
         tidy_log_references(file, errors);
         tidy_assert_cost(file, errors);
@@ -1194,7 +1207,8 @@ fn tidy_fact_fields(file: SourceFile, errors: *Errors) void {
     if (std.mem.eql(u8, file.path, "src/tidy.zig")) return;
     // It makes damaged facts by hand, to see them refused.
     if (std.mem.eql(u8, file.path, "src/compile_facts_test.zig")) return;
-    const module = std.mem.indexOf(u8, file.text, "@import(\"compile_facts\")");
+    const module = std.mem.indexOf(u8, file.text, "@import(\"compile\").facts") orelse
+        std.mem.indexOf(u8, file.text, "compile.facts");
     // The compiler's own actions have the file beside them.
     const beside = std.mem.indexOf(u8, file.text, "@import(\"compile_facts.zig\")");
     if (module == null and beside == null) return;
@@ -1212,7 +1226,7 @@ fn tidy_fact_fields(file: SourceFile, errors: *Errors) void {
 
 test tidy_fact_fields {
     const text =
-        \\const facts = @import("compile_facts");
+        \\const facts = @import("compile").facts;
         \\pub const list = .{ facts.query_of(one), one.however, one.how, one.flags_text };
         \\pub const made = .{ .flags = 1 };
     ;
@@ -1229,7 +1243,23 @@ test tidy_fact_fields {
         \\packages/compiler/src/a.zig:2: error: reads a fact's raw field; use its kind's two functions
         \\
     ));
-    // The same names in a file that takes no facts are its own.
+    const named =
+        \\const compile = @import("compile");
+        \\pub const list = .{ compile.facts.query_of(one), one.how };
+    ;
+    try check_tidy_file("src/example.zig", named, snap(@src(),
+        \\src/example.zig:2: error: reads a fact's raw field; use its kind's two functions
+        \\
+    ));
+    // The same names in a file that takes no facts are its own, and in one
+    // that takes another part of the module.
+    const lists =
+        \\const compile = @import("compile");
+        \\pub const list = .{ compile.scan, one.how };
+    ;
+    try check_tidy_file("src/example.zig", lists, snap(@src(),
+        \\
+    ));
     const own = text[std.mem.indexOfScalar(u8, text, '\n').?..];
     try check_tidy_file("src/example.zig", own, snap(@src(),
         \\
@@ -1240,7 +1270,13 @@ test tidy_fact_fields {
 /// what came back from the facts' stored form, and no source text: a thing
 /// it read there would be missing from a build made of kept facts.
 fn tidy_emitter_source(file: SourceFile, errors: *Errors) void {
-    if (!std.mem.eql(u8, file.path, "src/annotation_emit.zig")) return;
+    const emitters = [_][]const u8{
+        "src/annotation_emit.zig",
+        "packages/compiler/src/compile_emit.zig",
+    };
+    for (emitters) |path| {
+        if (std.mem.eql(u8, file.path, path)) break;
+    } else return;
     for ([_][]const u8{ "CodeRecord", "FileRecord" }) |name| {
         const offset = std.mem.indexOf(u8, file.text, name) orelse continue;
         errors.add_emitter_source(file, offset);
@@ -1253,10 +1289,60 @@ test tidy_emitter_source {
         \\pub const Code = scanner.CodeRecord;
     ;
     try check_tidy_file("src/annotation_emit.zig", text, snap(@src(),
-        \\src/annotation_emit.zig:2: error: takes a source file's code; an emitter is given facts
+        \\src/annotation_emit.zig:2: error: takes source code; an emitter is given facts
+        \\
+    ));
+    const beside =
+        \\const scan = @import("compile_scan.zig");
+        \\pub const File = scan.FileRecord;
+    ;
+    try check_tidy_file("packages/compiler/src/compile_emit.zig", beside, snap(@src(),
+        \\packages/compiler/src/compile_emit.zig:2: error: takes source code; an emitter is given facts
         \\
     ));
     try check_tidy_file("src/annotation_sql.zig", text, snap(@src(),
+        \\
+    ));
+}
+
+/// Our addition (no TB analog): a file of the compiler's application takes
+/// nothing of Kissly but its neighbours. The build takes the same files as
+/// a module, where a file of `src/` would be in two modules, and an action
+/// is compiled on a machine where there is no `src/` at all.
+fn tidy_compiler_imports(file: SourceFile, errors: *Errors) void {
+    const directory = "packages/compiler/src/";
+    if (!std.mem.startsWith(u8, file.path, directory)) return;
+
+    const needle = "@" ++ "import(\"";
+    var offset: usize = 0;
+    while (std.mem.indexOfPos(u8, file.text, offset, needle)) |found| {
+        const start = found + needle.len;
+        const end = std.mem.indexOfScalarPos(u8, file.text, start, '"') orelse return;
+        offset = end;
+        const import_path = file.text[start..end];
+        // What the SDK gives an action, and the standard library.
+        for ([_][]const u8{ "std", "kissly" }) |module| {
+            if (std.mem.eql(u8, import_path, module)) break;
+        } else {
+            const beside = std.mem.endsWith(u8, import_path, ".zig") and
+                std.mem.indexOfScalar(u8, import_path, '/') == null;
+            if (!beside) errors.add_compiler_import(file, found, import_path);
+        }
+    }
+}
+
+test tidy_compiler_imports {
+    const import = "@" ++ "import";
+    const text = "pub const a = " ++ import ++ "(\"std\");\n" ++
+        "pub const b = " ++ import ++ "(\"compile_scan.zig\");\n" ++
+        "pub const c = " ++ import ++ "(\"../../../src/a.zig\");\n" ++
+        "pub const d = " ++ import ++ "(\"compile\");\n";
+    try check_tidy_file("packages/compiler/src/a.zig", text, snap(@src(),
+        \\packages/compiler/src/a.zig:3: error: imports '../../../src/a.zig'; the compiler takes only its own
+        \\packages/compiler/src/a.zig:4: error: imports 'compile'; the compiler takes only its own
+        \\
+    ));
+    try check_tidy_file("src/a.zig", text, snap(@src(),
         \\
     ));
 }
@@ -2445,9 +2531,9 @@ const DeadFilesDetector = struct {
             // The root of the module that holds the browser engine's
             // sources (packages/client/), named by build.zig.
             "client_sources.zig",
-            // The facts of a compile (packages/compiler/), a module of its
-            // own, named by build.zig.
-            "compile_facts.zig",
+            // What the build takes from the compiler's application
+            // (packages/compiler/), a module's root, named by build.zig.
+            "compile.zig",
             // The Zig half of the native addon (packages/ts/native/), beside
             // shm.c, named by build.zig.
             "markup.zig",
@@ -2482,6 +2568,10 @@ const DeadFilesDetector = struct {
             "kit_app_test.zig",
             "mistakes.zig",
             "fingerprint.zig",
+            // The application that keeps the record of builds: the program
+            // that builds it is imported by its test, a root of its own
+            // (`build_compiler_app`).
+            "compiler_app_test.zig",
             // The cross-language replay: a test root (`build_adapter_replay`).
             "adapter_replay.zig",
             // The server's side of the Zig adapter's live loop: a test root.
@@ -2705,11 +2795,13 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         return "the adapter's tests do not run on the newest Node";
     }
 
-    // The halves of `ci -- test`, on both machines.
-    if (mem.count(u8, text, "\n        half: [test-unit, test-sim]\n") != 2 or
-        mem.count(u8, text, "zig build ci -- ${{ matrix.half }}\n") != 2)
+    // The parts of `ci -- test`: all of them on x86-64, and on arm64 those
+    // that say something of the processor.
+    if (mem.count(u8, text, "\n        mode: [test-unit, test-sim, test-compile]\n") != 1 or
+        mem.count(u8, text, "\n        mode: [test-unit, test-sim]\n") != 1 or
+        mem.count(u8, text, "zig build ci -- ${{ matrix.mode }}\n") != 2)
     {
-        return "a half of `ci -- test` is not run";
+        return "a part of `ci -- test` is not run";
     }
 
     // The halves of `dry-run`, each a step's.
@@ -2898,7 +2990,8 @@ test "tidy ci workflow: a lost part is seen" {
         .{ "'8/8']", "'8/9']" },
         .{ "'8/8']", "'9/8']" },
         .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/8" },
-        .{ "half: [test-unit, test-sim]", "half: [test-unit]" },
+        .{ "mode: [test-unit, test-sim, test-compile]", "mode: [test-unit, test-sim]" },
+        .{ "mode: [test-unit, test-sim]\n", "mode: [test-unit]\n" },
         .{
             "node-version: '26' }\n" ++ retried ++ "npm ci\n      - run: ./zig/zig build test-pr",
             "node-version: '22' }\n" ++ retried ++ "npm ci\n      - run: ./zig/zig build test-pr",

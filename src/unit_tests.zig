@@ -51,8 +51,14 @@ comptime {
     _ = @import("compile_facts_test.zig");
     _ = @import("compile_facts_scan.zig");
     _ = @import("compile_facts_scan_test.zig");
+    _ = @import("compiler_app.zig");
+    _ = @import("compile_files_test.zig");
     _ = @import("compile_orchestrator.zig");
     _ = @import("compile_orchestrator_test.zig");
+    _ = @import("compile_read.zig");
+    _ = @import("compile_read_test.zig");
+    _ = @import("compile_emit_test.zig");
+    _ = @import("compile_take_test.zig");
     _ = @import("annotation_scanner_worker_test.zig");
     _ = @import("annotation_code.zig");
     _ = @import("annotation_code_test.zig");
@@ -80,7 +86,6 @@ comptime {
     _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_mistakes.zig");
     _ = @import("annotation_row_as_list.zig");
-    _ = @import("annotation_statuses.zig");
     _ = @import("annotation_audit.zig");
     _ = @import("annotation_plans.zig");
     _ = @import("annotation_plans_test.zig");
@@ -113,6 +118,7 @@ comptime {
     _ = @import("client_assets_css.zig");
     _ = @import("client_assets_test.zig");
     _ = @import("client_unknown.zig");
+    _ = @import("compile_compare_app.zig");
     _ = @import("compile_compare_edits.zig");
     _ = @import("compile_compare_tree.zig");
     _ = @import("client_unknown_test.zig");
@@ -500,6 +506,9 @@ const excluded_files = [_][]const u8{
     "src/integration_tests_address.zig",
     "src/integration_tests_saves.zig",
     "src/project_tests.zig",
+    // The application of `packages/compiler/`, built and run: a binary of
+    // its own, run by `zig build test-compiler-app`.
+    "src/compiler_app_test.zig",
     // The cross-language replay: a binary of its own, run by
     // `zig build test-adapter-replay`.
     "src/adapter_replay.zig",
@@ -545,6 +554,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_sign_out.zig",
     "src/project_tests_two_tabs.zig",
     "src/project_tests_said_once.zig",
+    "src/project_tests_trace.zig",
     "src/project_tests_write_places.zig",
     "src/project_tests_one_processor.zig",
     "src/project_tests_first_app.zig",
