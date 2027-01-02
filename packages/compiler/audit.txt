@@ -32,6 +32,7 @@ note     src/compile_take.zig is Zig: its asserts are not listed, nor whether a 
 note     src/get_output.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/limits.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/name_files.zig is Zig: its asserts are not listed, nor whether a test ran them
+note     src/parts.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/put_piece.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/save_file.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/seal_build.zig is Zig: its asserts are not listed, nor whether a test ran them

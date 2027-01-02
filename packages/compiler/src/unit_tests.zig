@@ -7,6 +7,7 @@ test {
     _ = @import("compile_facts.zig");
     _ = @import("compile_files.zig");
     _ = @import("limits.zig");
+    _ = @import("parts.zig");
 }
 
 const actions = .{
