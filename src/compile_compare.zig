@@ -17,6 +17,13 @@
 //! planted in what the second way left, one at a time, and each must be
 //! seen, and be the one thing seen.
 //!
+//! Then the same in a folder that was built before (`Series`): a project
+//! is changed a little and built again, many times in one folder, and each
+//! build is compared with one from nothing of the same source. A file that
+//! an earlier build left is seen there. Some of those builds are killed
+//! at a moment drawn from the seed: the source must be as it was, and the
+//! next build must be whole.
+//!
 //! The samples are one list (`compile_compare_samples.zig`). Each says how
 //! its build ends, so two ways that both fail for a reason of this machine
 //! are not taken for two that agree.
@@ -24,6 +31,7 @@
 //!     ./zig/zig build test-compile
 //!     ./zig/zig build test-compile -- --sample=examples/first-app
 //!     ./zig/zig build test-compile -- --sample=examples/first-app --damage=file_missing
+//!     ./zig/zig build test-compile -- --sample=examples/first-app --seed=1 --edits=14
 //!     ./zig/zig build test-compile -- --quick
 //!
 //! Not in `fuzzers.zig` nor `cfo.zig`: a fuzzer there is one process, and
@@ -35,12 +43,16 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 
 const diagnostic = @import("build_diagnostic.zig");
+const edits_make = @import("compile_compare_edits.zig");
 const product = @import("product.zig");
+const mistakes_typescript = @import("project_tests_mistakes.zig");
+const mistakes_zig = @import("project_tests_zig_mistakes.zig");
 const samples_list = @import("compile_compare_samples.zig");
 const tree = @import("compile_compare_tree.zig");
 
 const Sample = samples_list.Sample;
 const Difference = tree.Difference;
+const Edits = edits_make.Edits;
 
 comptime {
     // It starts a process group and kills it.
@@ -159,6 +171,97 @@ const printed_max = 4 * 1024 * 1024;
 const samples_shown_max = 10;
 const files_shown_max = 3;
 
+/// A project built again and again in one folder, by the name of its
+/// sample.
+const Series = struct {
+    sample: []const u8,
+    language: samples_list.Language,
+    builds: u32 = series_builds,
+    quick: bool = false,
+};
+
+const series_all = [_]Series{
+    // First, as the largest sample is: one of its builds takes as long as
+    // twenty of another's.
+    .{ .sample = samples_list.largest, .language = .ts, .builds = series_builds_largest },
+    .{ .sample = "examples/first-app", .language = .ts, .quick = true },
+    .{ .sample = "examples/first-app-zig", .language = .zig, .quick = true },
+    .{ .sample = "examples/ecommerce-ts", .language = .ts },
+    .{ .sample = "examples/first-feature", .language = .ts },
+    .{ .sample = "examples/files", .language = .ts },
+    .{ .sample = "examples/one-part", .language = .ts },
+    .{ .sample = "examples/recipes/ask-dont-trust", .language = .ts },
+    .{ .sample = "examples/recipes/chaining-actions", .language = .ts },
+    .{ .sample = "examples/recipes/keep-old-promises", .language = .ts },
+    .{ .sample = "examples/recipes/one-source-of-truth", .language = .ts },
+    // No example is in Rust, and these have workers and a cron.
+    .{ .sample = "src/testdata/zig_workers", .language = .zig },
+    .{ .sample = "src/testdata/rust_workers", .language = .rust },
+};
+
+/// How many builds a series has: enough for each kind of change some
+/// times over, and for a killed build now and then (`cut_chance`). The
+/// whole run is to stay under ten minutes on GitHub's machines; when it
+/// does not, this falls, never a sample. At night there are more
+/// (`seeds.yml`).
+const series_builds = 40;
+const series_builds_quick = 30;
+/// Of the largest sample: with more, its one series is what the whole run
+/// waits for, and its changes are the same kinds as every other's.
+const series_builds_largest = 8;
+
+/// What a used folder is known to hold that one from nothing does not:
+/// faults that this program found, each with its entry in
+/// docs/plans/todo.md. Each is counted and said at every run, and any
+/// other difference fails it. One goes when its fault is mended.
+const FaultKnown = enum {
+    assets_empty,
+    rust_copies_kept,
+    file_half_written,
+
+    fn words(fault: FaultKnown) []const u8 {
+        return switch (fault) {
+            .assets_empty => "framework/assets stays, empty, when the last file of assets/ " ++
+                "is deleted",
+            .rust_copies_kept => "framework/rust/src keeps the copy and the glue of a file of " ++
+                "src/ that is gone",
+            .file_half_written => "a file that a killed build was writing stays, under a " ++
+                "name of random letters",
+        };
+    }
+
+    /// `killed`: whether a build of this folder was killed before.
+    fn of(difference: *const Difference, killed: bool) ?FaultKnown {
+        const kind = switch (difference.what) {
+            .only_b => |kind| kind,
+            else => return null,
+        };
+        const path = difference.path;
+        // A file in it would be a difference of its own.
+        if (kind == .directory and std.mem.eql(u8, path, "framework/assets")) return .assets_empty;
+        // `src/main.rs` is written by every build, and names the files it reads.
+        if (std.mem.startsWith(u8, path, "framework/rust/src/")) return .rust_copies_kept;
+        if (!killed or kind != .file) return null;
+        if (!std.mem.startsWith(u8, path, "framework/")) return null;
+        // As `std.fs.AtomicFile` names a file until it is whole.
+        const name = std.fs.path.basename(path);
+        const name_len = std.fs.base64_encoder.calcSize(std.fs.AtomicFile.random_bytes_len);
+        if (name.len != name_len) return null;
+        for (name) |byte| {
+            if (!std.ascii.isAlphanumeric(byte) and byte != '-' and byte != '_') return null;
+        }
+        return .file_half_written;
+    }
+};
+
+/// The seed of every run. A full run has a second one, new each time.
+const seed_fixed = 1;
+
+/// How often a build of a series is killed: three of the quick thirty.
+const cut_chance = stdx.PRNG.ratio(1, 10);
+/// The moment is this part of how long the same build took from nothing.
+const cut_parts = 1024;
+
 const work_path = ".zig-cache/tmp/test-compile";
 const kinds_not_reached_path = work_path ++ "-kinds-not-reached.txt";
 const kinds_path = "src/testdata/compile_compare_kinds.txt";
@@ -175,8 +278,14 @@ const CLIArgs = struct {
     /// Left in what the second way made of every sample: the run fails, and
     /// shows what a difference looks like.
     damage: ?Damage = null,
+    /// Not the samples, but the series of this seed alone: the sample's,
+    /// or each one.
+    seed: ?u64 = null,
+    /// With a seed: how many builds a series has.
+    edits: ?u32 = null,
     /// The samples but the largest, which takes longer than all others:
-    /// `gates.sh --quick`.
+    /// `gates.sh --quick`; and few
+    /// small changes, of two projects.
     quick: bool = false,
 };
 
@@ -226,6 +335,20 @@ const Ended = struct {
     }
 };
 
+/// What the series have found so far.
+const SeriesCounts = struct {
+    builds: u32 = 0,
+    refused: u32 = 0,
+    /// Refused builds after which `framework/` was not as before them.
+    refused_changed: u32 = 0,
+    cuts: u32 = 0,
+    /// Killed before it ended by itself.
+    cuts_early: u32 = 0,
+    different: u32 = 0,
+    /// How many builds had each.
+    known: std.EnumArray(FaultKnown, u32) = .initFill(0),
+};
+
 /// What is the same for every sample, and what they have found so far.
 const Run = struct {
     gpa: std.mem.Allocator,
@@ -235,6 +358,8 @@ const Run = struct {
     work: std.fs.Dir,
     bases: samples_list.Bases,
     environments: std.EnumArray(Way, std.process.EnvMap),
+    /// Every one, and those this run compares.
+    samples_all: []const Sample,
     samples: []const Sample,
     /// Where what differed is kept.
     kept_path: []const u8,
@@ -243,9 +368,13 @@ const Run = struct {
     next: std.atomic.Value(u32) = .init(0),
     /// Held to print, and for what is below.
     mutex: std.Thread.Mutex = .{},
+    series_next: std.atomic.Value(u32) = .init(0),
     compared: u32 = 0,
     different: u32 = 0,
     kinds: std.EnumSet(diagnostic.Kind) = .{},
+    /// The seeds of this run's series.
+    seeds: []const u64 = &.{},
+    series: SeriesCounts = .{},
     /// The first fault of the run itself: nothing more is begun after it.
     fault: ?anyerror = null,
 
@@ -271,6 +400,7 @@ const Run = struct {
         });
         if (git.code() != 0) return error.GitFailed;
         const failures = std.mem.trimRight(u8, git.stdout, "\n");
+        const samples = try samples_list.samples_make(arena);
         var run: Run = .{
             .gpa = gpa,
             .cli_args = cli_args,
@@ -279,7 +409,8 @@ const Run = struct {
             .work = try cwd.openDir(work_path, .{ .iterate = true }),
             .bases = undefined,
             .environments = environments,
-            .samples = try samples_list.samples_make(arena),
+            .samples_all = samples,
+            .samples = samples,
             .kept_path = try std.fmt.allocPrint(arena, "{s}/test-compile-{d}", .{
                 failures, std.time.timestamp(),
             }),
@@ -343,14 +474,9 @@ const Run = struct {
         try stdout.print("test-compile: {s} against {s}\n", .{
             @tagName(way_first), @tagName(way_second),
         });
+        if (run.cli_args.seed) |seed| return run.series_again(arena, seed);
         const damages_seen = try run.damages_check(arena, stdout);
-        const jobs = @min(try std.Thread.getCpuCount(), jobs_max);
-        var threads: [jobs_max]std.Thread = undefined;
-        for (threads[0..jobs], 0..) |*thread, job| {
-            thread.* = try std.Thread.spawn(.{}, job_run, .{ run, @as(u32, @intCast(job)) });
-        }
-        for (threads[0..jobs]) |thread| thread.join();
-        if (run.fault) |fault| return fault;
+        try run.jobs_run(job_run);
 
         try stdout.print("  samples: {d}, built {d} times each way: {d} different " ++
             "or with another end than theirs\n", .{
@@ -362,7 +488,25 @@ const Run = struct {
             });
         }
         const kinds_kept = run.cli_args.sample != null or try run.kinds_check(arena, stdout);
-        return run.different == 0 and folders_missing == 0 and kinds_kept and damages_seen;
+        const samples_same = run.different == 0 and folders_missing == 0 and kinds_kept;
+        if (!samples_same or !damages_seen or run.cli_args.sample != null) {
+            return samples_same and damages_seen;
+        }
+        const seed_new = std.crypto.random.int(u32);
+        const seeds = [_]u64{ seed_fixed, seed_new };
+        run.seeds = try arena.dupe(u64, if (run.cli_args.quick) seeds[0..1] else &seeds);
+        return run.series_all_run(stdout);
+    }
+
+    /// Do the work in threads, and wait for them.
+    fn jobs_run(run: *Run, comptime work: fn (*Run, u32) void) !void {
+        const jobs = @min(try std.Thread.getCpuCount(), jobs_max);
+        var threads: [jobs_max]std.Thread = undefined;
+        for (threads[0..jobs], 0..) |*thread, job| {
+            thread.* = try std.Thread.spawn(.{}, work, .{ run, @as(u32, @intCast(job)) });
+        }
+        for (threads[0..jobs]) |thread| thread.join();
+        if (run.fault) |fault| return fault;
     }
 
     /// Plant each damage and see that it is seen. Before the samples: when
@@ -511,7 +655,7 @@ const Run = struct {
 
             try planted.plant(arena, built, &b);
         }
-        return Compared.make(arena, folder, a, b);
+        return Compared.make(arena, folder, "a", "b", a, b);
     }
 
     /// Build a copy of `before` one way, in a folder whose path is the same
@@ -576,23 +720,441 @@ const Run = struct {
                 compared.a.stderr,
             });
         }
-        const kept = try std.fmt.allocPrint(arena, "{s}/{d}", .{ run.kept_path, run.different });
-        try std.fs.cwd().makePath(kept);
-        for ([_][]const u8{ "before", "a", "b" }) |part| {
-            try std.fs.cwd().makePath(try std.fs.path.join(arena, &.{ kept, part }));
-            var from = try folder.openDir(part, .{ .iterate = true });
+        const kept = try run.keep(arena, folder, &.{ "before", "a", "b" });
+        try stdout.print("  kept:  {s}/  (a/, b/, before/)\n" ++
+            "  again: ./zig/zig build test-compile -- --sample={s}\n", .{ kept, sample.name });
+    }
+
+    /// Copy what differs out of the work folder, which the next run
+    /// empties, to where the gates keep what failed.
+    fn keep(
+        run: *Run,
+        arena: std.mem.Allocator,
+        folder: std.fs.Dir,
+        parts: []const []const u8,
+    ) ![]const u8 {
+        const number = run.different + run.series.different;
+        const kept = try std.fmt.allocPrint(arena, "{s}/{d}", .{ run.kept_path, number });
+        for (parts) |part| {
+            var from = folder.openDir(part, .{ .iterate = true }) catch |err| switch (err) {
+                // No build of the series was killed before.
+                error.FileNotFound => continue,
+                else => return err,
+            };
             defer from.close();
 
-            var to = try std.fs.cwd().openDir(
-                try std.fs.path.join(arena, &.{ kept, part }),
-                .{},
-            );
+            const path = try std.fs.path.join(arena, &.{ kept, part });
+            var to = try std.fs.cwd().makeOpenPath(path, .{});
             defer to.close();
 
             try tree.copy(arena, from, to, &.{});
         }
-        try stdout.print("  kept:  {s}/  (a/, b/, before/)\n" ++
-            "  again: ./zig/zig build test-compile -- --sample={s}\n", .{ kept, sample.name });
+        return kept;
+    }
+
+    /// The series of one seed and nothing else: of one sample, as a run
+    /// that failed says it, or of all.
+    fn series_again(run: *Run, arena: std.mem.Allocator, seed: u64) !bool {
+        const stdout = std.io.getStdOut().writer();
+        if (run.cli_args.sample == null) {
+            run.seeds = try arena.dupe(u64, &.{seed});
+            return run.series_all_run(stdout);
+        }
+        const sample = &run.samples[0];
+        const series = for (&series_all) |*series| {
+            if (std.mem.eql(u8, series.sample, sample.name)) break series;
+        } else {
+            std.debug.print("test-compile: --seed needs the --sample of a series:\n", .{});
+            for (series_all) |series| std.debug.print("  {s}\n", .{series.sample});
+            return false;
+        };
+        try run.series_run(arena, 0, series, seed, run.cli_args.edits orelse series_builds_quick);
+        try run.series_print(stdout);
+        return run.series.different == 0;
+    }
+
+    fn series_all_run(run: *Run, writer: anytype) !bool {
+        assert(run.seeds.len > 0);
+        // Before the builds: a run that is killed has said its seeds.
+        try writer.print("  small changes, seeds: {any}\n", .{run.seeds});
+        try run.jobs_run(series_job);
+        try run.series_print(writer);
+        return run.series.different == 0;
+    }
+
+    fn series_print(run: *const Run, writer: anytype) !void {
+        const counts = &run.series;
+        try writer.print("  builds after small changes: {d} ({d} refused), each against one " ++
+            "from nothing: {d} different\n" ++
+            "  builds killed: {d}, {d} of them before they ended\n" ++
+            "  refused builds that changed framework/: {d} of {d}\n", .{
+            counts.builds,  counts.refused,    counts.different,
+            counts.cuts,    counts.cuts_early, counts.refused_changed,
+            counts.refused,
+        });
+        for (std.enums.values(FaultKnown)) |fault| {
+            try writer.print("  known, in {d} builds: {s}\n", .{
+                counts.known.get(fault), fault.words(),
+            });
+        }
+    }
+
+    fn series_job(run: *Run, job: u32) void {
+        while (true) {
+            const index = run.series_next.fetchAdd(1, .monotonic);
+            if (index >= series_all.len * run.seeds.len) return;
+            const series = &series_all[index / run.seeds.len];
+            if (run.cli_args.quick and !series.quick) continue;
+            {
+                run.mutex.lock();
+                defer run.mutex.unlock();
+
+                if (run.fault != null) return;
+            }
+            const builds = if (run.cli_args.quick)
+                series_builds_quick
+            else if (run.cli_args.edits) |edits|
+                // The largest has its own number, whatever is asked for.
+                if (series.builds < series_builds) series.builds else edits
+            else
+                series.builds;
+            const seed = run.seeds[index % run.seeds.len];
+            var arena_state = std.heap.ArenaAllocator.init(run.gpa);
+            defer arena_state.deinit();
+
+            run.series_run(arena_state.allocator(), job, series, seed, builds) catch |err| {
+                run.mutex.lock();
+                defer run.mutex.unlock();
+
+                std.debug.print("test-compile: {s}, seed {d}: {s}\n", .{
+                    series.sample, seed, @errorName(err),
+                });
+                if (run.fault == null) run.fault = err;
+                return;
+            };
+        }
+    }
+
+    /// Build the sample, change it a little, build it again in the same
+    /// folder, and so on. It ends at the first build that differs: what
+    /// follows from a wrong folder is wrong too.
+    fn series_run(
+        run: *Run,
+        arena: std.mem.Allocator,
+        job: u32,
+        series: *const Series,
+        seed: u64,
+        builds: u32,
+    ) !void {
+        const sample = for (run.samples_all) |*sample| {
+            if (std.mem.eql(u8, sample.name, series.sample)) break sample;
+        } else return error.SampleOfSeriesNotFound;
+        const name = try std.fmt.allocPrint(arena, "series-{d}", .{job});
+        try run.work.deleteTree(name);
+        var folder = try run.work.makeOpenPath(name, .{ .iterate = true });
+        defer folder.close();
+
+        {
+            var project = try folder.makeOpenPath("p", .{});
+            defer project.close();
+
+            try samples_list.prepare(arena, sample, &run.bases, project);
+        }
+        var series_state: SeriesState = .{
+            .run = run,
+            .folder = folder,
+            .folder_name = name,
+            .sample = sample,
+            .edits = Edits.init(arena, seed, try mistakes_of(arena, series.language)),
+        };
+        for (0..builds) |index| {
+            var arena_state = std.heap.ArenaAllocator.init(run.gpa);
+            defer arena_state.deinit();
+
+            const arena_build = arena_state.allocator();
+            const compared = try series_state.build_next(arena_build, @intCast(index));
+            const found = compared orelse continue;
+            run.mutex.lock();
+            defer run.mutex.unlock();
+
+            run.series.different += 1;
+            if (run.different + run.series.different > samples_shown_max) return;
+            try run.series_difference_print(arena_build, &series_state, seed, index + 1, &found);
+            return;
+        }
+        // One series alone: who asked for it reads what was done.
+        if (run.cli_args.seed == null) return;
+        try std.io.getStdOut().writer().writeAll(series_state.edits.said.items);
+    }
+
+    fn series_difference_print(
+        run: *Run,
+        arena: std.mem.Allocator,
+        series_state: *const SeriesState,
+        seed: u64,
+        builds: usize,
+        compared: *const Compared,
+    ) !void {
+        const stdout = std.io.getStdOut().writer();
+        const name = series_state.sample.name;
+        try stdout.print("test-compile: DIFFERENT  {s}, as {s}\n  A: {s}, from nothing\n" ++
+            "  B: {s}, build {d} in one folder (seed {d})\n", .{
+            name,   @tagName(series_state.mode), @tagName(way_first), @tagName(way_second),
+            builds, seed,
+        });
+        try compared.print(stdout);
+        const kept = try run.keep(arena, series_state.folder, &.{ "before", "a", "p", "cut" });
+        try std.fs.cwd().writeFile(.{
+            .sub_path = try std.fs.path.join(arena, &.{ kept, "edits.txt" }),
+            .data = series_state.edits.said.items,
+        });
+        try stdout.print("  kept:  {s}/  (a/, p/: B's, before/, edits.txt, cut/: as the last " ++
+            "killed build left it)\n" ++
+            "  again: ./zig/zig build test-compile -- --sample={s} --seed={d} --edits={d}\n", .{
+            kept, name, seed, builds,
+        });
+    }
+};
+
+/// The mistakes the project tests make in a language, for a series to
+/// make: those of its files that the project has.
+fn mistakes_of(
+    arena: std.mem.Allocator,
+    language: samples_list.Language,
+) ![]const Edits.Mistake {
+    var mistakes = std.ArrayList(Edits.Mistake).init(arena);
+    switch (language) {
+        .ts => for (mistakes_typescript.mistakes_all) |mistake| try mistakes.append(.{
+            .path = mistake.path,
+            .from = mistake.from,
+            .to = mistake.to,
+        }),
+        .zig => for (mistakes_zig.mistakes) |mistake| try mistakes.append(.{
+            .path = mistake.path,
+            .from = mistake.from,
+            .to = mistake.to,
+        }),
+        // The project tests have no such table for Rust: its series is
+        // refused for broken SQL, deleted files and copied texts.
+        .rust => {},
+    }
+    return mistakes.items;
+}
+
+/// A series between two of its builds. In its folder: `p/`, the project
+/// every build of it is made in; `before/`, its source before the last
+/// one; `a/`, that source built from nothing.
+const SeriesState = struct {
+    run: *Run,
+    folder: std.fs.Dir,
+    folder_name: []const u8,
+    sample: *const Sample,
+    edits: Edits,
+    mode: Mode = .build,
+    /// A build in this folder was killed.
+    killed: bool = false,
+
+    const project_built = "framework";
+    const numbers_path = "operations.json";
+
+    /// Change the project, build it, and compare. Null: all is as it must
+    /// be. What is drawn does not depend on how long a build took, so a
+    /// seed makes the same changes on every machine.
+    fn build_next(series: *SeriesState, arena: std.mem.Allocator, index: u32) !?Compared {
+        const run = series.run;
+        const random = &series.edits.random;
+        var project = try series.folder.openDir("p", .{ .iterate = true });
+        defer project.close();
+
+        if (index > 0) try series.edits.change(project);
+        series.mode = if (random.boolean()) .build else .dev;
+        const cut = random.chance(cut_chance);
+        const cut_at = random.int_inclusive(u32, cut_parts - 1);
+        const killed = cut and index > 0;
+        try series.edits.say("-- build {d}, as {s}{s}", .{
+            index + 1, @tagName(series.mode), if (killed) ", killed" else "",
+        });
+
+        // The source, and what the builds before this one made of it.
+        try series.part_copy(arena, project, "before", .source);
+        try series.part_copy(arena, project, "made_before", .made);
+        // Nothing runs beside it in this series, so how long it takes is what
+        // the next takes: a cut is drawn from that.
+        var timer = try std.time.Timer.start();
+        const a = try series.build_from_nothing(arena);
+        const time_ms = timer.read() / std.time.ns_per_ms;
+        const b = try command_run(arena, .{
+            .argv = &.{ run.cli, @tagName(series.mode) },
+            .cwd = try std.fs.path.join(arena, &.{ work_path, series.folder_name, "p" }),
+            .environment = run.environments.getPtrConst(way_second),
+            .kill_after_ms = if (killed) time_ms * cut_at / cut_parts else null,
+        });
+        if (killed) return series.cut_check(arena, project, a, b);
+
+        const refused = a.code() != 0;
+        try series.edits.build_ended(project, refused);
+        var compared = try Compared.make(arena, series.folder, "a", "p", a, b);
+        // A refused build makes nothing that is to be as if from nothing.
+        if (refused) compared.files = try files_outside(arena, compared.files);
+        var known: std.EnumSet(FaultKnown) = .{};
+        compared.files = try series.files_unknown(arena, compared.files, &known);
+        // And it leaves what the builds before it made.
+        const changes = if (refused and index > 0)
+            try series.made_changes(arena, project)
+        else
+            &.{};
+        if (changes.len > 0) {
+            compared.files = try std.mem.concat(arena, Difference, &.{ compared.files, changes });
+        }
+
+        run.mutex.lock();
+        defer run.mutex.unlock();
+
+        var known_met = known.iterator();
+        while (known_met.next()) |fault| run.series.known.getPtr(fault).* += 1;
+        run.series.builds += 1;
+        if (refused) run.series.refused += 1;
+        if (changes.len > 0) run.series.refused_changed += 1;
+        return if (compared.same()) null else compared;
+    }
+
+    /// The source built in an empty folder, whose path is `p/` while it is
+    /// built: see `way_run`.
+    fn build_from_nothing(series: *SeriesState, arena: std.mem.Allocator) !Ended {
+        try series.folder.rename("p", "used");
+        try series.folder.deleteTree("a");
+        const ended = try series.run.way_run(
+            arena,
+            series.folder,
+            series.folder_name,
+            "a",
+            series.sample,
+            series.mode,
+            way_first,
+        );
+        try series.folder.rename("used", "p");
+        return ended;
+    }
+
+    /// The build was killed, at any moment or just after its end. The
+    /// source is as it was, and the actions' numbers are whole: the old
+    /// ones, or the new. The next build, which is compared as every other
+    /// is, shows whether the rest can be built over.
+    fn cut_check(
+        series: *SeriesState,
+        arena: std.mem.Allocator,
+        project: std.fs.Dir,
+        a: Ended,
+        b: Ended,
+    ) !?Compared {
+        series.killed = true;
+        try series.folder.deleteTree("cut");
+        var cut = try series.folder.makeOpenPath("cut", .{});
+        defer cut.close();
+
+        try tree.copy(arena, project, cut, &.{});
+        // Its end and its words are those of a build that was killed.
+        var old = try Compared.make(arena, series.folder, "before", "p", a, a);
+        old.files = try files_outside(arena, old.files);
+        const new = try Compared.make(arena, series.folder, "a", "p", a, a);
+        const numbers_new = for (new.files) |*file| {
+            if (std.mem.eql(u8, file.path, numbers_path)) break false;
+        } else true;
+        const same = old.files.len == 0 or (old.files.len == 1 and
+            std.mem.eql(u8, old.files[0].path, numbers_path) and numbers_new);
+
+        series.run.mutex.lock();
+        defer series.run.mutex.unlock();
+
+        series.run.series.cuts += 1;
+        if (b.term == .Signal) series.run.series.cuts_early += 1;
+        return if (same) null else old;
+    }
+
+    /// What the last build changed of what those before it had made.
+    fn made_changes(
+        series: *SeriesState,
+        arena: std.mem.Allocator,
+        project: std.fs.Dir,
+    ) ![]const Difference {
+        var before = try series.folder.openDir("made_before", .{ .iterate = true });
+        defer before.close();
+
+        var now = try project.openDir(project_built, .{ .iterate = true });
+        defer now.close();
+
+        const differences = try tree.compare(arena, before, now);
+        if (differences.len == 0) return &.{};
+        try series.edits.say("   it was refused, and changed {d} files of framework/, first {s}", .{
+            differences.len, differences[0].path,
+        });
+        const changes = try arena.dupe(Difference, differences);
+        for (changes) |*change| change.path = try std.fmt.allocPrint(
+            arena,
+            project_built ++ "/{s} (A: before this build, which was refused)",
+            .{change.path},
+        );
+        return changes;
+    }
+
+    /// Put a part of the project in a folder of its own, in the place of
+    /// what was there.
+    fn part_copy(
+        series: *SeriesState,
+        arena: std.mem.Allocator,
+        project: std.fs.Dir,
+        name: []const u8,
+        part: enum { source, made },
+    ) !void {
+        try series.folder.deleteTree(name);
+        var to = try series.folder.makeOpenPath(name, .{});
+        defer to.close();
+
+        switch (part) {
+            .source => try tree.copy(arena, project, to, &.{project_built}),
+            .made => {
+                var made = project.openDir(project_built, .{ .iterate = true }) catch |err| {
+                    return switch (err) {
+                        error.FileNotFound => {}, // Nothing was made yet.
+                        else => err,
+                    };
+                };
+                defer made.close();
+
+                try tree.copy(arena, made, to, &.{});
+            },
+        }
+    }
+
+    /// The differences but those of known faults, which are added to `known`.
+    fn files_unknown(
+        series: *const SeriesState,
+        arena: std.mem.Allocator,
+        files: []const Difference,
+        known: *std.EnumSet(FaultKnown),
+    ) ![]const Difference {
+        var unknown = std.ArrayList(Difference).init(arena);
+        for (files) |*file| {
+            if (FaultKnown.of(file, series.killed)) |fault| {
+                known.insert(fault);
+            } else {
+                try unknown.append(file.*);
+            }
+        }
+        return unknown.items;
+    }
+
+    fn files_outside(
+        arena: std.mem.Allocator,
+        files: []const Difference,
+    ) ![]const Difference {
+        var outside = std.ArrayList(Difference).init(arena);
+        for (files) |file| {
+            const made = std.mem.startsWith(u8, file.path, project_built) and
+                (file.path.len == project_built.len or file.path[project_built.len] == '/');
+            if (!made) try outside.append(file);
+        }
+        return outside.items;
     }
 };
 
@@ -604,11 +1166,18 @@ const Compared = struct {
     stdout: ?Difference.Text,
     stderr: ?Difference.Text,
 
-    fn make(arena: std.mem.Allocator, folder: std.fs.Dir, a: Ended, b: Ended) !Compared {
-        var tree_a = try folder.openDir("a", .{ .iterate = true });
+    fn make(
+        arena: std.mem.Allocator,
+        folder: std.fs.Dir,
+        name_a: []const u8,
+        name_b: []const u8,
+        a: Ended,
+        b: Ended,
+    ) !Compared {
+        var tree_a = try folder.openDir(name_a, .{ .iterate = true });
         defer tree_a.close();
 
-        var tree_b = try folder.openDir("b", .{ .iterate = true });
+        var tree_b = try folder.openDir(name_b, .{ .iterate = true });
         defer tree_b.close();
 
         return .{
@@ -684,6 +1253,8 @@ const Command = struct {
     argv: []const []const u8,
     cwd: []const u8,
     environment: *const std.process.EnvMap,
+    /// Killed after this long, if it runs still.
+    kill_after_ms: ?u64 = null,
 };
 
 /// Run a command to its end, in a process group of its own, which is killed
@@ -711,9 +1282,20 @@ fn command_run(arena: std.mem.Allocator, command: Command) !Ended {
     defer poller.deinit();
 
     var timer = try std.time.Timer.start();
+    var killed = false;
     while (true) {
-        const time_left = build_time_max_ms * std.time.ns_per_ms -| timer.read();
-        if (time_left == 0) return error.BuildTookTooLong;
+        const time_max_ms = if (killed) build_time_max_ms else command.kill_after_ms orelse
+            build_time_max_ms;
+        const time_left = time_max_ms * std.time.ns_per_ms -| timer.read();
+        if (time_left == 0) {
+            if (killed or command.kill_after_ms == null) return error.BuildTookTooLong;
+            // Then read on to the end of what it printed: that comes when
+            // the last process of the group is gone, and nothing of it
+            // writes in the project any more.
+            try std.posix.kill(-child.id, std.posix.SIG.KILL);
+            killed = true;
+            continue;
+        }
         if (!try poller.pollTimeout(time_left)) break;
         inline for (comptime std.enums.values(Streams)) |stream| {
             if (poller.fifo(stream).count > printed_max) return error.BuildPrintedTooMuch;

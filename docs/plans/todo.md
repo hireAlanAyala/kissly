@@ -881,6 +881,22 @@ framework's, and mended there, never by an exception for the compiler.
   first ends `build` and `dev` before the server is compiled, the second says what makes the
   files. Neither is in a help or the guide. Say if you want them another way.
 
+What its series found in today's build: three things a used `framework/` keeps that one
+from nothing does not have. Nothing reads any of them, so no build and no running site is
+wrong by them. Each is counted at every run (`FaultKnown`, `src/compile_compare.zig`), and
+its name goes from there when it is mended.
+
+- [ ] `framework/assets/` stays, empty, when the last file of `assets/` is deleted
+  (`assets_remove`, `src/annotation_files.zig`, removes the folders in it and not itself).
+- [ ] `framework/rust/src/` keeps the copy and the glue of a Rust file that is gone or
+  renamed: nothing removes one (`src/annotation_rust_glue.zig`). `main.rs` does not name
+  it, so it is not compiled, but a person who opens the folder reads code that does not run.
+- [ ] A killed build leaves the file it was writing under a name of random letters, for
+  ever (`std.fs.AtomicFile`; `package_write` in `cli.zig`, `src/project_guide.zig`,
+  `src/annotation_files.zig`). `dev` is stopped often, so they add up.
+- [ ] How long the whole form takes on GitHub is not measured: read it in the first run of
+  the job, and lower `series_builds` if it is the longest thing there.
+
 **Nobody's flaw: how an application is written.** A recipe, if a second one needs it.
 
 - Work that takes many saves is prepared in them and made real by one last save. The

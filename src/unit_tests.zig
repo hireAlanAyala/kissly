@@ -107,6 +107,7 @@ comptime {
     _ = @import("client_assets_css.zig");
     _ = @import("client_assets_test.zig");
     _ = @import("client_unknown.zig");
+    _ = @import("compile_compare_edits.zig");
     _ = @import("compile_compare_tree.zig");
     _ = @import("client_unknown_test.zig");
     _ = @import("copyhound.zig");

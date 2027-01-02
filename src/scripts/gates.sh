@@ -82,7 +82,9 @@
 #                         messages (test-transfer-full) are CI's alone
 #   build test-compile    CI's test job, on x86-64: every project of the
 #                         repository built two ways, every file compared,
-#                         and every planted damage seen
+#                         and every planted damage seen; then projects
+#                         changed a little and built again and again
+#                         in one folder, some builds killed
 #                         (src/compile_compare.zig). --quick runs it
 #                         without the project of a thousand actions
 #   example               CI's clients job's example script

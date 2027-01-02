@@ -81,11 +81,13 @@ const examples_typescript = [_][]const u8{
 /// folder of thousands is no list of cases.
 const gaps_max = 256;
 
+pub const largest = "generated/1000-actions";
+
 /// Every sample. The largest first: it takes as long as tens of others,
 /// and started last it would be waited for alone.
 pub fn samples_make(arena: std.mem.Allocator) ![]const Sample {
     var samples = std.ArrayList(Sample).init(arena);
-    try samples.append(.{ .name = "generated/1000-actions", .steps = &.{
+    try samples.append(.{ .name = largest, .steps = &.{
         .{ .new = .ts }, .actions_1000,
     } });
     try samples.append(.{ .name = "generated/40-actions-zig", .steps = &.{

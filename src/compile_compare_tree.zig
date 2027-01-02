@@ -86,8 +86,8 @@ pub const Difference = struct {
     what: What,
 
     const What = union(enum) {
-        only_a,
-        only_b,
+        only_a: std.fs.File.Kind,
+        only_b: std.fs.File.Kind,
         /// A file in one and a folder or a link in the other.
         kind: struct { a: std.fs.File.Kind, b: std.fs.File.Kind },
         /// Whether it may be read, written or run.
@@ -109,8 +109,8 @@ pub const Difference = struct {
     pub fn print(difference: *const Difference, writer: anytype) !void {
         const path = difference.path;
         switch (difference.what) {
-            .only_a => try writer.print("  only in A: {s}\n", .{path}),
-            .only_b => try writer.print("  only in B: {s}\n", .{path}),
+            .only_a => |kind| try only_print(writer, "A", path, kind),
+            .only_b => |kind| try only_print(writer, "B", path, kind),
             .kind => |kinds| try writer.print("  {s}: a {s} in A, a {s} in B\n", .{
                 path, @tagName(kinds.a), @tagName(kinds.b),
             }),
@@ -128,6 +128,17 @@ pub const Difference = struct {
                 try shown_print(writer, "B", text.b, text.byte);
             },
         }
+    }
+
+    fn only_print(
+        writer: anytype,
+        name: []const u8,
+        path: []const u8,
+        kind: std.fs.File.Kind,
+    ) !void {
+        try writer.print("  only in {s}: {s}{s}\n", .{
+            name, path, if (kind == .directory) "/" else "",
+        });
     }
 
     /// A line, from a little before where it differs when it is long.
@@ -181,11 +192,13 @@ pub fn compare(arena: std.mem.Allocator, a: std.fs.Dir, b: std.fs.Dir) ![]const 
             std.mem.order(u8, entries_a[index_a].path, entries_b[index_b].path);
         switch (order) {
             .lt => {
-                try differences.append(.{ .path = entries_a[index_a].path, .what = .only_a });
+                const entry = entries_a[index_a];
+                try differences.append(.{ .path = entry.path, .what = .{ .only_a = entry.kind } });
                 index_a += 1;
             },
             .gt => {
-                try differences.append(.{ .path = entries_b[index_b].path, .what = .only_b });
+                const entry = entries_b[index_b];
+                try differences.append(.{ .path = entry.path, .what = .{ .only_b = entry.kind } });
                 index_b += 1;
             },
             .eq => {

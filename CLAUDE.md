@@ -188,7 +188,7 @@ node packages/client/test/deployment_measure.js  # a live page through caddy, an
 node packages/client/test/model_test.js 12345 3000  # the arrival model from a seed, 3000 runs
 node packages/client/test/pages_test.js zig-out/bin/fuzz 12345  # the pages test from a seed (after zig build)
 ./zig/zig build check -Dproject=examples/ecommerce-ts/framework/project.generated.zig  # the server for another project
-./zig/zig build test-compile  # every project built two ways, every file compared; one: -- --sample=examples/first-app
+./zig/zig build test-compile  # every project built two ways, every file compared; one: -- --sample=examples/first-app; its changes again: --seed=1 --edits=40
 ./zig/zig build test-zig-adapter  # the Zig sidecar (packages/zig/); test-adapter-replay: its answers against TypeScript's; zig-adapter-app -Dadapter-app=<folder> -Dadapter-app-scan=<folder>: an app's program
 ./zig/zig build test         # simulation tests (27 full-stack scenarios + PRNG fuzz, seeded)
 ./zig/zig build fuzz -- state_machine              # random seed
