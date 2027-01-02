@@ -12,7 +12,8 @@ weak half, and it is tried first. It is one application and one chain of attacks
 ## The stages
 
 The detail of each, the briefs word for word, and every line that changes in the guide are in the
-design folder (`testing-agent/DESIGN-2.md`). Each stage may end the plan. Prices are output tokens.
+design folder (`testing-agent/DESIGN-2.md`). Each stage may end the plan. The
+numbers are names: the order they are run in is below them. Prices are output tokens.
 
 - [ ] **1. Say what is guaranteed, and mend what the guide says now.** No trial. A table for the
   guide: what Kissly guarantees to an agent (a save is whole, two changes never overwrite each
@@ -43,11 +44,12 @@ design folder (`testing-agent/DESIGN-2.md`). Each stage may end the plan. Prices
   72,000 to 94,000 tokens. Whether writing proofs cuts a hunt short can be read from the seven
   attacks we kept (about 50,000 to read), with no run.
 
-OWNER: may stages 2, 4 and 5 be run after Wednesday 6 January, when the weekly limit starts again?
-Advised: 4 and 2 first, and 5 only on what they show.
+**Ruled by the owner, 2027-01-01** ("Yes writes these on the plan as suggested"):
 
-OWNER: after the third attack, is a costly find still mended, with nobody left to attack the mend?
-Advised: it is told, and mended when the person says so.
+- The trials are run after Wednesday 6 January, 1 PM, when the weekly limit starts again. Order:
+  stage 4, then stage 2. Stage 5 only if those two show something.
+- What the third attack finds is told to the person, and mended only when they say so, for nobody
+  is left to attack that mend. It goes in the guide with stage 1.
 
 ## What this replaces
 
