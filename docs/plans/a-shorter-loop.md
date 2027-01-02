@@ -36,28 +36,30 @@ From GitHub's own records, 31 December to 2 January, for planning and not to be 
   changed query, a helper file, Zig and Rust wait for the new compiler in users' builds.
   - `skipped` is the word (owner, 2027-01-02), and every safety invariant is asserted and tested:
     "Faster not unsafe". The list is in the design.
-  - `OWNER:` the option `--all` (play everything).
-  - `OWNER:` whether `kissly build` says one line when no whole check of this exact code passed here.
-- [ ] **3. What a command prints is kept short** (owner, 2027-01-02: "help agents not over spend their
-  tokens as we are going to do a lot of agent looping"). In one long session of ours, 2,962 commands
-  gave 13 million characters, and a tenth of them gave 44% of it: the few large outputs cost. By gain:
-  - a limit for each command: the first problem whole, the others a line each, then how many more and
-    the file that has them;
-  - a line when nothing is wrong;
-  - what is new since the last run, and how many are as before;
-  - the size wherever a file is pointed at: "about 13,000 tokens: search it", told before the reading
-    (about, as each model counts in its own way);
-  - a test that holds each command to its limit, as `start.md` is held to 1,200 words. It is built
-    first: it shows which commands need the others.
-  No new command and no option. Nothing is left out without saying so. Medium.
+  - `check --all` plays everything, and `kissly build` says one line when no whole check of this exact
+    code passed here. It stops nothing (owner, 2027-01-02: "Yes to all").
+- [ ] **3. Two lines of the guide, and one short file for agents.** A turn is what an agent pays for: in
+  eight sessions of agents building on Kissly each turn read about 190,000 tokens again
+  (`cli-for-models.md`). So fewer turns, and less read at the start and carried to the end.
+  - The guide and the templates say that `check` builds, so `build` is not run before it; and that who
+    writes a column is found with `grep` in `audit.txt`, and not by opening every action.
+  - For us: `CLAUDE.md` is 57 KB and every agent reads it at every start.
+    A page of rules, with a link for each subject (`AGENTS.md`, `our-own-practice.md`, "The agent
+    file"). Judged by giving the same three tasks to agents with the long file and the short one,
+    and comparing what they broke.
+  Small to medium.
 - [ ] **4. Count our tests again once linked tables are in.** The server is then compiled once and
   not for each project, so most of the 950 s should go. Then share the parts out again by their new
   times. Ask as well whether both versions of Node need all the tests, or one of them only those
   that reach Node. Small.
-- [ ] **5. One short file for agents.** `CLAUDE.md` is 57 KB and every agent reads it at every start.
-  A page of rules, with a link for each subject (`AGENTS.md`, `our-own-practice.md`, "The agent
-  file"). Judged by giving the same three tasks to agents with the long file and the short one, and
-  comparing what they broke. Small to medium.
+- [ ] **5. Every command answers in one turn, under a fixed size, with its verdict last**
+  (`cli-for-models.md`; owner, 2027-01-02: "what's the future of this if you designed a model driven
+  cli", and "Yes to all"). The first problem of each kind whole, every other on a line of its own,
+  and what is not printed is counted. Commands gave 9% of what the tools returned, so the saving is
+  small; but an agent's tool cuts a long output itself, and may cut the line that mattered. The
+  test that holds every command to it comes first. `kissly failures` shows the newest 20 and counts
+  the rest by kind, and `failures --all` gives them whole (owner, the same day). Not built: a probe of
+  the size, pages, a budget, JSON, a query command. Each is paid for with another turn.
 - [ ] **6. ARM before the landing.** A branch that is ready runs the ARM parts while it waits for its
   turn, and the landing is not begun before they pass. Small. Should stop about half of today's
   failed landings; a fault by chance still comes through.

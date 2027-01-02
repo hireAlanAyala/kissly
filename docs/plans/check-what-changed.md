@@ -118,11 +118,10 @@ no such folder, so it plays everything.
 is not what the code does. Recommended: it stays so, and the whole run is `kissly check --all`
 in CI, which on a fresh clone plays everything anyway.
 
-- `OWNER:` the option `--all`: play everything, hold nothing.
+- The option `--all`: play everything, hold nothing (owner, 2027-01-02).
 - The word a developer reads is `skipped` (owner, 2027-01-02). "Hold" on this page is our own word
   for the mechanism, and is in no output.
-- `OWNER:` whether `build` says one line when no whole check of this exact code passed here.
-- `OWNER:` whether the plan's sentence about `kissly build` is changed to `check --all`.
+- `build` says one line (owner, 2027-01-02) when no whole check of this exact code passed here.
 
 ## 5. The proof, and the attacker
 
