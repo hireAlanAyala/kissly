@@ -18,12 +18,8 @@
 //!   no place is taken from a statement in use: every function that
 //!   finalizes asserts that none is.
 //! - However its run ended, it is reset, or it would hold a transaction
-//!   open, and the texts and blobs it was given are cleared, or a
-//!   request's bytes would outlive it (`end`, which says why numbers are
-//!   left). That is the one way out of a run.
-//! - No run sees a value of the run before: every parameter is given
-//!   anew before the first step, or the run is refused (`bound`,
-//!   `given_assert`).
+//!   open, and its parameters are cleared, or a request's values would
+//!   outlive it (`end`). That is the one way out of a run.
 //! - The tables it reads and writes are kept with it: a run told of none
 //!   would leave a live page unsent.
 //! - Whose SQL it was prepared as is part of what is looked for: a
@@ -37,7 +33,6 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const stdx = @import("stdx");
 const proto = @import("protocol.zig");
 const authorizer = @import("authorizer.zig");
 const sqlite = @import("sqlite.zig");
@@ -86,15 +81,6 @@ pub const Statement = struct {
     /// the next query reuses.
     text_len: u32,
     by: authorizer.By,
-};
-
-/// What the run that goes on was given, parameter by parameter in order.
-const Given = struct {
-    /// How many, from the first.
-    count: u8 = 0,
-    /// Which of them are a text or a blob, whose bytes SQLite copied:
-    /// the parameter's number less one.
-    bytes: stdx.BitSetType(proto.parameters_max) = .{},
 };
 
 const Key = struct {
@@ -167,8 +153,6 @@ pub const StatementCache = struct {
     /// The statement in use, of `kept` or `unkept`: one at most. Null
     /// whenever the storage is moved.
     running: ?*Statement = null,
-    /// What its run was given (`bound`). Nothing between runs.
-    given: Given = .{},
     /// Test only: keep nothing, so that every text is prepared at every
     /// run: what a fuzzer compares the cache with.
     test_keep_none: bool = false,
@@ -180,7 +164,6 @@ pub const StatementCache = struct {
         assert(cache.running == null);
         assert(text.len > 0);
         assert(text.len <= proto.sql_max);
-        assert(cache.given.count == 0);
         const statement = cache.kept.get(.{ .text = text, .by = by }) orelse return null;
         // Pair: `end` reset it.
         assert(c.sqlite3_stmt_busy(statement.stmt) == 0);
@@ -199,7 +182,6 @@ pub const StatementCache = struct {
         sets: TableSets,
     ) *Statement {
         assert(cache.running == null);
-        assert(cache.given.count == 0);
         assert(by != .script);
         const text_kept = std.mem.span(@as([*:0]const u8, c.sqlite3_sql(stmt)));
         assert(text_kept.len <= text.len);
@@ -234,55 +216,16 @@ pub const StatementCache = struct {
         return size <= statement_size_max;
     }
 
-    /// The running statement's next parameter was just given a value of
-    /// this type: every one, in order, before its first step.
-    pub fn bound(cache: *StatementCache, tag: proto.TypeTag) void {
-        assert(cache.running != null);
-        assert(cache.given.count < proto.parameters_max);
-        switch (tag) {
-            .text, .blob => cache.given.bytes.set(cache.given.count),
-            .integer, .float, .null => {},
-        }
-        cache.given.count += 1;
-    }
-
-    /// Before the first step: this run gave the statement every parameter
-    /// it has. One left out would be the number the run before it was
-    /// given. Pair: `bind_raw_params` refused any other count.
-    pub fn given_assert(cache: *const StatementCache) void {
-        const statement = cache.running.?;
-        assert(cache.given.count == c.sqlite3_bind_parameter_count(statement.stmt));
-    }
-
     /// The statement's run is over, however it ended, its last row read:
-    /// it holds no transaction open and no text or blob of the request's.
-    ///
-    /// The texts and blobs are cleared because their bytes are the
-    /// request's: a kept statement would hold them, as large as they
-    /// were, until the next run of its text.
-    ///
-    /// Numbers are left. Since SQLite 3.54 the plan of a join, or of a
-    /// query with an order, may depend on whether a number compared with
-    /// `=` is 0 or 1, and clearing such a one has the statement prepared
-    /// again at its next run, as it always was for a number in LIMIT.
-    /// With all of them cleared (3.55.0, 1 January 2027, on a rented
-    /// machine), `WHERE flag = ?1 ORDER BY id LIMIT 10` given 1 was
-    /// answered 22% fewer times a second than with 3.49.2. A number
-    /// takes no memory of its own, and no run sees it (`given_assert`).
-    ///
-    /// A NULL stays the NULL that clearing made of every value.
+    /// it holds no transaction open and no value of the request's.
     pub fn end(cache: *StatementCache, statement: *Statement) void {
         assert(cache.running == statement);
         cache.running = null;
         // Gives back the error of the last step, when that failed: the
         // step's caller was told then. It is reset all the same.
         _ = c.sqlite3_reset(statement.stmt);
-        var bytes = cache.given.bytes.iterate();
-        while (bytes.next()) |index| {
-            const cleared = c.sqlite3_bind_null(statement.stmt, @intCast(index + 1));
-            assert(cleared == c.SQLITE_OK);
-        }
-        cache.given = .{};
+        const cleared = c.sqlite3_clear_bindings(statement.stmt);
+        assert(cleared == c.SQLITE_OK);
         assert(c.sqlite3_stmt_busy(statement.stmt) == 0);
         if (statement == &cache.unkept) {
             finalize(statement);

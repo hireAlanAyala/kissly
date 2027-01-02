@@ -946,9 +946,17 @@ commit". In the order of what they can cost a user:
   rule refuses 47: about 37 are better with an index, about 10 need the mark.
   - [ ] Every read takes options, `{}` when it says nothing, as every write does now (owner,
     the same day: "Yes every query should take options"). 337 calls in our own code change.
-- [ ] **SQLite is brought to one version.** The code we compile is 3.49.2 and the header
-  beside it says 3.53.0, both since they were put there. Before the limit is built: its
-  tests hold exact counts of steps, which a new version may change.
+- [x] **SQLite is brought to one version** (2027-01-01): 3.53.4, code and header, and a
+  server stops when the two differ. It was 3.49.2 under the header of 3.53.0.
+- [ ] **A newer SQLite** waits. From 3.54 on it plans a join or an ordered query by whether a
+  number compared with `=` is 0 or 1. We clear a run's values after it, so each such query is
+  prepared again at every run: a page that asks for a flag answered 22% fewer requests on
+  3.55.0. Two ways round were tried. Leaving the numbers in place cured a repeated flag, and a
+  value that goes between 0 and 1 and others stayed 18% slower. Telling SQLite never to plan by
+  a value (`SQLITE_DBCONFIG_ENABLE_QPSG`) lost the index for a search by prefix (about 120 times
+  slower) and for a partial index (about 240 times).
+  What lets us move: the counts in "statement cache: a flag compared with = is not prepared
+  again at each run" hold on the new version.
 - [ ] **No other program writes while the server runs.** Needs a design.
 - [ ] **Damage in the database file is found.** Not designed. First question: what a
   checksum for each page costs, and when to look.

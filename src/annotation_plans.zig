@@ -22,10 +22,8 @@
 //!   made in two databases, the second with its indexes made the other
 //!   way round.
 //! - The value of a parameter, for `LIKE ?1`, `LIMIT ?1` and one compared
-//!   as an index's own SQL compares it; and, of any other compared with
-//!   `=`, whether it is 0 or 1, which SQLite takes to find more rows.
-//!   SQLite says which (`dependents`), and the plan is made with values of
-//!   each kind (`values_of`).
+//!   as an index's own SQL compares it. SQLite says which (`dependents`),
+//!   and the plan is made with values of each kind (`values_of`).
 //! - What ANALYZE counted. Somebody who runs it in a site's database may
 //!   get other plans there: the list says that it speaks of none.
 //!
@@ -62,8 +60,7 @@ const Token = annotation_migrations.Token;
 /// bounds: the build's time, at some tens of microseconds a plan. Why this
 /// number: three parameters the plan may depend on, each with one of eight
 /// values, which are the four every one is tried with and four of the
-/// project's own; or nine of which it matters only whether they are 0 or
-/// 1. A statement that needs more is `NOT KNOWN`.
+/// project's own. A statement that needs more is `NOT KNOWN`.
 const trials_max = 512;
 
 const unknown_prefix = "NOT KNOWN: ";
@@ -339,22 +336,6 @@ const Made = struct { name: []const u8, text: Text };
 /// A value a parameter is tried with.
 const Value = union(enum) { null, integer: i64, real: f64, text: []const u8 };
 
-/// A parameter whose value SQLite plans by.
-const Dependent = struct {
-    number: u32,
-    by: enum { any_value, zero_or_one },
-
-    /// Nothing given stands for every value that is not 0 or 1.
-    const values_zero_or_one = [_]Value{ .null, .{ .integer = 1 } };
-
-    fn values(dependent: Dependent, values_any: []const Value) []const Value {
-        return switch (dependent.by) {
-            .any_value => values_any,
-            .zero_or_one => &values_zero_or_one,
-        };
-    }
-};
-
 pub const Planner = struct {
     arena: std.mem.Allocator,
     databases: [2]Database,
@@ -454,29 +435,26 @@ pub const Planner = struct {
         database: Database,
         explain: []const u8,
         texts: []const Text,
-        dependents: []const Dependent,
+        dependents: []const u32,
         expected: []const []const u8,
     ) !bool {
         if (dependents.len == 0) return true;
         const arena = planner.arena;
-        const values_any = try planner.values_of(texts);
-        const numbers = try arena.alloc(u32, dependents.len);
+        const values = try planner.values_of(texts);
         var trials: usize = 1;
-        for (dependents, numbers) |dependent, *number| {
-            number.* = dependent.number;
-            trials *= dependent.values(values_any).len;
+        for (dependents) |_| {
+            trials *= values.len;
             if (trials > trials_max) return false;
         }
         const given = try arena.alloc(Value, dependents.len);
         for (0..trials) |trial| {
             var rest = trial;
-            for (dependents, given) |dependent, *value| {
-                const values = dependent.values(values_any);
+            for (given) |*value| {
                 value.* = values[rest % values.len];
                 rest /= values.len;
             }
             assert(rest == 0);
-            const steps = steps_of(arena, database, explain, numbers, given) catch |err|
+            const steps = steps_of(arena, database, explain, dependents, given) catch |err|
                 switch (err) {
                     error.PlanRefused => return false,
                     else => return err,
@@ -968,16 +946,14 @@ fn prepare(database: Database, explain: []const u8) PlanError!*c.sqlite3_stmt {
 
 /// The parameters whose values SQLite plans by. It plans such a statement
 /// again when one is given, and says so before: the statement is expired.
-/// By a NULL when any value matters; by a 1, and not by a NULL, when it
-/// matters only whether the value is 0 or 1 (`smimask` in SQLite's source,
-/// since 3.54). It keeps one mark for every parameter from the 32nd on, so
-/// of those it may say one too many.
+/// It keeps one mark for every parameter from the 32nd on, so of those it
+/// may say one too many.
 fn dependents_of(
     arena: std.mem.Allocator,
     database: Database,
     explain: []const u8,
-) PlanError![]const Dependent {
-    var found: std.ArrayListUnmanaged(Dependent) = .empty;
+) PlanError![]const u32 {
+    var found: std.ArrayListUnmanaged(u32) = .empty;
     var number: u32 = 1;
     while (true) : (number += 1) {
         const stmt = try prepare(database, explain);
@@ -986,14 +962,7 @@ fn dependents_of(
         if (number > c.sqlite3_bind_parameter_count(stmt)) return found.items;
         assert(c.sqlite3_expired(stmt) == 0);
         assert(c.sqlite3_bind_null(stmt, @intCast(number)) == c.SQLITE_OK);
-        if (c.sqlite3_expired(stmt) != 0) {
-            try found.append(arena, .{ .number = number, .by = .any_value });
-            continue;
-        }
-        assert(c.sqlite3_bind_int64(stmt, @intCast(number), 1) == c.SQLITE_OK);
-        if (c.sqlite3_expired(stmt) != 0) {
-            try found.append(arena, .{ .number = number, .by = .zero_or_one });
-        }
+        if (c.sqlite3_expired(stmt) != 0) try found.append(arena, number);
     }
 }
 

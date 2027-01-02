@@ -225,12 +225,12 @@ test "side effects: a query that finds nothing by the time is refused, not answe
 
     // SQLite asks for the time at the first row it compares: a table with
     // none answers without it.
-    const later = "SELECT id FROM loose WHERE at > datetime('now')";
+    const later = "SELECT id FROM stamped WHERE at > datetime('now')";
     try query_expect(&storage, later, &.{}, null);
-    storage.script_execute("INSERT INTO loose VALUES (1, '2020-01-01');");
+    storage.script_execute("INSERT INTO stamped VALUES (1, '2020-01-01');");
 
     // No row, a row of zero, and a row before the one that asks.
-    try query_expect(&storage, "SELECT id FROM loose WHERE at > datetime('now')", &.{}, .clock);
+    try query_expect(&storage, "SELECT id FROM stamped WHERE at > datetime('now')", &.{}, .clock);
     try query_expect(&storage, "SELECT count(*) FROM words WHERE word > date('now')", &.{}, .clock);
     try query_expect(
         &storage,
@@ -249,20 +249,13 @@ test "side effects: a default, a trigger and a foreign key's action are the stat
         try write_expect(&storage, "INSERT INTO " ++ table ++ " (id) VALUES (1)", &.{}, .clock);
         try write_expect(&storage, "INSERT INTO " ++ table ++ " VALUES (1, ?1)", &.{"t"}, null);
     }
-    // Refused as it is prepared: since 3.54 SQLite's authorizer is told of
-    // a default's functions, and of a name that is enough.
+    // SQLite's authorizer is not told of a default's functions.
     inline for (.{ "drawn", "keyed" }) |table| {
         const mark = marks.check("prepare_raw: refused");
         try write_expect(&storage, "INSERT INTO " ++ table ++ " DEFAULT VALUES", &.{}, .randomness);
-        try mark.expect_hit();
+        try mark.expect_not_hit();
         try write_expect(&storage, "INSERT INTO " ++ table ++ " VALUES (1, 2)", &.{}, null);
     }
-    // So is the reading of such a column, and of no other of its table: a
-    // row from before the column was added would be given the default. The
-    // build refuses these tables (`schema_default_changes`).
-    try query_expect(&storage, "SELECT at FROM stamped", &.{}, .clock);
-    try query_expect(&storage, "SELECT id FROM stamped", &.{}, null);
-    try query_expect(&storage, "SELECT at FROM computed", &.{}, null);
     try write_expect(&storage, "INSERT INTO watched VALUES (1)", &.{}, .clock);
     try write_expect(&storage, "DELETE FROM parents", &.{}, .clock);
 }
@@ -322,9 +315,6 @@ const functions_other = [_][]const u8{
     "total_changes",
     // Off: nothing turns extensions on, and SQLite answers "not authorized".
     "load_extension",
-    // Gives SQLite's own error log a line, which nothing here has set up,
-    // and answers NULL.
-    "sqlite_log",
     // The operator MATCH, of a table that has none: always an error.
     "match",
     // Constants of the SQLite that is compiled in.
@@ -427,7 +417,7 @@ test "side effects: a Zig handler's SQL stops the server, and never reads as no 
         var storage = try storage_open();
         defer storage.deinit();
 
-        storage.script_execute("INSERT INTO loose VALUES (1, '2020-01-01');");
+        storage.script_execute("INSERT INTO stamped VALUES (1, '2020-01-01');");
 
         const child = try std.posix.fork();
         if (child == 0) {
@@ -444,7 +434,7 @@ test "side effects: a Zig handler's SQL stops the server, and never reads as no 
                 .query_all => _ = storage.query_all(
                     Row,
                     2,
-                    "SELECT id AS at FROM loose WHERE at > unixepoch('now') LIMIT 2;",
+                    "SELECT id AS at FROM stamped WHERE at > unixepoch('now') LIMIT 2;",
                     .{},
                 ),
                 .execute => {

@@ -52,9 +52,9 @@ fn statements_open(storage: *Storage) u32 {
     return count;
 }
 
-/// No statement is mid-run, and none kept holds a text or blob it was
-/// given: read back with the parameters in the place of its
-/// placeholders, one that was cleared says NULL for each.
+/// No statement is mid-run, and none kept has a parameter bound: read
+/// back with the parameters in the place of its placeholders, one that
+/// was cleared says NULL for each.
 fn ended_expect(storage: *Storage) !void {
     try testing.expect(storage.statements.running == null);
     for (&storage.statements.kept.values, 0..) |*statement, index| {
@@ -391,7 +391,7 @@ test "statement cache: a worker's statement is not a handler's of the same text"
 test "statement cache: a refusal holds on a kept statement" {
     var storage = try storage_open(
         \\CREATE TABLE a (x INTEGER);
-        \\CREATE TABLE stamped (id INTEGER, at TEXT DEFAULT (datetime('now')));
+        \\CREATE TABLE stamped (id INTEGER, at TEXT DEFAULT CURRENT_TIMESTAMP);
         \\CREATE TABLE things (id INTEGER);
     );
     defer storage.deinit();
@@ -564,7 +564,7 @@ fn expanded_expect(storage: *Storage, sql: []const u8, expected: []const u8) !vo
     try testing.expectEqualStrings(expected, std.mem.span(expanded));
 }
 
-test "statement cache: texts and blobs are cleared after a run, numbers are left" {
+test "statement cache: every value is cleared after a run" {
     var storage = try storage_open("CREATE TABLE a (x INTEGER);");
     defer storage.deinit();
 
@@ -573,7 +573,7 @@ test "statement cache: texts and blobs are cleared after a run, numbers are left
     _ = value_given(&storage, sql, &.{
         .{ .text = "secret" }, .{ .integer = 7 }, .{ .blob = "secret" }, .{ .float = 0.5 }, .null,
     }, &out).?;
-    const after = "SELECT count(*) FROM a WHERE x IN (NULL, 7, NULL, 0.5, NULL)";
+    const after = "SELECT count(*) FROM a WHERE x IN (NULL, NULL, NULL, NULL, NULL)";
     try expanded_expect(&storage, sql, after);
 
     // The last parameter there can be is cleared as the first is.
@@ -642,11 +642,14 @@ fn prepared_again(storage: *Storage, sql: []const u8) c_int {
     return c.sqlite3_stmt_status(stmt, c.SQLITE_STMTSTATUS_REPREPARE, 0);
 }
 
-// Counts, not times: what a new SQLite, or a change to how a run ends,
-// would make slow in silence. A statement is prepared before it has its
-// values, so one whose plan a value decides is prepared once more at its
-// first run, and that is the plan it keeps.
-test "statement cache: a statement given the same numbers is not prepared again" {
+// Counts, not times: what another version of SQLite, or a change to how a
+// run ends, would make slow in silence. A plan that reads a value is made
+// again when that value changes, and a run ends with its values cleared:
+// such a statement is prepared again at every run. SQLite 3.53 reads a
+// `LIMIT`. 3.54 and 3.55 read a number compared with `=` too, and a page
+// that asked for a flag answered a fifth fewer requests: the counts of 0
+// say that a version does not (docs/plans/todo.md, "A newer SQLite").
+test "statement cache: a flag compared with = is not prepared again at each run" {
     var storage = try storage_open(
         \\CREATE TABLE a (id INTEGER PRIMARY KEY, flag INTEGER, b INTEGER, name TEXT);
         \\CREATE TABLE b (id INTEGER PRIMARY KEY, flag INTEGER);
@@ -667,26 +670,23 @@ test "statement cache: a statement given the same numbers is not prepared again"
     const one_text: []const proto.Value = &.{ .{ .integer = 1 }, .{ .text = "x" } };
     const flag = "FROM a WHERE flag = ?1 ORDER BY id";
     for ([_]Case{
-        .{ .sql = "SELECT id " ++ flag, .turns = &.{one}, .expected = 1 },
-        .{ .sql = "SELECT b " ++ flag, .turns = &.{ one, zero }, .expected = 1 },
+        .{ .sql = "SELECT id " ++ flag, .turns = &.{one}, .expected = 0 },
+        .{ .sql = "SELECT b " ++ flag, .turns = &.{ one, zero }, .expected = 0 },
+        .{ .sql = "SELECT flag " ++ flag, .turns = &.{two}, .expected = 0 },
+        .{ .sql = "SELECT a.id " ++ flag, .turns = &.{ one, two }, .expected = 0 },
         .{
             .sql = "SELECT a.id FROM a JOIN b ON b.id = a.b WHERE b.flag = ?1",
             .turns = &.{one},
-            .expected = 1,
+            .expected = 0,
         },
-        .{ .sql = "SELECT id FROM a ORDER BY id LIMIT ?1", .turns = &.{one}, .expected = 1 },
-        .{ .sql = "SELECT b FROM a ORDER BY id LIMIT ?1", .turns = &.{two}, .expected = 1 },
-        // A text beside the flag is cleared, and the flag left.
         .{
             .sql = "SELECT id FROM a WHERE flag = ?1 AND name = ?2 ORDER BY id",
             .turns = &.{one_text},
-            .expected = 1,
+            .expected = 0,
         },
-        // What a value does not decide is never prepared again.
-        .{ .sql = "SELECT flag " ++ flag, .turns = &.{two}, .expected = 0 },
-        // Given 1 and 2 in turn, it is prepared again at each run: SQLite
-        // plans the two differently.
-        .{ .sql = "SELECT a.id " ++ flag, .turns = &.{ one, two }, .expected = 100 },
+        // A build refuses these in a list (`LIMIT` is a written number).
+        .{ .sql = "SELECT id FROM a ORDER BY id LIMIT ?1", .turns = &.{one}, .expected = 100 },
+        .{ .sql = "SELECT b FROM a ORDER BY id LIMIT ?1", .turns = &.{two}, .expected = 100 },
     }) |case| {
         for (0..100) |run| {
             const given = case.turns[run % case.turns.len];

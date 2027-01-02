@@ -34,14 +34,15 @@
 47724 memset x1 dte.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
 47247 memset x1 dte.server.ServerType.failure_respond  # failure: the record on a failure page, with --development only
 30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
-25200 memcpy x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
-25184 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
-25184 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
-25184 memcpy x2 main.server_run  # startup: the storage, returned by `open`
-25184 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
+25136 memcpy x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
+25128 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
+25128 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
+25128 memcpy x2 main.server_run  # startup: the storage, returned by `open`
+25128 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 16384 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
+15296 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 14756 memset x1 dte.server.ServerType.init  # startup: the live streams' places, all free
 13776 memset x1 main.admin_command_run  # command: `answers_counted` of the admin socket, the answers' counts cleared after they are written
 13776 memset x1 trace.init  # startup: the answers' counts by action and status, none yet
@@ -49,7 +50,6 @@
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 9764 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 9652 memset x1 dte.server_workers.ServerWorkersType.submitted_start  # worker: the body its failure operation is given, once for a run that ended
-8648 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 8472 memset x1 main.server_run  # startup: the place of the supervision in the loop's state, empty
 8464 memcpy x1 main.server_run  # startup: the supervision, returned by `init`
 8432 memset x1 dte.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log
@@ -69,7 +69,7 @@
 8192 memset x1 main.cmd_copy  # command: `restore`, the note that a stopped one left
 8192 memset x1 main.tables_open  # startup: the revoked sessions, empty before they are read
 8192 memset x3 sort.block.block  # command: `failures` and `replay` sort the records they found, and a refused start the rescued files
-8134 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
+8128 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 7936 memset x1 dte.server.ServerType.init  # startup: the slots' structs, all idle, set once
 6928 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
 6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty

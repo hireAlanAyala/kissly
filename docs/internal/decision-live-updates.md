@@ -419,8 +419,7 @@ a stream is ended by a shutdown, never a close. That kqueue behaves
 the same is from reading its code and documentation, not from a test.
 
 **SQLite prepares a statement again inside a step** whenever a bound
-value may change its plan (`LIMIT ?1` with another value than at the last
-run; with every run before SQLite 3.54), which is why
+value may change its plan (`LIMIT ?1` does on every run), which is why
 the capture stays on for a statement's whole run. The cost on the
 pipeline benchmarks is about 2 to 3% (`list_products` 64.1 to 66.0 µs,
 Debug).

@@ -8,22 +8,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - [#0](https://github.com/hireAlanAyala/kissly/pull/0)
 
-  Kissly's database code is SQLite 3.55.0. It was 3.49.2, built with the header of 3.53.0.
+  Kissly's database code is SQLite 3.53.4. It was 3.49.2, built with the header of 3.53.0.
 
-  - A rare fault that could damage your database is gone. It needed another program to write to,
-    or checkpoint, the database file at the same instant as your server. A server alone could not
-    meet it, and `kissly backup` could not cause it. SQLite's makers fixed it in March 2026
-    (https://sqlite.org/wal.html, "The WAL-Reset Bug").
+  - A rare fault that could lose saved writes, or damage your database, is gone. It needed
+    another program to write to your database at the same instant as one was copying its newest
+    writes into the main file (a checkpoint). A server alone could not meet it, and `kissly backup`
+    could not cause it. SQLite's makers fixed it in March 2026 (https://sqlite.org/wal.html, "The
+    WAL-Reset Bug").
   - A server whose SQLite is not the version it was written for no longer starts.
   - May change what you see: a number with a fraction that SQL turns into text
     (`0.1 + 0.2 || ''`) has up to 17 digits, not 15. Numbers that stay numbers are the same. An
     index on such a text was filled with the old digits: if you have one, run `REINDEX <index>` in a
     migration.
-  - A query whose `LIMIT` is a parameter (`LIMIT ?1`) is faster when it is given the same number as
-    the time before: it is no longer prepared again.
-  - `audit.txt` says `NOT KNOWN` of some joins it named a plan for. SQLite now plans a query by
-    whether a value compared with `=` is 0 or 1, and the list names only a plan that holds for
-    every value.
 
 - [#283](https://github.com/hireAlanAyala/kissly/pull/283)
 
