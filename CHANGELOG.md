@@ -6,6 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#289](https://github.com/hireAlanAyala/kissly/pull/289)
+
+  `kissly trace` works again for a project in TypeScript or Rust. The server put a line only
+  `kissly benchmark` reads into every trace, so the file was refused as damaged, by `kissly
+  trace` and by a browser. Those lines also held a number of each visitor's, which a trace
+  never should. It also traces the server `kissly dev` runs, in a project that was never built.
+
 - [#288](https://github.com/hireAlanAyala/kissly/pull/288)
 
   `kissly check` no longer says now and then, on a busy computer, that a worker sent nothing and

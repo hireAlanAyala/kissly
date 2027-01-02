@@ -661,7 +661,7 @@ pub fn build(b: *std.Build) void {
         []const u8,
         "test-filter",
         "Only the tests whose names hold this, for unit-test (its one large program), " ++
-            "test, test-sidecar and test-integration",
+            "test, test-sidecar, test-integration and test-project",
     );
 
     // TigerBeetle's option (`build.zig:124`): the server's LLVM IR beside
@@ -1025,7 +1025,8 @@ pub fn build(b: *std.Build) void {
         .stdx_module = stdx_module,
         .build_options = project_options,
         .project_processes = project_processes,
-        .project_filter = project_filter,
+        // With `-Dtest-filter` too: the whole suite is never what it asked for.
+        .project_filter = project_filter orelse test_filter,
         .project_part = project_part,
     });
     build_adapter_tests(b, .{
