@@ -757,6 +757,12 @@ own package file, and Kissly adds nothing beside it. The developer answers for w
 - [ ] Two rules in the adapter kit: a package beside the project builds with no network and
   works; one changed byte in an action, a package, the lockfile or the SDK changes the
   fingerprint.
+- [ ] **Every adapter builds its own language's actions** (ruled by the owner, 2027-01-01:
+  "it's okay for each adapter to handle its own build process. As long as handling their own
+  build process is a primitive of all the adapters"). So `build` is one contract that each
+  adapter keeps, and the kit checks; how it builds is its own. Today our build calls `cargo`
+  and Zig itself, and an adapter has a build command for the kit's app only. The contract is
+  being designed. `packages/kit/ADAPTER.md` changes with it.
 - [ ] **The package file is the developer's in every language, used where it lies**, and the
   build writes one ordinary project for each language around it (the owner's shape,
   2027-01-01: "compiled it into different projects that made the inversion the end result").
