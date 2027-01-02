@@ -963,6 +963,23 @@ decided in `../internal/decision-adapter-core.md`; this is what is left of it.
   the core.
 - [ ] **TypeScript's generated code and its fingerprint** are made by the build, as
   for the other languages.
+- [ ] **Files: an SDK sends and fetches them itself, and should not** (owner, 2027-01-01: "I feel
+  like we missed the mark on this" seam). Read in the code that day. A worker's `pack` and
+  `unpack` ask the server for an address, and then the SDK talks to the bucket: its own HTTP
+  and TLS, three tries and their waits, which answers of the bucket mean what, the size, and
+  stopping when the run is given up. It is written twice (`packages/ts/src/pack.ts`;
+  `store.zig` and `worker_run.zig` in `packages/zig/src`), and each new language writes it
+  again. Written twice as well: the shape of a file's name, and matching `ctx.packs` to the
+  fields of the data, which the server has already done (`src/dte/pack_fields.zig`).
+  - The shape wanted: the SDK hands over bytes and options and is given a name, or the
+    other way round. Kissly does the rest, once. The CALL carries each file's field, size,
+    kind and who may see it, ready to hand on.
+  - What must stay true: the server's one thread never waits for a bucket and never copies
+    a large file; an action's process holds no key. The server already has threads that talk
+    to a bucket (`src/dte/pack_cloud.zig`): look there first, and at a small process of ours
+    beside the workers second.
+  - Before Rust is given files, so that it is not written a third time. The kit then asks a
+    new language to pack and unpack one file.
 - [ ] **SHA-256 and HMAC are offered by the core** to a language that has none.
   Rust keeps its own.
 
@@ -1261,7 +1278,8 @@ that does not exist is found when the action runs:
   `check` says that an action's writes have nothing that checks them. One action only.
 - [ ] A missing C linker is said in Rust's compiler's words: ask for `cc` as for cargo.
 - [ ] The kit counts 61 calls that are kept exceptions as "not met": show them apart.
-- [ ] Rust, what is left after its first release: packed files, `kissly benchmark`,
+- [ ] Rust, what is left after its first release: packed files (after "Files: an SDK sends and
+  fetches them itself", above), `kissly benchmark`,
   `leave_behind`.
 
 ## Asked for in the last week of 2026, and written nowhere until now (2027-01-01)
