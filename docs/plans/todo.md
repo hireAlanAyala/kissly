@@ -1623,7 +1623,12 @@ arriving: **no new primitive is needed.** A cron that marks its rows in the same
 nothing and skips nothing already.
 
 - [ ] OWNER: agreed that there is none, and a guide section instead? Advised: yes.
-- [ ] The section, in `changing-a-live-site.md` with a link from `cron.md` (drafted):
+- [ ] One guide page for it all, by the question "when should this run?" (owner, 2027-01-02:
+  "Maybe the guide should be routine tasks and setup"; advised: "Routine and one-time tasks",
+  as "setup" reads as installing). Every so often: a cron. Once, as a version starts: a
+  migration, a new site's first rows too. Once, over everything there is: a migration's list
+  and a cron. When somebody asks: an action for staff. `crons.md` becomes a part of it.
+- [ ] Its part about work over everything there is (drafted):
   - the migration makes the list of what was there, as nobody else writes at that moment;
     a cron works it off, a few rows in one save, and says "cannot" of a row it cannot do;
   - one write with `json_each` changes 500 rows, where a write a row does 20 a second;
