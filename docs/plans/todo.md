@@ -1058,6 +1058,17 @@ framework's, and mended there, never by an exception for the compiler.
   want them another way.
 - [ ] The projects it does not take are in `src/testdata/compile_compare_app.txt`, each with
   why. The list is to become empty.
+- [ ] The planted faults of `--second=app` in what comes back count as seen when the build says
+  `different` or `failed`. One expected verdict for each: a plant that only broke the answer
+  would leave the run green and prove nothing.
+- [ ] When `dev` first tells the seal which files it holds, a build that rightly fetched nothing
+  (`ok_held`) must not count as `not_fetched`: its line needs a word for it, and the proxy
+  must see that answer for that build.
+- [ ] Before `dev` uses the application: a recorded build writes into `framework/compiler/` in
+  the project. See that `dev` does not take those files for a save, or each build starts
+  another one.
+- [ ] The hook `texts_maker` of the scan is also the recorder's, which makes no texts. Name it
+  for what it is, something that is shown the scan, when a third one uses it.
 - [ ] One case stays the scanner's when projects of any size are taken: a single action whose own
   facts pass about 1,300 (`ActionTooLarge`). Kissly's limits allow about 8,000, and nobody
   writes one near it. It stays in that list by name; a lower limit of parameters for one
@@ -1116,6 +1127,11 @@ cache; asked with `bash src/scripts/builds.sh`. What is not there yet:
 
 **Looked like flaws, and are decisions that stay**: 21 writes an action (the trial just fitted),
 a page of 128 KB, the 135 MB kept free for failures (an option lowers it), one write at a time.
+
+## What was missing or awkward in our tools while the compiler was built (owner, 2027-01-02)
+
+- [ ] `tools-missed.md` has the list, the wrong ones first: those go with the next batch for the SDKs.
+- [ ] This file is at the limit of 256 KiB for one file. Move whole subjects to pages of their own.
 
 ## A worker that runs during a test (owner, 2027-01-01)
 
