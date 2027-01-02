@@ -88,6 +88,8 @@ const StandIn = struct {
         part_endless: bool = false,
         /// Parts kept before nothing is carried any more.
         parts_max: u32 = std.math.maxInt(u32),
+        /// What saves a plan is not sent.
+        plans_unsent: bool = false,
         /// Sources, or pieces of one, that come in with another first byte.
         pieces_wrong: u32 = 0,
         /// Saves that are forgotten once they were answered `ok`.
@@ -133,6 +135,8 @@ const StandIn = struct {
             const start = std.fmt.allocPrint(arena, "{{\"path\":\"{s}", .{name}) catch
                 return error.OutOfMemory;
             if (!std.mem.startsWith(u8, body, start)) continue;
+            const plan = std.mem.eql(u8, name, limits.plan_prefix);
+            if (plan and app.faults.plans_unsent) return error.SendFailed;
             const said = app.answer(path, body) catch |err|
                 std.debug.panic("a body that no action reads: {s}", .{@errorName(err)});
             app.saves_apart += 1;
@@ -876,6 +880,26 @@ test "compile orchestrator: a build that was cut short is gone on with by its id
     try testing.expect(!std.mem.eql(u8, &id, &result.build));
     try testing.expectEqual(2, app.builds.count());
     try testing.expect(!app.builds.get(&id).?.sealed);
+}
+
+test "compile orchestrator: the file an error names is there after the build" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    for ([_]bool{ true, false }) |plan| {
+        var app = StandIn.init();
+        defer app.deinit();
+
+        var refused: []const u8 = "";
+        var project = try project_small(arena, 1, &.{});
+        // Of its plan, or of the file itself after the start and the names.
+        if (plan) app.faults.plans_unsent = true else app.faults.sends_max = 2;
+        try testing.expectError(error.SendFailed, project.build(&app, &refused));
+        // The caller's own, and no copy the build had, which is gone with it.
+        try testing.expectEqual(project.files[0].path.ptr, refused.ptr);
+        try testing.expectEqual(project.files[0].path.len, refused.len);
+    }
 }
 
 test "compile orchestrator: the longest file is hashed in steps" {
