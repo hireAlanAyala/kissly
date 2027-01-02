@@ -10,6 +10,7 @@ const stdx = @import("stdx");
 /// (it imports this file as `host`).
 pub const dte = @import("dte.zig");
 const benchmark_driver = @import("benchmark_driver.zig");
+const project = @import("project");
 
 const log = std.log.scoped(.benchmark);
 
@@ -23,7 +24,7 @@ pub fn main() void {
     var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
     var args = std.process.args();
     const cli = stdx.flags(&args, benchmark_driver.BenchmarkArgs);
-    benchmark_driver.run(gpa.allocator(), cli) catch |err| {
+    benchmark_driver.run(project.benchmark_load, gpa.allocator(), cli) catch |err| {
         switch (err) {
             // Said by `run`.
             error.Refused => {},

@@ -126,6 +126,13 @@ const Errors = struct {
         );
     }
 
+    pub fn add_project_import(errors: *Errors, file: SourceFile, offset: usize) void {
+        errors.emit(
+            "{s}:{d}: error: imports the project; read its tables through App\n",
+            .{ file.path, file.line_number(offset) },
+        );
+    }
+
     pub fn add_banned_reminder(
         errors: *Errors,
         file: SourceFile,
@@ -375,6 +382,7 @@ fn tidy_file(
         tidy_type_functions(file, errors);
         tidy_benchmark_discipline(file, errors);
         tidy_framework_imports(file, errors);
+        tidy_project_imports(file, errors);
         tidy_process_exit(file, errors);
         tidy_shared_paths(file, errors);
         tidy_vector_writes(file, errors);
@@ -857,6 +865,46 @@ fn tidy_framework_imports(file: SourceFile, errors: *Errors) void {
                 std.mem.eql(u8, exception.import, import_path)) break true;
         } else false;
         if (!excepted) errors.add_framework_import(file, found, import_path);
+    }
+}
+
+/// Our addition (no TB analog): the framework is compiled with no
+/// project. What it knows of one is in the tables it is linked with
+/// (`src/dte/tables.zig`), read when it runs, so that one compiled
+/// framework serves every project. A file that imports `project` is
+/// compiled again for each, and so is whatever imports that file. Those
+/// that may are named, each with what it is; the tests, simulations,
+/// fuzzers and benchmarks are about one project and say so by their name.
+fn tidy_project_imports(file: SourceFile, errors: *Errors) void {
+    if (!file.has_extension(".zig")) return;
+    const directory = "src/";
+    if (!std.mem.startsWith(u8, file.path, directory)) return;
+
+    const named = [_][]const u8{
+        // The edge to a project's Zig handlers, which are typed by its enums.
+        "native.zig",
+        // The project file turned into the tables, an object of its own.
+        "tables_object.zig",
+        // The program that sends the shop's requests, which are the shop's.
+        "benchmark_main.zig",
+        // For the tests and the fuzzers: the operations by their names.
+        "project_names.zig",
+        // A test's own: the one simulation, and the one state machine fuzzer.
+        "sim.zig",
+        "fuzz.zig",
+    };
+    const name = file.path[directory.len..];
+    for (named) |allowed| if (std.mem.eql(u8, name, allowed)) return;
+    if (std.mem.startsWith(u8, name, "sim_sidecar")) return;
+    for ([_][]const u8{ "_test.zig", "_fuzz.zig", "_benchmark.zig" }) |ending| {
+        if (std.mem.endsWith(u8, name, ending)) return;
+    }
+
+    const needle = "@" ++ "import(\"project\")";
+    var offset: usize = 0;
+    while (std.mem.indexOfPos(u8, file.text, offset, needle)) |found| {
+        errors.add_project_import(file, found);
+        offset = found + needle.len;
     }
 }
 
@@ -1458,6 +1506,34 @@ test tidy_framework_imports {
             \\
         ),
     );
+}
+
+test tidy_project_imports {
+    // In two pieces, so that this file is not one that imports it.
+    const import = "@" ++ "import(\"project\")";
+    const text = "//! An example.\npub const project = " ++ import ++ ";\n";
+    try check_tidy_file("src/app.zig", text, snap(@src(),
+        \\src/app.zig:2: error: imports the project; read its tables through App
+        \\
+    ));
+    // Every one is said, one inside a function too, and a directory's file.
+    try check_tidy_file("src/dte/example.zig", text ++ "pub const digest = " ++ import ++
+        ".build_digest;\n", snap(@src(),
+        \\src/dte/example.zig:2: error: imports the project; read its tables through App
+        \\src/dte/example.zig:3: error: imports the project; read its tables through App
+        \\
+    ));
+    // The boundary, the tables, and what is about one project.
+    const allowed = [_][]const u8{
+        "src/native.zig",         "src/tables_object.zig",      "src/project_names.zig",
+        "src/benchmark_main.zig", "src/sim_sidecar_cron.zig",   "src/files_fuzz.zig",
+        "src/render_fuzz.zig",    "src/state_machine_test.zig", "packages/zig/src/serve.zig",
+    };
+    inline for (allowed) |path| {
+        try check_tidy_file(path, text, snap(@src(),
+            \\
+        ));
+    }
 }
 
 test tidy_banned {

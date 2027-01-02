@@ -1818,6 +1818,7 @@ fn build_zig_sidecar(
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
     });
+    exe.root_module.addOptions("build_options", options.build_options);
     link_sqlite(exe);
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
 }

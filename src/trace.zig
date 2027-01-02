@@ -1011,17 +1011,14 @@ test "metrics by operation and status: each one's line names it, in the order of
     var tracer = try Tracer.init(std.testing.allocator, sim.time(), .{});
     defer tracer.deinit(std.testing.allocator);
 
-    // The project file's own enums: what they say is what the tables must.
+    // The project file's own names: what it says is what the tables must.
     // The server's own code asks the tables alone.
-    const project = @import("project");
-    const operations = std.enums.values(project.Operation);
-    const statuses = std.enums.values(project.Status);
-    for (operations) |named| {
-        const operation: Operation = @enumFromInt(@intFromEnum(named));
+    const operations = project_names.operations_all;
+    const statuses = project_names.statuses_all;
+    for (operations) |operation| {
         tracer.count(.{ .requests_by_operation = .{ .operation = operation } }, 1);
     }
-    for (statuses) |named| {
-        const status: Status = @enumFromInt(@intFromEnum(named));
+    for (statuses) |status| {
         tracer.count(.{ .requests_by_status = .{ .status = status } }, 1);
     }
     var index: usize = 0;
@@ -1031,11 +1028,13 @@ test "metrics by operation and status: each one's line names it, in the order of
         const expected = if (index < operations.len) try std.fmt.bufPrint(
             &expected_buffer,
             "metric: requests_by_operation operation={s} value=1",
-            .{@tagName(operations[index])},
+            .{project_names.compiled.operations[@intFromEnum(operations[index])].name},
         ) else try std.fmt.bufPrint(
             &expected_buffer,
             "metric: requests_by_status status={s} value=1",
-            .{@tagName(statuses[index - operations.len])},
+            .{project_names.compiled.status_names[
+                @intFromEnum(statuses[index - operations.len])
+            ]},
         );
         var line_buffer: [metric_line_max]u8 = undefined;
         try std.testing.expectEqualStrings(expected, metric_line(metric, &line_buffer));

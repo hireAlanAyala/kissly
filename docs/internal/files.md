@@ -228,7 +228,7 @@ names is not the shape taken: the adapter is this one crate.)
 
 ## Framework (`src/dte/`) — domain-free, parameterized on App
 
-No framework file imports from the app root except via comptime generics (e.g. `ServerType(App, IO, Storage)`) or `../trace.zig` (the tracer names the project's operations and statuses, as TB's `trace/event.zig` imports `tigerbeetle.zig`, so it sits beside the binding in `src/`). `zig build tidy` enforces it (`tidy_framework_imports`); the two exceptions are named there.
+No framework file imports from the app root except via comptime generics (e.g. `ServerType(App, IO, Storage)`) or `../trace.zig` (the tracer names the project's operations and statuses, as TB's `trace/event.zig` imports `tigerbeetle.zig`, so it sits beside the binding in `src/`). `zig build tidy` enforces it (`tidy_framework_imports`); the two exceptions are named there. No file of `src/` imports `project` but the ones it names (`tidy_project_imports`): `native.zig`, `tables_object.zig`, `benchmark_main.zig`, and the tests, simulations, fuzzers and benchmarks, which are about one project. Everything else reads the linked tables when it runs.
 
 | File | Role |
 |---|---|
@@ -685,7 +685,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/route_match_benchmark.zig` | Primitive-tier — `route_table.find`, as a request is routed, over a fixed set of paths |
 | `src/benchmark_driver.zig` | Closed-loop HTTP load generator (SLA-tier), and the arguments it takes (`BenchmarkArgs`) |
 | `src/benchmark_main.zig` | `zig-out/bin/benchmark` — the framework's own measurement (devhub, perf), a program of its own: no server a user is given holds it, since its requests are the shop's |
-| `examples/ecommerce-zig/benchmark_load.zig` | SLA-tier HTTP load generator (closed-loop) for the shop's requests — part of the shop's project; `benchmark_driver.zig` takes it from the project |
+| `examples/ecommerce-zig/benchmark_load.zig` | SLA-tier HTTP load generator (closed-loop) for the shop's requests — part of the shop's project; `src/benchmark_main.zig` gives it to `benchmark_driver.zig` |
 
 **Tooling**
 

@@ -48,7 +48,6 @@ const assert = std.debug.assert;
 const posix = std.posix;
 
 const App = @import("app.zig");
-const project_names = @import("project_names.zig");
 const start_runs = @import("start_runs.zig");
 const backup_command = @import("backup_command.zig");
 const create_command = @import("create_command.zig");
@@ -1397,6 +1396,7 @@ test "restore: what fails after the copy has its name does not say that nothing 
 }
 
 test "restore: with no word, what each means is said, and the command with each" {
+    const project_names = @import("project_names.zig");
     var said: std.ArrayListUnmanaged(u8) = .empty;
     defer said.deinit(testing.allocator);
 
