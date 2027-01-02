@@ -108,5 +108,10 @@ holds the kind of a value and not its sense: NULL, 2 as a boolean and `'1e3'` st
   run leaves out is found an hour later.
 - [ ] A failed test stands under thousands of expected warnings of others. Say the failures again
   at the end.
+- [ ] **The suites that start servers run in a box, as TigerBeetle's crash test does** (2027-01-02;
+  theirs: `src/stdx/unshare.zig`): when its first process ends, Linux ends every process in it.
+  With a `/dev/shm` of its own, nothing of ours outlives a run, however it ended. Two agents and
+  an hour were lost to leftovers that night. Two tests need a right that a box refuses: find
+  another way for them, or leave them outside.
 - [ ] `src/dte/server.zig` and `src/annotation_scanner.zig` are within a few kilobytes of the
   blob limit, so each change first moves code out. Divide them once, on purpose.
