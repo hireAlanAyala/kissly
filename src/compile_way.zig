@@ -111,7 +111,7 @@ pub const Way = struct {
 /// Whether the error names a project the application does not take, as its
 /// limits are today. Every other is a fault of the application or of who
 /// asks it.
-fn taken_not(err: orchestrator.Error) bool {
+pub fn taken_not(err: orchestrator.Error) bool {
     return switch (err) {
         error.PathRefused,
         error.FileTooLarge,

@@ -1081,6 +1081,31 @@ From the review of the application as the second way (2027-01-02), none of it ur
   screen. In the test it falls back to the scanner and writes that only in a file, which for
   a user would be a hidden default.
 
+**The record of builds** (2027-01-02, `src/compile_record.zig`). On where
+`./zig/zig build compiler-app -- --record` was run, and then for every project built with that
+cache; asked with `bash src/scripts/builds.sh`. What is not there yet:
+
+- [ ] A build that is refused is not kept, and it is the one somebody will ask about. The
+  application has a table for its errors, and no action that writes it. Then "why was it
+  refused" can be asked.
+- [ ] "Who writes this table" cannot be asked: the SQL of a `[handle]` is no fact that a scan
+  gives yet (the head of `src/compile_facts_scan.zig`).
+- [ ] A process killed between the seal of a build and the deletion of its file keeps that build
+  twice. It goes when the orchestrator takes a build's id from who calls.
+- [ ] The time of a build is when it was kept, not when it was made: some seconds later, and more
+  when several waited.
+- [ ] Nothing deletes an old build. Over 256 MiB the record is begun again whole. It should keep
+  the newest 1,000.
+- [ ] When `gates.sh` finds a generated file out of date, show what changed since the build before.
+- [ ] OWNER: a command that asks the record (`kissly builds changed 41 42`), or the
+  application's own pages at an address that `dev` prints? Until you say, the script in our
+  repository only.
+- [ ] OWNER: when is it on for everyone? Today for nobody but us. `kissly __feed`, which a
+  build starts, is an argument of the program to itself, in no help: say if you want it
+  another way.
+- [ ] Tried on Linux only: on a Mac a build leaves its file and nothing hands it on, so turn it on
+  there only after that is written.
+
 **Nobody's flaw: how an application is written.** A recipe, if a second one needs it.
 
 - Work that takes many saves is prepared in them and made real by one last save. The

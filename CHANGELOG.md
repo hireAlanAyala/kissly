@@ -6,6 +6,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#292](https://github.com/hireAlanAyala/kissly/pull/292)
+
+  Inside the build, and nothing you see changes: in our own repository the builds of a project
+  can be kept, so that two of them can be compared afterwards. Off for everyone else.
+
 - [#291](https://github.com/hireAlanAyala/kissly/pull/291)
 
   Inside the build, and nothing you see changes: `zig build test-compile -- --second=app` also
