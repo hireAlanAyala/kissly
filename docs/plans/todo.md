@@ -1550,6 +1550,11 @@ that does not exist is found when the action runs:
 
 ## Small ones, found while building (2027-01-01)
 
+- [ ] **One queue for the heavy runs of every worktree on one computer** (owner, 2027-01-02: "Is
+  there a better way to run many builds on this processor"). The gates and the whole test
+  steps take a turn from one lock, so two never overlap by accident and the processor does not
+  run at its heat limit. Who waits is told for whom. A run that dies gives its turn back. Then
+  see whether the longest runs belong on a rented machine instead.
 - [ ] **Kissly's cache on a user's computer never shrinks**: 42 GB in `~/.cache/kissly`
   after a few weeks here. It should clear what was not used for a while, by itself.
 - [ ] **One `.zig` helper in `src/` turns TypeScript's build off**, and nothing says so
