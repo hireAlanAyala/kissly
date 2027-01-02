@@ -6,7 +6,7 @@ kissly POST /builds/$build/pieces {"text_hash": "ca978112ca1bbdcafac231b39a23dc4
     -> put_piece text_differs
 kissly POST /builds/$build/pieces {"text_hash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "part": 0, "parts": 1, "bytes": 1, "text": "YQ=="}
     -> put_piece malformed
-kissly POST /builds/$build/pieces {"text_hash": "ca978112ca1bbdcafac231b39a23dc4d", "part": 0, "parts": 17, "bytes": 200001, "text": "YQ=="}
+kissly POST /builds/$build/pieces {"text_hash": "ca978112ca1bbdcafac231b39a23dc4d", "part": 0, "parts": 88, "bytes": 1048577, "text": "YQ=="}
     -> put_piece too_large
 kissly POST /builds/$build/pieces {"text_hash": "ca978112ca1bbdcafac231b39a23dc4d", "part": 0, "parts": 1, "bytes": 1, "text": "Y?=="}
     -> put_piece malformed

@@ -42,9 +42,10 @@ rule     check_text build_unknown  src/check_text.zig                   reached 
 rule     check_text build_sealed  src/check_text.zig                    reached by sealed.test, sealed_read.test
 rule     check_text malformed  src/check_text.zig                       reached by one_cut.test, text_checked.test
 rule     check_text too_large  src/check_text.zig                       reached by text_checked.test, once
-rule     check_text text_differs  src/check_text.zig                    reached by piece_wrong.test, text_checked.test
-rule     check_text known  src/check_text.zig                           reached by piece_beside.test, read_by_another.test, read_once.test and more
-rule     check_text pieces_missing  src/check_text.zig                  reached by one_cut.test, pieces_from_first.test, text_checked.test
+rule     check_text text_differs  src/check_text.zig                    reached by long_text_wrong.test, piece_wrong.test, text_checked.test
+rule     check_text known  src/check_text.zig                           reached by long_text.test, long_text_wrong.test, piece_beside.test and more
+rule     check_text pieces_missing  src/check_text.zig                  reached by long_text.test, long_text_wrong.test, one_cut.test and more
+rule     check_text more  src/check_text.zig                            reached by long_text.test, long_text_steps.test, long_text_wrong.test
 rule     check_text ok  src/check_text.zig                              reached by asked_kept.test, facts_differ.test, facts_whole.test and more
 rule     get_output not_found  src/get_output.zig                       reached by files_made.test
 rule     get_output not_sealed  src/get_output.zig                      reached by files_made.test, once
@@ -107,6 +108,7 @@ rule     files version PRIMARY KEY  schema.sql                          held by 
 rule     files UNIQUE (path, text_hash, made_by, zig)  schema.sql       held by the database
 rule     pieces PRIMARY KEY (build, text_hash, part)  schema.sql        held by the database
 rule     texts text_hash PRIMARY KEY  schema.sql                        held by the database
+rule     hashing PRIMARY KEY (build, text_hash, pieces_done)  schema.sql  held by the database
 rule     facts PRIMARY KEY (version, seq)  schema.sql                   held by the database
 rule     diagnostics PRIMARY KEY (build, version, seq)  schema.sql      held by the database
 rule     outputs PRIMARY KEY (build, path, part)  schema.sql            held by the database
@@ -150,6 +152,10 @@ writes   texts.bytes check_text  src/check_text.zig                     in a new
 writes   texts.bytes save_file  src/save_file.zig                       in a new row
 writes   texts.parts check_text  src/check_text.zig                     in a new row
 writes   texts.parts save_file  src/save_file.zig                       in a new row
+writes   hashing.build check_text  src/check_text.zig                   in a new row
+writes   hashing.text_hash check_text  src/check_text.zig               in a new row
+writes   hashing.pieces_done check_text  src/check_text.zig             in a new row
+writes   hashing.state check_text  src/check_text.zig                   in a new row
 writes   facts.version save_file  src/save_file.zig                     in a new row
 writes   facts.seq save_file  src/save_file.zig                         in a new row
 writes   facts.kind save_file  src/save_file.zig                        in a new row
@@ -282,6 +288,10 @@ reads    texts.bytes save_file  src/save_file.zig                       in its S
 reads    texts.parts check_text  src/check_text.zig                     in its SQL
 reads    texts.parts save_file  src/save_file.zig                       in its SQL
 reads    texts.parts seal_build  src/seal_build.zig                     in its SQL
+reads    hashing.build check_text  src/check_text.zig                   in its SQL
+reads    hashing.text_hash check_text  src/check_text.zig               in its SQL
+reads    hashing.pieces_done check_text  src/check_text.zig             in its SQL
+reads    hashing.state check_text  src/check_text.zig                   in its SQL
 reads    facts.version seal_build  src/seal_build.zig                   in its SQL
 reads    facts.version show_build  src/show_build.zig                   in its SQL
 reads    facts.seq seal_build  src/seal_build.zig                       in its SQL
@@ -313,8 +323,12 @@ reads    outputs.part get_output  src/get_output.zig                    in its S
 reads    outputs.text get_output  src/get_output.zig                    in its SQL
 query    check_text build  src/check_text.zig                           finds by builds.id
 query    check_text text  src/check_text.zig                            finds by texts.text_hash
+query    check_text hashing  src/check_text.zig                         finds by builds.id
+query    check_text hashing  src/check_text.zig                         finds by hashing.build, hashing.text_hash
 query    check_text pieces  src/check_text.zig                          finds by builds.id
-query    check_text pieces  src/check_text.zig                          finds by pieces.build, pieces.text_hash
+query    check_text pieces  src/check_text.zig                          finds by pieces.build, pieces.text_hash, and a range of pieces.part
+query    check_text pieces  src/check_text.zig                          finds by hashing.build, hashing.text_hash
+query    check_text INSERT hashing  src/check_text.zig                  finds by builds.id
 query    check_text INSERT texts  src/check_text.zig                    finds by builds.id
 query    get_output build  src/get_output.zig                           finds by builds.id
 query    get_output build  src/get_output.zig                           finds by outputs.build, outputs.path
@@ -340,7 +354,7 @@ query    save_file pieces  src/save_file.zig                            finds by
 query    save_file pieces  src/save_file.zig                            finds by pieces.build, pieces.text_hash
 query    save_file source  src/save_file.zig                            finds by texts.text_hash
 query    save_file source_piece  src/save_file.zig                      finds by builds.id
-query    save_file source_piece  src/save_file.zig                      finds by pieces.build, pieces.text_hash, pieces.part
+query    save_file source_piece  src/save_file.zig                      finds by pieces.build, pieces.text_hash
 query    save_file reading  src/save_file.zig                           finds by builds.id
 query    save_file reading  src/save_file.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
 query    save_file INSERT pieces  src/save_file.zig                     finds by builds.id

@@ -30,6 +30,8 @@ comptime {
     assert(compile.limits.worker_operations_max == protocol.worker_operations_max);
     assert(compile.limits.body_max_floor == http.body_max_floor);
     assert(compile.limits.body_max_ceiling == http.body_max_ceiling);
+    // And it takes every file the scan reads.
+    assert(compile.limits.source_bytes_max == diagnostic.file_size_max);
 }
 
 pub const statuses_framework = emit.statuses_framework;

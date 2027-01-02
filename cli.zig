@@ -49,6 +49,8 @@ const data_folder = @import("src/data_folder.zig");
 const pack_start = @import("src/pack_start.zig");
 const dev_machine = @import("src/dev_machine.zig");
 const build_lock = @import("src/build_lock.zig");
+const compile_record = @import("src/compile_record.zig");
+const compile_record_feed = @import("src/compile_record_feed.zig");
 const compile_way = @import("src/compile_way.zig");
 const check_folders = @import("src/check_folders.zig");
 const check_none = @import("src/check_none.zig");
@@ -165,6 +167,8 @@ pub fn main() !u8 {
     var args = try std.process.argsWithAllocator(gpa);
     defer args.deinit();
 
+    // This program, started by itself after a build: no command.
+    if (compile_record_feed.feed_asked(gpa, std.os.argv[1..])) return 0;
     // Before a command is looked for: one that is gone is told what is
     // typed now.
     if (arguments_gone.find(std.os.argv[1..])) |refusal| {
@@ -1085,6 +1089,13 @@ fn project_generate(
     var way = compile_with(gpa);
     defer if (way) |*app| app.deinit();
 
+    // Only where the application was built to keep a record, which is in no
+    // project of anybody's but ours.
+    var recorder = if (way == null and std.mem.eql(u8, options.into, build_dir))
+        compile_record.Recorder.init(allocator)
+    else
+        null;
+
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
         .scan_dir = actions_dir ++ "/",
@@ -1100,7 +1111,12 @@ fn project_generate(
         .client = generated.client,
         .schema_dir = ".",
         .audit_path = options.audit_path,
-        .texts_maker = if (way) |*app| app.maker() else null,
+        .texts_maker = if (way) |*app|
+            app.maker()
+        else if (recorder) |*recording|
+            recording.maker()
+        else
+            null,
     }) catch |err| switch (err) {
         // The scan says itself what it cannot read: this is a write.
         error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
@@ -1118,6 +1134,8 @@ fn project_generate(
     // Step 3: the copy of the handlers the scan made, put in place of
     // the one that ran, now that the module importing it is written.
     try scanner.client_swap(allocator, generated.client);
+    // The build is as it is without.
+    if (recorder) |*recording| if (recording.finish()) compile_record_feed.feed_start(gpa);
     return lock;
 }
 

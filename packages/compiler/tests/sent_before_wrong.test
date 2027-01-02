@@ -20,3 +20,17 @@ expect SELECT (SELECT count(*) FROM pieces), (SELECT count(*) FROM texts), (SELE
     -> 2, 1, 1, 10
 expect SELECT builds.id = $next FROM texts JOIN builds ON builds.build = texts.build
     -> 1
+kissly POST /builds/$beside {"files": 1, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$beside/names {"files": [["src/b.zig", "83f6ad638d897015a0a884539277d9b8"]]}
+    -> name_files ok
+kissly POST /builds/$beside/pieces {"text_hash": "83f6ad638d897015a0a884539277d9b8", "part": 1, "parts": 2, "bytes": 12013, "text": "Y29uc3QgYSA9IDI7Cg=="}
+    -> put_piece ok
+kissly POST /builds/$beside/files {"path": "src/b.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "d86e0d6f2cb881c0ce86832b8d8dba06", "facts_parts": 1, "facts_bytes": 323, "facts_hash": "c842f371bbb15239af3207b1f4722df1", "source": "Y29uc3QgYSA9IDI7Cg==", "facts": "W1swLDEsMywxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJoYW5kbGUiLCIiXSxbMSwzLDMsMCwxLDAsMCwzLDIsMiwiZ2V0X29yZGVyIiwiaGFuZGxlIiwiIl0sWzIsMzQsMywyLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbMyw3LDMsMCwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwibm90X2ZvdW5kIiwiIl0sWzQsNywzLDAsMCwxLDAsMywxLDAsImdldF9vcmRlciIsIm9rIiwiIl0sWzUsMSw0LDEsMCxudWxsLDAsMywxLDAsImdldF9vcmRlciIsInJlbmRlciIsIiJdLFs2LDMsNCwwLDEsNSwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyZW5kZXIiLCIiXV0="}
+    -> save_file text_differs
+kissly POST /builds/$beside/pieces {"text_hash": "83f6ad638d897015a0a884539277d9b8", "part": 0, "parts": 1, "bytes": 13, "text": "Y29uc3QgYSA9IDI7Cg=="}
+    -> put_piece ok
+kissly POST /builds/$beside/files {"path": "src/b.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "d86e0d6f2cb881c0ce86832b8d8dba06", "facts_parts": 1, "facts_bytes": 323, "facts_hash": "c842f371bbb15239af3207b1f4722df1", "source": "Y29uc3QgYSA9IDI7Cg==", "facts": "W1swLDEsMywxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJoYW5kbGUiLCIiXSxbMSwzLDMsMCwxLDAsMCwzLDIsMiwiZ2V0X29yZGVyIiwiaGFuZGxlIiwiIl0sWzIsMzQsMywyLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbMyw3LDMsMCwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwibm90X2ZvdW5kIiwiIl0sWzQsNywzLDAsMCwxLDAsMywxLDAsImdldF9vcmRlciIsIm9rIiwiIl0sWzUsMSw0LDEsMCxudWxsLDAsMywxLDAsImdldF9vcmRlciIsInJlbmRlciIsIiJdLFs2LDMsNCwwLDEsNSwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyZW5kZXIiLCIiXV0="}
+    -> save_file text_differs
+expect SELECT count(*) FROM pieces JOIN texts USING (build, text_hash) WHERE part >= parts
+    -> 0

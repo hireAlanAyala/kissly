@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const Sha256 = std.crypto.hash.sha2.Sha256;
 
 /// Of every piece of a text but its last. Sent as base64 it is exactly
 /// `piece_text_bytes`, which a request's body of 16,384 (`body_max` in
@@ -19,18 +20,20 @@ pub const piece_text_bytes = std.base64.standard.Encoder.calcSize(piece_bytes);
 /// hashes and the numbers. Either is then a text of one piece.
 pub const save_text_bytes_max = 15_000;
 
-/// A source file. All of it is to be read in one action later, whose rows
-/// have room for no more: the scanner takes a project with a larger one.
-pub const source_bytes_max = 128 * 1024;
-pub const source_parts_max = parts_of(source_bytes_max);
+/// A source file, and with it any text: the scanner reads no longer one
+/// (`file_size_max` in src/build_diagnostic.zig, held to this number in
+/// src/annotation_emit.zig).
+pub const source_bytes_max = 1024 * 1024;
+
+/// The pieces that one action hashes of a text. Their 192,000 bytes fit
+/// what it is given (235,544 at our `body_max`), and are whole blocks of
+/// SHA-256, so nothing is left over between two steps but its eight words.
+pub const hash_step_parts = 16;
 
 /// The text of one file's facts: what one action is given at once holds
 /// this and little more (235,544 bytes at our `body_max`).
 pub const facts_bytes_max = 200_000;
 pub const facts_parts_max = parts_of(facts_bytes_max);
-
-/// The pieces of the longest text there is.
-pub const parts_max = @max(source_parts_max, facts_parts_max);
 
 /// The files one request names: with paths of an ordinary length they fit
 /// its body.
@@ -78,7 +81,10 @@ comptime {
     assert(output_text_bytes == 80_000);
     assert(piece_text_bytes == 16_000);
     assert(save_text_bytes_max <= piece_text_bytes);
-    assert(source_parts_max == 11);
+    assert(parts_of(source_bytes_max) == 88);
+    assert(hash_steps_of(parts_of(source_bytes_max)) == 6);
+    assert(hash_step_parts * piece_bytes % Sha256.block_length == 0);
+    assert((hash_step_parts + 1) * piece_bytes < 235_544);
     assert(facts_parts_max == 17);
 }
 
@@ -100,6 +106,36 @@ pub fn piece_bytes_of(bytes: u32, part: u32) u32 {
     return size;
 }
 
+/// The actions that hash a text of so many pieces, one at least.
+pub fn hash_steps_of(parts: u32) u32 {
+    assert(parts > 0);
+    return std.math.divCeil(u32, parts, hash_step_parts) catch unreachable;
+}
+
+/// What SHA-256 has come to after whole blocks: its eight words.
+pub fn hash_state(hasher: *const Sha256) [32]u8 {
+    assert(hasher.buf_len == 0);
+    assert(hasher.total_len > 0);
+    var state: [32]u8 = undefined;
+    for (hasher.s, 0..) |word, index| {
+        std.mem.writeInt(u32, state[index * 4 ..][0..4], word, .big);
+    }
+    return state;
+}
+
+/// The hash that `hash_state` was taken of, after so many bytes.
+pub fn hash_resume(state: *const [32]u8, bytes: u64) Sha256 {
+    assert(bytes > 0);
+    assert(bytes % Sha256.block_length == 0);
+    var hasher = Sha256.init(.{});
+    for (&hasher.s, 0..) |*word, index| {
+        word.* = std.mem.readInt(u32, state[index * 4 ..][0..4], .big);
+    }
+    hasher.total_len = bytes;
+    assert(hasher.buf_len == 0);
+    return hasher;
+}
+
 /// A hash as it is sent and kept: 32 lowercase hex digits.
 pub fn hash_valid(text: []const u8) bool {
     if (text.len != 32) return false;
@@ -112,13 +148,13 @@ pub fn hash_valid(text: []const u8) bool {
 
 /// The hash of a text: SHA-256, its first 16 bytes.
 pub fn hash_of(text: []const u8) [32]u8 {
-    var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+    var hasher = Sha256.init(.{});
     hasher.update(text);
     return hash_end(&hasher);
 }
 
 /// The hash of a text given to `hasher` piece by piece.
-pub fn hash_end(hasher: *std.crypto.hash.sha2.Sha256) [32]u8 {
+pub fn hash_end(hasher: *Sha256) [32]u8 {
     const digest = hasher.finalResult();
     return std.fmt.bytesToHex(digest[0..16], .lower);
 }
@@ -155,8 +191,8 @@ test "paths: of the project, and no way out of it" {
 
 test "parts: a text has one way of being cut" {
     for ([_][2]u32{
-        .{ 0, 1 },      .{ 1, 1 },      .{ 11_999, 1 },   .{ 12_000, 1 }, .{ 12_001, 2 },
-        .{ 24_000, 2 }, .{ 24_001, 3 }, .{ 200_000, 17 },
+        .{ 0, 1 },      .{ 1, 1 },      .{ 11_999, 1 },   .{ 12_000, 1 },            .{ 12_001, 2 },
+        .{ 24_000, 2 }, .{ 24_001, 3 }, .{ 200_000, 17 }, .{ source_bytes_max, 88 },
     }) |case| try std.testing.expectEqual(case[1], parts_of(case[0]));
 }
 
@@ -167,6 +203,35 @@ test "pieces: their bytes add to the text's" {
         try std.testing.expectEqual(bytes, sum);
     }
     try std.testing.expectEqual(1, piece_bytes_of(12_001, 1));
+}
+
+test "hash: a text hashed in steps has the hash it has at once" {
+    const step = hash_step_parts * piece_bytes;
+    const gpa = std.testing.allocator;
+    const text = try gpa.alloc(u8, source_bytes_max);
+    defer gpa.free(text);
+
+    var random = std.Random.DefaultPrng.init(std.testing.random_seed);
+    random.random().bytes(text);
+    // From one step to the six of the longest text, and around each end.
+    for ([_]usize{
+        1,        step - 1, step,         step + 1,         2 * step - 1,
+        2 * step, 800_000,  5 * step + 1, source_bytes_max,
+    }) |bytes| {
+        var hasher = Sha256.init(.{});
+        var done: usize = 0;
+        var steps: u32 = 1;
+        while (bytes - done > step) : (steps += 1) {
+            hasher.update(text[done..][0..step]);
+            done += step;
+            // All that is kept of it.
+            const state = hash_state(&hasher);
+            hasher = hash_resume(&state, done);
+        }
+        hasher.update(text[done..bytes]);
+        try std.testing.expectEqualStrings(&hash_of(text[0..bytes]), &hash_end(&hasher));
+        try std.testing.expectEqual(hash_steps_of(parts_of(@intCast(bytes))), steps);
+    }
 }
 
 test "hash: 32 lowercase hex digits" {
