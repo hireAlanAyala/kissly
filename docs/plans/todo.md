@@ -1060,6 +1060,17 @@ its name goes from there when it is mended.
 - [ ] How long the whole form takes on GitHub is not measured: read it in the first run of
   the job, and lower `series_builds` if it is the longest thing there.
 
+From the review of the application as the second way (2027-01-02), none of it urgent:
+
+- [ ] `--second=app` counts the fetches of the whole run against the builds that said `made`. Pair
+  them by build: `made` says the build's id, and the proxy sees it in each fetch.
+- [ ] Plant a changed byte in the manifest too. Today only the project file gets one.
+- [ ] A line of the "not yet" list for a sample that the scan refuses is never looked at, and can
+  go stale. Say so.
+- [ ] Before the application makes a user's build: when it fails, the build says it on the
+  screen. In the test it falls back to the scanner and writes that only in a file, which for
+  a user would be a hidden default.
+
 **Nobody's flaw: how an application is written.** A recipe, if a second one needs it.
 
 - Work that takes many saves is prepared in them and made real by one last save. The
