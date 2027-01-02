@@ -177,8 +177,8 @@ and see the test fail.
 
 ## When it seems Kissly cannot
 
-It can. A row says where things stand, an action moves it on, a page shows
-it. How: `seems-impossible.md` 400.
+It can. Remember something, change it when something happens, show it to
+whoever needs to know: `seems-impossible.md` 500.
 
 A save is whole, and one action writes at a time. Add no lock, queue, cache
 or state library. Nothing is retried, and nobody is signed in, until you
