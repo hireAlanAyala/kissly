@@ -2708,7 +2708,7 @@ test "worker: a frame on a worker process's socket after its READY ends its conn
 
 test "worker: a close the bus makes on its own asks its process's kill, then frees its run" {
     // What the bus cannot read (a frame with a wrong checksum, one past
-    // the longest) closes the connection with no word of the server's.
+    // the longest, one of no bytes) closes the connection with no word of the server's.
     // The process that wrote it runs on, maybe still in its run's
     // function: the close frees the run's entry only with the process's
     // kill asked first, once (I7, I8). The run ends as one whose process

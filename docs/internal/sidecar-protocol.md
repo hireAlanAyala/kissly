@@ -47,7 +47,8 @@ framework's failure page, saying nothing was changed and to try again
 (`src/dte/failure_page.zig`).
 
 Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
-[CRC Convention](#crc-convention). READY payload (48 bytes):
+[CRC Convention](#crc-convention). A length of 0, like one past the longest,
+ends the connection. READY payload (48 bytes):
 
 ```
 [tag: u8 = 0x20][version: u16 BE][registry_checksum: u32 BE][process: u64 BE]

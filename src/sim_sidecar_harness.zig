@@ -821,6 +821,14 @@ pub const SimSidecar = struct {
         self.io.inject_bytes(self.slot, wire);
     }
 
+    /// A frame of no bytes, its checksum right, where anything else
+    /// belongs. The bus closes the connection (`CloseReason.empty`).
+    pub fn empty_frame_send(self: *SimSidecar) void {
+        assert(self.io.clients[self.slot].connected);
+        var wire_buf: [8]u8 = undefined;
+        self.io.inject_bytes(self.slot, build_wire_frame(&wire_buf, ""));
+    }
+
     pub fn disconnect(self: *SimSidecar) void {
         self.io.disconnect_client(self.slot);
         self.enabled = false;
@@ -2655,9 +2663,9 @@ pub const TestHarness = struct {
 
     /// How a worker process's socket is broken so that the bus closes
     /// the connection on its own, the server asking nothing
-    /// (`Connection.CloseReason`): a frame whose checksum is wrong, or
-    /// one longer than any frame.
-    pub const SocketBreak = enum { crc_error, oversized };
+    /// (`Connection.CloseReason`): a frame whose checksum is wrong, one
+    /// longer than any frame, or one of no bytes.
+    pub const SocketBreak = enum { crc_error, oversized, empty };
 
     /// The worker process `process` writes on its socket bytes the bus
     /// refuses as it reads them: it closes the connection itself, and
@@ -2683,6 +2691,7 @@ pub const TestHarness = struct {
                 std.mem.writeInt(u32, wire_buf[4..8], 0, .little);
                 break :wire wire_buf[0..8];
             },
+            .empty => build_wire_frame(&wire_buf, ""),
         };
         h.io.inject_bytes(worker.client, wire);
     }

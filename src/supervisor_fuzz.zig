@@ -528,7 +528,7 @@ fn socket_break(env: *Env) void {
     const index = worker_connected_pick(env) orelse return;
     const process = h.workers[index].process;
     if (h.worker_channel_index(process) == null) return;
-    h.worker_socket_break(process, if (env.prng.boolean()) .crc_error else .oversized);
+    h.worker_socket_break(process, env.prng.enum_uniform(TestHarness.SocketBreak));
     env.stats.socket_breaks += 1;
 }
 

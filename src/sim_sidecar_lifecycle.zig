@@ -545,6 +545,34 @@ test "sidecar: multiple requests during disconnect → all nothing applied" {
     try resp2.expect_failure(.nothing_applied);
 }
 
+test "sidecar: an empty frame where the READY belongs ends that connection only" {
+    // Its checksum is right, so it is no broken byte: it is a program
+    // that does not speak the protocol, or an adapter with a fault. The
+    // server asserted that no frame is empty, and ended with the first.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.sidecar.connect();
+    h.run_until(TestHarness.sidecar_accepted);
+    h.sidecar.empty_frame_send();
+    h.run_server_until(TestHarness.all_bus_connections_closed);
+    try std.testing.expect(!h.server.sidecar_any_ready());
+
+    // The server serves: it answers that it has no process, and the
+    // one that connects next is paired and answers.
+    h.connect_http();
+    h.inject_post();
+    const refused = h.wait_response() orelse return error.TestUnexpectedResult;
+    try refused.expect_failure(.nothing_applied);
+    h.sidecar.disconnect();
+    h.connect_sidecar();
+    h.prepare_next_request();
+    h.inject_post();
+    const served = h.wait_response() orelse return error.TestUnexpectedResult;
+    try served.expect_ok();
+}
+
 test "sidecar: connect then disconnect before READY → nothing applied" {
     var h: TestHarness = undefined;
     try h.init();

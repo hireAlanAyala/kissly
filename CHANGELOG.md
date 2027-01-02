@@ -12,6 +12,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   handlers went on, and the next `kissly dev` was refused the database (`database_in_use`) until
   you found and stopped them yourself.
 
+  A message of no bytes on the socket between the server and a handler process ends that process's
+  connection. It ended the server. No adapter of ours sends one: only a faulty adapter of your own
+  could.
+
 - [#296](https://github.com/hireAlanAyala/kissly/pull/296)
 
   Nothing you see changes: a test holds that what a build or the server writes is never taken by

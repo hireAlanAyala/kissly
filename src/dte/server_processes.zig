@@ -569,7 +569,7 @@ pub fn SidecarProcessesType(comptime options: struct {
         /// a reap, if the server did not ask it as it ended the
         /// connection itself (`terminate_sidecar_connection`). Any other
         /// close is: one the bus made on its own (a frame it could not
-        /// read: `crc_error`, `oversized`, `buffer_full`), a socket
+        /// read: `crc_error`, `oversized`, `empty`, `buffer_full`), a socket
         /// error, or the end of the socket, which the SDK closes only as
         /// it exits, but which proves nothing of a process that stays
         /// (another process holding its socket, a function that closed
