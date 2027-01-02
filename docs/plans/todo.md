@@ -875,6 +875,12 @@ framework's, and mended there, never by an exception for the compiler.
 
 **The tools' beside it: `dev` and `check`**: "How long a developer waits", above, rows 1, 3, 4 and 6.
 
+**Two ways to build, compared** (`zig build test-compile`, 2027-01-01)
+
+- [ ] OWNER: `KISSLY_GENERATE_ONLY` and `KISSLY_COMPILE_WITH` are variables for that test alone: the
+  first ends `build` and `dev` before the server is compiled, the second says what makes the
+  files. Neither is in a help or the guide. Say if you want them another way.
+
 **Nobody's flaw: how an application is written.** A recipe, if a second one needs it.
 
 - Work that takes many saves is prepared in them and made real by one last save. The

@@ -60,6 +60,9 @@ pub const Name = enum {
     package_unnamed,
     memory_low,
     compiler_download,
+    /// Of our own tests' variables (`product.env_compile_with`).
+    compile_with_unknown,
+    compile_with_unbuilt,
     wsl_1,
     kernel_old,
     io_uring_off,

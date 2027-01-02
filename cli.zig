@@ -55,6 +55,7 @@ const repl = @import("src/repl_command.zig");
 const check_pages_install = @import("src/check_pages_install.zig");
 const build_memory = @import("src/build_memory.zig");
 const BuildLock = build_lock.BuildLock;
+const product = @import("src/product.zig");
 const project_guide = @import("src/project_guide.zig");
 const project_root = @import("src/project_root.zig");
 const project_settings = @import("src/project_settings.zig");
@@ -968,12 +969,45 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
     });
     defer lock.release();
 
+    if (generate_only()) return;
     try server_compile(gpa, .server, .ReleaseSafe, args.cpu);
     const digest = manifest_digest() orelse return error.ManifestInvalid;
     try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
     try stdout.print("built {s} ({})\n", .{ server_release_path, try manifest_counts(gpa) });
     if (actions_program(gpa)) return;
     stderr.writeAll("note: the build does not check types: `npx tsc --noEmit` does\n") catch {};
+}
+
+/// Whether the command ends once the project's files are written: for
+/// `zig build test-compile`, which compares them and compiles nothing.
+fn generate_only() bool {
+    const value = std.posix.getenv(product.env_generate_only) orelse return false;
+    return std.mem.eql(u8, value, "1");
+}
+
+/// What makes a project's files from its source. The scanner is in this
+/// program. The application is `packages/compiler`, a project of Kissly
+/// that the scanner builds; it is not made yet.
+const CompileWith = enum { scanner, app };
+
+/// The one `zig build test-compile` asks for, or the scanner. What it
+/// cannot be given ends the process: a comparison of the scanner with
+/// itself must not pass for one with the application.
+fn compile_with() CompileWith {
+    const value = std.posix.getenv(product.env_compile_with) orelse return .scanner;
+    const with = std.meta.stringToEnum(CompileWith, value) orelse {
+        command_error.write(stderr, .compile_with_unknown, product.env_compile_with ++
+            " names no way to make a project's files\n" ++
+            "  = help: set it to `scanner` or `app`, or leave it unset\n", .{}) catch {};
+        std.process.exit(2);
+    };
+    if (with == .app) {
+        command_error.write(stderr, .compile_with_unbuilt, "the application is not built\n" ++
+            "  = why: " ++ product.env_compile_with ++ " is `app`\n" ++
+            "  = help: leave it unset: the scanner makes the same files\n", .{}) catch {};
+        std.process.exit(2);
+    }
+    return with;
 }
 
 /// Scan the handlers and write the project's generated files: the
@@ -1036,6 +1070,10 @@ fn project_generate(
         .build_learned = options.build_learned,
         .zig = zig,
     });
+    switch (compile_with()) {
+        .scanner => {},
+        .app => unreachable, // Refused when it was read.
+    }
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
         .scan_dir = actions_dir ++ "/",
@@ -2131,6 +2169,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
         });
         defer lock.release();
 
+        if (generate_only()) return;
         // Watched from before the first compile, which takes the longest:
         // a file saved during it is a change the loop below then finds.
         watcher = try FileWatcher.init(gpa, actions_dir);
