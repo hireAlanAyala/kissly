@@ -6,6 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#288](https://github.com/hireAlanAyala/kissly/pull/288)
+
+  `kissly check` no longer says now and then, on a busy computer, that a worker sent nothing and
+  ran out of time. The first `fetch` of a process connects and then waits a moment for Node to
+  make its reader of HTTP ready. `check` took that for a worker that only waits, and moved its
+  clock to the timeout.
+
 - [#287](https://github.com/hireAlanAyala/kissly/pull/287)
 
   A save under `kissly dev` is on its page sooner in a large project: the process that runs the
