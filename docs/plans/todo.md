@@ -702,6 +702,13 @@ how often it is met, times how long it is.
   - What TigerBeetle's reviewer and GPT said is in the design folder (`attack-the-app/`). Both:
     an `assert` is not enough, a few rules over all the rows are needed (`expect` exists).
   - `check` keeps its name and what it does until the owner says otherwise.
+- [ ] **Telemetry, only for who turns it on, tells us when a gap we reported was fixed**
+  (owner, 2027-01-01: "opt in telemetry should tell us when we reported a gap and the user
+  fixed it in their code"). It is the proof that an attack finds what matters. After `attack`.
+  - How it is known: the steps of the failure, kept as a test, failed and now pass, with the
+    code changed in between. That the test was deleted, or the rule taken out, is no fix.
+  - What is sent: the kind of gap and that it was fixed. Never code, names, steps or rows.
+  - OWNER, when it is designed: where it is sent and kept, and how a developer turns it on.
 - [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
   steps cannot end workers. Pass over such a step with a note.
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
