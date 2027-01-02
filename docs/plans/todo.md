@@ -685,17 +685,26 @@ how often it is met, times how long it is.
 
 ## Why an action is slow (owner, 2027-01-01: a profile primitive?)
 
-Advised, not ruled: no profiler of ours, and no new command. We say which action, which part
-and which request was slow; the language's own profiler says which line.
+Designed with a trial: no profiler of ours, no new command, nothing for an adapter. We say
+which request, action and query was slow, and how much of it was waiting; the language's own
+profiler says which line. In this order, each landing alone:
 
-- [ ] `kissly trace` tells `handle` from `render`, names each query with its time and how many
-  rows it read, and says how long a request waited behind another. Today `handle` and
-  `render` are one line, and the queries the server runs by itself are not in it.
-- [ ] A slow request that was kept is run again, many times, under the language's own profiler
-  (`kissly replay` with a count). The same request each time, with no traffic needed. Found
-  on a live site only where requests are kept: [recent requests](recent-requests.md).
-- [ ] The same numbers for every language, as the server takes them: nothing is asked of an
-  adapter.
+- [ ] 0. **`kissly trace` cannot read its own trace** once one request was answered: the server
+  writes a line for `kissly benchmark` into it that the reader does not know. A fault, and
+  the first thing to mend, with a test of a trace that holds answered requests.
+- [ ] 1. The guide walks from "a page is slow" to the line with the tools there are. For a
+  slow query it points to `audit.txt`, the only tool that names the query and the cause.
+- [ ] 2. `trace` names each query with its time, those the server runs by itself too. Today
+  the time of a query written the common way is in no line.
+- [ ] 3. Waiting is said. A save of 0.25 ms that waited 177 ms behind another is reported as
+  0.25 ms by every tool, the benchmark too: our clocks start after the wait.
+- [ ] 4. `replay` runs one request many times in one process. A short request then fills a
+  profile; and an action that keeps something between requests answers otherwise the second
+  time, which one replay cannot show. OWNER: the flag's name, `--times=<n>`?
+- Not done: `handle` apart from `render`. They come in one answer, so the server cannot
+  tell them apart, and the profiler does it by the function's name.
+- Later: a Rust and a Zig profile tried for real; the slowest request of each hour in a
+  live site's log.
 
 ## Kissly open source ready (owner, 2027-01-01)
 
