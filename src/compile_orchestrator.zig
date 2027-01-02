@@ -18,8 +18,8 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-const facts = @import("compile_facts");
-const limits = @import("compile_limits");
+const facts = @import("compile").facts;
+const limits = @import("compile").limits;
 
 /// The files sent at the same time. Their pieces do not hang on each
 /// other, and the server saves one at a time whatever we do, so more would

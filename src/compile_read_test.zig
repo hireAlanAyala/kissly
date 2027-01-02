@@ -10,7 +10,7 @@ const annotation_placement = @import("annotation_placement.zig");
 const compile_facts_scan = @import("compile_facts_scan.zig");
 const compile_read = @import("compile_read.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const facts = @import("compile_facts");
+const facts = @import("compile").facts;
 const scan_test = @import("compile_facts_scan_test.zig");
 
 const PRNG = @import("stdx").PRNG;

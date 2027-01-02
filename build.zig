@@ -1471,7 +1471,7 @@ fn build_fuzz(
     // tree-sitter.
     tree_sitter_link(b, fuzz_exe);
     client_engine_add(b, fuzz_exe);
-    compile_facts_add(b, fuzz_exe);
+    compile_add(b, fuzz_exe);
     steps.install.dependOn(&b.addInstallArtifact(fuzz_exe, .{}).step);
 
     const fuzz_sidecar_exe = b.addExecutable(.{
@@ -1726,7 +1726,7 @@ fn build_cli(
     // `kissly build` reads the page's JavaScript (`client_js.zig`).
     tree_sitter_link(b, cli_exe);
     client_engine_add(b, cli_exe);
-    compile_facts_add(b, cli_exe);
+    compile_add(b, cli_exe);
 
     cli_exe.step.dependOn(options.native_addon_step);
     const cli_install = build_project.HandedOut.add(b, cli_exe, cli_install_dir);
@@ -2004,7 +2004,7 @@ fn build_scanner(
     link_sqlite(exe);
     tree_sitter_link(b, exe);
     client_engine_add(b, exe);
-    compile_facts_add(b, exe);
+    compile_add(b, exe);
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
 
     const cmd = b.addRunArtifact(exe);
@@ -2134,16 +2134,16 @@ fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     });
 }
 
-/// The facts of a compile (`packages/compiler/src/compile_facts.zig`), a
-/// module of their own for the same reason. `compile_facts_source` is its
-/// text, which the test of `readers_digest` hashes. `compile_limits` is how
-/// the compiler's application cuts and names a text, for who sends it one.
-fn compile_facts_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
-    const path = b.path("packages/compiler/src/compile_facts.zig");
-    compile.root_module.addAnonymousImport("compile_facts", .{ .root_source_file = path });
-    compile.root_module.addAnonymousImport("compile_facts_source", .{ .root_source_file = path });
-    compile.root_module.addAnonymousImport("compile_limits", .{
-        .root_source_file = b.path("packages/compiler/src/limits.zig"),
+/// What the build takes from the compiler's application
+/// (`packages/compiler/src/compile.zig`), a module of its own for the same
+/// reason. `compile_facts_source` is the text of its facts, which the test
+/// of `readers_digest` hashes.
+fn compile_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
+    compile.root_module.addAnonymousImport("compile", .{
+        .root_source_file = b.path("packages/compiler/src/compile.zig"),
+    });
+    compile.root_module.addAnonymousImport("compile_facts_source", .{
+        .root_source_file = b.path("packages/compiler/src/compile_facts.zig"),
     });
 }
 
@@ -2389,7 +2389,7 @@ fn add_module_tests(
                 link_sqlite(t);
                 tree_sitter_link(b, t);
                 client_engine_add(b, t);
-                compile_facts_add(b, t);
+                compile_add(b, t);
             },
         }
         const run = test_run(b, t, "unit-test");
@@ -2544,7 +2544,7 @@ fn unit_test_binary_add(
     unit_test_binary.linkLibC();
     tree_sitter_link(b, unit_test_binary);
     client_engine_add(b, unit_test_binary);
-    compile_facts_add(b, unit_test_binary);
+    compile_add(b, unit_test_binary);
     return unit_test_binary;
 }
 
@@ -3243,7 +3243,7 @@ fn adapter_app_pages(
     link_sqlite(scanner);
     tree_sitter_link(b, scanner);
     client_engine_add(b, scanner);
-    compile_facts_add(b, scanner);
+    compile_add(b, scanner);
     const scan = b.addRunArtifact(scanner);
     scan.addDirectoryArg(project.getDirectory());
     const built = scan.addOutputDirectoryArg("project");

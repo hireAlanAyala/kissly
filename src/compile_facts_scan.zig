@@ -22,7 +22,7 @@ const assert = std.debug.assert;
 
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const facts = @import("compile_facts");
+const facts = @import("compile").facts;
 const scanner = @import("annotation_scanner.zig");
 const zig_phases = @import("annotation_zig_phases.zig");
 

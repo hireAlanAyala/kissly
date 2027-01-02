@@ -20,7 +20,7 @@
 //!
 //! Only `std` is imported, and no string here holds markup: the file is a
 //! helper of the compiler's own actions, which are given no more, and the
-//! scanner takes the same file as a module (`compile_facts_add` in
+//! scanner takes the same file as a module (`compile_add` in
 //! build.zig).
 
 const std = @import("std");
@@ -34,7 +34,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0xaa1463022321df0e;
+pub const readers_digest: u64 = 0xbf66e59ccec5bb82;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.

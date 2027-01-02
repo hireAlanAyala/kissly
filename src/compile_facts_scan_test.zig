@@ -15,7 +15,7 @@ const annotation_zig_plan = @import("annotation_zig_plan.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const compile_facts_scan = @import("compile_facts_scan.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const facts = @import("compile_facts");
+const facts = @import("compile").facts;
 const handle_checks = @import("annotation_handle_checks.zig");
 const scanner = @import("annotation_scanner.zig");
 

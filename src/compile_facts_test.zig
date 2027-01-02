@@ -7,7 +7,7 @@ const assert = std.debug.assert;
 const testing = std.testing;
 const PRNG = @import("stdx").PRNG;
 
-const facts = @import("compile_facts");
+const facts = @import("compile").facts;
 const Fact = facts.Fact;
 const Kind = facts.Kind;
 
