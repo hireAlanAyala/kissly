@@ -3271,6 +3271,7 @@ fn build_adapter_tests(
         "packages/ts/test/random_test.ts",
         "packages/ts/test/ambient_test.ts",
         "packages/ts/test/locale_test.ts",
+        "packages/ts/test/json_stop_test.ts",
         "packages/ts/test/assert_test.ts",
         "packages/ts/test/packs_test.ts",
         "packages/ts/test/prefetch_capture_test.ts",

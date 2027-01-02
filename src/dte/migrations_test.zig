@@ -625,7 +625,7 @@ test "settings: one SQLite answers otherwise for is refused by its name" {
     // Each set wrong by hand, as nothing but a different SQLite would
     // leave them, is set right by a start.
     const wrong = "PRAGMA synchronous=OFF; PRAGMA foreign_keys=OFF; " ++
-        "PRAGMA ignore_check_constraints=ON;";
+        "PRAGMA ignore_check_constraints=ON; PRAGMA secure_delete=FAST;";
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(storage.db, wrong, null, null, null));
     try testing.expectEqual(null, storage.settings_begin());
     migrations.settings_assert(storage.db);

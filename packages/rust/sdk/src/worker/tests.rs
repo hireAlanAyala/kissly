@@ -284,7 +284,12 @@ fn a_worker_through_its_run() {
         let refusal = run
             .run(id, "{\"amount\":1.5}", none, &mut Customers)
             .unwrap_err();
-        assert!(refusal.class == FailureClass::Threw && refusal.text.contains("amount: 1.5"));
+        assert!(
+            refusal.class == FailureClass::Threw
+                && refusal
+                    .text
+                    .contains("amount: a number that is not an integer")
+        );
         ran = true;
     };
     let mut runner = Workers { with: &mut with };

@@ -683,6 +683,104 @@ how often it is met, times how long it is.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
+## Kissly open source ready (owner, 2027-01-01)
+
+"Add a todo get this open source ready. Hide tests and cloud stuff and clo", and then: "And
+CLI, and rewrite history". And: "Also hide plans".
+
+**Everything is public today**: the whole repository, with its tests, plans and history, and
+no license. Taking a file out hides it from now on; it stays in the history.
+
+- [ ] The CLI is hidden. OWNER: its source, with the program still handed out to everyone?
+  Read so until they say otherwise. What it costs: nobody outside can build Kissly whole, or
+  see what the program on their computer does. It carries the server's source and compiles
+  it, so the server, the scanner and the adapters stay open to read either way.
+- [ ] OWNER: which tests are hidden? Advised: hide the attackers (fuzzers, simulations and
+  the round-the-clock runner) and keep in the open the unit tests beside the code, the tests
+  for a new language's adapter, which an outsider needs to write one, and the tests the
+  guide and the examples show.
+- [ ] How hidden tests still hold every change: they move to a private repository that runs
+  them against each public commit. A change from outside is told "passed" or "failed", with
+  enough words to mend it. Designed before a file moves.
+- [ ] The plans are hidden (ruled): all of `docs/plans`, this page and the roadmap too, and
+  `HANDOFF.md`. They move to the private repository, and the pages and the code that name
+  a plan say the reason themselves. What an outsider should know of what comes next is a short
+  public list. Every agent is told the new place for to-dos in the same change.
+- [ ] The hosting code is in a private repository already, and the plans for it go with the
+  plans. Code that keeps files in a bucket stays: it is a feature.
+- [ ] Our design thinking is hidden too, as competitors now copy with AI (ruled,
+  2027-01-01: "Yes, use your own recommendations"). No file moves before the rest of this
+  section does:
+  - Public, by a list: what Kissly promises, its limits, security, the sidecar's protocol,
+    `ADAPTER.md` and the DOTS paper.
+  - Private: the rest of `docs/internal` (decisions, experiments, findings, the mission),
+    and what our agents are told (`AGENTS.md`, `CLAUDE.md`).
+  - A comment stays when it says why the code is safe. It goes when it tells of strategy or
+    of a way we turned down.
+  - About 250 places in the code name a page of `docs/internal`. Each that names a hidden
+    one says the reason itself.
+- [ ] **Comments marked as philosophy are kept apart by a tool** (the owner's idea,
+  2027-01-01: "a step that extracts all of these comments if they're marked as philosophy
+  and puts them into a separate repo, but on the local development computer puts it all back
+  together and then separates it again at push"). To look into; nothing is ruled.
+  - The simplest shape to try first: the private repository holds the whole files, and the
+    public copy is made from it with the marked comments taken out. Nothing is ever put back
+    together, so nothing can be put back in the wrong place.
+  - The public copy is built and passes the gates itself, as its lines are not ours. A line
+    number in an error from a user must lead to ours: leave an empty line for each one taken
+    out, or keep a table.
+  - A forgotten mark gives the secret away. So the tool also refuses to publish a comment
+    that names a hidden page, and shows the comments that are new in each release.
+  - A change from outside is made against the public copy, and is carried back by hand or
+    by the tool.
+  - Made by one tool at release, not by a hook at push: a hook that is missing in one clone
+    would publish everything.
+- [ ] The history is rewritten (ruled), last, when the hidden parts have moved. Advised: the
+  public repository starts again from one commit, and today's is made private and kept whole.
+  The owner says "go" on the day: it cannot be taken back, and every clone is made again.
+- [ ] A license, the README and how a change from outside is taken: needed for this, and
+  parked by the owner until they say so.
+- `cloud-offerings.md` has an older line between open and private (the adapters and the
+  scanner private too). A project cannot be built without those, so they are open.
+
+## Code from outside, in an action (2027-01-01)
+
+A TigerBeetle engineer's review: outside code is allowed in every language, by that language's
+own package file, and Kissly adds nothing beside it. The developer answers for what it does.
+
+- [ ] **The guide and `ADAPTER.md` say whose a package is**, and plainly that a package can
+  give a wrong answer that is then saved, and can open the database's file by itself.
+- [ ] **A changed package or SDK changes the fingerprint, by one rule in every language**: the
+  exact bytes, or the lockfile that pins them. Rust leaves out our SDK, the code the build
+  writes and the lockfile (`src/annotation_rust_glue.zig`), so a replay says "same code"
+  when it is not. TypeScript leaves out a package by path.
+- [ ] Two rules in the adapter kit: a package beside the project builds with no network and
+  works; one changed byte in an action, a package, the lockfile or the SDK changes the
+  fingerprint.
+- [ ] Packages in Zig (`build.zig.zon`) and Rust (`Cargo.toml`) actions: yes (ruled,
+  2027-01-01), last of these, and after Kissly compiles itself. Only TypeScript has them.
+  First settle the owner's question: "Is there a better way to program the sidecar
+  processes?" An action's folder as an ordinary project of its language may be the answer.
+- [ ] Later: the kernel keeps the actions' process out of the folder of the data.
+
+## The privacy recipes (owner, 2027-01-01)
+
+"Add a Todo documentin the privacy recipes". The subjects below are proposed, not ruled.
+
+- [ ] **Delete a person**, first: one action removes or blanks every row about them, a test
+  then looks for them in every table, and the page says what still holds them and for how
+  long: backups, the server's log of saves, records of failures, and other companies' systems.
+- [ ] **Show people only their own**: a query asks by who is signed in, never by an id from
+  the address, and a test asks as the wrong person. `ask-dont-trust` is near: widen that one
+  if it holds this.
+- [ ] **Give a person their data**: one page with everything kept about them. It reads the
+  same list of tables as the deletion, so neither can forget one.
+- [ ] **Keep nothing you don't need**: a cron that deletes what is old.
+
+Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
+(`site/docs/STRUCTURE.md`). None may say more than holds: what a deletion leaves behind is in
+`decision-database.md`, "A deleted row". It lands with `deleted-is-gone`, so these come after.
+
 ## Attack the App (owner, 2027-01-01)
 
 "Make a section called Attack the App and it's a recipe for fuzzing and CFO patrol."
@@ -763,6 +861,9 @@ framework's, and mended there, never by an exception for the compiler.
 - [ ] All actions are one program, so each save compiles all of them: 97 s at 892.
 - [ ] An action cannot use a Zig package or a C library: the trial had to patch the build
   to give its actions the scanner's own functions.
+- [ ] It has no benchmark and the kit keeps no report of it, so `test-kit` ends with 1 for it
+  though every correctness rule it asks is met (2027-01-01). A real fault would look the same.
+  Write the benchmark, then keep the report, as Rust and TypeScript have.
 
 **The compiler's: the scan**
 
@@ -888,6 +989,22 @@ write.
 - [ ] It is done when an adapter that leaves out every check of its own cannot make the server
   save or show something wrong. That is a test: such an adapter, in the simulation.
 
+**So that the next one is refused, and not found by chance** (owner, 2027-01-01: "Is there any
+way the SDK can prevent us missing the mark on this?"):
+
+- [ ] **An SDK may reach only what its job needs.** A list in the repository says what each
+  SDK's source may use of the world outside: its socket to the server, standard input and
+  output, and a few files. The network, TLS and waiting timers are not on it. Our gates read each
+  SDK's source and refuse the rest by file and line, and the kit does so for an adapter
+  from outside. Looked at that day: in Zig the only network is `store.zig`, in Rust there is
+  none, in TypeScript it is `pack.ts` beside the socket. So the check would have refused files as
+  they were built, and nothing else. A place on the list is the owner's to give.
+- [ ] **A feature that reaches an SDK is in the kit's app in the same change**, as it is in the
+  one list of names. A feature written for two languages with no test for a third is refused. Files,
+  crons and live pages are owed (`packages/kit/rules.json`, `everything`).
+- [ ] `ADAPTER.md` opens with the whole job in four lines: read the bytes, run the action, write
+  the bytes, guard what only the language can. What is none of these is Kissly's.
+
 ## Written again for each language, and belongs to Kissly (owner, 2027-01-01)
 
 Kissly works out some things again in every language's adapter. Each belongs on
@@ -907,6 +1024,23 @@ decided in `../internal/decision-adapter-core.md`; this is what is left of it.
   the core.
 - [ ] **TypeScript's generated code and its fingerprint** are made by the build, as
   for the other languages.
+- [ ] **Files: an SDK sends and fetches them itself, and should not** (owner, 2027-01-01: "I feel
+  like we missed the mark on this" seam). Read in the code that day. A worker's `pack` and
+  `unpack` ask the server for an address, and then the SDK talks to the bucket: its own HTTP
+  and TLS, three tries and their waits, which answers of the bucket mean what, the size, and
+  stopping when the run is given up. It is written twice (`packages/ts/src/pack.ts`;
+  `store.zig` and `worker_run.zig` in `packages/zig/src`), and each new language writes it
+  again. Written twice as well: the shape of a file's name, and matching `ctx.packs` to the
+  fields of the data, which the server has already done (`src/dte/pack_fields.zig`).
+  - The shape wanted: the SDK hands over bytes and options and is given a name, or the
+    other way round. Kissly does the rest, once. The CALL carries each file's field, size,
+    kind and who may see it, ready to hand on.
+  - What must stay true: the server's one thread never waits for a bucket and never copies
+    a large file; an action's process holds no key. The server already has threads that talk
+    to a bucket (`src/dte/pack_cloud.zig`): look there first, and at a small process of ours
+    beside the workers second.
+  - Before Rust is given files, so that it is not written a third time. The kit then asks a
+    new language to pack and unpack one file.
 - [ ] **SHA-256 and HMAC are offered by the core** to a language that has none.
   Rust keeps its own.
 
@@ -927,6 +1061,20 @@ written in it, its types, its own compiler's errors, and its packaging.
 Where the rules live is decided (2027-01-01): each is one Zig function over facts, which
 today's scanner calls and a compiler built on Kissly will call too
 (`self-hosted-compiler.md`, step 1). So nothing waits any more.
+
+## What the second audit of the adapters found (2027-01-01)
+
+Mended as one batch, in this order. Each is read in the code; the first four were also run.
+
+- [ ] TypeScript: bytes given to a write are copied; `db` outside its handle, and after it,
+  is refused; what an action adds to its context does not stay for the next request; a
+  route that returns `true` or a list is refused.
+- [ ] The smaller ones in Zig and Rust, and the two fingerprints (above).
+- [ ] The kit runs on all three adapters in the gates and on GitHub, and Zig keeps its
+  report. Its application shows who is signed in, says `rows`, and signs out. The long run
+  compares answers.
+- [ ] The server refuses a page of nothing, and a write that can miss and says no rows.
+- [ ] Later, as it changes the protocol: a CALL names the action its route chose.
 
 ## Keeping adapters alive, ours and other people's (2027-01-01)
 
@@ -1011,9 +1159,17 @@ commit". In the order of what they can cost a user:
   rule refuses 47: about 37 are better with an index, about 10 need the mark.
   - [ ] Every read takes options, `{}` when it says nothing, as every write does now (owner,
     the same day: "Yes every query should take options"). 337 calls in our own code change.
-- [ ] **SQLite is brought to one version.** The code we compile is 3.49.2 and the header
-  beside it says 3.53.0, both since they were put there. Before the limit is built: its
-  tests hold exact counts of steps, which a new version may change.
+- [x] **SQLite is brought to one version** (2027-01-01): 3.53.4, code and header, and a
+  server stops when the two differ. It was 3.49.2 under the header of 3.53.0.
+- [ ] **A newer SQLite** waits. From 3.54 on it plans a join or an ordered query by whether a
+  number compared with `=` is 0 or 1. We clear a run's values after it, so each such query is
+  prepared again at every run: a page that asks for a flag answered 22% fewer requests on
+  3.55.0. Two ways round were tried. Leaving the numbers in place cured a repeated flag, and a
+  value that goes between 0 and 1 and others stayed 18% slower. Telling SQLite never to plan by
+  a value (`SQLITE_DBCONFIG_ENABLE_QPSG`) lost the index for a search by prefix (about 120 times
+  slower) and for a partial index (about 240 times).
+  What lets us move: the counts in "statement cache: a flag compared with = is not prepared
+  again at each run" hold on the new version.
 - [ ] **No other program writes while the server runs.** Needs a design.
 - [ ] **Damage in the database file is found.** Not designed. First question: what a
   checksum for each page costs, and when to look.
@@ -1026,15 +1182,28 @@ commit". In the order of what they can cost a user:
 ## A person who was deleted is not quite gone (found 2027-01-01)
 
 Found while the owner's question was thought about (`requests-in-a-bucket.md`, "A person's
-data"). All three hold today.
+data"). All three held that day.
 
-- [ ] **A deleted row stays in the database's file** until SQLite writes over it, and may be
-  copied into a backup. SQLite has a setting that wipes it (`secure_delete`), and we do
-  not set it. What it costs a save is measured first.
+- [x] **A deleted row stays in the database's file** until SQLite writes over it, and may be
+  copied into a backup. Since 2027-01-01 it is written over (`secure_delete=ON`,
+  `decision-database.md`, "A deleted row"), but for the stray copies below.
+- [ ] **SQLite leaves a stray copy of a few deleted rows, also with `secure_delete=ON`**: 1
+  to 87 of 15,000 deleted at random beside 10,000 that stay, found 2027-01-01. When it lays a
+  page out anew (`rebuildPage` in sqlite3.c) it moves the rows and does not clear where they
+  were; a row deleted later is cleared in its new place only. To do: report it to SQLite.
+  Nothing else is ours: a database engine's internals are its adapter maintainers' work
+  (owner, 2027-01-01).
+- [ ] **SQLite's own log (`site.db-wal`) keeps old pages** until it writes over them, which on a
+  quiet site may be never while the server runs. A stop ends the file. A
+  `wal_checkpoint(TRUNCATE)` at a quiet moment would too. What it costs is not measured.
+- [ ] **A database of before this keeps what was deleted from it before.** `VACUUM` clears it, and
+  the guide does not say so.
 - [ ] **The failure record has a number of records and no time.** With `--failures=inputs` a
   failed sign-up on a quiet site keeps what a person typed for years.
-- [ ] **The guide shows how to make a test of a recorded request**, and does not say beside it
-  that one from a live site holds a real person, and would be in git for ever.
+  OWNER: `failures_days = 30` in `.framework`, required when inputs are kept? The proposal:
+  `/mnt/ssd/precious/kissly-designs/deleted-person/FAILURE-TIME.md`.
+- [x] **The guide shows how to make a test of a recorded request**, and says beside it that one
+  from a live site holds a real person, and would be in git for ever (2027-01-01).
 
 Found when every feature was held against the owner's ruling (the same page):
 
@@ -1043,12 +1212,18 @@ Found when every feature was held against the owner's ruling (the same page):
 - [ ] **How long a sign-in lasts is a number of ours.** Ruled to be the developer's
   (`sign-out.md`). Ending one that was not used for a while needs the server to know when a
   page was last asked for.
-- [ ] **Two lines of our log print what a visitor sent**: the start of a body that is not
-  JSON (`packages/ts/src/dispatch.ts`), and the address of a request no action takes, with
-  its query (`server_failures.zig`). The storage's lines leave such data out already.
-  A third: the message of a thrown error is on the log line of its failure
-  (`error[...]`, `server_failures.zig`), on a server users reach too, and so are the
-  words of a Rust `assert_eq!`, which hold both values. Not changed now (2027-01-01).
+- [x] **Two lines of our log print what a visitor sent**: the start of a body that is not
+  JSON, and the query of a request no action takes. Both are said by their size since
+  2027-01-01 (`decision-failure-record.md`, "What the log prints").
+- [ ] A route's own `JSON.parse(req.body)` that throws puts a piece of the body in the log and
+  the record: the engine's words quote it. Found 2027-01-01; the guide's examples catch it.
+- [ ] **Two refusals still show a value**, found 2027-01-01 by reading, not changed: an id
+  that a route returned and is none is printed (`declined_id_write`, `failure_page.zig`), and a
+  route may take it from a body or a query; the Rust SDK quotes a cell that is not of its type
+  (`rows.rs`: a whole number, or up to 40 bytes of a text read as an id).
+- [ ] **The message of a thrown error is on the log line of its failure** (`error[...]`,
+  `server_failures.zig`), on a server users reach too, and so are the words of a Rust
+  `assert_eq!`, which hold both values. Not changed now (2027-01-01).
 - [ ] What an action throws is kept in the failure record and printed, whatever
   `--failures` says: the guide tells to throw ids and not people.
 - [ ] A page cannot ask that the browser does not keep it (`no-store`).
@@ -1151,6 +1326,14 @@ would break a promise.
   `RunFailed`, which says the line. Later, with the change those calls are already owed:
   data handed over the same way in both of a worker's calls.
 
+## What designing Kissly's own compiler found (2027-01-01)
+
+- [ ] A large Zig project's actions stay one program; only the compiling is split (a
+  TigerBeetle engineer's advice). First: no action's code depends on all the others.
+- [ ] A server lives on when its `kissly dev` is killed.
+- [ ] Nobody can ask what a build that was refused or killed left behind.
+- [ ] Of 364 kinds of build error, building a project reaches only about 75: why not the rest?
+
 ## Zig: SQL that no one file writes out is not held to the tables (2027-01-01)
 
 SQL in a Zig project is known when it is compiled (`statement.sql_known`), and the
@@ -1205,7 +1388,8 @@ that does not exist is found when the action runs:
   `check` says that an action's writes have nothing that checks them. One action only.
 - [ ] A missing C linker is said in Rust's compiler's words: ask for `cc` as for cargo.
 - [ ] The kit counts 61 calls that are kept exceptions as "not met": show them apart.
-- [ ] Rust, what is left after its first release: packed files, `kissly benchmark`,
+- [ ] Rust, what is left after its first release: packed files (after "Files: an SDK sends and
+  fetches them itself", above), `kissly benchmark`,
   `leave_behind`.
 
 ## Asked for in the last week of 2026, and written nowhere until now (2027-01-01)
@@ -1214,6 +1398,12 @@ Found by reading every message of the owner's since 25 December.
 
 - [ ] **A sign-out ends the sign-in, also for a copied cookie**, and the developer says
   how long a sign-in lasts: [sign-out](sign-out.md).
+  - [ ] **When it is done, its page in the guide** (owner, 2027-01-01: "document to-do for
+    when the cookie primitive is done"). `../guide/sessions.md` then says, each with its
+    code in every language: signing in and for how long, signing out, what becomes of a
+    copied cookie, signing a person out everywhere, and what the cookie holds and never
+    holds. The example shop's sign-in is the code it shows. Not before: the cookie itself
+    is not started.
 - [ ] **The landing page's numbers are measured.** Its 3 hours against 10 minutes, and its
   50 and 92 percent, are made up; the owner asked for stand-ins on 2026-12-27. With the
   Next.js comparison, count both: how much of an agent's work is business rules; and, for

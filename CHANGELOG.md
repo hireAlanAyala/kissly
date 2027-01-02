@@ -19,6 +19,33 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     before. A Zig route whose text for a missing query parameter holds such bytes still builds,
     and its request takes two trips.
 
+- [#286](https://github.com/hireAlanAyala/kissly/pull/286)
+
+  What your application deletes is written over in the database's file. Before, a deleted row,
+  and a text that an update replaced, stayed in the file until something else took its place, and
+  was copied into backups. This is not a promise for every row: SQLite can leave a stray copy of
+  a few in the file, and so in a backup. What else still holds them: backups made before, the
+  server's log of saves (`site.db.wal`), and `site.db-wal` until the server stops. In a database
+  that you have already, `VACUUM` clears what was deleted before.
+
+  The log no longer prints what a visitor sent in two places: the query of an address that no
+  action takes, and the text of a body that is not JSON. It says their size, and where the body
+  stops being JSON. In Rust, an action's data that is not of its struct is said by the field and
+  the kind of value, without the value.
+
+  Kissly's database code is SQLite 3.53.4. It was 3.49.2, built with the header of 3.53.0.
+
+  - A rare fault that could lose saved writes, or damage your database, is gone. It needed
+    another program to write to your database at the same instant as one was copying its newest
+    writes into the main file (a checkpoint). A server alone could not meet it, and `kissly backup`
+    could not cause it. SQLite's makers fixed it in March 2026 (https://sqlite.org/wal.html, "The
+    WAL-Reset Bug").
+  - A server whose SQLite is not the version it was written for no longer starts.
+  - May change what you see: a number with a fraction that SQL turns into text
+    (`0.1 + 0.2 || ''`) has up to 17 digits, not 15. Numbers that stay numbers are the same. An
+    index on such a text was filled with the old digits: if you have one, run `REINDEX <index>` in a
+    migration.
+
 - [#285](https://github.com/hireAlanAyala/kissly/pull/285)
 
   The rest of the Rust adapter, for us and not yet for others: workers, crons and the actions a
