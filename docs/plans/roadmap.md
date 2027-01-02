@@ -20,8 +20,9 @@ How to read it:
 
 **Ruled by the owner, 2027-01-01.** Each waits for the one above.
 
-1. **Rust**, until its adapter is done. Then the site's `/` sends to Rust
-   (`multi-language-adapters.md`, `languages-and-addresses.md`).
+1. **Rust**: pages, actions, workers, crons and check landed 2027-01-01 (#285). Left: packed
+   files, and the kit's two rules it does not meet (`packages/kit/reports/rust.txt`). Then the
+   site's `/` sends to Rust (`multi-language-adapters.md`, `languages-and-addresses.md`).
 2. **The foundation for plugins, for applications in Zig only** (`plugins-in-zig.md`).
    A Zig plugin in a TypeScript application needs several languages in one project, and
    that is on hold.
@@ -41,6 +42,9 @@ How to read it:
 **Before anybody takes real payments** (owner, the same day), whenever that is: "saved"
 survives a power cut (`when-a-save-is-saved.md`), and no worker is lost
 (`workers-places-and-lost-work.md`).
+
+**Before it is announced as open source** (owner, the same day): the tests, the cloud parts, the
+CLI and the plans are hidden, and the history is rewritten (`todo.md`, "Ready to be open source").
 
 Beside them, at the same time: **clear errors** (`errors.md`), and **an address for each
 language** (`languages-and-addresses.md`).
@@ -171,6 +175,7 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 |---|---|---|---|
 | The last guide sections, one set of pages about workers, and a new agent tries the first page | owner, 2026-12-28 | part built | guide-sections.md, steps 5 to 8 |
 | Two more recipes: forms, lists | no record | not built | |
+| The privacy recipes: delete a person, and three more proposed | owner, 2027-01-01 | not designed | todo.md |
 | The cron page shows one row for each run | ours | not checked | todo.md |
 | Speed figures measured again, with the scripts to repeat them | owner, 2026-12-28 | not checked | measuring.md, mvp-2.md |
 | The paper on DOTS. First the others are read properly (Convex, SpacetimeDB, Temporal, Restate, DBOS, VoltDB): the claim is "our engine, this combination", never "the first deterministic engine" | owner, 2026-12-28 | first draft; finished after the experiments | `../internal/dots.md` |
