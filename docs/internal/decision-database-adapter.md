@@ -46,7 +46,9 @@ to-dos (owner, 2027-01-01: "db upgrades should go in the db adapter plan").
   a wrong one. SQLite keeps the text `abc` in an INTEGER column, in silence, unless the
   table is marked `STRICT` (tried, 2027-01-01). For SQLite: `kissly new` writes `STRICT`
   tables, the guide says why, and then, if it is wanted, the build asks for it of a new
-  table. A table that is there already is not changed.
+  table. A table that is there already is not changed. Both advisers agreed on 2027-01-02; the
+  steps are in `../plans/tools-missed.md`. An adapter also says whether its database can tell
+  a query's columns and types when the project is built, so that a wrong one is a build error.
 
 ## The three kinds
 

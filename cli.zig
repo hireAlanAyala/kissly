@@ -3245,6 +3245,7 @@ const guide_pages = pages: {
         "changing-a-live-site.md",
         "cron.md",
         "failures.md",
+        "few-errors-to-handle.md",
         "files.md",
         "forms.md",
         "level-choosing.md",

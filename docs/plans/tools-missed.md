@@ -58,7 +58,16 @@ the ones more than one agent met first.
   included; left out, they mean all. Each step is printed with its time and reference. It warns
   when a step uses an id that no printed step made. No search, no editing, no watching.
 - [ ] Owner: "Imagine compositing this with our other tools. Then have a fable designer feel this out.
-  Have it ready our primtiives essay and work on the cli tools design." Being designed.
+  Have it ready our primtiives essay and work on the cli tools design." Designed
+  the same day (`cli-tools/` in the design folder). Seven commands: the six, and `history`.
+  - OWNER: `history` as a seventh command (advised: yes).
+  - OWNER: what it prints is one JSON object a line, the real calls, not steps ("we can have
+    history files that are closer to" standard, "no dsl. Or use our real hsitory"). `play` and
+    `attack -` read those lines; `play --steps` prints them as steps, with the answers, for a
+    person who makes a test of them (advised: yes).
+  - OWNER: a test may start from a kept history file (advised: yes).
+  - Order: `dev` drops no call; `history`; `play` reads its lines; `play --steps`; `attack -`;
+    a test that starts from a file; a line with the rows it read; `benchmark`.
 - [ ] Set aside for it: `kissly check` runs a program that calls the application.
 - [ ] OWNER: an action that names the next one from its handle waits, with `again` (advised): a cron
   over the rows that are owed does it, and it invites cutting one save in two.
@@ -69,7 +78,27 @@ the ones more than one agent met first.
 
 - [ ] The server's lines carry no time, it writes no file with its process's number, and a clean stop
   ends with 143, as a kill does. systemd hides all three, and nothing else does.
-- [ ] A server started on port 0 leaves two files in `/dev/shm` when it stops.
+- [ ] **A server that ended leaves its shared memory behind.** 3,050 files held 20.6 GB of this
+  computer's memory on 2027-01-02, from our own tests: a server that is killed, or was started on
+  port 0, leaves two files in `/dev/shm`. The next server on the same port takes them over, and
+  nothing ever takes the others. Being designed.
+
+## Tables that hold a value's type: `STRICT` (owner, 2027-01-02: "For strict ask the adviceds")
+
+SQLite keeps the text `12 apples` in an INTEGER column and says nothing. With `STRICT` after the
+table's `)` the save is refused and the action fails whole. Both advisers say yes. Both say that it
+holds the kind of a value and not its sense: NULL, 2 as a boolean and `'1e3'` still get in.
+
+- [ ] The templates and the examples write `STRICT`. Tables that exist stay as they are.
+- [ ] The guide says it in a few lines of `rules.md`, beside `NOT NULL` and
+  `CHECK (done IN (0, 1))`, with the six type names it takes (VARCHAR, DATETIME and BOOLEAN are
+  not among them).
+- [ ] The build says it, once, of a new table without `STRICT`, and does not refuse. The advisers
+  differ: GPT says warn, TigerBeetle's reviewer says refuse and is not sure of it. No wrong type is
+  among our 49 recorded faults, so a refusal has not earned its place.
+- [ ] A migration that makes an old table `STRICT` can pass the build and stop on the live site,
+  where a wrong value is. The build says so.
+- [ ] Try that the failure's record names the table and the column.
 
 ## Our own gates
 
