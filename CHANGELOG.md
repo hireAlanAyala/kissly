@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#284](https://github.com/hireAlanAyala/kissly/pull/284)
 
   A page of a large application is served as fast as one of a small application. The server and
   the TypeScript handlers tried the routes one after another for every request, so with 900
