@@ -2,6 +2,8 @@
 //
 // The files that run are the build's copy (`framework/run/`), whose lines
 // are the project's own: the build rewrites literals on their own lines.
+// What is loaded is each one's JavaScript (`src/item.ts.mjs`, compile.ts),
+// whose map Node follows back to the copy.
 // So a place in the copy is said as the project's file and line, which
 // is the one to open: the next build writes the copy again, and a fix
 // made in it is gone.
@@ -11,13 +13,19 @@
 // project's is the line to look at, whatever threw.
 
 import { readFileSync, realpathSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The SDK's own files. They are in framework/node/ in a project, which
  *  node_modules/kissly is a link to, and this repository's tests
  *  run them from beside it. */
 const sdk_directory = dirname(fileURLToPath(import.meta.url));
+
+/** Its TypeScript, which its JavaScript (`js/`, bin/framework-build.mjs) is
+ *  beside: the places in a stack are in the source, and the fingerprint is
+ *  of it. */
+export const sdk_source_directory = basename(sdk_directory) === "js"
+  ? join(dirname(sdk_directory), "src") : sdk_directory;
 
 /** Where the build's files are that this process runs, from the project's
  *  directory: `framework`, or the copy of it that `check` and `replay` run
@@ -30,7 +38,13 @@ const causes_max = 4;
 
 export function pathOf(text: string): string {
   const path = text.startsWith("file://") ? fileURLToPath(text) : text;
-  return path.split("?")[0];
+  return sourceNames(path.split("?")[0]);
+}
+
+/** `text` with each of the handlers' compiled files named as the file it
+ *  was made of: `src/item.ts.mjs` is `src/item.ts`. */
+export function sourceNames(text: string): string {
+  return text.replaceAll(/(\.[cm]?[jt]s)\.[cm]js\b/g, "$1");
 }
 
 /** `path` from the project's directory, the copy's as the file it is a
@@ -47,7 +61,8 @@ export function projectPath(path: string, project: string): string | null {
 
 /** `text` with the copy's paths as the project's own. */
 export function ownPaths(text: string, project: string): string {
-  return text.replaceAll(join(project, build_directory, "run") + sep, "").replaceAll(project + sep, "");
+  return sourceNames(text).replaceAll(join(project, build_directory, "run") + sep, "")
+    .replaceAll(project + sep, "");
 }
 
 /** The directory the project's files are named from, as the loader names
@@ -88,7 +103,7 @@ export function thrownPlace(error: unknown): string {
   const project = projectDirectory();
   for (const match of stack.matchAll(/^ +at .*?((?:file:\/\/)?\/[^()\n]*):(\d+):(\d+)\)?$/gm)) {
     const path = pathOf(match[1]);
-    if (dirname(path) === sdk_directory) continue;
+    if (dirname(path) === sdk_source_directory || dirname(path) === sdk_directory) continue;
     const own = projectPath(path, project);
     // What is generated is not the developer's to read.
     if (own === null || own.startsWith("framework/")) continue;

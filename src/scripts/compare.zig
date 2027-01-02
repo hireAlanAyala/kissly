@@ -608,7 +608,7 @@ fn command_is_server(command: []const u8) bool {
     const first = arguments.next() orelse return false;
     if (std.mem.eql(u8, program, "server")) return std.mem.eql(u8, first, "start");
     if (!std.mem.eql(u8, program, "node")) return false;
-    return std.mem.indexOf(u8, command, "framework-sidecar.ts") != null;
+    return std.mem.indexOf(u8, command, "/framework-sidecar.") != null;
 }
 
 // ---------------------------------------------------------------------
@@ -664,6 +664,10 @@ test "compare: hey's output" {
 
 test "compare: which processes are servers" {
     try std.testing.expect(command_is_server("framework/bin/server\x00start\x00--port=0\x00"));
+    try std.testing.expect(command_is_server(
+        "node\x00--enable-source-maps\x00framework/node/js/bin/framework-sidecar.js\x00",
+    ));
+    // Of a commit before the handlers were compiled by the build.
     try std.testing.expect(command_is_server(
         "node\x00--import\x00tsx\x00framework/node/src/bin/framework-sidecar.ts\x00",
     ));

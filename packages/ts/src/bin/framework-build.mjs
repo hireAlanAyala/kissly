@@ -1,6 +1,7 @@
 // framework-build — the one program `kissly build` starts by Node.
 //
 // Usage: node framework-build.mjs <what framework-codegen takes>
+//        node framework-build.mjs            (the package alone)
 //
 // It makes the package's JavaScript (`js/`, beside `src/`) from its
 // TypeScript, each file by itself, and then runs the package's own
@@ -103,4 +104,6 @@ function current(made_of) {
 }
 
 await packageCompile();
-await import(pathToFileURL(join(output_directory, "bin/framework-codegen.js")).href);
+if (process.argv.length > 2) {
+  await import(pathToFileURL(join(output_directory, "bin/framework-codegen.js")).href);
+}

@@ -19,7 +19,7 @@
   },
   "app": {
     "folder": "../../../ts/kit_app",
-    "build": "node --import \"$KIT_ORIGIN/../../../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/../../../ts/src/bin/framework-codegen.ts\" \"$KIT_BUILD/manifest.json\" \"$KIT_BUILD/handlers.generated.ts\" \"$KIT_BUILD/operations.json\" \"$KIT_BUILD/operations.ts\"",
+    "build": "node --import \"$KIT_ORIGIN/../../../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/../../../ts/test/kit_app_build.ts\" \"$KIT_BUILD\"",
     "replay": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/../../../ts/src/bin/framework-replay.ts\"",
     "serve": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/../../../ts/src/bin/framework-sidecar.ts\" \"$SHM\" \"$SOCK\"",
     "worker": "FRAMEWORK_BUILD=\"$KIT_BUILD\" exec node --import \"$KIT_ORIGIN/../../../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/../../../ts/src/bin/framework-worker-run.ts\""

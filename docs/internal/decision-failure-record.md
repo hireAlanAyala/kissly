@@ -639,8 +639,9 @@ session, over every call `--failures=calls` kept.
   answering in 10 s, the other calls replayed, exit 1, the run ended
   within the test's own limit (120 s) and no process left in the
   project's directory (`/proc`); without the limit the test fails at
-  its own (checked by planting it). A handlers' process is node and the
-  esbuild service tsx starts, both in its group; with the kill and the
+  its own (checked by planting it). A handlers' process was node and the
+  esbuild service tsx started, both in its group (since 2027-01-01 node alone, which loads the
+  build's JavaScript); with the kill and the
   wait planted away, the `/proc` check names both. That the group is
   waited for whole is a unit test of `replay_command.zig` (a command
   whose `sh` forks a child that does not end: after the end a signal 0
@@ -675,7 +676,10 @@ that answered its CALL.
   absolute path and no time is in it. Not the scanner's hash in the
   built server, considered first: `dev` reloads an edited handler
   without compiling the server again, so a hash built into the server
-  goes stale where replay is used most.
+  goes stale where replay is used most. What runs is the JavaScript the
+  build made of those files: the process holds both against the build's
+  list first, and hashes the bytes it held
+  ([decision-project-compile.md](decision-project-compile.md)).
 - **What it misses**, so a difference with "the same code" can still
   be a change: an import whose path is computed or not relative (a
   `tsconfig` alias, the package's own name), a file outside the

@@ -3,7 +3,7 @@
 // Started by the server's `replay` command (src/replay_command.zig),
 // from the project's directory, as
 //
-//   node --import tsx framework/node/src/bin/framework-replay.ts
+//   node --enable-source-maps framework/node/js/bin/framework-replay.js
 //
 // with the recorded CALLs on standard input and the descriptor answers
 // go to in FRAMEWORK_REPLAY_FD (replay.ts). Run by `node` itself, not
@@ -18,7 +18,7 @@ import { generatedLoad, sidecarDispatch, type SidecarRegistry } from "../dispatc
 import {
   left_fails_variable, replayHello, replayReport, replayServe, replay_fd_variable,
 } from "../replay.js";
-import { handlersFingerprint } from "../fingerprint.js";
+import { handlersRead } from "../fingerprint.js";
 import { build_directory } from "../place.js";
 
 const fdText = process.env[replay_fd_variable] ?? "";
@@ -34,10 +34,12 @@ const genPath = resolve(process.cwd(), build_directory, "handlers.generated.ts")
 // The code this process answers with, as the live sidecar states its own
 // (fingerprint.ts): replay compares it with the record's.
 let fingerprint: bigint;
+let module: string;
 try {
-  fingerprint = handlersFingerprint(process.cwd());
+  ({ fingerprint, module } = handlersRead(process.cwd()));
 } catch (e: any) {
-  console.error(`error[handlers_stale]: your handlers cannot be read\n  = cause: ${e?.message ?? e}\n` +
+  const message = String(e?.message ?? e);
+  console.error(message.startsWith("error[") ? message : `error[handlers_stale]: your handlers cannot be read\n  = cause: ${message}\n` +
     "  = help: `kissly build`, in the project's folder, writes what they are loaded from");
   process.exit(2);
 }
@@ -54,7 +56,7 @@ const assertsNew = assertsPath === "" ? null : assertsWatch();
 
 let registry: SidecarRegistry;
 try {
-  registry = await generatedLoad(genPath);
+  registry = await generatedLoad(genPath, module);
 } catch (e: any) {
   console.error(e?.message ?? e);
   // Replay is run to read a handler's failure: the whole stack of what

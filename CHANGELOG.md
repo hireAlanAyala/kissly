@@ -8,6 +8,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - #0
 
+  A save under `kissly dev` is on its page sooner in a large project: the process that runs the
+  handlers starts on JavaScript the build made, where it compiled every TypeScript file at each
+  start. `dev`, `start`, `check`, `repl` and `replay` all load it so.
+
+  - The build now finds an error that only showed as the handlers loaded, such as a name
+    declared twice, and says its line.
+  - Handlers in `framework/` that are not whole, or not of their sources, are refused
+    (`handlers_stale`) and not run.
+  - A package that is TypeScript alone is refused by name: Node loads packages as they are.
+  - `tsconfig.json`'s options, such as `experimentalDecorators`, now hold for the handlers that
+    run. An `include` of `src/` had kept them from it.
+  - Errors and stacks name your own file and line, as before.
+
+- #0
+
   A save under `kissly dev`, and a `kissly build`, writes the generated files 0.2 s sooner: the
   generator is started as plain JavaScript, made once from the framework's own TypeScript, where
   a TypeScript loader was started at each save. What it writes is the same, and a project

@@ -101,6 +101,7 @@ comptime {
     _ = @import("client_build_cases_test.zig");
     _ = @import("client_build_review_test.zig");
     _ = @import("annotation_client.zig");
+    _ = @import("annotation_imports.zig");
     _ = @import("annotation_files.zig");
     _ = @import("client_engine.zig");
     _ = @import("client_engine_check.zig");

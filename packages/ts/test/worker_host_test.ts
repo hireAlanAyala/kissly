@@ -20,6 +20,7 @@ import { AsyncResource } from "node:async_hooks";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { spawnSync } from "node:child_process";
+import { sdkProgram } from "./compiled_project.ts";
 import { linkSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createWorkerHost, WorkerHost } from "../src/worker_host.ts";
@@ -1004,12 +1005,12 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
 // process; ROLE, a name a developer's wrapper may use, is not read.
 {
   console.log("the role, in the environment:");
-  const bin = fileURLToPath(new URL("../src/bin/framework-sidecar.ts", import.meta.url));
   const start = (role: Record<string, string>) => {
     const env: Record<string, string | undefined> = { ...process.env, ...role };
     if (!("FRAMEWORK_ROLE" in role)) delete env.FRAMEWORK_ROLE;
     if (!("FRAMEWORK_PROCESS" in role)) delete env.FRAMEWORK_PROCESS;
-    return spawnSync(process.execPath, ["--import", "tsx", bin, "framework-test", ""],
+    return spawnSync(process.execPath,
+      [...sdkProgram("bin/framework-sidecar.js"), "framework-test", ""],
       { env, encoding: "utf8", timeout: 30_000 });
   };
   const unset = start({ ROLE: "worker" });

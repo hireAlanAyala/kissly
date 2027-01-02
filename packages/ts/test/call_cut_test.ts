@@ -20,11 +20,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { replay_fd_variable } from "../src/replay.ts";
 import {
   buildCallFrame, operation_context_size, ResultFlag, TypeTag,
 } from "../src/protocol_generated.ts";
+import { projectCompile, sdkProgram } from "./compiled_project.ts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -119,7 +119,7 @@ function callFrame(requestId: bigint, name: string, args: Uint8Array): Buffer {
 interface Answer { flag: number; class: string }
 
 /** What the bin answers to each of `frames`, in order. */
-function answers(frames: Buffer[]): Answer[] {
+async function answers(frames: Buffer[]): Promise<Answer[]> {
   const project = mkdtempSync(join(tmpdir(), "framework-cut-test-"));
   try {
     for (const directory of ["src", "framework/run/src"]) {
@@ -145,8 +145,8 @@ export const phases = table({ show: a });
       length.writeUInt32LE(frame.length);
       return [length, frame];
     }));
-    const bin = fileURLToPath(new URL("../src/bin/framework-replay.ts", import.meta.url));
-    const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), bin], {
+    await projectCompile(project);
+    const run = spawnSync(process.execPath, sdkProgram("bin/framework-replay.js"), {
       cwd: project, input, stdio: ["pipe", "pipe", "pipe", "pipe"],
       env: { ...process.env, [replay_fd_variable]: "3" }, maxBuffer: 64 * 1024 * 1024,
     });
@@ -183,7 +183,7 @@ for (const [what, name, args] of [
   for (let length = 0; length < args.length; length += 1) {
     frames.push(longer, callFrame(1n, name, args.subarray(0, length)));
   }
-  const found = answers(frames);
+  const found = await answers(frames);
   check("whole, it is answered", found[0].flag === ResultFlag.success, JSON.stringify(found[0]));
   const unreadable = (answer: Answer) =>
     answer.flag === ResultFlag.failure && answer.class === "call_unreadable";

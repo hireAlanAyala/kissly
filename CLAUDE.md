@@ -294,7 +294,7 @@ Reference entries return once phase D lands `benchmark`.)
 
 **Benchmarking safety:** Always verify zero orphaned processes before
 AND after each benchmark run. `npx tsx` spawns process trees that
-survive `pkill` (a sidecar is started as `node --import tsx` itself). Use: `ps aux | grep -E "kissly|call_runtime" | grep -v grep | wc -l`
+survive `pkill` (a sidecar is `node` itself). Use: `ps aux | grep -E "kissly|call_runtime" | grep -v grep | wc -l`
 and kill by PID if non-zero. Orphaned processes inflate throughput
 measurements by up to 8×. The supervisor uses process groups
 (`pgid=0`) to kill entire trees on shutdown.
@@ -574,8 +574,8 @@ SHM operations short-circuit on `!sidecar_bus_wired`, so pure
   is refused at the start. The admin socket is still named by port in `/tmp`, its
   owner's alone as well.
 - `start` of a TypeScript project runs and supervises the sidecar
-  (`command_typescript`: `node --import tsx
-  framework/node/src/bin/framework-sidecar.ts`, in the project's folder; no
+  (`command_typescript`: `node --enable-source-maps
+  framework/node/js/bin/framework-sidecar.js`, in the project's folder; no
   command is given to it), which is given `SHM`, `SOCK`, `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS` (the id
   the supervisor started it with, which it says in READY: protocol 22)
   in its environment (it refuses to start without the role, and a

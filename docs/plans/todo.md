@@ -678,6 +678,12 @@ how often it is met, times how long it is.
   only another one ends the compile. Worth it only if two such saves in a row are met often.
 - [ ] 5 by `self-hosted-compiler.md`. 4: the restart stays, as no old code is left running; only
   what grows with the project goes.
+- [x] 4: the handlers start from JavaScript the build made, each file by itself, and only a
+  changed file is made again (2027-01-01; why not one file of them all:
+  `docs/internal/decision-project-compile.md`). The generator starts as JavaScript too.
+- [ ] 4, what is left: measure a save whole with it, on a rented machine, at 50 and 900 actions.
+  A trial of the loading alone had 0.28 s and 1.17 s before, 0.04 s and 0.21 s after; what was
+  built also reads each file to see that the build is whole.
 - What TigerBeetle's adviser called plain waste: 3 and 6 (6 is not: above). A sound decision,
   carried out wastefully: 1, 2 and 5. Worth its price: 4 and 7.
 - [ ] 7, last: it is met at a deployment.
