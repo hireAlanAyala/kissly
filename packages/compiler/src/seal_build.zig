@@ -93,8 +93,8 @@ comptime {
     assert(limits.seal_bytes_max == 150_000);
     assert(limits.seal_bytes_max / file_row_bytes == 1500);
     assert(limits.seal_bytes_max / fact_row_bytes == 1388);
-    // Three texts, and no row is without one but an empty text's.
-    assert(@as(u32, 3) * limits.parts_max == 51);
+    // Three texts, of each of which every piece but the last is whole.
+    assert(limits.seal_bytes_max / limits.piece_bytes + 3 == 15);
 }
 
 // [route] .seal_build
@@ -167,9 +167,9 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
         ),
         .pieces = storage.query_all(
             PieceRow,
-            51,
+            15,
             "SELECT texts.text_hash, part, part_bytes " ++ pieces_sql ++ "AND " ++ bytes_sql ++
-                " <= 150000 ORDER BY texts.text_hash, part LIMIT 51",
+                " <= 150000 ORDER BY texts.text_hash, part LIMIT 15",
             .{ ctx.id, ctx.data.operations, ctx.data.options, ctx.data.project },
         ),
     };

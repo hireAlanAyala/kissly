@@ -129,6 +129,12 @@ pub const Options = struct {
     body_max: ?u32,
     /// Where the project file is written, from the project's folder.
     folder: []const u8,
+    /// The id of the first build that is begun, when whoever calls will ask
+    /// for it by that: after a process was killed, whether its build was
+    /// sealed. One that was begun and not sealed is gone on with, of the same
+    /// files. A build begun after it, when a file was missing, has a random
+    /// id, as all have when this is null.
+    id: ?[32]u8 = null,
     /// The two generated files of an earlier build, when whoever calls has
     /// them: they are fetched only when this build's are others.
     held: ?Held = null,
@@ -258,9 +264,11 @@ pub fn build(
         .read = read,
         .inputs = try Inputs.of(arena, options, read),
     };
-    for (0..builds_max) |_| {
+    if (options.id) |*id| assert(limits.hash_valid(id));
+    for (0..builds_max) |index| {
         for (files) |*file| file.state = .named;
-        if (try run.build_once()) |result| return result;
+        const id = if (index == 0) options.id else null;
+        if (try run.build_once(id)) |result| return result;
     }
     return error.FilesMissing;
 }
@@ -324,15 +332,16 @@ const Run = struct {
     inputs: Inputs,
 
     /// One build, sealed, or null when the application says at its end that
-    /// it lacks a file, or a piece of one came in wrong.
-    fn build_once(run: *Run) Error!?Result {
+    /// it lacks a file, or a piece of one came in wrong. `id_given` is of a
+    /// build that may have been begun.
+    fn build_once(run: *Run, id_given: ?[32]u8) Error!?Result {
         run.file_refused.* = "";
-        const id = std.fmt.bytesToHex(random: {
+        const id = id_given orelse std.fmt.bytesToHex(random: {
             var bytes: [16]u8 = undefined;
             std.crypto.random.bytes(&bytes);
             break :random bytes;
         }, .lower);
-        try run.start(&id);
+        try run.start(&id, id_given != null);
         try run.name(&id);
 
         var unread = std.ArrayList(*File).init(run.arena);
@@ -522,7 +531,7 @@ const Run = struct {
         return missing;
     }
 
-    fn start(run: *Run, id: *const [32]u8) Error!void {
+    fn start(run: *Run, id: *const [32]u8, begun: bool) Error!void {
         const body = try json(run.arena, .{
             .files = run.files.len,
             .zig = @as(u8, switch (run.options.zig) {
@@ -537,9 +546,13 @@ const Run = struct {
         );
         switch (answer.status) {
             .ok => {},
+            // Of as many files. That they are the same ones is asked where
+            // they are named.
+            .exists => if (!begun) return error.AnswerUnknown,
             .made_by_other => return error.MadeByOther,
-            // The id is 128 random bits, and the rest was checked.
-            .exists, .other_build, .malformed, .too_many => return error.AnswerUnknown,
+            // The id is 128 random bits, or was given to one project, and the
+            // rest was checked.
+            .other_build, .malformed, .too_many => return error.AnswerUnknown,
         }
         const made_by = std.fmt.parseInt(u64, answer.rest, 10) catch return error.AnswerUnknown;
         if (made_by != facts.made_by()) return error.MadeByOther;
@@ -747,37 +760,44 @@ const FileSender = struct {
 
     /// Whether the application has the text whole: it joined the pieces and
     /// they hash to its name, now or for an earlier build. False when a
-    /// piece is missing.
+    /// piece is missing. A long text it hashes in steps, one a request.
     fn text_check(
         sender: *const FileSender,
         arena: std.mem.Allocator,
         text: *const Text,
     ) SendError!bool {
         const path = try std.fmt.allocPrint(arena, "/builds/{s}/texts", .{sender.id});
-        const answer = try Answer.read(
-            enum {
-                ok,
-                known,
-                build_unknown,
-                build_sealed,
-                malformed,
-                too_large,
-                pieces_missing,
-                text_differs,
-            },
-            try sender.run.options.sender.send(arena, .POST, path, try json(arena, .{
-                .text_hash = @as([]const u8, &text.hash),
-                .bytes = text.bytes.len,
-                .parts = text.parts(),
-            })),
-        );
-        switch (answer.status) {
-            .ok, .known => return true,
-            .pieces_missing => return false,
-            .text_differs => return error.PieceWrong,
-            .build_unknown, .build_sealed => return error.AnswerUnknown,
-            .malformed, .too_large => return error.AnswerUnknown,
+        const body = try json(arena, .{
+            .text_hash = @as([]const u8, &text.hash),
+            .bytes = text.bytes.len,
+            .parts = text.parts(),
+        });
+        for (0..limits.hash_steps_of(text.parts())) |_| {
+            const answer = try Answer.read(
+                enum {
+                    ok,
+                    more,
+                    known,
+                    build_unknown,
+                    build_sealed,
+                    malformed,
+                    too_large,
+                    pieces_missing,
+                    text_differs,
+                },
+                try sender.run.options.sender.send(arena, .POST, path, body),
+            );
+            switch (answer.status) {
+                .ok, .known => return true,
+                .more => {},
+                .pieces_missing => return false,
+                .text_differs => return error.PieceWrong,
+                .build_unknown, .build_sealed => return error.AnswerUnknown,
+                .malformed, .too_large => return error.AnswerUnknown,
+            }
         }
+        // It said there is more after the last step there can be.
+        return error.AnswerUnknown;
     }
 
     /// Send a text in its pieces. One that is there already is `known`.

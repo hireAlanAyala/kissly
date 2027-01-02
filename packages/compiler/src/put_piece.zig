@@ -76,7 +76,7 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     const build = ctx.prefetched.build orelse return .{ .status = .build_unknown };
     if (build.sealed) return .{ .status = .build_sealed };
     if (!limits.hash_valid(data.text_hash)) return .{ .status = .malformed };
-    if (data.bytes > limits.facts_bytes_max) return .{ .status = .too_large };
+    if (data.bytes > limits.source_bytes_max) return .{ .status = .too_large };
     // Rule 3: a text has one way of being cut in pieces.
     if (data.parts != limits.parts_of(data.bytes)) return .{ .status = .malformed };
     if (data.part >= data.parts) return .{ .status = .malformed };

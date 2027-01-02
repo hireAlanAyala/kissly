@@ -47,6 +47,13 @@ CREATE TABLE texts (                 -- this build's pieces were joined, and has
   parts INTEGER NOT NULL
 ) WITHOUT ROWID;
 
+CREATE TABLE hashing (               -- a step in hashing a text too long for one action
+  build INTEGER NOT NULL, text_hash TEXT NOT NULL,
+  pieces_done INTEGER NOT NULL,      -- from the first on; the row with the most is how far it is
+  state BLOB NOT NULL,               -- what SHA-256 had come to: its eight words
+  PRIMARY KEY (build, text_hash, pieces_done)
+) WITHOUT ROWID;
+
 CREATE TABLE facts (
   version INTEGER NOT NULL, seq INTEGER NOT NULL,
   kind INTEGER NOT NULL, lifecycle INTEGER NOT NULL, how INTEGER NOT NULL,
