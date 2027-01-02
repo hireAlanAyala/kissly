@@ -80,7 +80,9 @@ const App = struct {
     /// The vectors have a packed file among a handle's items.
     pub const uses_pack = true;
     pub const SessionChange = @import("message.zig").SessionChange;
-    pub const route_body_max = http.body_max;
+    pub fn route_body_max() u32 {
+        return http.body_max;
+    }
     pub fn is_cron(_: Operation) bool {
         return false;
     }
@@ -88,7 +90,7 @@ const App = struct {
     pub const Message = struct {
         operation: Operation,
         id: u128,
-        body: [route_body_max]u8,
+        body: [http.body_max]u8,
         body_len: usize,
 
         pub fn set_bytes(message: *Message, operation: Operation, id: u128, body: []const u8) void {
@@ -718,7 +720,7 @@ const Frame = struct {
 fn frames_build(arena: std.mem.Allocator) ![]const Frame {
     var list = std.ArrayList(Frame).init(arena);
     const buf = try arena.alloc(u8, protocol.frame_max);
-    const HandleRender = sidecar_dispatch.HandleRenderType(http.body_max);
+    const handle_render = sidecar_dispatch.HandleRender.of(http.body_max);
 
     // --- CALLs, the server's builders.
     {
@@ -750,7 +752,7 @@ fn frames_build(arena: std.mem.Allocator) ![]const Frame {
         var rows: Bytes = .{ .buf = &rows_buf };
         rows.row_set(&product_columns, product_rows[0..1]);
         rows.row_set(&.{"count"}, &.{&.{.{ .integer = 0 }}});
-        const len = HandleRender.build_frame(buf, 2, &.{
+        const len = handle_render.build_frame(buf, 2, &.{
             .context = context_request,
             .operation = @intFromEnum(App.Operation.get_product),
             .id = std.fmt.parseInt(u128, product_hex, 16) catch unreachable,
@@ -775,7 +777,7 @@ fn frames_build(arena: std.mem.Allocator) ![]const Frame {
         var rows: Bytes = .{ .buf = &rows_buf };
         rows.row_set(&product_columns, &product_rows);
         rows.row_set(&.{"id"}, &.{});
-        const len = HandleRender.build_frame(buf, 3, &.{
+        const len = handle_render.build_frame(buf, 3, &.{
             .context = context_request,
             .operation = @intFromEnum(App.Operation.create_order),
             .id = order_id,
@@ -816,7 +818,7 @@ fn frames_build(arena: std.mem.Allocator) ![]const Frame {
         const body = try std.fmt.bufPrint(&body_buf, "{{\"title\":\"a cat, see {s}\"," ++
             "\"photo\":\"{s}\",\"others\":[\"{s}\"],\"scan\":\"{s}\"," ++
             "\"forged\":\"{s}\"}}", .{ photo, photo, scan, scan, pack_name_example });
-        const len = HandleRender.build_frame(buf, 7, &.{
+        const len = handle_render.build_frame(buf, 7, &.{
             .context = context_request,
             .operation = @intFromEnum(App.Operation.create_order),
             .id = order_id,
@@ -833,7 +835,7 @@ fn frames_build(arena: std.mem.Allocator) ![]const Frame {
         ));
     }
     {
-        const len = HandleRender.build_frame(buf, 4, &.{
+        const len = handle_render.build_frame(buf, 4, &.{
             .context = context_none,
             .operation = @intFromEnum(App.Operation.create_order),
             .id = 0,

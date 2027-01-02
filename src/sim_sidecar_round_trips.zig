@@ -9,7 +9,8 @@ const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const sidecar_dispatch = @import("dte/sidecar_dispatch.zig");
 const App = @import("app.zig");
-const ops = @import("project_names.zig").ops;
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
 const marks = @import("dte/marks.zig");
 const http = @import("dte/http.zig");
 const two_trips_path = sidecar_harness.two_trips_path;
@@ -642,7 +643,7 @@ test "2-RT: a search of 4,000 characters on the TypeScript example is served" {
     // and under this project's.
     comptime assert(4_184 <= protocol.declarations_max);
     comptime assert(4_012 <= http.body_max);
-    comptime assert(4_012 <= App.route_body_max);
+    comptime assert(4_012 <= project_names.compiled.route_body_max);
     comptime assert(4_000 > sidecar_dispatch.handle_render_params_max);
     assert(App.prefetch_specs()[@intFromEnum(ops.list_products)] != null);
     var h: TestHarness = undefined;
@@ -686,14 +687,14 @@ fn http_server_closed(h: *TestHarness) bool {
 test "body limits: this project's are not the default, nor a multiple of 16" {
     // `sim_sidecar_project.zig` declares them, so every test here runs
     // with them; the two differ so that one taken for the other fails.
-    comptime assert(App.request_body_max == 5_000);
-    comptime assert(App.route_body_max == 5_003);
-    comptime assert(App.request_body_max != http.body_max);
-    comptime assert(App.route_body_max % 16 != 0);
+    comptime assert(project_names.compiled.request_body_max == 5_000);
+    comptime assert(project_names.compiled.route_body_max == 5_003);
+    comptime assert(project_names.compiled.request_body_max != http.body_max);
+    comptime assert(project_names.compiled.route_body_max % 16 != 0);
     // The message holds a worker's failure body, larger than either:
     // the framework keeps its room, and the project sets nothing for it.
-    comptime assert(App.body_max == protocol.worker_failure_body_max);
-    comptime assert(App.request_body_max % 16 != 0);
+    comptime assert(project_names.body_max == protocol.worker_failure_body_max);
+    comptime assert(project_names.compiled.request_body_max % 16 != 0);
 }
 
 test "body limits: an HTTP body of request_body_max reaches the CALL whole, one more closes" {
@@ -704,8 +705,8 @@ test "body limits: an HTTP body of request_body_max reaches the CALL whole, one 
     h.connect_sidecar();
     h.connect_http();
 
-    var buf: [App.request_body_max + 1]u8 = undefined;
-    const body = body_padded(&buf, App.request_body_max);
+    var buf: [project_names.compiled.request_body_max + 1]u8 = undefined;
+    const body = body_padded(&buf, App.request_body_max());
 
     // One trip: `POST /products` (the server runs its prefetch and
     // sends the request for `route` to run).
@@ -730,7 +731,7 @@ test "body limits: an HTTP body of request_body_max reaches the CALL whole, one 
     // One byte more: it is answered that it is too large, and the
     // sidecar is not asked.
     const calls_before = h.sidecar.calls_processed;
-    const over = body_padded(&buf, App.request_body_max + 1);
+    const over = body_padded(&buf, App.request_body_max() + 1);
     const mark = marks.check("request too large: a body");
     h.io.inject_post(TestHarness.http_slot, "/products", over);
     const refused = h.wait_response() orelse return error.TestUnexpectedResult;
@@ -748,17 +749,17 @@ test "body limits: a two-trip route body of body_max is served, one more is refu
     h.connect_sidecar();
     h.connect_http();
 
-    var route_body: [App.route_body_max + 1]u8 = undefined;
+    var route_body: [project_names.compiled.route_body_max + 1]u8 = undefined;
     @memset(&route_body, 'r');
 
-    h.sidecar.route_body = route_body[0..App.route_body_max];
+    h.sidecar.route_body = route_body[0..project_names.compiled.route_body_max];
     h.sidecar.body_seen = null;
     h.io.inject_post(TestHarness.http_slot, two_trips_path, "{}");
     const served = h.wait_response() orelse return error.TestUnexpectedResult;
     try served.expect_ok();
     try std.testing.expectEqualSlices(
         u8,
-        route_body[0..App.route_body_max],
+        route_body[0..project_names.compiled.route_body_max],
         h.sidecar.body_seen.?,
     );
     h.prepare_next_request();

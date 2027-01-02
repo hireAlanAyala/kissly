@@ -641,7 +641,7 @@ test "engine: a call over a limit is told so in the engine's notice, nothing app
     const cases = [_]struct { path: []const u8, body: []const u8, heading: []const u8 }{
         .{
             .path = "/products",
-            .body = "b" ** (App.request_body_max + 1),
+            .body = "b" ** (project_names.compiled.request_body_max + 1),
             .heading = "What was sent is too large",
         },
         // The call's header is past the limit the address passed.

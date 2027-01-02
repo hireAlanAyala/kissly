@@ -328,7 +328,7 @@ const sql_value_over = "SELECT printf('%.*c', 65536, 'x') AS v";
 /// The same, a blob.
 const sql_blob_over = "SELECT zeroblob(65536) AS v";
 /// Five values of 60,000 bytes: each under the limit, together more
-/// than a CALL's rows (`HandleRenderType(...).rows_max`) or a QUERY_RESULT
+/// than a CALL's rows (`HandleRender.rows_max`) or a QUERY_RESULT
 /// carries.
 const sql_rows_over = "SELECT printf('%.*c', 60000, 'x') AS v " ++
     "FROM (VALUES (1), (2), (3), (4), (5))";
@@ -543,7 +543,7 @@ test "values: rows that do not fit a one-trip CALL send no rows of the query" {
     h.connect_http();
 
     // Four values at the limit: more than a CALL carries
-    // (`HandleRenderType(...).rows_max` has room for three at this
+    // (`HandleRender.rows_max` has room for three at this
     // project's body limit).
     for (0..4) |_| {
         const insert = "INSERT INTO collections (id, name) " ++

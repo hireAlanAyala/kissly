@@ -14,6 +14,7 @@ const assert = std.debug.assert;
 const builtin = @import("builtin");
 
 const constants = @import("constants.zig");
+const http = @import("http.zig");
 const protocol = @import("protocol.zig");
 const route_table = @import("route_table.zig");
 const tables_file = @import("tables.zig");
@@ -33,6 +34,8 @@ pub const Prepared = struct {
     handlers_outside: bool,
     /// Whether the project has a worker.
     workers: bool,
+    /// The largest body a message carries.
+    body_max: u32,
     /// By operation: whether the framework submits it for a worker's run.
     submitted: Marks,
     crons: Crons,
@@ -89,6 +92,7 @@ fn prepared_of(gpa: std.mem.Allocator, tables: *const Tables) error{OutOfMemory}
         .routes_need_sidecar = routes_need_sidecar_of(tables),
         .handlers_outside = handlers_outside_of(tables),
         .workers = workers_of(tables),
+        .body_max = body_max_of(tables.route_body_max, tables.worker_timeouts_ms),
         .submitted = submitted_of(tables),
         .crons = crons_of(tables),
     };
@@ -122,6 +126,23 @@ fn workers_of(tables: *const Tables) bool {
         if (said.worker) break assert(workers);
     } else assert(!workers);
     return workers;
+}
+
+/// The largest body a message carries: the project's limit, or, for a project
+/// with a worker, the body of a worker's failure operation if that is larger
+/// (`protocol.worker_failure_body_max`: the dispatched data, the worker's name
+/// and how it ended, and what its run named). The framework keeps that room
+/// itself, so that no project changes a setting for it (the owner, 2026-12-23).
+/// An operation a worker names is given the worker's data, up to
+/// `worker_result_max`, which is less.
+pub fn body_max_of(route_body_max: u32, worker_timeouts_ms: []const ?u32) u32 {
+    assert(route_body_max > 0);
+    assert(route_body_max <= http.body_max_ceiling);
+    comptime assert(protocol.worker_failure_body_max <= http.body_max_ceiling);
+    for (worker_timeouts_ms) |timeout_ms| {
+        if (timeout_ms != null) return @max(route_body_max, protocol.worker_failure_body_max);
+    }
+    return route_body_max;
 }
 
 /// What each worker names, and the failure operation of each. The compiler

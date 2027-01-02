@@ -4,8 +4,8 @@
 const std = @import("std");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const assert = std.debug.assert;
-const App = @import("app.zig");
-const ops = @import("project_names.zig").ops;
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const SimIO = @import("sim_io.zig").SimIO;
@@ -1322,7 +1322,7 @@ test "requests together: a hundred to a Zig operation, each read when the last i
         " HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
     const count = 100;
     comptime assert(native.len * count <=
-        @import("dte/http.zig").recv_buf_size(App.request_body_max));
+        @import("dte/http.zig").recv_buf_size(project_names.compiled.request_body_max));
     h.io.clients[TestHarness.http_slot].recv_len = 0;
     h.io.recv_whole = true;
     for (0..count) |_| h.io.inject_bytes(TestHarness.http_slot, native);

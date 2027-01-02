@@ -169,7 +169,7 @@ pub fn UploadType(comptime Connection: type) type {
             assert(conn.state == .uploading);
             assert(conn.upload != null);
             conn.bound.since_tick = conn.bounds.tick;
-            const buffer = &conn.recv_buf;
+            const buffer = conn.recv_buf;
             conn.io.recv(conn.fd, buffer, &conn.recv_completion, @ptrCast(conn), recv_callback);
         }
 

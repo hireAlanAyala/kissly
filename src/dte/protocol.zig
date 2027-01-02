@@ -584,7 +584,7 @@ pub const cell_value_max = std.math.maxInt(u16);
 /// 256KB handles all current handlers with margin. If a handler exceeds
 /// this, the prefetch declared too many queries or the rows are too wide:
 /// the query whose rows do not fit fails, and the request with it
-/// (`rows_max` of `sidecar_dispatch.HandleRenderType`).
+/// (`rows_max` of `sidecar_dispatch.HandleRender`).
 pub const frame_max = 256 * 1024;
 
 comptime {

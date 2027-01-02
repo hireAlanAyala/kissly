@@ -31,6 +31,7 @@ const parse = @import("parse.zig");
 const protocol = @import("protocol.zig");
 const route_table = @import("route_table.zig");
 const tables_file = @import("tables.zig");
+const tables_prepared = @import("tables_prepared.zig");
 
 const Operation = tables_file.Operation;
 const OperationSaid = tables_file.OperationSaid;
@@ -479,17 +480,7 @@ fn route_hash(route: *const tables_file.Route) usize {
 /// A sidecar handler's `route` is given the request's body in the message:
 /// every body the parser takes has to fit in one.
 fn check_route_bodies(tables: *const Tables, said: *Said) Refusal!void {
-    // As `body_max` in `src/app.zig`: a project with a worker has room for
-    // the body of its failure operation.
-    const workers = for (tables.worker_timeouts_ms) |timeout_ms| {
-        if (timeout_ms != null) break true;
-    } else false;
-    const body_max = if (workers)
-        @max(tables.route_body_max, protocol.worker_failure_body_max)
-    else
-        tables.route_body_max;
-    assert(body_max > 0);
-    assert(body_max <= http.body_max_ceiling);
+    const body_max = tables_prepared.body_max_of(tables.route_body_max, tables.worker_timeouts_ms);
     if (body_max >= tables.request_body_max) return;
     for (tables.routes) |*route| {
         const operation = &tables.operations[@intFromEnum(route.operation)];

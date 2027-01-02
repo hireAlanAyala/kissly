@@ -171,10 +171,17 @@ pub fn operation_is_sidecar(operation: Operation) bool {
 /// 128 bytes over `constants.connections_max` (128). At the ceiling a
 /// receive buffer is 73,727 bytes, 9.0 MiB over 128 connections, where
 /// the default's is 12,288 (1.5 MiB).
-pub const request_body_max: u32 = if (@hasDecl(project, "request_body_max"))
-    project.request_body_max
-else
-    http.body_max;
+///
+/// The range (`http.body_max_floor` to `http.body_max_ceiling`) is checked at
+/// the start, `tables_check.zig`; the CLI refuses a `body_max` in
+/// `.framework` outside it, naming the range. The ceiling: every body length
+/// on the wire is two bytes, so a longer body could not be sent to a sidecar.
+/// The floor: a smaller limit saves at most 3 KiB a connection, and refuses
+/// ordinary forms; a limit that low is far more likely a slip (40 for 4,000)
+/// than a wish.
+pub fn request_body_max() u32 {
+    return tables().request_body_max;
+}
 
 /// The project's body limit: the largest body a route returns, and,
 /// with no worker, the largest a `Message` carries. A project with Zig
@@ -188,75 +195,21 @@ else
 /// What raising it costs: each pipeline slot holds a message
 /// (`pipeline_slots_max` of them), a byte per byte; and a handle_render
 /// CALL's room for rows loses a byte per byte
-/// (`sidecar_dispatch.HandleRenderType`: 247,832 bytes at the default,
+/// (`sidecar_dispatch.HandleRender`: 247,832 bytes at the default,
 /// 186,393 at the ceiling).
-pub const route_body_max: u32 = if (@hasDecl(project, "body_max"))
-    project.body_max
-else
-    request_body_max;
+pub fn route_body_max() u32 {
+    return tables().route_body_max;
+}
 
-/// The largest body a `Message` carries: the project's limit, or, for a
-/// project with a worker, the body of a worker's failure operation if
-/// that is larger (`protocol.worker_failure_body_max`: the dispatched
-/// data, the worker's name and how it ended, and what its run named).
-/// The framework keeps that room itself, so that no project changes a
-/// setting for it (the owner, 2026-12-23). An operation a worker names
-/// is given the worker's data, up to `worker_result_max`, which is less.
-pub const body_max: u32 = if (workers_said)
-    @max(route_body_max, protocol.worker_failure_body_max)
-else
-    route_body_max;
-
-/// `has_workers`, as the project file has it.
-const workers_said: bool = has: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    for (project.worker_timeouts_ms) |timeout_ms| {
-        if (timeout_ms != null) break :has true;
-    }
-    break :has false;
-};
-
-comptime {
-    // The range of the request body limit (`http.body_max_floor` and
-    // `http.body_max_ceiling`; the CLI refuses a `body_max` in
-    // `.framework` outside it, naming the range).
-    // The ceiling: every body length on the wire is two bytes (a CALL's
-    // body_len, a route result's), so a longer body could not be sent
-    // to a sidecar.
-    // The floor: a smaller limit saves at most 3 KiB a connection (the
-    // receive buffer's 8 KiB of headers stay), under 400 KiB over 128
-    // connections, and refuses ordinary forms; a limit that low is far
-    // more likely a slip (40 for 4,000) than a wish.
-    assert(request_body_max >= http.body_max_floor);
-    assert(request_body_max <= http.body_max_ceiling);
-    // A message body is never empty, and its length goes on the wire in
-    // two bytes. A native project's is the size of its largest body
-    // type, which may be below the floor (the shop's is 672).
-    assert(body_max > 0);
-    assert(body_max <= http.body_max_ceiling);
-    // On one trip the server hands a sidecar handler's `route` the
-    // request's body in the message (`try_dispatch_1rt_slot` in
-    // `server.zig`): every body the parser accepts must fit it. A
-    // project that routes a request to a sidecar handler has a message
-    // body at least as long as a request's.
-    @setEvalBranchQuota(project_shapes.branches_max);
-    for (routes_said) |route| {
-        if (native.dispatch.is_sidecar_operation(route.operation) and
-            body_max < request_body_max)
-        {
-            @compileError(std.fmt.comptimePrint(
-                "body_max ({d}) is less than request_body_max ({d}), and " ++
-                    ".{s} is a sidecar handler's: its request's body is its message's",
-                .{ body_max, request_body_max, @tagName(route.operation) },
-            ));
-        }
-    }
+/// The largest body a `Message` carries (`tables_prepared.body_max_of`).
+pub fn body_max() u32 {
+    return tables_prepared.get().body_max;
 }
 
 /// The request as the framework carries it. What type its body has is the
 /// project's Zig handlers' to know, and nobody else reads one: `native.zig`
 /// has the message they are given.
-pub const Message = fw_message.MessageType(Operation, body_max, struct {});
+pub const Message = fw_message.MessageCarriedType(Operation, body_max);
 pub const SessionChange = fw_message.SessionChange;
 pub const Identity = fw_message.Identity;
 pub const PipelineResponse = fw_message.PipelineResponseType(Status);
@@ -624,24 +577,27 @@ pub fn HandlersType(comptime StorageParam: type) type {
         pub fn handler_execute(
             _: *@This(),
             cache: PrefetchCache,
-            msg: Message,
+            msg: *const Message,
             fw: FwCtx,
             db: anytype,
             dispatches: *fw_worker.DispatchScope,
         ) state_machine.HandleResult {
-            return native.execute(cache, &msg, fw, db, dispatches);
+            return native.execute(cache, msg, fw, db, dispatches);
         }
 
         pub fn handler_route(
             _: *@This(),
             /// The route the request is for (`route_table.zig`): one that
-            /// gives no message has refused the request, and no other is
+            /// makes no message has refused the request, and no other is
             /// tried.
             found: *const route_table.Found,
             raw_path: []const u8,
             body: []const u8,
-        ) ?Message {
-            return native.route(found, raw_path, body);
+            /// The slot's own memory, which the handler's message is made in.
+            /// It holds nothing to be read when the answer is false.
+            message: *Message,
+        ) bool {
+            return native.route(found, raw_path, body, message);
         }
 
         pub fn handler_render(
@@ -789,11 +745,13 @@ pub const Wal = @import("dte/wal.zig").WalType(@This());
 ///
 /// For native handlers only (used by tests that don't have a server).
 /// The server calls sm.handlers.handler_route() directly.
-pub fn translate(method: http.Method, raw_path: []const u8, body: []const u8) ?Message {
+pub fn translate(method: http.Method, raw_path: []const u8, body: []const u8) ?native.Message {
     var h: HandlersType(Storage) = .{};
     const path = raw_path[0 .. std.mem.indexOfScalar(u8, raw_path, '?') orelse raw_path.len];
     const found = route_find(method, path) orelse return null;
-    return h.handler_route(&found, raw_path, body);
+    var message: native.Message = undefined;
+    const numbered = native.message_memory(&message);
+    return if (h.handler_route(&found, raw_path, body, numbered)) message else null;
 }
 
 // =====================================================================

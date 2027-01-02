@@ -186,7 +186,7 @@ comptime {
 pub const SubmittedSeen = struct {
     operation: App.Operation,
     id: u128,
-    body_buf: [App.body_max]u8,
+    body_buf: [project_names.body_max]u8,
     body_len: u16,
     /// A handle_render's: the names of the packed files that the server
     /// vouched for among the body's fields, each after its length.
@@ -1512,7 +1512,7 @@ pub const SimSidecar = struct {
         assert(args.len >= fixed);
         const body_len = std.mem.readInt(u16, args[18..20], .big);
         assert(args.len == fixed + body_len);
-        assert(body_len <= App.body_max);
+        assert(body_len <= App.body_max());
         var seen: SubmittedSeen = .{
             .operation = App.operation_from_value(
                 std.mem.readInt(protocol.OperationValue, args[0..2], .big),
@@ -1534,7 +1534,7 @@ pub const SimSidecar = struct {
         const body = handle_render_body(args);
         const packs = handle_render_packs(args);
         const rows = handle_render_rows(args);
-        assert(body.len <= App.body_max);
+        assert(body.len <= App.body_max());
         assert(rows.len <= SubmittedSeen.rows_max);
         var seen: SubmittedSeen = .{
             .operation = App.operation_from_value(

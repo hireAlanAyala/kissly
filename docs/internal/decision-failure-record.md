@@ -795,7 +795,7 @@ is `docs/guide/failures.md`, "Editing a request and running it").
 - **One encoder, in Zig.** The text is read by the server binary, which
   knows the project's operations, its body limits and its prefetch
   keys, and encodes the frame with the builders it sends CALLs with:
-  `HandleRenderType.build_frame`, `build_route_prefetch_args`, taken
+  `HandleRender.build_frame`, `build_route_prefetch_args`, taken
   out of `server.zig` for it, and `build_submitted_prefetch_args`
   (`build_worker_completion_frame` until 2026-12-17). The
   frame then goes through the replay path that exists

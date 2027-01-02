@@ -15,18 +15,19 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const PRNG = @import("stdx").PRNG;
-const App = @import("app.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const page_event = @import("sim_io.zig").page_event;
 const ConnectionType = @import("dte/connection.zig").ConnectionType;
 const Bounds = @import("dte/connection_bounds.zig").Bounds;
 const ResponsePool = @import("dte/response_pool.zig").ResponsePool;
+const http = @import("dte/http.zig");
 const http_response = @import("dte/http_response.zig");
 const client_wire = @import("dte/client_wire.zig");
 const sse = @import("dte/sse.zig");
 const marks = @import("dte/marks.zig");
 
-const Connection = ConnectionType(SimIO, App.request_body_max, true);
+const body_max = @import("project_names.zig").compiled.request_body_max;
+const Connection = ConnectionType(SimIO);
 
 /// The browser engine's build these tests' requests state and their
 /// events are stamped with. The connection reads it, and compares it
@@ -43,6 +44,7 @@ const Harness = struct {
     io: SimIO,
     pool: ResponsePool,
     bounds: Bounds,
+    recv_memory: [http.recv_buf_size(body_max)]u8,
     conn: Connection,
     /// The fd of the connection under test, for the accounting after it.
     fd: SimIO.fd_t,
@@ -58,6 +60,7 @@ const Harness = struct {
         // No server: the test is the loop, and runs the IO itself.
         h.io.submit_required = false;
         h.pool = try ResponsePool.init(std.testing.allocator);
+        h.bounds = .{ .request_body_max = body_max, .engine = true, .engine_build = build };
         h.conn = Connection.init(
             &h.io,
             @ptrCast(h),
@@ -66,8 +69,8 @@ const Harness = struct {
             on_stream_sent,
             &h.pool,
             &h.bounds,
+            &h.recv_memory,
         );
-        h.bounds = .{ .engine_build = build };
         h.fd = 0;
         h.ready = 0;
         h.sent = 0;

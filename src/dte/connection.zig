@@ -30,18 +30,10 @@ const log = marks.wrap_log(std.log.scoped(.connection));
 /// being shut down, and is freed when the kernel has given back every
 /// completion it still held (`terminate`, `.closing`).
 ///
-/// `request_body_max` is the project's request body limit (the
-/// binding's): the parser refuses a longer body, and the receive buffer
-/// holds a request's headers and a body of that size whole.
-///
-/// `engine`: whether the project's pages use the browser's engine, which
-/// decides which client a request is (`http.Client.of`). Its build, which
-/// stamps what a refusal tells the engine, is `Bounds.engine_build`.
-pub fn ConnectionType(
-    comptime IO: type,
-    comptime request_body_max: u32,
-    comptime engine: bool,
-) type {
+/// What the project decides of a connection is given when the program runs,
+/// in `Bounds`: its request body limit, and whether its pages use the
+/// browser's engine.
+pub fn ConnectionType(comptime IO: type) type {
     return struct {
         const Connection = @This();
 
@@ -87,11 +79,7 @@ pub fn ConnectionType(
         pub const file = connection_files.FileSendType(Connection);
 
         /// The refusal of a request over a limit (`.refusing`).
-        pub const refusal_of = connection_refusal.RefusalType(
-            Connection,
-            request_body_max,
-            engine,
-        );
+        pub const refusal_of = connection_refusal.RefusalType(Connection);
 
         /// The upload of a packed file to a development server
         /// (`.uploading`).
@@ -181,7 +169,8 @@ pub fn ConnectionType(
         on_stream_sent_fn: *const fn (*anyopaque, *Connection) void,
         context: *anyopaque,
 
-        // Buffers are embedded, not pooled. At 64KB send + 12KB recv per
+        // Buffers are one for each connection, not pooled: the send buffer
+        // in this struct, the receive buffer beside it. At 64KB send + 12KB recv per
         // connection (at the default request body limit), 128
         // connections = 9.5MB — fits in L3, no cache thrashing.
         // Benchmarked flat throughput from 1 to 1024 connections (native and
@@ -190,7 +179,9 @@ pub fn ConnectionType(
         // A page over 64 KiB borrows a large buffer for the time it is
         // sent (`send_buf_large`, `response_pool.zig`): the pool is for
         // the rare large page, not for every connection.
-        recv_buf: [http.recv_buf_size(request_body_max)]u8,
+        /// The connection's own, for the server's life: a request's headers
+        /// and a body of the project's limit, whole (`http.recv_buf_size`).
+        recv_buf: []u8,
         recv_pos: u32,
         /// The one receive in flight: of a request's bytes while
         /// `.receiving`, of `stream_recv_buf` while `.streaming`.
@@ -288,7 +279,9 @@ pub fn ConnectionType(
             on_stream_sent_fn: *const fn (*anyopaque, *Connection) void,
             response_pool: *ResponsePool,
             bounds: *connection_bounds.Bounds,
+            recv_buf: []u8,
         ) Connection {
+            assert(recv_buf.len == http.recv_buf_size(bounds.request_body_max));
             return .{
                 .state = .free,
                 .fd = 0,
@@ -297,7 +290,7 @@ pub fn ConnectionType(
                 .on_close_fn = on_close_fn,
                 .on_stream_sent_fn = on_stream_sent_fn,
                 .context = context,
-                .recv_buf = undefined,
+                .recv_buf = recv_buf,
                 .recv_pos = 0,
                 .recv_completion = .{},
                 .stream_recv_buf = undefined,
@@ -535,12 +528,13 @@ pub fn ConnectionType(
                 .under_way => return,
                 .over => return conn.close(told),
             };
-            switch (http.parse_request(conn.recv_buf[0..conn.recv_pos], request_body_max)) {
+            const received = conn.recv_buf[0..conn.recv_pos];
+            switch (http.parse_request(received, conn.bounds.request_body_max)) {
                 .complete => |parsed| {
                     assert(parsed.total_len > 0);
                     assert(parsed.total_len <= conn.recv_pos);
                     assert(conn.request == null);
-                    conn.request = http.Request.of(&parsed, engine);
+                    conn.request = http.Request.of(&parsed, conn.bounds.engine);
                     conn.request_consumed = parsed.total_len;
                     conn.state = .ready;
                 },

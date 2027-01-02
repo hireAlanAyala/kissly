@@ -374,11 +374,11 @@ pub fn BeforeType(comptime Project: type) type {
             }
             if (request.body) |body| {
                 try before.data_check(body);
-                if (body.text.len > Project.request_body_max) {
+                if (body.text.len > Project.request_body_max()) {
                     try before.refuse(.limit, body, "{d} bytes", .{body.text.len}, "the " ++
                         "project's `body_max` is {d} bytes: the server answers a longer one " ++
                         "itself, before any handler", .{
-                        Project.request_body_max,
+                        Project.request_body_max(),
                     });
                 }
             }
@@ -1097,7 +1097,9 @@ const TestProject = struct {
     const cron_intervals_ms_said = [_]?u32{
         null, null, null, null, null, null, null, 30_000, 3_600_000,
     };
-    const request_body_max = 64;
+    fn request_body_max() u32 {
+        return 64;
+    }
     const uses_pack = true;
 };
 

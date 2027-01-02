@@ -69,9 +69,9 @@ fn test_execute(sm: *TestStateMachine, msg: message.Message) message.PipelineRes
     if (sm.now_ms == 0) sm.now_ms = 1_700_000_000_000;
 
     var handler: App.HandlersType(App.Storage) = .{};
-    const numbered = native.message_numbered(&msg).*;
+    const numbered = native.message_numbered(&msg);
     const identity = sm.resolve_identity(null);
-    const cache = handler.handler_prefetch(sm.storage, &numbered) orelse unreachable;
+    const cache = handler.handler_prefetch(sm.storage, numbered) orelse unreachable;
 
     sm.begin_batch();
     var write_view = App.Storage.WriteView.init(sm.storage);

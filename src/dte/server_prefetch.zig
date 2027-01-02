@@ -26,7 +26,6 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
         const Storage = std.meta.Child(
             @FieldType(std.meta.Child(@FieldType(Server, "state_machine")), "storage"),
         );
-        const HandleRender = sidecar_dispatch.HandleRenderType(App.body_max);
         const SidecarAnswer = @import("sidecar_answer.zig").SidecarAnswerType(App);
 
         /// Why a prefetch failed, as the operation's failure record says
@@ -134,7 +133,7 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
             path_params: *const parse.RouteParams,
             target_query: []const u8,
             body: []const u8,
-            rows_buf: *[HandleRender.rows_max]u8,
+            rows_buf: []u8,
             params_buf: *[sidecar_dispatch.handle_render_params_max]u8,
             reference: u128,
             failure: *Failure,

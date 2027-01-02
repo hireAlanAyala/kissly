@@ -111,7 +111,83 @@ pub const Identity = struct {
     }
 };
 
-/// Fixed-size message — extern struct with no padding for WAL serialization.
+/// The bytes a message's body takes in memory: `body_max` rounded up to a
+/// multiple of 16. A message's alignment is 16 (its `u128`), so its size is
+/// a multiple of 16; a body that ended short of one would leave padding
+/// after it, which an extern struct copied whole must not have.
+pub fn body_size_of(body_max: u32) usize {
+    assert(body_max > 0);
+    return std.mem.alignForward(usize, body_max, 16);
+}
+
+/// The message as the framework carries it, whatever project it serves: the
+/// id, the operation and, after them in the same memory, the body's bytes.
+/// How many those may be is the project's (`body_max`, from its tables), which
+/// the compiler does not know: this struct is what comes before them, and is
+/// only ever met through a pointer to memory of `size` bytes. A copy of the
+/// struct is a message with no body.
+///
+/// It lies in memory as `MessageType` does, which is what a Zig handler is
+/// given (`src/native.zig`).
+pub fn MessageCarriedType(
+    comptime Operation: type,
+    comptime body_max: fn () u32,
+) type {
+    return extern struct {
+        const Message = @This();
+
+        id: u128,
+        operation: Operation,
+        reserved: [14]u8,
+
+        /// Byte offset where the body begins.
+        pub const body_offset = @sizeOf(Message);
+
+        comptime {
+            assert(stdx.no_padding(Message));
+            assert(@sizeOf(Operation) == @sizeOf(protocol.OperationValue));
+            assert(body_offset == 32);
+            assert(body_offset % @alignOf(Message) == 0);
+            assert(@alignOf(Message) == 16);
+        }
+
+        /// The memory a message takes, its longest body included.
+        pub fn size() usize {
+            return size_of(body_max());
+        }
+
+        pub fn size_of(body_max_bytes: u32) usize {
+            return body_offset + body_size_of(body_max_bytes);
+        }
+
+        /// Write a message whose body is bytes in place: the id, the operation
+        /// and `bytes.len` bytes of body. What is past them is not written, and
+        /// is whatever the memory held: such a message is read up to its
+        /// length only (`SidecarAnswer.Slot.body_len`).
+        pub fn set_bytes(
+            message: *Message,
+            operation: Operation,
+            id: u128,
+            bytes: []const u8,
+        ) void {
+            assert(bytes.len <= body_max());
+            message.id = id;
+            message.operation = operation;
+            message.reserved = @splat(0);
+            const memory: [*]u8 = @ptrCast(message);
+            stdx.copy_disjoint(.exact, u8, memory[body_offset..][0..bytes.len], bytes);
+        }
+
+        /// The first `len` bytes of the body, which `set_bytes` wrote.
+        pub fn body(message: *const Message, len: usize) []const u8 {
+            assert(len <= body_max());
+            const memory: [*]const u8 = @ptrCast(message);
+            return memory[body_offset..][0..len];
+        }
+    };
+}
+
+/// The message as a Zig handler is given it — extern struct with no padding.
 /// The operation field determines the body's type; access through body_as().
 ///
 /// `body_max`: the largest body of any operation, in bytes. Any number:
@@ -135,14 +211,10 @@ pub fn MessageType(
         reserved: [14]u8,
         body: [body_size]u8,
 
-        /// The body's buffer: `body_max` rounded up to a multiple of 16.
-        /// The message's alignment is 16 (its `u128` fields), so its size
-        /// is a multiple of 16; a body that ended short of one would leave
-        /// padding after it, which an extern struct copied whole must not
-        /// have. A body is never longer than `body_max`; the bytes past it
-        /// are zero for a message `init` built (it zeroes the message, and
-        /// nothing writes there), and are not written by `set_bytes`.
-        pub const body_size = std.mem.alignForward(usize, body_max, 16);
+        /// The body's buffer (`body_size_of`). A body is never longer than
+        /// `body_max`; the bytes past it are zero for a message `init` built
+        /// (it zeroes the message, and nothing writes there).
+        pub const body_size = body_size_of(body_max);
 
         /// Byte offset where the body begins.
         pub const body_offset = @offsetOf(Message, "body");
@@ -187,25 +259,6 @@ pub fn MessageType(
                 stdx.copy_disjoint(.exact, u8, msg.body[0..@sizeOf(T)], std.mem.asBytes(&event));
             }
             return msg;
-        }
-
-        /// Write a message whose body is bytes (an operation a sidecar
-        /// handles) in place: the id, the operation and `body.len` bytes
-        /// of body. The bytes of `body` past that are not written, and are
-        /// whatever the memory held: such a message is read up to its
-        /// length only (`SidecarAnswer.Slot.body_len`). `init` is for a
-        /// typed body, and zeroes.
-        pub fn set_bytes(
-            message: *Message,
-            operation: Operation,
-            id: u128,
-            body: []const u8,
-        ) void {
-            assert(body.len <= body_max);
-            message.id = id;
-            message.operation = operation;
-            message.reserved = @splat(0);
-            stdx.copy_disjoint(.exact, u8, message.body[0..body.len], body);
         }
 
         /// Typed read access to the body region. Returns a pointer into the
@@ -255,4 +308,28 @@ test "MessageType: a project's own operations, body limit and body types" {
     const message = Message.init(.put, 1, entry);
     try std.testing.expectEqual(Operation.put, message.operation);
     try std.testing.expectEqual(@as(u128, 9), message.body_as(Entry).value);
+}
+
+test "MessageCarriedType: lies in memory as the message a Zig handler is given" {
+    const Operation = enum(u16) { root = 0, put = 1 };
+    const limit = struct {
+        fn body_max() u32 {
+            return 33;
+        }
+    };
+    const Carried = MessageCarriedType(Operation, limit.body_max);
+    const Typed = MessageType(Operation, 33, struct {});
+    try std.testing.expectEqual(@sizeOf(Typed), Carried.size());
+    try std.testing.expectEqual(@as(usize, 32 + 48), Carried.size());
+
+    var typed: Typed = undefined;
+    const carried: *Carried = @ptrCast(&typed);
+    const bytes = "a" ** 33;
+    for ([_][]const u8{ "", "{}", bytes }) |body| {
+        carried.set_bytes(.put, 7, body);
+        try std.testing.expectEqual(@as(u128, 7), typed.id);
+        try std.testing.expectEqual(Operation.put, typed.operation);
+        try std.testing.expectEqualStrings(body, typed.body[0..body.len]);
+        try std.testing.expectEqualStrings(body, carried.body(body.len));
+    }
 }

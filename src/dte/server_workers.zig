@@ -31,7 +31,6 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         const PipelineSlot = Server.PipelineSlot;
         const Wal = App.Wal;
         const WorkerDispatch = @FieldType(Server, "worker_dispatch");
-        const HandleRender = @import("sidecar_dispatch.zig").HandleRenderType(App.body_max);
         const SidecarAnswer = @import("sidecar_answer.zig").SidecarAnswerType(App);
         /// Which crons and workers a server runs (`runs.zig`).
         pub const Runs = runs_file.RunsType(App);
@@ -1494,8 +1493,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!App.is_cron(operation));
             // I11: the body fits: the framework sizes a project's message
             // for the largest failure body (`app.zig`).
-            assert(App.body_max >= protocol.worker_failure_body_max);
-            assert(body.len <= App.body_max);
+            assert(App.body_max() >= protocol.worker_failure_body_max);
+            assert(body.len <= App.body_max());
             msg.set_bytes(operation, id, body);
             return body.len;
         }
@@ -1514,7 +1513,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         ) void {
             assert(slot.stage == .idle);
             assert(!dispatch.in_slot);
-            assert(body_len <= App.body_max);
+            assert(body_len <= App.body_max());
             slot.kind = .submitted;
             slot.channel = channel;
             slot.pending_since = server.tick_count;
@@ -1880,7 +1879,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             msg.set_bytes(operation, 0, "");
 
             const sd = @import("sidecar_dispatch.zig");
-            const rows = server.call_rows.acquire(u8, HandleRender.rows_max);
+            const rows = server.call_rows.acquire(u8, server.handle_render.rows_max());
             defer server.call_rows.release(u8, rows);
 
             var params_buf: [sd.handle_render_params_max]u8 = undefined;
@@ -1894,7 +1893,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 &no_path_params,
                 "",
                 "",
-                rows[0..HandleRender.rows_max],
+                rows,
                 &params_buf,
                 slot.reference,
                 &failure,

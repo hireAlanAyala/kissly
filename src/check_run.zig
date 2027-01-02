@@ -695,7 +695,7 @@ pub const Runner = struct {
         const path = try runner.values.path_filled(request.path.text);
         const body = if (request.body) |body| try runner.values.data_filled(body.text) else null;
         if (body) |filled| {
-            if (filled.len > App.request_body_max) return .{ .too_long = request.body.? };
+            if (filled.len > App.request_body_max()) return .{ .too_long = request.body.? };
         }
         if (path.len > http_path_max) return .{ .too_long = request.path };
         runner.sent = .{ .path = path, .body = body };

@@ -1889,7 +1889,7 @@ fn submitted_begin(env: *Env, slot_index: usize) void {
         .lost = pending.lost,
         .fingerprint = env.h.sidecar.handlers_fingerprint,
     };
-    const body = slot.msg().body[0..sidecar.body_len];
+    const body = slot.msg().body(sidecar.body_len);
     var data_buf: [64]u8 = undefined;
     const data = named_data(&data_buf, id);
     if (sidecar.worker_failure) {

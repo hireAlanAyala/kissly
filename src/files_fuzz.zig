@@ -819,7 +819,7 @@ fn too_large_send(env: *Env, io_index: usize) Expected {
             io.inject_bytes(io_index, "POST " ++ page_path ++ " HTTP/1.1\r\n");
             if (engine) io.inject_bytes(io_index, engine_line);
             io.inject_bytes(io_index, std.fmt.bufPrint(&length, "Content-Length: {d}\r\n", .{
-                env.prng.range_inclusive(u32, App.request_body_max + 1, 1 << 20),
+                env.prng.range_inclusive(u32, App.request_body_max() + 1, 1 << 20),
             }) catch unreachable);
         },
         .address => {
@@ -937,12 +937,12 @@ fn take(env: *Env, client: *Client, bytes: []const u8) usize {
             return taken;
         },
         .too_large => |owed| {
-            const Page = failure_page.TooLargeType(App.request_body_max, App.engine);
             var buffer: [http.send_buf_max]u8 = undefined;
-            const len = Page.write(
+            const len = failure_page.too_large_write(
                 &buffer,
                 owed.limit,
                 if (owed.engine) .engine else .navigation,
+                App.request_body_max(),
                 App.engine_build,
             );
             const want = buffer[0..len];

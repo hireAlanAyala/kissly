@@ -28,6 +28,7 @@ const Trace = @import("trace.zig");
 const auth = @import("dte/auth.zig");
 const failure_page = @import("dte/failure_page.zig");
 const sim_io = @import("sim_io.zig");
+const project_names = @import("project_names.zig");
 pub const SimIO = sim_io.SimIO;
 
 comptime {
@@ -729,8 +730,8 @@ test "request body: the shop's limit is the default, 4,096 bytes" {
     // default, whatever its message body (672 bytes, its largest body
     // type). A body of exactly the limit is saved; one byte more is
     // answered that it is too large, and nothing is saved.
-    comptime assert(App.request_body_max == http.body_max);
-    comptime assert(App.body_max == 672);
+    comptime assert(project_names.compiled.request_body_max == http.body_max);
+    comptime assert(project_names.body_max == 672);
     const json = "{\"id\":\"" ++ test_uuid1 ++ "\",\"name\":\"Padded\",\"price_cents\":100}";
     for ([_]usize{ http.body_max, http.body_max + 1 }) |body_len| {
         var seed_prng = PRNG.from_seed_testing();
@@ -828,7 +829,7 @@ test "mark: unknown route triggers unmapped request" {
 
     // GET /unknown doesn't match any known route — triggers unmapped.
     const mark = marks.check("unmapped request");
-    var req_buf: [http.recv_buf_size(App.request_body_max)]u8 = undefined;
+    var req_buf: [http.recv_buf_size(project_names.compiled.request_body_max)]u8 = undefined;
     var pos: usize = 0;
     const req_line = "GET /unknown HTTP/1.1\r\n";
     stdx.copy_disjoint(.exact, u8, req_buf[pos..][0..req_line.len], req_line);

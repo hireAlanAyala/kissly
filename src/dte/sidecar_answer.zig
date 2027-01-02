@@ -1655,12 +1655,12 @@ pub fn SidecarAnswerType(comptime App: type) type {
             // SDK refuses the same at the `route` that returned it, but
             // against the limit its build gave it, which READY does not
             // check is this one: not a violation.
-            if (body_len > App.route_body_max) {
+            if (body_len > App.route_body_max()) {
                 log.mark.warn(
                     "ref={x:0>32}: " ++
                         "route_prefetch: .{s} route body is {d} bytes, the most is {d} " ++
                         "(body_max)",
-                    .{ reference, App.operation_name(op), body_len, App.route_body_max },
+                    .{ reference, App.operation_name(op), body_len, App.route_body_max() },
                 );
                 return .failed;
             }

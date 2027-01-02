@@ -104,21 +104,21 @@ pub const EngineRequest = struct {
 
 /// A connection's receive buffer: a request's headers and its body, held
 /// whole at once.
-pub fn recv_buf_size(comptime request_body_max: u32) u32 {
-    comptime assert(request_body_max >= body_max_floor);
-    comptime assert(request_body_max <= body_max_ceiling);
+pub fn recv_buf_size(request_body_max: u32) u32 {
+    assert(request_body_max >= body_max_floor);
+    assert(request_body_max <= body_max_ceiling);
     return max_header_size + request_body_max;
 }
 
 /// The shortest request the parser reads whole: the shortest method, the
 /// shortest path, and no header. What bounds how many requests one
 /// receive buffer can hold (`requests_per_buffer_max`).
-pub const request_size_min = "GET / HTTP/1.1\r\n\r\n".len;
+pub const request_size_min: u32 = "GET / HTTP/1.1\r\n\r\n".len;
 
 /// The most whole requests a connection's receive buffer holds at once:
 /// a client that writes many short ones together. What bounds the
 /// files answered in one pass (`Server.request_take`).
-pub fn requests_per_buffer_max(comptime request_body_max: u32) u32 {
+pub fn requests_per_buffer_max(request_body_max: u32) u32 {
     return recv_buf_size(request_body_max) / request_size_min;
 }
 
@@ -256,7 +256,7 @@ pub const Client = union(enum) {
     /// With an engine, a request that carries `Engine-Request` is the
     /// engine's; without one, `Engine-Request` gives only the order of
     /// dispatch (`Request.dispatch`), and every request is a navigation.
-    pub fn of(parsed: *const Parsed, comptime engine_built: bool) Client {
+    pub fn of(parsed: *const Parsed, engine_built: bool) Client {
         if (engine_built) {
             if (parsed.engine) |request| {
                 return if (request.stream)
@@ -303,7 +303,7 @@ pub const Request = struct {
     dispatch: Dispatch,
     client: Client,
 
-    pub fn of(parsed: *const Parsed, comptime engine_built: bool) Request {
+    pub fn of(parsed: *const Parsed, engine_built: bool) Request {
         assert(parsed.total_len > 0);
         // The parser's: a path, never another form of target.
         assert(parsed.path.len > 0);

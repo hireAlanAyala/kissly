@@ -471,7 +471,7 @@ fn request_serve(runner: *Runner, session: *Session, request: *const Answer.Requ
     else
         2 * check_run.http_path_max;
     const body_size = if (body) |given| given.len else 0;
-    if (bytes.len - body_size > size_max or body_size > App.request_body_max) {
+    if (bytes.len - body_size > size_max or body_size > App.request_body_max()) {
         sent.refused = "longer than the server reads";
         try session.sent.append(arena, sent);
         // Its connection fails, as the server would close it.

@@ -165,13 +165,13 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         assert(@hasDecl(App.Operation, "is_mutation"));
     }
 
-    const Connection = ConnectionType(IO, App.request_body_max, App.engine);
+    const Connection = ConnectionType(IO);
     const ServerStreams = ServerStreamsType(
         Connection,
         // By operation: a place for each that any project may have, 8 KiB.
         @import("protocol.zig").operations_max + 1,
     );
-    const HandleRender = @import("sidecar_dispatch.zig").HandleRenderType(App.body_max);
+    const HandleRender = @import("sidecar_dispatch.zig").HandleRender;
     // Resolved Handlers — native or sidecar, selected at comptime.
     // Handlers are per-slot on the server. The SM doesn't see handlers.
     const Handlers = App.HandlersForType(Storage, IO);
@@ -476,11 +476,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             /// What of a slot is too large to be written when the slot is
             /// let go: one for each slot, allocated once
             /// (`pipeline_slot_memory`), the slot's for the server's life.
-            /// Never lent, never moved.
-            pub const Memory = struct {
-                message: App.Message,
-                sidecar: SidecarSlot.Buffers,
-            };
+            /// Never lent, never moved. And its message, whose size is the
+            /// project's (`pipeline_slot_messages`).
+            pub const Memory = SidecarSlot.Buffers;
 
             comptime {
                 // Written whole for every request. `cache` is a project's
@@ -498,12 +496,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             /// A slot as it is before its first request and after every
             /// one. The one place a slot's fields are given: a field with
             /// no default does not compile until it is named here.
-            fn init(slot: *PipelineSlot, memory: *Memory) void {
+            fn init(slot: *PipelineSlot, message: *App.Message, memory: *Memory) void {
                 slot.* = .{
-                    .msg_memory = &memory.message,
+                    .msg_memory = message,
                     .sidecar = .{
-                        .declarations_buf = &memory.sidecar.declarations,
-                        .handle_buf = &memory.sidecar.handle,
+                        .declarations_buf = &memory.declarations,
+                        .handle_buf = &memory.handle,
                     },
                 };
             }
@@ -516,9 +514,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             fn reset(slot: *PipelineSlot) void {
                 assert(slot.response_large == null);
                 assert(slot.stream == null);
-                const memory: *Memory = @fieldParentPtr("message", slot.msg_memory);
-                if (constants.verify) @memset(std.mem.asBytes(memory), undefined);
-                slot.init(memory);
+                const message = slot.msg_memory;
+                const memory: *Memory =
+                    @fieldParentPtr("declarations", slot.sidecar.declarations_buf);
+                if (constants.verify) {
+                    const message_bytes: [*]u8 = @ptrCast(message);
+                    @memset(message_bytes[0..App.Message.size()], undefined);
+                    @memset(std.mem.asBytes(memory), undefined);
+                }
+                slot.init(message, memory);
             }
 
             /// The message, once there is one. Good until the slot is
@@ -548,6 +552,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         listen_fd: IO.fd_t,
 
         connections: []Connection,
+        /// The connections' receive buffers, one after the other.
+        connections_recv_memory: []u8,
         connections_used: u32,
         /// The limit is a bound, not a fault: clients beyond it wait in
         /// the kernel's listen queue until a connection closes. It is
@@ -600,7 +606,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Requests a route turned away: their lines (`declines.zig`).
         declines: @import("declines.zig").DeclinesType(App) = .{},
         /// The connections' bounds in time, and refusals in progress.
-        bounds: @import("connection_bounds.zig").Bounds = .{ .engine_build = App.engine_build },
+        bounds: @import("connection_bounds.zig").Bounds,
         /// Assembly scratch — used by wal.append_writes to build the entry
         /// (header + writes) before writing to disk.
         wal_scratch: [@import("wal.zig").entry_max]u8 = undefined,
@@ -646,11 +652,15 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         pipeline_slots: []PipelineSlot,
         /// The slots' large memory: slot i's is element i, for the life
         /// of the Server (asserted in `pipeline_reset`). An element is
-        /// 393,206 bytes of sidecar buffers and a message, which follows
-        /// the project's `body_max`: about 1.6 MB at the default 4 slots
-        /// and 12.7 MB at the largest build's 32. Never filled, but with
-        /// the pattern in a build that checks.
+        /// 393,206 bytes of sidecar buffers: about 1.6 MB at the default 4
+        /// slots and 12.7 MB at the largest build's 32. Never filled, but
+        /// with the pattern in a build that checks.
         pipeline_slot_memory: []PipelineSlot.Memory,
+        /// The slots' messages, one after the other, as `pipeline_slot_memory`:
+        /// each `App.Message.size` bytes, which the project's `body_max` says.
+        pipeline_slot_messages: []align(@alignOf(App.Message)) u8,
+        /// The handle_render CALL at the project's `body_max`.
+        handle_render: HandleRender,
         /// The rows of the CALL being built, before they are copied into
         /// the frame, whose layout needs their length. One for the
         /// server: a CALL is built without waiting, so no two are built
@@ -929,6 +939,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             comptime assert(pipeline_slots_max > 0);
             const connections = try allocator.alloc(Connection, connections_max);
             errdefer allocator.free(connections);
+            const recv_memory = try allocator.alloc(
+                u8,
+                connections_max * http.recv_buf_size(App.request_body_max()),
+            );
+            errdefer allocator.free(recv_memory);
 
             // Connections are initialized with zeroed state. They're
             // wired with callbacks below after the server is at its
@@ -954,9 +969,21 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (constants.verify) {
                 @memset(std.mem.sliceAsBytes(pipeline_slot_memory), undefined);
             }
-            for (pipeline_slots, pipeline_slot_memory) |*slot, *memory| slot.init(memory);
+            const message_size = App.Message.size();
+            const pipeline_slot_messages = try allocator.alignedAlloc(
+                u8,
+                @alignOf(App.Message),
+                pipeline_slots_max * message_size,
+            );
+            errdefer allocator.free(pipeline_slot_messages);
+            if (constants.verify) @memset(pipeline_slot_messages, undefined);
+            for (pipeline_slots, pipeline_slot_memory, 0..) |*slot, *memory, index| {
+                const message = pipeline_slot_messages[index * message_size ..];
+                slot.init(@ptrCast(@alignCast(message.ptr)), memory);
+            }
 
-            var call_rows = try ScratchMemory.init(allocator, HandleRender.rows_max);
+            const handle_render = HandleRender.of(App.body_max());
+            var call_rows = try ScratchMemory.init(allocator, handle_render.rows_max());
             errdefer call_rows.deinit(allocator);
 
             var response_pool = try ResponsePool.init(allocator);
@@ -970,9 +997,17 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .time = time,
                 .listen_fd = listen_fd,
                 .connections = connections,
+                .connections_recv_memory = recv_memory,
                 .connections_used = 0,
+                .bounds = .{
+                    .request_body_max = App.request_body_max(),
+                    .engine = App.engine,
+                    .engine_build = App.engine_build,
+                },
                 .pipeline_slots = pipeline_slots,
                 .pipeline_slot_memory = pipeline_slot_memory,
+                .pipeline_slot_messages = pipeline_slot_messages,
+                .handle_render = handle_render,
                 .call_rows = call_rows,
                 .response_pool = response_pool,
                 .wal = wal,
@@ -995,7 +1030,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         pub fn wire_connections(server: *Server) void {
             assert(server.connections.len == connections_max);
             assert(server.connections_used == 0);
-            for (server.connections) |*conn| {
+            server.bounds.invariants();
+            const recv_size = http.recv_buf_size(server.bounds.request_body_max);
+            assert(server.connections_recv_memory.len == connections_max * recv_size);
+            for (server.connections, 0..) |*conn, index| {
                 conn.* = Connection.init(
                     server.io,
                     @ptrCast(server),
@@ -1004,6 +1042,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     on_connection_stream_sent,
                     &server.response_pool,
                     &server.bounds,
+                    server.connections_recv_memory[index * recv_size ..][0..recv_size],
                 );
             }
         }
@@ -1045,7 +1084,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// request this hands back admitted is a request of the buffer
         /// like any other, which that bound already counts.
         fn request_take(server: *Server, conn: *Connection) enum { admitted, answered } {
-            const requests_max = comptime http.requests_per_buffer_max(App.request_body_max);
+            const requests_max = http.requests_per_buffer_max(server.bounds.request_body_max);
             for (0..requests_max) |_| {
                 assert(conn.state == .ready);
                 assert(conn.identity == null);
@@ -1556,18 +1595,18 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
             // The request's body goes to `route` whole, in the message.
             // Pair: the parser refused a body over `App.request_body_max`
-            // (`http.parse_request`), and the binding refuses to compile
-            // a project that routes requests to a sidecar handler with a
-            // message body shorter than that (`src/app.zig`).
-            assert(body.len <= App.request_body_max);
-            assert(body.len <= App.body_max);
+            // (`http.parse_request`), and the start refuses a project that
+            // routes requests to a sidecar handler with a message body
+            // shorter than that (`tables_check.zig`).
+            assert(body.len <= App.request_body_max());
+            assert(body.len <= App.body_max());
             assert(!slot.msg_set);
             const msg = slot.msg_memory;
             msg.set_bytes(route_result.operation, route_result.id, body);
             if (body.len > 0) slot.sidecar.body_len = @intCast(body.len);
 
             const sd = @import("sidecar_dispatch.zig");
-            const rows = server.call_rows.acquire(u8, HandleRender.rows_max);
+            const rows = server.call_rows.acquire(u8, server.handle_render.rows_max());
             defer server.call_rows.release(u8, rows);
 
             var params_buf: [sd.handle_render_params_max]u8 = undefined;
@@ -1581,7 +1620,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 &route_result.path_params,
                 if (std.mem.indexOfScalar(u8, path, '?')) |mark| path[mark + 1 ..] else "",
                 body,
-                rows[0..HandleRender.rows_max],
+                rows,
                 &params_buf,
                 slot.reference,
                 &failure,
@@ -1675,12 +1714,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const request_id = server.sidecar_next_request_id;
             server.sidecar_next_request_id +%= 1;
 
-            const frame_len = HandleRender.build_frame(slot_buf, request_id, &.{
+            const frame_len = server.handle_render.build_frame(slot_buf, request_id, &.{
                 .context = operation_context(slot),
                 .operation = @intFromEnum(msg.operation),
                 .id = msg.id,
                 .route = route,
-                .body = msg.body[0..slot.sidecar.body_len],
+                .body = msg.body(slot.sidecar.body_len),
                 .packs = Packing.vouch(server),
                 .rows_data = rows_data,
                 .row_set_count = row_set_count,
@@ -1717,13 +1756,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(server.sidecar_bus_wired);
             assert(path.len > 0);
             assert(path.len <= http.max_header_size);
-            assert(body.len <= App.request_body_max);
+            assert(body.len <= App.request_body_max());
 
             if (!server.shm_bus.ready) return false;
             const bus = &server.shm_bus;
             const sd = @import("sidecar_dispatch.zig");
-            comptime assert(sd.call_header_size(sd.route_prefetch_name) +
-                sd.route_prefetch_args_max(App.request_body_max) <= proto_limits.frame_max);
             assert(slot.kind == .request or slot.kind == .stream);
             const slot_idx = server.slot_index(slot);
             const slot_buf = bus.get_slot_request_buf(slot_idx) orelse return false;
@@ -1756,9 +1793,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const msg = slot.msg();
             assert(slot.sidecar.is_mutation == msg.operation.is_mutation());
             const sd = @import("sidecar_dispatch.zig");
-            // The largest CALL fits the bus's frame.
-            comptime assert(sd.call_header_size(sd.submitted_prefetch_name) +
-                sd.submitted_prefetch_args_max(App.body_max) <= proto_limits.frame_max);
             const request_id = server.sidecar_next_request_id;
             server.sidecar_next_request_id +%= 1;
             const slot_idx = server.slot_index(slot);
@@ -1769,7 +1803,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .context = operation_context(slot),
                 .operation = @intFromEnum(msg.operation),
                 .id = msg.id,
-                .body = msg.body[0..slot.sidecar.body_len],
+                .body = msg.body(slot.sidecar.body_len),
             });
             bus.finalize_slot_send(slot_idx, @intCast(frame_len), slot.channel.?.process);
             slot.sidecar.request_id = request_id;
@@ -2282,9 +2316,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 }
             }
             server.pending_index.destroy(allocator);
+            allocator.free(server.connections_recv_memory);
             allocator.free(server.connections);
             allocator.free(server.pipeline_slots);
             allocator.free(server.pipeline_slot_memory);
+            allocator.free(server.pipeline_slot_messages);
             server.call_rows.deinit(allocator);
             server.response_pool.deinit(allocator);
             server.* = undefined;
@@ -2792,11 +2828,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const handler = &server.handlers[idx];
 
             const request = &conn.request.?;
-            slot.msg_memory.* = handler.handler_route(
+            if (!handler.handler_route(
                 Routes.admitted_found(conn).?,
                 request.path,
                 request.body,
-            ) orelse {
+                slot.msg_memory,
+            )) {
                 if (handler.is_handler_pending()) return false;
                 const route = Routes.admitted(conn).?;
                 Failures.request_unmapped(server, conn, route.operation);
@@ -2805,7 +2842,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 server.dispatch_complete(slot);
                 server.unmapped_respond(conn, null);
                 return false;
-            };
+            }
             // Pair: `dispatch_native` gave the slot its connection's.
             assert(slot.identity != null);
 
@@ -2949,7 +2986,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             var dispatches = fw_worker.DispatchScope.init(&server.native_dispatches_buf);
             const handle_result = handler.handler_execute(
                 slot.cache.?,
-                msg.*,
+                msg,
                 fw,
                 &write_view,
                 &dispatches,
@@ -3891,7 +3928,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const query_count = data[0];
             assert(query_count <= @import("protocol.zig").queries_max);
 
-            const rows = server.call_rows.acquire(u8, HandleRender.rows_max);
+            const rows = server.call_rows.acquire(u8, server.handle_render.rows_max());
             defer server.call_rows.release(u8, rows);
 
             var rows_pos: usize = 0;
@@ -3907,7 +3944,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     index,
                     data,
                     &pos,
-                    rows[0..HandleRender.rows_max],
+                    rows,
                     &rows_pos,
                     &failure,
                 )) {
@@ -3944,7 +3981,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         ) bool {
             const msg = slot.msg();
             assert(msg.operation != .root);
-            const body = msg.body[0..slot.sidecar.body_len];
+            const body = msg.body(slot.sidecar.body_len);
             assert(!slot.sidecar.route_requested);
 
             const slot_idx = server.slot_index(slot);
@@ -3970,7 +4007,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.sidecar_next_request_id +%= 1;
             // No route section: the first CALL ran the handler's
             // `route`; msg.id and body are its results.
-            const frame_len = HandleRender.build_frame(slot_buf, request_id, &.{
+            const frame_len = server.handle_render.build_frame(slot_buf, request_id, &.{
                 .context = operation_context(slot),
                 .operation = @intFromEnum(msg.operation),
                 .id = msg.id,
@@ -4360,9 +4397,11 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const idx = server.slot_index(slot);
             // Pair: `init` gave each slot its own memory, and nothing moves it.
             const memory = &server.pipeline_slot_memory[idx];
-            assert(slot.msg_memory == &memory.message);
-            assert(slot.sidecar.declarations_buf == &memory.sidecar.declarations);
-            assert(slot.sidecar.handle_buf == &memory.sidecar.handle);
+            const messages = server.pipeline_slot_messages;
+            assert(@intFromPtr(slot.msg_memory) ==
+                @intFromPtr(messages.ptr) + idx * @divExact(messages.len, pipeline_slots_max));
+            assert(slot.sidecar.declarations_buf == &memory.declarations);
+            assert(slot.sidecar.handle_buf == &memory.handle);
             // Lock is always free at reset time (acquire/release are
             // one stage's: `transaction_begin`).
             assert(server.handle_lock == null);

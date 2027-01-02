@@ -26,7 +26,8 @@ const constants = @import("dte/constants.zig");
 const protocol = @import("dte/protocol.zig");
 const http = @import("dte/http.zig");
 const pd = @import("dte/pending_dispatch.zig");
-const HandleRender = @import("dte/sidecar_dispatch.zig").HandleRenderType(App.body_max);
+const handle_render = @import("dte/sidecar_dispatch.zig").HandleRender.of(project_names.body_max);
+const project_names = @import("project_names.zig");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
@@ -50,10 +51,15 @@ const snap = Snap.snap_fn("src");
 
 /// The memory of one slot: its struct, its large buffers, its place in
 /// the shared memory, and the server's own copy of its answer.
-const slot_bytes = @sizeOf(Slot) + @sizeOf(Slot.Memory) + @sizeOf(ShmBus.SlotPair) +
+const slot_bytes = @sizeOf(Slot) + message_bytes + @sizeOf(Slot.Memory) + @sizeOf(ShmBus.SlotPair) +
     protocol.frame_max;
 
-const connections_bytes = @as(u64, constants.connections_max) * @sizeOf(Connection);
+const message_bytes = App.Message.size_of(project_names.body_max);
+
+/// Its struct, and the receive buffer beside it.
+const connection_bytes = @sizeOf(Connection) +
+    http.recv_buf_size(project_names.compiled.request_body_max);
+const connections_bytes = @as(u64, constants.connections_max) * connection_bytes;
 const workers_bytes = @sizeOf(WorkerDispatch.Region) + protocol.frame_max;
 const response_pool_bytes = @as(u64, ResponsePool.count) * @sizeOf(ResponsePool.Buffer);
 
@@ -79,7 +85,7 @@ fn total_bytes(slots: u64) u64 {
     assert(slots >= 1);
     return @sizeOf(Server) + pending_bytes + connections_bytes + workers_bytes +
         response_pool_bytes +
-        sidecar_messages_bytes + HandleRender.rows_max +
+        sidecar_messages_bytes + handle_render.rows_max() +
         @offsetOf(ShmBus.Region, "slots") + slots * slot_bytes;
 }
 
@@ -90,12 +96,12 @@ test "memory snapshot" {
     const lines = [_]struct { []const u8, u64, []const u8 }{
         .{ "a slot", slot_bytes, "" },
         .{ "  its struct, written for every request", @sizeOf(Slot), "slot_size_max" },
-        .{ "  its message", @sizeOf(App.Message), "body_max" },
+        .{ "  its message", message_bytes, "body_max" },
         .{ "  its declarations", protocol.declarations_max, "declarations_max" },
         .{ "  its handle answer", answer_max, "frame_max" },
         .{ "  its shared memory, both ways", @sizeOf(ShmBus.SlotPair), "frame_max" },
         .{ "  the copy of its answer", protocol.frame_max, "frame_max" },
-        .{ "a connection", @sizeOf(Connection), "request_body_max, send_buf_max" },
+        .{ "a connection", connection_bytes, "request_body_max, send_buf_max" },
         .{ "a large response buffer", large, "response_large_max" },
         .{ "a message of the control socket", sidecar_message_bytes, "frame_max" },
         .{ "the server's struct", @sizeOf(Server), "wal entry_max" },
@@ -105,7 +111,7 @@ test "memory snapshot" {
         .{ "the large response buffers", response_pool_bytes, "response_large_buffers_max" },
         .{ "the control socket", sidecar_messages_bytes, "sidecar_count, worker_processes_max" },
         .{ "the workers' shared memory", workers_bytes, "worker_processes_max, frame_max" },
-        .{ "the rows of the CALL being built", HandleRender.rows_max, "frame_max" },
+        .{ "the rows of the CALL being built", handle_render.rows_max(), "frame_max" },
         .{ "in all, 4 slots", total_bytes(4), "pipeline_slots_max" },
         .{ "in all, 8 slots", total_bytes(8), "pipeline_slots_max" },
         .{ "in all, 32 slots", total_bytes(32), "pipeline_slots_max" },
@@ -117,38 +123,38 @@ test "memory snapshot" {
         try stream.writer().writeByte('\n');
     }
     try snap(@src(),
-        \\   1255872 a slot
+        \\   1255862 a slot
         \\       992   its struct, written for every request (slot_size_max)
         \\      9696   its message (body_max)
         \\    131072   its declarations (declarations_max)
         \\    262134   its handle answer (frame_max)
         \\    589824   its shared memory, both ways (frame_max)
         \\    262144   the copy of its answer (frame_max)
-        \\     83024 a connection (request_body_max, send_buf_max)
+        \\     83040 a connection (request_body_max, send_buf_max)
         \\    131072 a large response buffer (response_large_max)
         \\    262152 a message of the control socket (frame_max)
-        \\    670944 the server's struct (wal entry_max)
+        \\    670976 the server's struct (wal entry_max)
         \\    807960 the dispatches not resolved (worker_dispatches_max)
         \\    269320   of each worker (worker_dispatches_max)
-        \\  10627072 the connections (connections_max)
+        \\  10629120 the connections (connections_max)
         \\   1048576 the large response buffers (response_large_buffers_max)
         \\  13631904 the control socket (sidecar_count, worker_processes_max)
         \\   9764864 the workers' shared memory (worker_processes_max, frame_max)
         \\    242276 the rows of the CALL being built (frame_max)
-        \\  41882620 in all, 4 slots (pipeline_slots_max)
-        \\  46906108 in all, 8 slots (pipeline_slots_max)
-        \\  77047036 in all, 32 slots (pipeline_slots_max)
+        \\  41884660 in all, 4 slots (pipeline_slots_max)
+        \\  46908108 in all, 8 slots (pipeline_slots_max)
+        \\  77048796 in all, 32 slots (pipeline_slots_max)
         \\
     ).diff(stream.getWritten());
 }
 
-const answer_max = @sizeOf(@FieldType(@FieldType(Slot.Memory, "sidecar"), "handle"));
+const answer_max = @sizeOf(@FieldType(Slot.Memory, "handle"));
 
 comptime {
     // The options of the server a project gets (`build_project.zig`), so
     // that the second of the totals is what one holds.
     assert(constants.pipeline_slots_max == 8);
     // The parts said are the whole of a slot's memory.
-    assert(@sizeOf(Slot.Memory) - (@sizeOf(App.Message) + protocol.declarations_max + answer_max) <
-        @alignOf(Slot.Memory));
+    assert(@sizeOf(Slot.Memory) - (protocol.declarations_max + answer_max) <
+        @max(@alignOf(Slot.Memory), 2));
 }

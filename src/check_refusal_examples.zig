@@ -130,7 +130,9 @@ fn ShopType(comptime packs: bool) type {
         const cron_intervals_ms_said = [_]?u32{
             null, null, null, null, null, null, null, null, null, 60_000,
         };
-        pub const request_body_max = 4096;
+        pub fn request_body_max() u32 {
+            return 4096;
+        }
         pub const uses_pack = packs;
     };
 }

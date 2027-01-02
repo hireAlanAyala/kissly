@@ -23,14 +23,32 @@ const fw_message = @import("dte/message.zig");
 const fw_worker = @import("dte/worker.zig");
 const parse = @import("dte/parse.zig");
 const project_shapes = @import("dte/project.zig");
+const http = @import("dte/http.zig");
 const protocol = @import("dte/protocol.zig");
 const route_table = @import("dte/route_table.zig");
 const state_machine = @import("state_machine.zig");
 const tables_file = @import("dte/tables.zig");
+const tables_prepared = @import("dte/tables_prepared.zig");
 const HandlerDispatchType = @import("dte/handler_dispatch.zig").HandlerDispatchType;
 
 /// The message as a Zig handler is given it, and as its `route` makes it.
-pub const Message = fw_message.MessageType(project.Operation, App.body_max, project.handlers);
+pub const Message = fw_message.MessageType(project.Operation, body_max, project.handlers);
+
+/// The largest body of a message, as the tables have it (`App.body_max`): the
+/// compiler is to know it, for a handler's message is a value of this size.
+/// The start compares the two (`differs`).
+const body_max: u32 = body_max: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    const request_body_max: u32 = if (@hasDecl(project, "request_body_max"))
+        project.request_body_max
+    else
+        http.body_max;
+    const route_body_max: u32 = if (@hasDecl(project, "body_max"))
+        project.body_max
+    else
+        request_body_max;
+    break :body_max tables_prepared.body_max_of(route_body_max, &project.worker_timeouts_ms);
+};
 
 /// What a Zig handler's `handle` returns.
 pub const HandleResult = struct {
@@ -57,15 +75,16 @@ pub const dispatch = HandlerDispatchType(
 pub const PrefetchCache = dispatch.PrefetchCache;
 
 comptime {
-    // A message is given to the other side as it lies in memory.
-    assert(@sizeOf(Message) == @sizeOf(App.Message));
+    // A message is given to the other side as it lies in memory: the same
+    // fields, and then the body, whose size the start compares (`differs`).
+    assert(@sizeOf(Message) == App.Message.size_of(body_max));
     assert(@alignOf(Message) == @alignOf(App.Message));
-    assert(Message.body_size == App.Message.body_size);
-    for (@typeInfo(Message).@"struct".fields) |field| {
+    assert(Message.body_offset == App.Message.body_offset);
+    for (@typeInfo(App.Message).@"struct".fields) |field| {
         assert(@offsetOf(Message, field.name) == @offsetOf(App.Message, field.name));
     }
     assert(@typeInfo(Message).@"struct".fields.len ==
-        @typeInfo(App.Message).@"struct".fields.len);
+        @typeInfo(App.Message).@"struct".fields.len + 1);
     // And a number is the same number.
     assert(@typeInfo(project.Operation).@"enum".tag_type ==
         @typeInfo(App.Operation).@"enum".tag_type);
@@ -132,14 +151,20 @@ pub fn message_numbered(message: *const Message) *const App.Message {
     return numbered;
 }
 
-/// The message the handler's `route` makes of a request that is for the route
-/// `found`; null where it refuses the request, and for a route whose
-/// operation is the sidecar's.
+/// Memory of a handler's message, for the framework to have one made in.
+pub fn message_memory(message: *Message) *App.Message {
+    return @ptrCast(message);
+}
+
+/// Make in `message` the message that the handler's `route` makes of a request
+/// for the route `found`. False where it refuses the request, and for a route
+/// whose operation is the sidecar's: `message` is then not written.
 pub fn route(
     found: *const route_table.Found,
     raw_path: []const u8,
     body: []const u8,
-) ?App.Message {
+    message: *App.Message,
+) bool {
     const query_sep = std.mem.indexOfScalar(u8, raw_path, '?');
     const query_string = if (query_sep) |q| raw_path[q + 1 ..] else "";
 
@@ -148,7 +173,7 @@ pub fn route(
     // operation's `[route]`. A sidecar operation's route function runs in the
     // sidecar, not here.
     const entry = &App.routes()[found.index];
-    if (!App.operation_is_native(entry.operation)) return null;
+    if (!App.operation_is_native(entry.operation)) return false;
     var params = found.params;
     for (entry.query_params) |name| {
         if (parse.query_param(query_string, name)) |value| {
@@ -163,8 +188,10 @@ pub fn route(
             const HandlerType = dispatch.HandlerType(operation);
             // `operation_typed`: it has one.
             if (HandlerType == void) unreachable;
-            const message = HandlerType.route(params, body) orelse return null;
-            return message_numbered(&message).*;
+            const typed: *Message = @ptrCast(message);
+            typed.* = HandlerType.route(params, body) orelse return false;
+            assert(typed.operation == operation);
+            return true;
         },
     }
 }
@@ -266,6 +293,9 @@ pub const Difference = union(enum) {
     /// A handler here may return this status, and the tables have another
     /// under its number, or none.
     status: []const u8,
+    /// A message of the handlers compiled in, this one's among them, has room
+    /// for another length of body than the tables' limit.
+    body: []const u8,
 };
 
 /// Whether `tables` and the handlers compiled into this program are of one
@@ -275,6 +305,10 @@ pub const Difference = union(enum) {
 pub fn differs(tables: *const tables_file.Tables) ?Difference {
     if (handlers_differ(tables, handlers)) |difference| return difference;
     if (handlers.len == 0) return null;
+    if (body_max != tables_prepared.body_max_of(
+        tables.route_body_max,
+        tables.worker_timeouts_ms,
+    )) return .{ .body = handlers[0].name };
     for (std.enums.values(project.Status)) |status| {
         const value = @intFromEnum(status);
         if (value >= tables.status_names.len or
@@ -366,6 +400,14 @@ test "native: tables and handlers that are not of one project differ" {
     try testing.expectEqualStrings("pay", handlers_differ(&tables, &.{other_name}).?.absent);
     const other_number: Handler = .{ .name = "pay", .value = 3 };
     try testing.expectEqualStrings("pay", handlers_differ(&tables, &.{other_number}).?.absent);
+}
+
+test "native: tables with another body limit differ" {
+    if (handlers.len == 0) return error.SkipZigTest;
+    // More than what a worker's failure is given, so that it decides.
+    var tables = tables_file.get().*;
+    tables.route_body_max = http.body_max_ceiling;
+    try testing.expectEqualStrings(handlers[0].name, differs(&tables).?.body);
 }
 
 test "native: a status with another number in the tables differs" {

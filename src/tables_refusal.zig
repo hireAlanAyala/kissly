@@ -77,6 +77,8 @@ fn handlers_write(writer: anytype, difference: native.Difference) !void {
             "not have: it has one for the action", name },
         .status => |name| .{ "this server was compiled with Zig handlers of another " ++
             "project: the tables have another number for the status", name },
+        .body => |name| .{ "this server was compiled with Zig handlers of another project: " ++
+            "the tables have another body_max than it was compiled with, for the action", name },
     });
 }
 

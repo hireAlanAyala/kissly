@@ -25,6 +25,7 @@ const files = @import("dte/files.zig");
 const http = @import("dte/http.zig");
 const marks = @import("dte/marks.zig");
 const project = @import("project");
+const project_names = @import("project_names.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
@@ -401,9 +402,10 @@ test "files: a receive buffer full of file requests is answered whole, none of t
     // one loop (`Server.request_take`), not one a callback.
     h.io.recv_whole = true;
     const request = "GET " ++ file_empty.path ++ " HTTP/1.1\r\n\r\n";
-    const requests_count = comptime http.recv_buf_size(App.request_body_max) / request.len;
+    const body_max = project_names.compiled.request_body_max;
+    const requests_count = comptime http.recv_buf_size(body_max) / request.len;
     comptime assert(requests_count > 64);
-    comptime assert(requests_count <= http.requests_per_buffer_max(App.request_body_max));
+    comptime assert(requests_count <= http.requests_per_buffer_max(body_max));
     for (0..requests_count) |_| h.io.inject_bytes(client, request);
     // A request for a handler ends the buffer's chain: it is admitted
     // after the last file, and answered.

@@ -1559,7 +1559,7 @@ pub fn route_shape_valid(env: *Env) RouteShape {
     return .{
         .operation = @intFromEnum(operation),
         .body_len = if (prng.chance(PRNG.ratio(1, 8)))
-            prng.int_inclusive(u32, App.route_body_max)
+            prng.int_inclusive(u32, App.route_body_max())
         else
             prng.int_inclusive(u32, 64),
         .queries = queries,
@@ -1577,8 +1577,8 @@ pub fn route_shape_limit(env: *Env) RouteShape {
         .queries_over => shape.queries = protocol.queries_max + 1,
         .declarations_at => return route_shape_declarations(shape, false),
         .declarations_over => return route_shape_declarations(shape, true),
-        .body_at => shape.body_len = App.route_body_max,
-        .body_over => shape.body_len = App.route_body_max + 1,
+        .body_at => shape.body_len = App.route_body_max(),
+        .body_over => shape.body_len = App.route_body_max() + 1,
         .sql_at, .sql_over, .sql_empty => |limit| {
             shape.sql_len_index = prng.int_inclusive(u8, shape.queries - 1);
             shape.sql_len = switch (limit) {
@@ -1618,7 +1618,7 @@ pub fn route_shape_declarations(shape_in: RouteShape, over: bool) RouteShape {
 /// declarations `declarations_len` bytes.
 pub fn route_verdict(shape: RouteShape, declarations_len: u32) Verdict {
     if (shape.no_query_count) return .refuse;
-    if (shape.body_len > App.route_body_max) return .refuse_kept;
+    if (shape.body_len > App.route_body_max()) return .refuse_kept;
     if (declarations_len > protocol.declarations_max) return .refuse;
     if (shape.queries > protocol.queries_max) return .refuse;
     if (shape.sql_len_index != null) {
@@ -1800,7 +1800,7 @@ pub fn route_field_mutate(
             std.mem.writeInt(u16, buf[18..20], value, .big);
             if (value == record.body_len) return .accept;
             if (route_body_at + @as(u32, value) > len) return .refuse;
-            if (value > App.route_body_max) return .refuse_kept;
+            if (value > App.route_body_max()) return .refuse_kept;
             return .either;
         },
         .query_count => {

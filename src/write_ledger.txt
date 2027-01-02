@@ -5,31 +5,31 @@
 # failure, crash, worker or request. src/write_ledger.zig says more.
 
 13631904 memset x2 dte.server.ServerType.wire_sidecar  # startup: the messages of the control socket, allocated once
-10627072 memset x1 dte.server.ServerType.init  # startup: the connections, allocated once
 9502720 memset x1 dte.server.ServerType.wire_sidecar  # startup: the workers' shared memory, zeroed once
+8531968 memset x1 dte.server.ServerType.init  # startup: the connections, allocated once
 4784128 memset x1 dte.server.ServerType.wire_sidecar  # startup: the requests' shared memory, zeroed once
-3223296 memset x1 dte.server.ServerType.init  # startup: the slots' large memory, allocated once
+3145648 memset x1 dte.server.ServerType.init  # startup: the slots' large memory, allocated once
 2097152 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copies of the answers, allocated once
 2097152 memset x5 replay_command.run_all  # command: `replay --all`, its processes' frames
 1048576 memset x1 dte.server.ServerType.init  # startup: the large response buffers, allocated once
-670944 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
-670944 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+670976 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
+670976 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 262144 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
 262144 memset x1 main.failures_reference_run  # command: `failures --export-text`
 262144 memset x1 main.replay_text_read  # command: `replay` of a CALL as text
 262144 memset x1 replay_command.HandlersProcess.start  # command: `replay`, the frame the handlers answer into
-242276 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
-242276 memset x1 dte.server.ServerType.init  # startup: the rows of the CALL being built, allocated once
 100096 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
 98208 memset x1 dte.server.ServerType.tick  # request: of none; the metrics' counts, begun again when they are logged, every 100 s
 98208 memset x1 trace.init  # startup: the tracer
-83024 memset x8 dte.server.ServerType.init  # startup: a connection, for each
 76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
+73824 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 67536 memcpy x1 dte.server.ServerType.init  # startup: the crons' schedule
+66656 memset x8 dte.server.ServerType.init  # startup: a connection, for each
+65647 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 65552 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
-65537 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it sends from, for each
+65536 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it sends from, for each
 65536 memset x1 trace_command.read  # command: `trace`, the piece of the file it reads into
 47724 memset x1 dte.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
 47247 memset x1 dte.server.ServerType.failure_respond  # failure: the record on a failure page, with --development only
@@ -43,12 +43,9 @@
 20028 memset x1 dte.server.ServerType.init  # startup: the declined actions' counts, none yet
 19712 memset x1 dte.server.ServerType.tick  # worker: of none; the names of the workers a trial did not run, every 100 s in which there were more
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
-16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
-16384 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
 15296 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 12288 memset x2 sort.block.block  # command: `trace` sorts the kinds of span it found; and startup: the routes' segments, sorted once for their index
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
-9764 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 9652 memset x1 dte.server_workers.ServerWorkersType.submitted_start  # worker: the body its failure operation is given, once for a run that ended
 8472 memset x1 main.server_run  # startup: the place of the supervision in the loop's state, empty
 8464 memcpy x1 main.server_run  # startup: the supervision, returned by `init`

@@ -28,6 +28,10 @@ pub const statuses: NamesType(App.Status, project.Status) = .{};
 /// ones (`App`), which are the same (`tables_linked_test.zig`).
 pub const compiled: *const tables_file.Tables = &@import("tables_object.zig").value;
 
+/// `App.body_max`, for the compiler.
+pub const body_max: u32 =
+    tables_prepared.body_max_of(compiled.route_body_max, compiled.worker_timeouts_ms);
+
 /// The crons, their intervals, and what the framework submits, as the
 /// program makes them of the linked tables when it starts.
 pub const crons: []const App.Operation = derived.crons.operations();

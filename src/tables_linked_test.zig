@@ -49,9 +49,9 @@ fn expect_field(field: std.meta.FieldEnum(Tables), tables: *const Tables) !void 
         },
         .build_digest => try testing.expectEqual(App.build_digest, tables.build_digest),
         .request_body_max => {
-            try testing.expectEqual(App.request_body_max, tables.request_body_max);
+            try testing.expectEqual(App.request_body_max(), tables.request_body_max);
         },
-        .route_body_max => try testing.expectEqual(App.route_body_max, tables.route_body_max),
+        .route_body_max => try testing.expectEqual(App.route_body_max(), tables.route_body_max),
         .operations => try expect_operations(tables.operations),
         .status_names => try expect_status_names(tables.status_names),
         .routes => try expect_routes(tables.routes),
