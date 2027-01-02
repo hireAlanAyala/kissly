@@ -124,15 +124,19 @@ const traces = [_][]const u8{
     "framework/assets",
 };
 
-/// How many files of the build's, `server` among them, hold any of `traces`.
-fn traces_count(shell: *Shell, dir: std.fs.Dir, server: []const u8) !u32 {
+/// What the build makes of this project alone. The server is not among them:
+/// every server holds the code, and the project's tables, which are of the
+/// second file, say whether it does anything.
+const files_generated = [_][]const u8{
+    "framework/client.generated.js",
+    "framework/project.generated.zig",
+};
+
+/// How many of `files` hold any of `traces`.
+fn traces_count(shell: *Shell, dir: std.fs.Dir, files: []const []const u8) !u32 {
     const arena = shell.arena.allocator();
     var count: u32 = 0;
-    for ([_][]const u8{
-        "framework/client.generated.js",
-        "framework/project.generated.zig",
-        server,
-    }) |path| {
+    for (files) |path| {
         const bytes = try dir.readFileAlloc(arena, path, 1 << 30);
         defer arena.free(bytes);
 
@@ -173,7 +177,8 @@ test "scaffolded project: dev draws the open page again after a save, and compil
         defer dir.close();
 
         const binary = try shell.fmt("/proc/{d}/exe", .{server});
-        try std.testing.expectEqual(@as(u32, 3), try traces_count(shell, dir, binary));
+        const files = files_generated ++ .{binary};
+        try std.testing.expectEqual(@as(u32, 3), try traces_count(shell, dir, &files));
     }
     // A loopback name: the browser gives its tabs locks there.
     try shell.exec("node packages/client/test/dev_repaint_page.js {base} {project}", .{
@@ -188,7 +193,7 @@ test "scaffolded project: dev draws the open page again after a save, and compil
     try std.testing.expect(server != (try dev.dev_server_pid()).?);
 }
 
-test "scaffolded project: a built site holds nothing of dev's repaint, and answers as if none" {
+test "scaffolded project: a built site is told nothing of dev's repaint, and answers as if none" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -208,7 +213,7 @@ test "scaffolded project: a built site holds nothing of dev's repaint, and answe
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try std.testing.expectEqual(@as(u32, 0), try traces_count(shell, dir, "framework/bin/server"));
+    try std.testing.expectEqual(@as(u32, 0), try traces_count(shell, dir, &files_generated));
 
     // The server needs none of the files the build left beside it.
     try dir.deleteTree("framework/assets");

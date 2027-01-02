@@ -45,7 +45,7 @@ project_tests_check_random.test.scaffolded project: check says what a test it ma
 project_tests_check_random.test.scaffolded project: check finds what only a late cron shows, and a test stands there
 project_tests_first_app.test.scaffolded project: dev says it serves only when it does, and when it does not
 project_tests_check.test.scaffolded project: check plays lists of steps
-project_tests_dev_repaint.test.scaffolded project: a built site holds nothing of dev's repaint, and answers as if none
+project_tests_dev_repaint.test.scaffolded project: a built site is told nothing of dev's repaint, and answers as if none
 project_tests_migrations.test.scaffolded project: a worker pending across a migration ends on the new tables
 project_tests_client.test.scaffolded project: one page of the client's end to end, by HTTP and in a browser
 project_tests_recipe_one_source_of_truth.test.recipe: a board the server draws, and a card the browser moves first
