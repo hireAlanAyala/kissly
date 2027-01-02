@@ -222,7 +222,7 @@ fn call_random(arena: std.mem.Allocator, prng: *PRNG) !Call {
             };
             call.operation = operation;
             call.id = if (prng.boolean()) 0 else prng.int(u128);
-            const keys = Project.prefetch_keys[@intFromEnum(operation)];
+            const keys = Project.prefetch_keys()[@intFromEnum(operation)];
             // A cron's run, and a submitted operation's second trip
             // (always for one with no address, sometimes for the
             // request a worker also names): no request, no browser.

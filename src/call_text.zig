@@ -171,7 +171,6 @@ pub fn CallTextType(comptime Project: type) type {
             assert(Project.body_max > 0);
             assert(Project.body_max <= std.math.maxInt(u16));
             assert(@typeInfo(Operation).@"enum".tag_type == protocol.OperationValue);
-            assert(Project.prefetch_keys.len > 0);
         }
 
         /// A CALL, as its text says it and its frame holds it.
@@ -470,8 +469,8 @@ pub fn CallTextType(comptime Project: type) type {
             }
             // One list per query, as the server gives them: its
             // prefetch's queries are the operation's keys, in order
-            // (`prefetch_keys_check`).
-            const keys = Project.prefetch_keys[@intFromEnum(call.operation.?)];
+            // (`check_prefetch_keys` in `tables_check.zig`).
+            const keys = Project.prefetch_keys()[@intFromEnum(call.operation.?)];
             if (params.len != keys.len) {
                 return refuse(arena, d, "route.params: {d} lists; the prefetch of .{s} makes " ++
                     "{d} queries ({s}), one list each", .{
@@ -568,7 +567,7 @@ pub fn CallTextType(comptime Project: type) type {
                 return;
             }
             const operation = call.operation.?;
-            const keys = Project.prefetch_keys[@intFromEnum(operation)];
+            const keys = Project.prefetch_keys()[@intFromEnum(operation)];
             if (call.rows.len != keys.len) {
                 return refuse(arena, d, "rows: {d} row sets; the prefetch of .{s} makes {d} " ++
                     "queries ({s}), one row set each", .{
@@ -940,7 +939,7 @@ pub fn CallTextType(comptime Project: type) type {
             const packs_bytes = reader.take(packs_len) orelse return cut(arena, d, reader);
             call.packs = try packs_decode(arena, d, packs_bytes);
             const row_set_count = reader.int(u8) orelse return cut(arena, d, reader);
-            const keys = Project.prefetch_keys[@intFromEnum(operation)];
+            const keys = Project.prefetch_keys()[@intFromEnum(operation)];
             if (row_set_count != keys.len) {
                 return refuse(arena, d, "frame: {d} row sets, and the prefetch of .{s} names " ++
                     "{d} queries ({s}): the text names a row set by its query's key", .{
@@ -1966,7 +1965,10 @@ pub const TestProject = struct {
     pub const operation_from_name = operations_named.operation_from_name;
     pub const request_body_max: u32 = 64;
     pub const body_max: u32 = 128;
-    pub const prefetch_keys = [_][]const []const u8{
+    pub fn prefetch_keys() []const []const []const u8 {
+        return &prefetch_keys_said;
+    }
+    const prefetch_keys_said = [_][]const []const u8{
         &.{},
         &.{"thing"},
         &.{ "things", "count" },

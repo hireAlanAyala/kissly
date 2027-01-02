@@ -47,8 +47,8 @@ minutes. Since 2026-12-17 the line is required: a worker without one
 is refused by the build, and there is no default (until then it was
 30 seconds). The scanner refuses anything else, writes every worker's
 limit into the project file (`worker_timeouts_ms`) and the manifest
-(`timeout_ms`), and the server's build checks the table again
-(`worker_timeouts_check`). Each in-flight worker carries its own
+(`timeout_ms`), and the server checks the table again at every start
+(`check_worker_timeouts` in `src/dte/tables_check.zig`). Each in-flight worker carries its own
 limit in ticks, given with its CALL; the run gets the whole of it.
 Past it, the run ends `no_answer` and the worker's failure operation
 is submitted. The run is stopped (`cancel = g`, rule H), and its

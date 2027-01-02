@@ -83,8 +83,8 @@ pub fn statuses_check(
 }
 
 /// The names a prefetch gives its queries: each at most the length its
-/// answer can say, and none given twice (`project.prefetch_keys_check`
-/// checks both again, when the server is compiled).
+/// answer can say, and none given twice (`check_prefetch_keys` in
+/// `dte/tables_check.zig` checks both again, when the server starts).
 pub fn prefetch_names_check(
     diagnostics: *Diagnostics,
     prefetch: Annotation,

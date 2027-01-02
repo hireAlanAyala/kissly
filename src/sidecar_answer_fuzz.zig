@@ -429,7 +429,7 @@ pub const worker_operations = operations: {
 pub const engine_page_operations = operations: {
     var list: []const App.Operation = &.{};
     for (route_operations) |operation| {
-        if (App.engine_page(operation)) list = list ++ .{operation};
+        if (project_names.engine_page(operation)) list = list ++ .{operation};
     }
     break :operations list;
 };
@@ -2549,8 +2549,8 @@ pub const live_route_operation: App.Operation = operation: {
     for (project_names.compiled.routes) |route| {
         if (!std.mem.eql(u8, route.pattern, live_route_path ++ ":id")) continue;
         if (route.method != .get) continue;
-        assert(App.is_live(route.operation));
-        assert(App.engine_page(route.operation));
+        assert(project_names.is_live(route.operation));
+        assert(project_names.engine_page(route.operation));
         assert(!operation_named(route.operation).is_mutation());
         assert(found == null);
         found = route.operation;
@@ -3417,7 +3417,7 @@ fn worker_answer_run(env: *Env, index: u8, call: shm_process.Call) void {
     const id = entry.dispatch_id();
     const worker: App.Operation = @enumFromInt(env.server.pending_index.find(id).?.operation);
     assert(worker.is_worker());
-    const named = App.worker_operations[@intFromEnum(worker)];
+    const named = App.worker_operations()[@intFromEnum(worker)];
 
     var payload: [protocol.worker_result_payload_max]u8 = undefined;
     const choice = env.prng.int_inclusive(u8, 4);
@@ -3774,7 +3774,7 @@ fn cron_prefetch_answer(env: *Env, call: Call) void {
     const operation =
         App.operation_from_value(std.mem.readInt(u16, call.args[0..2], .big)).?;
     assert(App.is_cron(operation));
-    assert(App.prefetch_specs[@intFromEnum(operation)] == null);
+    assert(App.prefetch_specs()[@intFromEnum(operation)] == null);
     const threw = env.prng.chance(PRNG.ratio(1, 8));
 
     const before = snapshot(env);
@@ -3909,7 +3909,7 @@ fn cron_answer(env: *Env, call: Call) void {
     const seen = HandleRenderSeen.parse(call.args);
     const operation = App.operation_from_value(seen.operation).?;
     assert(!seen.routed);
-    const one_trip = App.prefetch_specs[seen.operation] != null;
+    const one_trip = App.prefetch_specs()[seen.operation] != null;
     assert(std.mem.eql(u8, seen.body, if (one_trip) "" else "{}"));
     const slot = &env.server.pipeline_slots[call.slot];
     assert(slot.sidecar.request_id == call.request_id);

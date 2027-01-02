@@ -100,7 +100,7 @@ test "project file: the reference app's handlers are all native" {
     try std.testing.expect(dte.native.dispatch.is_sidecar_operation(.charge_payment));
     // A native handler prefetches for itself: the server runs no
     // queries on its behalf.
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(Operation.get_product)] == null);
+    try std.testing.expect(App.prefetch_specs()[@intFromEnum(Operation.get_product)] == null);
 }
 
 test "cross-language enum vector: the operation and status mappings are the committed ones" {

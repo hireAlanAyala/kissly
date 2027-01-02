@@ -21,8 +21,9 @@ const failure_record = @import("dte/failure_record.zig");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
-const ops = @import("project_names.zig").ops;
-const operation_number = @import("project_names.zig").operation_number;
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_number = project_names.operation_number;
 const auth = @import("dte/auth.zig");
 const constants = @import("dte/constants.zig");
 const http = @import("dte/http.zig");
@@ -53,10 +54,10 @@ const live_one_trip = operation_number(project.live_operation);
 const live_two_trips = operation_number(project.live_operation_two_trips);
 
 comptime {
-    assert(App.is_live(live_one_trip));
-    assert(App.is_live(live_two_trips));
-    assert(!App.is_live(ops.list_products));
-    assert(!App.is_live(ops.list_collections));
+    assert(project_names.is_live(live_one_trip));
+    assert(project_names.is_live(live_two_trips));
+    assert(!project_names.is_live(ops.list_products));
+    assert(!project_names.is_live(ops.list_collections));
     assert(SimIO.max_clients - client_first > constants.live_streams_max);
 }
 

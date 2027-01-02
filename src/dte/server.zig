@@ -978,7 +978,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .wal = wal,
                 .pending_index = pending_index,
                 .tick_count = 0,
-                .cron_schedule = cron.Schedule.init(&App.cron_intervals_ticks, 0),
+                .cron_schedule = cron.Schedule.init(App.cron_intervals_ticks(), 0),
                 .live = undefined,
             };
             server.live.init(server.tick_count);
@@ -1323,7 +1323,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // closed a channel.
             const channel = server.ready_channel().?;
 
-            // No route names a cron (`project.cron_intervals_check`).
+            // No route names a cron (`tables_check.zig`).
             assert(!App.is_cron(route.operation));
             slot.kind = .request;
             slot.connection = conn;
@@ -1545,8 +1545,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(slot.stage == .idle);
 
             const op_idx = @intFromEnum(route_result.operation);
-            if (op_idx >= App.prefetch_specs.len) return .two_trips;
-            const spec = &(App.prefetch_specs[op_idx] orelse return .two_trips);
+            if (op_idx >= App.prefetch_specs().len) return .two_trips;
+            if (App.prefetch_specs()[op_idx] == null) return .two_trips;
+            const spec = &App.prefetch_specs()[op_idx].?;
 
             // The queries below read the rows this mutation's writes
             // will be computed from: not while another mutation's

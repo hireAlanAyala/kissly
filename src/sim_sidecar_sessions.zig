@@ -444,7 +444,7 @@ test "sessions: a cron's run that signs out is refused as a failure of the run" 
     const mark = marks.check("has no browser (submitted by a worker, or a cron)");
     h.run_until(TestHarness.sidecar_disconnected);
     try mark.expect_hit();
-    const purge_index = for (App.crons, 0..) |operation, index| {
+    const purge_index = for (App.crons(), 0..) |operation, index| {
         if (operation == ops.purge_login_codes) break index;
     } else unreachable;
     try std.testing.expectEqual(@as(u32, 1), h.server.cron_schedule.entries[purge_index].failures);
@@ -833,7 +833,7 @@ test "sessions: a cron's run may revoke" {
     h.run_until(TestHarness.crons_settled);
     try std.testing.expect(h.server.sidecar_any_ready());
     try std.testing.expect(h.storage.revoked_read(user_signed_in) != null);
-    for (h.server.cron_schedule.entries[0..App.crons.len]) |entry| {
+    for (h.server.cron_schedule.entries[0..App.crons().len]) |entry| {
         try std.testing.expectEqual(@as(u32, 0), entry.failures);
     }
 }

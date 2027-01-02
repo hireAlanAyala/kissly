@@ -699,7 +699,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         try trace_from_start(&state, trace_max_bytes);
         // Before the first child: from then on a stop takes them too.
         stop_signals_install();
-        if (App.routes_need_sidecar) {
+        if (App.routes_need_sidecar()) {
             state.first_start = .{ .development = opts.development };
             server.accepting = false;
             state.supervision.?.supervisor.failures_hold = !opts.development;
@@ -1029,7 +1029,7 @@ fn actions_program_path(buffer: *[std.fs.max_path_bytes]u8) !?[]const u8 {
 /// into it, but when `--sidecar` says that something else starts them.
 fn sidecar_supervised(opts: ServerOptions) bool {
     if (opts.sidecar != null) return false;
-    return App.handlers_outside;
+    return App.handlers_outside();
 }
 
 /// How many worker processes the supervisor starts: `--workers`, or none
@@ -1043,7 +1043,7 @@ fn sidecar_supervised(opts: ServerOptions) bool {
 fn worker_processes_count(opts: ServerOptions, runs: *const start_runs.Runs) u8 {
     assert(sidecar_supervised(opts));
     assert(opts.workers <= constants.worker_processes_max);
-    if (!App.has_workers) return 0;
+    if (!App.has_workers()) return 0;
     assert(opts.workers >= 1);
     const count: u8 = if (workers_run(runs)) opts.workers else 0;
     // A server that runs no worker has no worker process.
@@ -1421,8 +1421,8 @@ fn operation_name(operation: u16) ?[]const u8 {
 
 /// The names of an action's queries, for the same commands.
 fn operation_keys(operation: u16) []const []const u8 {
-    if (operation >= App.prefetch_keys.len) return &.{};
-    return App.prefetch_keys[operation];
+    if (operation >= App.prefetch_keys().len) return &.{};
+    return App.prefetch_keys()[operation];
 }
 
 /// Which record `failures` and `replay` read, of what was typed.
@@ -2265,7 +2265,7 @@ fn log_startup_opts(
         log.debug("sidecar: expected on {s}", .{
             opts.sidecar orelse sidecar_path_default(&path_buffer, opts.data),
         });
-        if (App.has_workers) {
+        if (App.has_workers()) {
             if (sidecar_supervised(opts)) {
                 log.debug("worker processes: {d} (--workers), each runs one run at a time", .{
                     worker_processes_count(opts, runs),
@@ -2523,7 +2523,7 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     }
     // A worker runs only in a worker process: with none, every dispatch
     // would wait for good (`docs/internal/lifecycles.md`).
-    if (App.has_workers and sidecar_supervised(opts) and opts.workers == 0) {
+    if (App.has_workers() and sidecar_supervised(opts) and opts.workers == 0) {
         start_error.write(stderr, .argument_value, "--workers=0, and this project has workers\n" ++
             "  = why: with no process for them, none would ever run\n" ++
             "  = help: write --workers=1, up to {d}, or leave it out\n", .{

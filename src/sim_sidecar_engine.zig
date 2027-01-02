@@ -24,8 +24,9 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const App = @import("app.zig");
-const ops = @import("project_names.zig").ops;
-const operation_number = @import("project_names.zig").operation_number;
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_number = project_names.operation_number;
 const constants = @import("dte/constants.zig");
 const failure_page = @import("dte/failure_page.zig");
 const failure_record = @import("dte/failure_record.zig");
@@ -68,10 +69,10 @@ const engine_page = operation_number(project.engine_page);
 
 comptime {
     assert(App.engine_build != 0);
-    assert(App.engine_page(engine_page));
-    assert(App.engine_page(live_two_trips));
-    assert(App.is_live(live_two_trips));
-    assert(!App.engine_page(ops.create_product));
+    assert(project_names.engine_page(engine_page));
+    assert(project_names.engine_page(live_two_trips));
+    assert(project_names.is_live(live_two_trips));
+    assert(!project_names.engine_page(ops.create_product));
 }
 
 /// A list of items, encoded as a sidecar encodes it.

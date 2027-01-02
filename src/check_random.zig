@@ -71,10 +71,10 @@ const run_requests = 200;
 
 /// The project's crons, as a run makes them late by their names.
 fn crons_make(arena: std.mem.Allocator) ![]const check_random_steps.Cron {
-    const crons = try arena.alloc(check_random_steps.Cron, App.crons.len);
-    for (App.crons, crons) |operation, *cron| cron.* = .{
+    const crons = try arena.alloc(check_random_steps.Cron, App.crons().len);
+    for (App.crons(), crons) |operation, *cron| cron.* = .{
         .name = App.operation_name(operation),
-        .interval_ms = App.cron_intervals_ms[@intFromEnum(operation)].?,
+        .interval_ms = App.cron_intervals_ms()[@intFromEnum(operation)].?,
     };
     return crons;
 }
@@ -318,7 +318,7 @@ pub const Random = struct {
         const arena = random.arena;
         assert(random.endings.workers.len == 0);
         var built: std.ArrayListUnmanaged(check_random_endings.Built) = .empty;
-        for (App.worker_failures, App.worker_operations, 0..) |failure_maybe, named, index| {
+        for (App.worker_failures(), App.worker_operations(), 0..) |failure_maybe, named, index| {
             const failure = failure_maybe orelse continue;
             const worker: App.Operation = @enumFromInt(index);
             const names = try arena.alloc([]const u8, named.len);

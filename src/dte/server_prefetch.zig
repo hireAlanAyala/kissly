@@ -73,7 +73,7 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
                     storage,
                     FailureCause.of_query(storage.raw_fault),
                 );
-                const keys = App.prefetch_keys[@intFromEnum(operation)];
+                const keys = App.prefetch_keys()[@intFromEnum(operation)];
                 var stream = std.io.fixedBufferStream(&failure.text_buf);
                 // A full buffer cuts the text: the rest is not written.
                 stream.writer().print("[prefetch] .{s}: \"{s}\", {s}: {s}", .{

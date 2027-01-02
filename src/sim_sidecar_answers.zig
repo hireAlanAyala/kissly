@@ -1511,7 +1511,7 @@ test "sidecar: a cron's run that answers a page is refused as a failure of the r
     const mark = marks.check("items, and has no browser");
     h.run_until(TestHarness.sidecar_disconnected);
     try mark.expect_hit();
-    const purge_index = for (App.crons, 0..) |operation, index| {
+    const purge_index = for (App.crons(), 0..) |operation, index| {
         if (operation == ops.purge_login_codes) break index;
     } else unreachable;
     try std.testing.expectEqual(@as(u32, 1), h.server.cron_schedule.entries[purge_index].failures);
@@ -1975,7 +1975,7 @@ test "slot buffers: a CALL's rows are its own" {
 
     const id = "aabbccdd11223344aabbccdd11223344";
     const param = [_]u8{ @intFromEnum(protocol.TypeTag.text), 0, id.len } ++ id.*;
-    const sql_one_trip = App.prefetch_specs[@intFromEnum(ops.get_product)].?
+    const sql_one_trip = App.prefetch_specs()[@intFromEnum(ops.get_product)].?
         .queries[0].sql;
     const sql_two_trips = "SELECT name, description FROM products WHERE id = ?1";
     const path = "/products/" ++ id;

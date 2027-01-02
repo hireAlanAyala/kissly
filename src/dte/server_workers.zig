@@ -56,7 +56,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 assert(operation.is_worker() or App.is_cron(operation));
             }
             server.runs = .{ .runs = runs, .given = true };
-            for (App.crons, 0..) |operation, index| {
+            for (App.crons(), 0..) |operation, index| {
                 if (!runs.has(operation)) server.cron_schedule.off(@intCast(index));
             }
             runs_check(server);
@@ -76,18 +76,18 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 return;
             }
             runs.invariants();
-            for (App.crons, 0..) |operation, index| {
+            for (App.crons(), 0..) |operation, index| {
                 assert(server.cron_schedule.runs(@intCast(index)) == runs.has(operation));
             }
             if (!runs.trial) return;
-            if (comptime App.crons.len > 0) {
+            if (App.crons().len > 0) {
                 for (server.pipeline_slots) |*slot| {
                     if (slot.kind != .cron) continue;
-                    assert(runs.has(App.crons[slot.cron_index.?]));
+                    assert(runs.has(App.crons()[slot.cron_index.?]));
                 }
             }
             if (!server.sidecar_bus_wired) return;
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             for (&server.worker_dispatch.entries) |*entry| {
                 if (entry.state == .free) continue;
                 assert(runs.has(@enumFromInt(entry.worker)));
@@ -131,7 +131,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         pub fn not_run_end(server: *Server) void {
             assert(server.sidecar_bus_wired);
             assert(server.runs.given);
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             const runs = &server.runs.runs;
             if (!runs.trial) return;
             if (server.stopping) return;
@@ -178,7 +178,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// many since the start, by worker. Silent while the count does
         /// not move: a trial nobody acts on says it at its start only.
         pub fn not_run_report(server: *Server) void {
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             const state = &server.runs;
             assert(state.not_run_said <= state.not_run_total);
             if (state.not_run_said == state.not_run_total) return;
@@ -1338,7 +1338,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!server.commit_dispatch_entered);
             // A server that waits to stop begins nothing (`stop_wait.zig`).
             if (server.stopping) return;
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             if (log_off(server)) return;
             // Its operation saves, whatever it is (`server_saves.zig`).
             if (server.saves.refusal() != null) return;
@@ -1494,7 +1494,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!App.is_cron(operation));
             // I11: the body fits: the framework sizes a project's message
             // for the largest failure body (`app.zig`).
-            comptime assert(App.body_max >= protocol.worker_failure_body_max);
+            assert(App.body_max >= protocol.worker_failure_body_max);
             assert(body.len <= App.body_max);
             msg.set_bytes(operation, id, body);
             return body.len;
@@ -1761,7 +1761,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// to stop and begins nothing. Needs no history.
         pub fn submitted_owed_check(server: *Server) void {
             comptime assert(constants.verify);
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             if (server.stopping) return;
             const index = server.pending_index;
             const owed = for (index.entries[0..index.len]) |*dispatch| {
@@ -1794,15 +1794,15 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!server.commit_dispatch_entered);
             // A server that waits to stop begins nothing (`stop_wait.zig`).
             if (server.stopping) return;
-            if (comptime App.crons.len == 0) return;
+            if (App.crons().len == 0) return;
             server.mutation_cron_waits = false;
             const index = server.cron_schedule.next(server.tick_count) orelse return;
-            const operation = App.crons[index];
+            const operation = App.crons()[index];
             // A trial never sends the CALL of a cron its start did not
             // name: it is off in the schedule, which names none that is.
             assert(server.runs.given);
             assert(server.runs.runs.has(operation));
-            const declares = App.prefetch_specs[@intFromEnum(operation)] == null;
+            const declares = App.prefetch_specs()[@intFromEnum(operation)] == null;
             const barrier = operation.is_mutation() and !declares;
             // It stays due. One that only reads and comes after it waits
             // with it: it has nobody to show what it read.
@@ -1865,7 +1865,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         }
 
         /// Run a cron's prefetch, as its spec says (every parameter is
-        /// the time or a number: `project.cron_intervals_check`), and
+        /// the time or a number: `check_cron_parameters`), and
         /// send the handle_render CALL a request whose route has run
         /// would have: no route, no body, an id of zeros, the rows. A
         /// query that fails, or a CALL that cannot be sent, fails the
@@ -1874,7 +1874,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(slot.kind == .cron);
             assert(slot.stage == .idle);
             assert(server.runs.runs.has(operation));
-            const spec = &App.prefetch_specs[@intFromEnum(operation)].?;
+            const spec = &App.prefetch_specs()[@intFromEnum(operation)].?;
             assert(!slot.msg_set);
             const msg = slot.msg_memory;
             msg.set_bytes(operation, 0, "");
@@ -1934,12 +1934,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             outcome: cron.Outcome,
         ) void {
             // A project with no crons has no cron slot.
-            if (comptime App.crons.len == 0) unreachable;
+            assert(App.crons().len > 0);
             assert(slot.kind == .cron);
             assert(slot.stage != .idle or outcome == .failed);
             const index = slot.cron_index.?;
             assert(server.cron_schedule.running.? == index);
-            const name = App.operation_name(App.crons[index]);
+            const name = App.operation_name(App.crons()[index]);
             const finished = server.cron_schedule.finish(index, server.tick_count, outcome);
             assert(server.cron_schedule.running == null);
             const wait_ms = @as(u64, finished.wait_ticks) * constants.tick_ms;

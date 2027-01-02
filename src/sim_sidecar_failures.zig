@@ -1204,7 +1204,7 @@ test "failures: a two-trip query for one row that finds two fails the request, n
     try std.testing.expectEqual(@as(?u8, null), h.server.mutation_turn);
     try std.testing.expect(h.server.sidecar_any_ready());
     // create_order's first key, as the build has it.
-    const key = App.prefetch_keys[@intFromEnum(ops.create_order)][0];
+    const key = App.prefetch_keys()[@intFromEnum(ops.create_order)][0];
     var text_buffer: [256]u8 = undefined;
     _ = try expect_recorded(&h, try page_reference(response), line, .{
         .operation = ops.create_order,
@@ -1239,7 +1239,7 @@ test "failures: a query that asks for the time says what to write instead" {
     const read = h.wait_response() orelse return error.TestUnexpectedResult;
     try read.expect_failure(.failed);
     const record = h.failure_newest().?;
-    const key = App.prefetch_keys[@intFromEnum(ops.create_order)][0];
+    const key = App.prefetch_keys()[@intFromEnum(ops.create_order)][0];
     var buffer: [512]u8 = undefined;
     const cause_read: failure_record.Cause = .query_failed;
     try std.testing.expectEqual(@intFromEnum(cause_read), record.cause);

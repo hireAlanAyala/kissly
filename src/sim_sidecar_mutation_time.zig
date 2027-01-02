@@ -139,7 +139,7 @@ test "mutation time: an action a worker's run submitted, and a cron's run, go fo
 
     // The next run of a cron, whichever it is.
     const crons_before = h.sidecar.cron_calls_processed;
-    for (0..2 * App.cron_intervals_ticks[0]) |_| {
+    for (0..2 * App.cron_intervals_ticks()[0]) |_| {
         if (h.sidecar.cron_calls_processed > crons_before) break;
         h.tick_all();
     }

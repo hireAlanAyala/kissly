@@ -10,9 +10,10 @@ const builtin = @import("builtin");
 const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const App = @import("app.zig");
-const ops = @import("project_names.zig").ops;
-const operation_named = @import("project_names.zig").operation_named;
-const operations_all = @import("project_names.zig").operations_all;
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_named = project_names.operation_named;
+const operations_all = project_names.operations_all;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const failure_record = @import("dte/failure_record.zig");
@@ -2021,7 +2022,7 @@ fn run_answer(h: *TestHarness, answer: RunAnswer) void {
         const worker: App.Operation = @enumFromInt(pending.operation);
         h.worker_answer(switch (answer) {
             .named => .{ .named = .{
-                .operation = App.worker_operations[@intFromEnum(worker)][0],
+                .operation = App.worker_operations()[@intFromEnum(worker)][0],
                 .id = worker_dispatch_id,
                 .data = named_data,
             } },
@@ -2564,8 +2565,9 @@ const worker_operation_timed: App.Operation = ops.process_image;
 
 comptime {
     assert(operation_named(worker_operation_timed).is_worker());
-    assert(App.worker_timeouts_ms[@intFromEnum(worker_operation)].? == 30_000);
-    assert(App.worker_timeouts_ms[@intFromEnum(worker_operation_timed)].? == 120_000);
+    const timeouts_ms = project_names.compiled.worker_timeouts_ms;
+    assert(timeouts_ms[@intFromEnum(worker_operation)].? == 30_000);
+    assert(timeouts_ms[@intFromEnum(worker_operation_timed)].? == 120_000);
 }
 
 /// The request whose handler dispatches `operation`, up to its CALL

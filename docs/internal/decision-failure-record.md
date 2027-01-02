@@ -805,8 +805,9 @@ is `docs/guide/failures.md`, "Editing a request and running it").
 - **The rows' keys.** A handle_render's row sets are positional on the
   wire; the SDK names them by the scanner's prefetch keys. The server
   had no such table, so the scanner now emits one
-  (`prefetch_keys` in `project.generated.zig`), checked at compile time
-  against `prefetch_specs` where both exist (`prefetch_keys_check`).
+  (`prefetch_keys` in `project.generated.zig`), checked at every start
+  against `prefetch_specs` where both exist (`check_prefetch_keys` in
+  `src/dte/tables_check.zig`).
   The text names each row set by its key, and refuses a frame or a text
   whose row sets are not its operation's keys in order.
 - **The round trip.** `export_text` encodes its own text again and

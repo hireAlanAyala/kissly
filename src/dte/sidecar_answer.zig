@@ -1057,7 +1057,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
         fn status_read(slot: *Slot, name: []const u8) App.Status {
             const protocol = @import("protocol.zig");
             assert(slot.refusal_cause == null);
-            const statuses = App.operation_statuses[@intFromEnum(slot.operation)];
+            const statuses = App.operation_statuses()[@intFromEnum(slot.operation)];
             assert(statuses.len <= protocol.operation_statuses_max);
             // Among the operation's own, not the project's: at most 64,
             // however many statuses the project has.

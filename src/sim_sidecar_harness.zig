@@ -8,9 +8,10 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const App = @import("app.zig");
-const ops = @import("project_names.zig").ops;
-const operation_named = @import("project_names.zig").operation_named;
-const operation_number = @import("project_names.zig").operation_number;
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_named = project_names.operation_named;
+const operation_number = project_names.operation_number;
 const project = @import("project");
 const Storage = App.Storage;
 const ServerType = @import("dte/server.zig").ServerType;
@@ -56,7 +57,7 @@ pub const two_trips_path = "/orders";
 
 comptime {
     const operation = ops.create_order;
-    assert(App.prefetch_specs[@intFromEnum(operation)] == null);
+    assert(project_names.compiled.prefetch_specs[@intFromEnum(operation)] == null);
     assert(operation_named(operation).is_mutation());
 }
 
@@ -112,10 +113,10 @@ pub const worker_name_second = @tagName(operation_named(worker_operation_second)
 /// What a run of the worker submits when it fails: its `// failed`
 /// operation, given `{ "worker", "ended", "data" }`.
 pub const worker_failure_operation: App.Operation =
-    App.worker_failures[@intFromEnum(worker_operation)].?;
+    project_names.compiled.worker_failures[@intFromEnum(worker_operation)].?;
 /// An operation the worker's body names, that no request reaches.
 pub const worker_named: App.Operation = named: {
-    for (App.worker_operations[@intFromEnum(worker_operation)]) |operation| {
+    for (project_names.compiled.worker_operations[@intFromEnum(worker_operation)]) |operation| {
         if (operation != worker_named_routed) break :named operation;
     }
     @compileError("the simulation's worker names no operation but its routed one");
@@ -129,16 +130,16 @@ comptime {
     assert(operation_named(worker_operation).is_worker());
     assert(operation_named(worker_operation_second).is_worker());
     assert(worker_operation != worker_operation_second);
-    const named = App.worker_operations[@intFromEnum(worker_operation)];
+    const named = project_names.compiled.worker_operations[@intFromEnum(worker_operation)];
     assert(std.mem.indexOfScalar(App.Operation, named, worker_named) != null);
     assert(std.mem.indexOfScalar(App.Operation, named, worker_named_routed) != null);
     assert(worker_named != worker_named_routed);
     assert(std.mem.indexOfScalar(App.Operation, named, worker_failure_operation) == null);
     // Two workers, one failure operation (rule 4).
-    assert(App.worker_failures[@intFromEnum(worker_operation_second)].? ==
+    assert(project_names.compiled.worker_failures[@intFromEnum(worker_operation_second)].? ==
         worker_failure_operation);
     for ([_]App.Operation{ worker_named, worker_named_routed, worker_failure_operation }) |op| {
-        assert(App.is_submitted(op));
+        assert(project_names.submitted[@intFromEnum(op)]);
         assert(operation_named(op).is_mutation());
     }
 }

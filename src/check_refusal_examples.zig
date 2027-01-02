@@ -97,7 +97,10 @@ fn ShopType(comptime packs: bool) type {
             .{ .operation = .request_login_code, .method = .post, .pattern = "/login/request" },
             .{ .operation = .verify_login_code, .method = .post, .pattern = "/login/verify" },
         };
-        pub const operation_statuses = [_][]const Status{
+        pub fn operation_statuses() []const []const Status {
+            return &operation_statuses_said;
+        }
+        const operation_statuses_said = [_][]const Status{
             &.{.ok},
             &.{ .ok, .not_found },
             &.{.ok},
@@ -109,13 +112,22 @@ fn ShopType(comptime packs: bool) type {
             &.{ .ok, .code_expired },
             &.{.ok},
         };
-        pub const worker_failures = [_]?Operation{
+        pub fn worker_failures() []const ?Operation {
+            return &worker_failures_said;
+        }
+        const worker_failures_said = [_]?Operation{
             null, null, null, null, .payment_failed, null, null, null, null, null,
         };
-        pub const worker_operations = [_][]const Operation{
+        pub fn worker_operations() []const []const Operation {
+            return &worker_operations_said;
+        }
+        const worker_operations_said = [_][]const Operation{
             &.{}, &.{}, &.{}, &.{}, &.{.payment_charged}, &.{}, &.{}, &.{}, &.{}, &.{},
         };
-        pub const cron_intervals_ms = [_]?u32{
+        pub fn cron_intervals_ms() []const ?u32 {
+            return &cron_intervals_ms_said;
+        }
+        const cron_intervals_ms_said = [_]?u32{
             null, null, null, null, null, null, null, null, null, 60_000,
         };
         pub const request_body_max = 4096;

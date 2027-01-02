@@ -57,33 +57,33 @@ fn expect_field(field: std.meta.FieldEnum(Tables), tables: *const Tables) !void 
         .routes => try expect_routes(tables.routes),
         .prefetch_specs => try expect_list(
             ?project.PrefetchSpec,
-            &App.prefetch_specs,
+            &comptime given.prefetch_specs(project.PrefetchSpec),
             tables.prefetch_specs,
         ),
         .prefetch_keys => try expect_list(
             []const []const u8,
-            &App.prefetch_keys,
+            &given.prefetch_keys,
             tables.prefetch_keys,
         ),
         .operation_statuses => {
-            try testing.expectEqual(App.operation_statuses.len, tables.operation_statuses.len);
-            for (App.operation_statuses, tables.operation_statuses) |list, said| {
+            try testing.expectEqual(given.operation_statuses.len, tables.operation_statuses.len);
+            for (given.operation_statuses, tables.operation_statuses) |list, said| {
                 try expect_numbers(list, said);
             }
         },
-        .live_operations => try expect_list(bool, &App.live_operations, tables.live_operations),
+        .live_operations => try expect_list(bool, &given.live_operations, tables.live_operations),
         .worker_timeouts_ms => {
-            try expect_list(?u32, &App.worker_timeouts_ms, tables.worker_timeouts_ms);
+            try expect_list(?u32, &given.worker_timeouts_ms, tables.worker_timeouts_ms);
         },
         .worker_failures => try expect_worker_failures(tables.worker_failures),
         .worker_operations => {
-            try testing.expectEqual(App.worker_operations.len, tables.worker_operations.len);
-            for (App.worker_operations, tables.worker_operations) |list, said| {
+            try testing.expectEqual(given.worker_operations.len, tables.worker_operations.len);
+            for (given.worker_operations, tables.worker_operations) |list, said| {
                 try expect_numbers(list, said);
             }
         },
         .cron_intervals_ms => {
-            try expect_list(?u32, &App.cron_intervals_ms, tables.cron_intervals_ms);
+            try expect_list(?u32, &given.cron_intervals_ms, tables.cron_intervals_ms);
         },
         .engine_build => try testing.expectEqual(App.engine_build, tables.engine_build),
         .engine_pages => try expect_list(bool, &App.engine_pages, tables.engine_pages),
@@ -244,8 +244,8 @@ fn expect_routes(routes: []const tables_file.Route) !void {
 }
 
 fn expect_worker_failures(failures: []const ?tables_file.Operation) !void {
-    try testing.expectEqual(App.worker_failures.len, failures.len);
-    for (App.worker_failures, failures) |failure_maybe, said_maybe| {
+    try testing.expectEqual(given.worker_failures.len, failures.len);
+    for (given.worker_failures, failures) |failure_maybe, said_maybe| {
         try testing.expectEqual(failure_maybe == null, said_maybe == null);
         const failure = failure_maybe orelse continue;
         try testing.expectEqual(@intFromEnum(failure), @intFromEnum(said_maybe.?));

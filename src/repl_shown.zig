@@ -331,7 +331,7 @@ pub const Shown = struct {
         const action: []const u8 = switch (end.ending) {
             .named => |named| named.action.text,
             .threw, .timed_out, .no_answer => App.operation_name(
-                App.worker_failures[@intFromEnum(worker)].?,
+                App.worker_failures()[@intFromEnum(worker)].?,
             ),
         };
         // The action of the run that ended, by the run and not by its

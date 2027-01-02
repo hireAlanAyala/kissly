@@ -35,7 +35,7 @@ const polls_max = 60_000;
 /// the clock's.
 const server_life_ms: u64 = life: {
     var life: u64 = std.math.maxInt(u32);
-    for (App.cron_intervals_ticks) |ticks| life = @min(life, ticks * constants.tick_ms / 2);
+    for (App.cron_intervals_ticks()) |ticks| life = @min(life, ticks * constants.tick_ms / 2);
     break :life life;
 };
 /// How long a process is held (`Line.hold`): past the end of the second
@@ -418,8 +418,8 @@ pub const Production = struct {
             // A copy: the step reads them again, as its own.
             var records = production.records;
             if (records.read(production.arena)) |read| {
-                if (crons_ended(read) == App.crons.len) return;
-                assert(crons_ended(read) < App.crons.len);
+                if (crons_ended(read) == App.crons().len) return;
+                assert(crons_ended(read) < App.crons().len);
             } else |err| switch (err) {
                 // The server is writing it.
                 error.RecordTorn => {},

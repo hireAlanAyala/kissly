@@ -39,10 +39,9 @@ whose match is not a GET, or that has no `[render]`; also a second
 `// live` on a route, text after the word, and `// live` after any
 other annotation (`live_check` in `src/annotation_scanner.zig`). The
 project file carries `live_operations`, one bool per operation value,
-and the framework holds it to the same rules at compile time
-(`live_operations_check` in `src/dte/project.zig`). A live
-operation whose handler is written in Zig is refused at compile time
-(`src/app.zig`): only a sidecar's operation can be live for now.
+and the framework holds it to the same rules at every start
+(`check_live_operations` in `src/dte/tables_check.zig`). A live
+operation whose handler is written in Zig is refused there too: only a sidecar's operation can be live for now.
 
 A plain navigation to a live route is answered once, as any request.
 So is a Datastar GET over HTTP/1.0, which has no chunked response, and

@@ -45,7 +45,7 @@ test "project: the server under test is a TypeScript project's" {
     try std.testing.expect(dispatch.has_sidecar_handlers);
     try std.testing.expect(App.routes().len > 0);
     try std.testing.expect(!App.operation_is_sidecar(native_operation));
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(native_operation)] == null);
+    try std.testing.expect(App.prefetch_specs()[@intFromEnum(native_operation)] == null);
     inline for (project_names.operations_all) |operation| {
         if (operation == native_operation) continue;
         try std.testing.expect(App.operation_is_sidecar(operation));
@@ -68,9 +68,9 @@ test "project: the server under test is a TypeScript project's" {
     for (project_names.operations_all) |operation| {
         value_max = @max(value_max, @intFromEnum(operation));
     }
-    try std.testing.expectEqual(value_max + 1, App.prefetch_specs.len);
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(App.Operation.root)] == null);
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(ops.get_product)] != null);
+    try std.testing.expectEqual(value_max + 1, App.prefetch_specs().len);
+    try std.testing.expect(App.prefetch_specs()[@intFromEnum(App.Operation.root)] == null);
+    try std.testing.expect(App.prefetch_specs()[@intFromEnum(ops.get_product)] != null);
 
     // Its tables are compiled in, as every project's.
     try std.testing.expect(App.schema.migrations.len > 0);

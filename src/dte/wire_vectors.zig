@@ -67,7 +67,10 @@ const App = struct {
         return @tagName(status);
     }
     /// Each action's statuses, by its value.
-    pub const operation_statuses = statuses: {
+    pub fn operation_statuses() []const []const Status {
+        return &operation_statuses_said;
+    }
+    const operation_statuses_said = statuses: {
         var table: [@intFromEnum(Operation.create_order) + 1][]const Status = @splat(&.{});
         table[@intFromEnum(Operation.get_product)] = &.{ .not_found, .ok };
         table[@intFromEnum(Operation.complete_order)] = &.{.ok};

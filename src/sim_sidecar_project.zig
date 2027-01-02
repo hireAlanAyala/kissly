@@ -60,7 +60,7 @@ pub const worker_failures = failures: {
 /// its route (`POST /products`, the harness's own request), for the
 /// test of one operation in both roles: requested, it renders for its
 /// visitor; submitted, it has none and does not render. In value
-/// order, each once (`worker_operations_check`).
+/// order, each once (`tables_check.zig`).
 pub const worker_named_routed: Operation = .create_product;
 pub const worker_operations = operations: {
     var operations = generated.worker_operations;

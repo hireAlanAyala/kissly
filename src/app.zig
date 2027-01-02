@@ -159,31 +159,6 @@ pub fn operation_is_sidecar(operation: Operation) bool {
     return !operation_is_native(operation);
 }
 
-/// A list of the project's operations or statuses as the framework's
-/// numbers, made by the compiler.
-fn numbers(comptime Number: type, comptime list: anytype) []const Number {
-    comptime {
-        @setEvalBranchQuota(project_shapes.branches_max);
-        var made: [list.len]Number = undefined;
-        for (list, &made) |item, *target| target.* = @enumFromInt(@intFromEnum(item));
-        const final = made;
-        return &final;
-    }
-}
-
-/// `numbers`, of a table that has such a list for each operation.
-fn numbers_by_operation(
-    comptime Number: type,
-    comptime table: anytype,
-) [table.len][]const Number {
-    comptime {
-        @setEvalBranchQuota(project_shapes.branches_max);
-        var made: [table.len][]const Number = undefined;
-        for (table, &made) |list, *target| target.* = numbers(Number, list);
-        return made;
-    }
-}
-
 /// The most bytes of an HTTP request's body the server reads. A longer
 /// body is not read: its request is answered that it is too large, with
 /// this limit (`connection_refusal.zig`). The project's, if it
@@ -227,10 +202,19 @@ else
 /// The framework keeps that room itself, so that no project changes a
 /// setting for it (the owner, 2026-12-23). An operation a worker names
 /// is given the worker's data, up to `worker_result_max`, which is less.
-pub const body_max: u32 = if (has_workers)
+pub const body_max: u32 = if (workers_said)
     @max(route_body_max, protocol.worker_failure_body_max)
 else
     route_body_max;
+
+/// `has_workers`, as the project file has it.
+const workers_said: bool = has: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    for (project.worker_timeouts_ms) |timeout_ms| {
+        if (timeout_ms != null) break :has true;
+    }
+    break :has false;
+};
 
 comptime {
     // The range of the request body limit (`http.body_max_floor` and
@@ -308,37 +292,8 @@ const routes_said = project.routes(project_shapes.RouteType(project.Operation));
 
 /// Whether a request can need the handlers' process: false when every
 /// route's handler is in Zig, in the server itself.
-pub const routes_need_sidecar: bool = need: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    for (routes_said) |route| {
-        if (native.dispatch.is_sidecar_operation(route.operation)) break :need true;
-    }
-    break :need false;
-};
-
-comptime {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    project_shapes.size_check(project.Operation, project.Status);
-    // What a name is written into is sized by this, for any project.
-    for (@typeInfo(project.Operation).@"enum".fields) |field| {
-        assert(field.name.len <= protocol.operation_name_max);
-    }
-    project_shapes.routes_check(routes_said);
-    for (routes_said) |route| {
-        // Pair with the scanner, which refuses a [route] on a
-        // worker: a request never runs a worker's completion
-        // handler, whose input is the worker's result.
-        if (route.operation.is_worker()) {
-            @compileError("route " ++ route.pattern ++ " names ." ++
-                @tagName(route.operation) ++ ", a worker action");
-        }
-    }
-
-    // Pair assertion across the two paths: the scanner hashed
-    // operations.json at runtime and wrote the result next to the enum;
-    // here the enum itself is hashed at comptime. A registry edited
-    // without re-running the scanner fails to compile.
-    assert(project.registry_checksum == protocol.registry_checksum(project.Operation));
+pub fn routes_need_sidecar() bool {
+    return tables_prepared.get().routes_need_sidecar;
 }
 
 /// The checksum of the operations' numbers and names, which a sidecar
@@ -352,140 +307,59 @@ pub const build_digest: u128 = project.build_digest;
 
 /// The queries the server runs itself before a sidecar handler, by
 /// operation value (see `dte/project.zig`).
-pub const prefetch_specs = project.prefetch_specs(project_shapes.PrefetchSpec);
-
-comptime {
-    project_shapes.prefetch_specs_check(prefetch_specs);
+pub fn prefetch_specs() []const ?project_shapes.PrefetchSpec {
+    return tables().prefetch_specs;
 }
 
 /// Each worker's timeout in milliseconds, by operation value: its
 /// `// timeout` directive's (see `dte/project.zig`).
-pub const worker_timeouts_ms = project.worker_timeouts_ms;
-
-comptime {
-    project_shapes.worker_timeouts_check(project.Operation, &worker_timeouts_ms);
+pub fn worker_timeouts_ms() []const ?u32 {
+    return tables().worker_timeouts_ms;
 }
 
 /// A worker's timeout in ticks, as its run is counted
 /// (`WorkerDispatch.expire_past_deadline`).
 pub fn worker_timeout_ticks(operation: Operation) u32 {
     assert(operation.is_worker());
-    const timeout_ms = worker_timeouts_ms[@intFromEnum(operation)].?;
-    // Whole ticks, in range: `worker_timeouts_check`.
+    const timeout_ms = worker_timeouts_ms()[@intFromEnum(operation)].?;
+    // Whole ticks, in range: `tables_check.zig`.
     return timeout_ms / constants.tick_ms;
 }
 
 /// Each worker's failure operation, by operation value: its `// failed`
 /// directive's, what the framework submits when a run of it fails; null
 /// for what is not a worker (see `dte/project.zig`).
-pub const worker_failures: [project.worker_failures.len]?Operation = failures: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    var made: [project.worker_failures.len]?Operation = undefined;
-    for (project.worker_failures, &made) |failure_maybe, *target| {
-        target.* = if (failure_maybe) |failure| @enumFromInt(@intFromEnum(failure)) else null;
-    }
-    break :failures made;
-};
+pub fn worker_failures() []const ?Operation {
+    return tables().worker_failures;
+}
 
 /// The operations each worker's body names, by operation value, in
 /// value order: what a run of it may submit; empty for what is not a
 /// worker (see `dte/project.zig`).
-pub const worker_operations = numbers_by_operation(Operation, project.worker_operations);
-
-comptime {
-    project_shapes.worker_failures_check(
-        project.Operation,
-        &project.worker_failures,
-        &cron_intervals_ms,
-        &live_operations,
-    );
-    project_shapes.worker_operations_check(
-        project.Operation,
-        &project.worker_operations,
-        &cron_intervals_ms,
-        &live_operations,
-    );
-    // One entry per operation value in each table (the checks above and
-    // `worker_timeouts_check`), so the tables are as long as one another.
-    assert(worker_failures.len == worker_operations.len);
-    assert(worker_failures.len == worker_timeouts_ms.len);
-}
-
-/// Whether each operation, by value, is a worker's failure operation.
-const failure_operations: [worker_failures.len]bool = failures: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    var failures = [_]bool{false} ** worker_failures.len;
-    for (worker_failures) |failure_maybe| {
-        if (failure_maybe) |failure| failures[@intFromEnum(failure)] = true;
-    }
-    break :failures failures;
-};
-
-comptime {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    // An operation a worker names is not a worker's failure operation:
-    // to fail, a worker throws, and the framework submits that one. So
-    // the operation a run named and the one its failure runs are never
-    // the same, and the log's entries for each say which it was.
-    for (project.worker_operations) |named| {
-        for (named) |target| {
-            if (failure_operations[@intFromEnum(target)]) {
-                @compileError("action " ++ @tagName(target) ++ " is named by a worker " ++
-                    "and is a worker's failure action: to fail, a worker throws");
-            }
-        }
-    }
+pub fn worker_operations() []const []const Operation {
+    return tables().worker_operations;
 }
 
 /// Whether a handler of the project runs outside the server. Told by the
 /// statuses the build read in each `handle`, and not by the operations
-/// without a Zig handler (`has_sidecar_handlers`): the name of an action
-/// that is gone stays in operations.json for good, with no handler.
-pub const handlers_outside: bool = has: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    if (has_workers) break :has true;
-    for (std.enums.values(project.Operation)) |operation| {
-        if (operation == .root) continue;
-        if (!native.dispatch.is_sidecar_operation(operation)) continue;
-        if (operation_statuses[@intFromEnum(operation)].len > 0) break :has true;
-    }
-    break :has false;
-};
+/// without a Zig handler: the name of an action that is gone stays in
+/// operations.json for good, with no handler.
+pub fn handlers_outside() bool {
+    return tables_prepared.get().handlers_outside;
+}
 
 /// Whether the project has a worker: a server with none starts no
 /// worker process, and holds its bodies to no worker's sizes.
-pub const has_workers: bool = has: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    for (worker_timeouts_ms) |timeout_ms| {
-        if (timeout_ms != null) break :has true;
-    }
-    break :has false;
-};
-
-comptime {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    // Pair assertion: the two tables that say which operations are
-    // workers agree (`worker_timeouts_check`, `worker_failures_check`).
-    for (worker_timeouts_ms, worker_failures) |timeout_ms, failure| {
-        assert((timeout_ms == null) == (failure == null));
-    }
-    // A submitted operation is given its data as its message's body: a
-    // worker's, up to `worker_result_max`, or the failure operation's,
-    // up to `worker_failure_body_max`. A project with a worker holds
-    // both: the message is sized for them (`body_max`).
-    if (has_workers) {
-        assert(body_max >= protocol.worker_failure_body_max);
-        assert(body_max >= protocol.worker_result_max);
-    }
-    assert(body_max >= route_body_max);
+pub fn has_workers() bool {
+    return tables_prepared.get().workers;
 }
 
 /// The operation the framework submits when a run of `worker_operation`
 /// fails.
 pub fn worker_failure(worker_operation: Operation) Operation {
     assert(worker_operation.is_worker());
-    const failure = worker_failures[@intFromEnum(worker_operation)].?;
-    // A worker's failure operation is submitted (`worker_failures_check`).
+    const failure = worker_failures()[@intFromEnum(worker_operation)].?;
+    // A worker's failure operation is submitted (`tables_check.zig`).
     assert(!failure.is_worker());
     assert(is_submitted(failure));
     return failure;
@@ -496,8 +370,8 @@ pub fn worker_failure(worker_operation: Operation) Operation {
 /// a failure operation is named by none, so this is false for it.
 pub fn worker_names(worker_operation: Operation, target: Operation) bool {
     assert(worker_operation.is_worker());
-    const named = worker_operations[@intFromEnum(worker_operation)];
-    assert(named.len < worker_operations.len);
+    const named = worker_operations()[@intFromEnum(worker_operation)];
+    assert(named.len <= protocol.worker_operations_max);
     for (named) |candidate| {
         if (candidate == target) return true;
     }
@@ -505,31 +379,12 @@ pub fn worker_names(worker_operation: Operation, target: Operation) bool {
 }
 
 /// Whether the framework may submit `operation` for a run: a worker
-/// names it, or it is a worker's failure operation.
+/// names it, or it is a worker's failure operation. Of an operation there
+/// is, as `is_cron`, `is_live` and `engine_page`: who asks was given the
+/// operation by the tables, so a number that is none's is a fault of ours.
 pub fn is_submitted(operation: Operation) bool {
-    return submitted_operations[@intFromEnum(operation)];
-}
-
-const submitted_operations: [worker_failures.len]bool = submitted: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    var submitted = failure_operations;
-    for (worker_operations) |named| {
-        for (named) |target| submitted[@intFromEnum(target)] = true;
-    }
-    break :submitted submitted;
-};
-
-comptime {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    // Every operation has an entry in each table (`worker_failures_check`,
-    // `worker_operations_check`), so `is_submitted` reads every operation;
-    // each it says yes of is one the framework can submit.
-    for (submitted_operations, 0..) |submitted, value| {
-        if (!submitted) continue;
-        const operation: project.Operation = @enumFromInt(value);
-        assert(!operation.is_worker());
-        assert(operation.is_mutation());
-    }
+    assert(operation.said().exists);
+    return tables_prepared.get().submitted[@intFromEnum(operation)];
 }
 
 /// Each cron's interval in milliseconds, by operation value: its
@@ -537,85 +392,55 @@ comptime {
 /// `dte/project.zig`). The one record of which operations are
 /// crons: the server's schedule is built from it, and the order of the
 /// crons in it is the order ties are broken in (`cron.zig`).
-pub const cron_intervals_ms = project.cron_intervals_ms;
-
-comptime {
-    project_shapes.cron_intervals_check(
-        project.Operation,
-        &cron_intervals_ms,
-        prefetch_specs,
-        routes_said,
-    );
+pub fn cron_intervals_ms() []const ?u32 {
+    return tables().cron_intervals_ms;
 }
 
 /// The project's crons, in operation value order: the schedule's index
 /// of a cron is its place here.
-pub const crons: []const Operation = crons: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    var list: []const Operation = &.{};
-    for (cron_intervals_ms, 0..) |interval_maybe, value| {
-        if (interval_maybe != null) list = list ++ .{@as(Operation, @enumFromInt(value))};
-    }
-    break :crons list;
-};
+pub fn crons() []const Operation {
+    return tables_prepared.get().crons.operations();
+}
 
 /// The crons' intervals in ticks, as the schedule counts them, in the
 /// order of `crons`.
-pub const cron_intervals_ticks: [crons.len]u32 = ticks: {
-    var ticks: [crons.len]u32 = undefined;
-    for (crons, 0..) |operation, index| {
-        // Whole ticks, in range: `cron_intervals_check`.
-        ticks[index] = cron_intervals_ms[@intFromEnum(operation)].? / constants.tick_ms;
-    }
-    break :ticks ticks;
-};
+pub fn cron_intervals_ticks() []const u32 {
+    return tables_prepared.get().crons.intervals_ticks();
+}
 
 /// Whether an operation is a cron (the sidecar answer is checked
 /// against the operation its CALL named, and the slot's kind says which
 /// a run is; this is for the places that hold only the operation).
 pub fn is_cron(operation: Operation) bool {
-    return cron_intervals_ms[@intFromEnum(operation)] != null;
+    assert(operation.said().exists);
+    return cron_intervals_ms()[@intFromEnum(operation)] != null;
 }
 
 /// Whether each operation is live, by operation value: its route has
 /// `// live` (see `dte/project.zig`).
-pub const live_operations = project.live_operations;
-
-comptime {
-    project_shapes.live_operations_check(
-        project.Operation,
-        &live_operations,
-        &cron_intervals_ms,
-        routes_said,
-    );
+pub fn live_operations() []const bool {
+    return tables().live_operations;
 }
 
 /// The names each operation's prefetch returns its queries under, by
 /// operation value, in order: what the handlers call a CALL's row sets
 /// (see `dte/project.zig`). Read by the CALL text
 /// (`call_text.zig`), never by the server's pipeline.
-pub const prefetch_keys = project.prefetch_keys;
-
-comptime {
-    project_shapes.prefetch_keys_check(project.Operation, &prefetch_keys, prefetch_specs);
+pub fn prefetch_keys() []const []const []const u8 {
+    return tables().prefetch_keys;
 }
 
 /// The statuses each operation's handle may return, by operation value:
 /// a sidecar's answer that names another fails
 /// (`dte/sidecar_answer.zig`).
-pub const operation_statuses = numbers_by_operation(Status, project.operation_statuses);
-
-comptime {
-    project_shapes.operation_statuses_check(
-        project.Operation,
-        project.Status,
-        &project.operation_statuses,
-    );
+pub fn operation_statuses() []const []const Status {
+    return tables().operation_statuses;
 }
 
 /// Whether a request routed to `operation` may open a stream.
 pub fn is_live(operation: Operation) bool {
-    return live_operations[@intFromEnum(operation)];
+    assert(operation.said().exists);
+    return live_operations()[@intFromEnum(operation)];
 }
 
 /// Whether the application packs files (`docs/plans/pack.md`): its server
@@ -661,10 +486,10 @@ pub const build_learned: bool = @hasDecl(project, "development_engine");
 /// Whether the project's pages use the engine, whichever its build.
 pub const engine: bool = if (build_learned) project.development_engine else engine_build != 0;
 
-pub const engine_pages: [live_operations.len]bool = if (@hasDecl(project, "engine_pages"))
+pub const engine_pages: [project.live_operations.len]bool = if (@hasDecl(project, "engine_pages"))
     project.engine_pages
 else
-    .{false} ** live_operations.len;
+    .{false} ** project.live_operations.len;
 
 comptime {
     @setEvalBranchQuota(project_shapes.branches_max);
@@ -711,23 +536,6 @@ else
 /// engine's document.
 pub fn engine_page(operation: Operation) bool {
     return engine_pages[@intFromEnum(operation)];
-}
-
-// Ours, for now: a live operation runs in the sidecar. A stream's first
-// render is answered where a sidecar's page is (`server.zig`,
-// `stream_first_render_end`), and its re-renders are dispatched as a
-// sidecar's request; a Zig handler's page is rendered elsewhere, and no
-// project has one that is live (`docs/plans/todo.md`, "Live updates").
-comptime {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    for (live_operations, 0..) |live, value| {
-        if (!live) continue;
-        const operation: project.Operation = @enumFromInt(value);
-        if (!native.dispatch.is_sidecar_operation(operation)) {
-            @compileError("action " ++ @tagName(operation) ++ " is live and has a Zig " ++
-                "handler: only a sidecar's action can be live");
-        }
-    }
 }
 
 /// Handlers interface — passed to StateMachineType so the SM can call

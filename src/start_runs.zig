@@ -258,7 +258,7 @@ fn every_write(writer: anytype, interval_ms: u32) !void {
     if (interval_ms % std.time.ms_per_min == 0) {
         return writer.print("{d} min", .{interval_ms / std.time.ms_per_min});
     }
-    // Whole ticks, of 10 ms (`project.cron_intervals_check`).
+    // Whole ticks, of 10 ms (`tables_check.zig`).
     if (interval_ms % std.time.ms_per_s == 0) {
         return writer.print("{d} s", .{interval_ms / std.time.ms_per_s});
     }
@@ -323,7 +323,7 @@ pub fn said_write(writer: anytype, runs: *const Runs, word: Word, context: *cons
         try writer.print("this start runs the cron {s}: now, and every ", .{
             App.operation_name(operation),
         });
-        try every_write(writer, App.cron_intervals_ms[@intFromEnum(operation)].?);
+        try every_write(writer, App.cron_intervals_ms()[@intFromEnum(operation)].?);
         try writer.writeAll(". It reads rows as old as the backup: what was due then is " ++
             "due now, though the site may have done it since\n");
     }

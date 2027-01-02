@@ -16,9 +16,10 @@ const sidecar_harness = @import("sim_sidecar_harness.zig");
 const protocol = @import("dte/protocol.zig");
 const pd = @import("dte/pending_dispatch.zig");
 const App = @import("app.zig");
-const ops = @import("project_names.zig").ops;
-const operation_named = @import("project_names.zig").operation_named;
-const operation_number = @import("project_names.zig").operation_number;
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_named = project_names.operation_named;
+const operation_number = project_names.operation_number;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const runs_file = @import("dte/runs.zig");
@@ -38,9 +39,9 @@ const purge: App.Operation = ops.purge_login_codes;
 const second: App.Operation = operation_number(project.cron_second);
 
 comptime {
-    assert(App.crons.len == 2);
-    assert(App.crons[0] == second);
-    assert(App.crons[1] == purge);
+    assert(project_names.crons.len == 2);
+    assert(project_names.crons[0] == second);
+    assert(project_names.crons[1] == purge);
     assert(operation_named(worker_operation).is_worker());
     assert(operation_named(worker_operation_second).is_worker());
 }
@@ -167,7 +168,7 @@ test "trial: the minutes of every cron pass: no run, no slot, no failure, no bac
     h.connect_sidecar();
     // Three times the longer interval, and the backoff a failure would
     // be given: a cron that could run did, many times.
-    const ticks = 3 * App.cron_intervals_ticks[second_index] + constants.cron_backoff_max_ticks;
+    const ticks = 3 * App.cron_intervals_ticks()[second_index] + constants.cron_backoff_max_ticks;
     for (0..ticks) |_| {
         h.tick_all();
         try std.testing.expectEqual(@as(u32, 0), cron_slots(&h));
@@ -177,7 +178,7 @@ test "trial: the minutes of every cron pass: no run, no slot, no failure, no bac
     try std.testing.expectEqual(@as(u32, 0), h.sidecar.cron_calls_processed);
     try std.testing.expectEqual(@as(u32, 0), h.sidecar.cron_prefetches_processed);
     try std.testing.expectEqual(@as(u32, 0), h.failures_count());
-    for (h.server.cron_schedule.entries[0..App.crons.len]) |*entry| {
+    for (h.server.cron_schedule.entries[0..project_names.crons.len]) |*entry| {
         try std.testing.expect(entry.state == .off);
         try std.testing.expectEqual(@as(u32, 0), entry.failures);
         try std.testing.expectEqual(@as(u32, 0), entry.wait_ticks);

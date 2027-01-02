@@ -1132,7 +1132,7 @@ fn run_end_write(env: *Env, run: Run) void {
     switch (run.plan.end) {
         .none => dispatch.answer = .none,
         .named => {
-            const named = App.worker_operations[@intFromEnum(dispatch.worker)];
+            const named = App.worker_operations()[@intFromEnum(dispatch.worker)];
             if (named.len == 0) {
                 dispatch.answer = .none;
             } else {

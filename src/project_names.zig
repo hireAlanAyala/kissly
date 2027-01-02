@@ -15,6 +15,7 @@ const project = @import("project");
 const App = @import("app.zig");
 const project_shapes = @import("dte/project.zig");
 const tables_file = @import("dte/tables.zig");
+const tables_prepared = @import("dte/tables_prepared.zig");
 
 /// A field for each of the project's operations: its number.
 pub const ops: NamesType(App.Operation, project.Operation) = .{};
@@ -26,6 +27,29 @@ pub const statuses: NamesType(App.Status, project.Status) = .{};
 /// before it runs: a list, the size of an array. A program reads the linked
 /// ones (`App`), which are the same (`tables_linked_test.zig`).
 pub const compiled: *const tables_file.Tables = &@import("tables_object.zig").value;
+
+/// The crons, their intervals, and what the framework submits, as the
+/// program makes them of the linked tables when it starts.
+pub const crons: []const App.Operation = derived.crons.operations();
+pub const cron_intervals_ticks: []const u32 = derived.crons.intervals_ticks();
+pub const submitted = derived.submitted;
+
+/// `App.is_live` and `App.engine_page`, for the compiler.
+pub fn is_live(comptime operation: App.Operation) bool {
+    return compiled.live_operations[@intFromEnum(operation)];
+}
+
+pub fn engine_page(comptime operation: App.Operation) bool {
+    return compiled.engine_pages[@intFromEnum(operation)];
+}
+
+const derived = struct {
+    const crons = tables_prepared.crons_of(compiled);
+    const submitted = submitted: {
+        @setEvalBranchQuota(project_shapes.branches_max);
+        break :submitted tables_prepared.submitted_of(compiled);
+    };
+};
 
 /// The project's own enum for an operation, for a `switch` over its names.
 /// And for what the compiler is to know of it, its name or its kind: the

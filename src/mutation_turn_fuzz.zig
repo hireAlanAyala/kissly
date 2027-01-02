@@ -112,8 +112,9 @@ const sse = @import("dte/sse.zig");
 const time_mod = @import("dte/time.zig");
 const wal_mod = @import("dte/wal.zig");
 const App = @import("app.zig");
-const ops = @import("project_names.zig").ops;
-const operation_named = @import("project_names.zig").operation_named;
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_named = project_names.operation_named;
 const project = @import("project");
 const sim_io = @import("sim_io.zig");
 const Packs = @import("dte/server_packs.zig").Packs;
@@ -170,7 +171,7 @@ comptime {
     assert(watcher_client_first + watchers_max <= SimIO.max_clients);
     assert(watchers_max <= constants.live_streams_max);
     assert(project.live_operation_account == .get_product_inventory);
-    assert(App.is_live(ops.get_product_inventory));
+    assert(project_names.is_live(ops.get_product_inventory));
 }
 
 /// The most data a RESULT carries.
@@ -2273,7 +2274,7 @@ fn read_answer(env: *Env, call: Call, seen: HandleRender) void {
 /// A cron's run: nothing to do, nothing written.
 fn cron_answer(env: *Env, call: Call, seen: HandleRender) void {
     assert(!seen.routed);
-    const one_trip = App.prefetch_specs[@intFromEnum(seen.operation)] != null;
+    const one_trip = App.prefetch_specs()[@intFromEnum(seen.operation)] != null;
     assert(std.mem.eql(u8, seen.body, if (one_trip) "" else "{}"));
     var encoder: Encoder = .{ .buffer = env.answer };
     answer_head_encode(&encoder, "ok", 0);

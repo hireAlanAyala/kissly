@@ -48,7 +48,7 @@ pub fn of(comptime Project: type) *const Names {
         };
 
         fn answer(arena: std.mem.Allocator, operation: Operation) Error!Answer {
-            const statuses = Project.operation_statuses[@intFromEnum(operation)];
+            const statuses = Project.operation_statuses()[@intFromEnum(operation)];
             var list: std.ArrayListUnmanaged(u8) = .empty;
             // Any of them is what to write: `ok`, where it is one.
             var status: []const u8 = "ok";
@@ -96,11 +96,11 @@ pub fn of(comptime Project: type) *const Names {
                 return null;
             if (!operation.is_worker()) return null;
             const index = @intFromEnum(operation);
-            const named = Project.worker_operations[index];
+            const named = Project.worker_operations()[index];
             return .{
                 .name = Project.operation_name(operation),
                 .action = if (named.len > 0) Project.operation_name(named[0]) else null,
-                .failure = try answer(arena, Project.worker_failures[index].?),
+                .failure = try answer(arena, Project.worker_failures()[index].?),
             };
         }
 

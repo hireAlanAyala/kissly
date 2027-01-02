@@ -293,7 +293,7 @@ pub const Play = struct {
             .secret_key = sim_io.test_key,
             .record_slots = record_slots,
             .handlers = setup.handlers,
-            .workers = if (App.has_workers) constants.worker_processes_max else 0,
+            .workers = if (App.has_workers()) constants.worker_processes_max else 0,
             .ticks_stand = true,
             .made = setup.made,
         });
@@ -955,14 +955,14 @@ pub const Runner = struct {
         // are now: before its end is played, which changes them.
         if (runner.workers) |workers| try workers.step(&.{
             .worker = end.worker.text,
-            .failure_action = App.operation_name(App.worker_failures[
+            .failure_action = App.operation_name(App.worker_failures()[
                 @intFromEnum(App.operation_from_name(end.worker.text).?)
             ].?),
             .id = id,
             .data = told,
             .given = runner.given.?.text,
             .now_ms = @intCast(@divFloor(runner.sim.clock.now_us, std.time.us_per_ms)),
-            .timeout_ms = App.worker_timeouts_ms[
+            .timeout_ms = App.worker_timeouts_ms()[
                 @intFromEnum(App.operation_from_name(end.worker.text).?)
             ].?,
             .context = &runner.sim.storage,
@@ -997,7 +997,7 @@ pub const Runner = struct {
         if (!said) assert(end.status.text.len == 0);
         const action: App.Operation = switch (end.ending) {
             .named => |named| App.operation_from_name(named.action.text).?,
-            else => App.worker_failures[
+            else => App.worker_failures()[
                 @intFromEnum(App.operation_from_name(end.worker.text).?)
             ].?,
         };
@@ -1312,7 +1312,7 @@ pub const Runner = struct {
             if (done.log_op_next > first.id.op) break @intCast(number);
         } else unreachable;
         const worker: App.Operation = @enumFromInt(first.operation);
-        const failure_action = App.worker_failures[first.operation].?;
+        const failure_action = App.worker_failures()[first.operation].?;
         const id = try runner.id_words(first.entity_id());
         const line = runner.written.steps[step].line;
         // Every one that ended is recorded: an action it names that gave
@@ -1330,7 +1330,7 @@ pub const Runner = struct {
         // Not what it was given: written here as what is expected, it
         // would approve whatever the application passes now.
         try writer.writeAll("say how it ends, one of:\n");
-        for (App.worker_operations[first.operation]) |action| {
+        for (App.worker_operations()[first.operation]) |action| {
             try writer.print("{s} {s} ends {s} {{...}}\n", .{
                 App.operation_name(worker), id, App.operation_name(action),
             });
@@ -1410,12 +1410,12 @@ pub const Runner = struct {
     /// before that run says it anew.
     fn runs_late_play(runner: *Runner, late: *const check_steps.RunsLate, index: u32) !?Failure {
         assert(index < runner.written.steps.len);
-        const place = for (App.crons, 0..) |operation, place| {
+        const place = for (App.crons(), 0..) |operation, place| {
             if (std.mem.eql(u8, App.operation_name(operation), late.cron.text)) break place;
         } else unreachable; // A cron of the project: `check_before.zig`.
         const ticks = late.late.seconds() * std.time.ms_per_s / constants.tick_ms;
         assert(ticks > 0);
-        assert(ticks <= @max(App.cron_intervals_ticks[place], constants.cron_backoff_max_ticks));
+        assert(ticks <= @max(App.cron_intervals_ticks()[place], constants.cron_backoff_max_ticks));
         runner.late_ticks[place] = ticks;
         try runner.step_done(null);
         return null;

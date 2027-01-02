@@ -508,7 +508,7 @@ test "values: a value at the limit reaches a one-trip CALL whole; over it, no ro
     h.connect_sidecar();
     h.connect_http();
 
-    assert(App.prefetch_specs[@intFromEnum(ops.list_collections)] != null);
+    assert(App.prefetch_specs()[@intFromEnum(ops.list_collections)] != null);
     const insert = "INSERT INTO collections (id, name) " ++
         "VALUES (CAST(printf('%016d', (SELECT count(*) FROM collections)) AS BLOB), " ++
         "printf('%.*c', 65535, 'd'));";

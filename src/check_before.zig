@@ -490,7 +490,7 @@ pub fn BeforeType(comptime Project: type) type {
         }
 
         fn status_check(before: *Before, operation: Operation, status: Word) Error!void {
-            for (Project.operation_statuses[@intFromEnum(operation)]) |answered| {
+            for (Project.operation_statuses()[@intFromEnum(operation)]) |answered| {
                 if (std.mem.eql(u8, Project.status_name(answered), status.text)) return;
             }
             try before.refuse(.status_never, status, "`{s}` does not answer `{s}`", .{
@@ -500,7 +500,7 @@ pub fn BeforeType(comptime Project: type) type {
         }
 
         fn statuses_list(before: *Before, operation: Operation) Error![]const u8 {
-            const statuses = Project.operation_statuses[@intFromEnum(operation)];
+            const statuses = Project.operation_statuses()[@intFromEnum(operation)];
             const names = try before.arena.alloc([]const u8, statuses.len);
             for (names, statuses) |*name, status| name.* = Project.status_name(status);
             return before.names_list(names);
@@ -588,8 +588,8 @@ pub fn BeforeType(comptime Project: type) type {
             end: *const check_steps.WorkerEnd,
             said: bool,
         ) Error!void {
-            const failure: Operation = Project.worker_failures[@intFromEnum(worker)].?;
-            const named = Project.worker_operations[@intFromEnum(worker)];
+            const failure: Operation = Project.worker_failures()[@intFromEnum(worker)].?;
+            const named = Project.worker_operations()[@intFromEnum(worker)];
             switch (end.ending) {
                 .named => |ending| {
                     for (named) |operation| {
@@ -644,7 +644,7 @@ pub fn BeforeType(comptime Project: type) type {
         fn runs_late_check(before: *Before, late: *const check_steps.RunsLate) Error!void {
             const operation = Project.operation_from_name(late.cron.text);
             const interval_ms = if (operation) |found|
-                Project.cron_intervals_ms[@intFromEnum(found)]
+                Project.cron_intervals_ms()[@intFromEnum(found)]
             else
                 null;
             if (interval_ms == null) {
@@ -686,7 +686,7 @@ pub fn BeforeType(comptime Project: type) type {
             var crons: std.ArrayListUnmanaged(Operation) = .empty;
             var operations = Project.operations();
             while (operations.next()) |operation| {
-                if (Project.cron_intervals_ms[@intFromEnum(operation)] == null) continue;
+                if (Project.cron_intervals_ms()[@intFromEnum(operation)] == null) continue;
                 try crons.append(before.arena, operation);
             }
             return before.operations_list(crons.items);
@@ -1071,18 +1071,30 @@ const TestProject = struct {
         .{ .operation = .search_lamps, .method = .get, .pattern = "/lamps/search" },
         .{ .operation = .make_lamp, .method = .post, .pattern = "/lamps" },
     };
-    pub const operation_statuses = [_][]const Status{
+    pub fn operation_statuses() []const []const Status {
+        return &operation_statuses_said;
+    }
+    const operation_statuses_said = [_][]const Status{
         &.{.ok}, &.{.ok},               &.{ .ok, .not_found }, &.{ .ok, .sold_out },
         &.{},    &.{ .ok, .not_found }, &.{.ok},               &.{.ok},
         &.{.ok},
     };
-    pub const worker_failures = [_]?Operation{
+    pub fn worker_failures() []const ?Operation {
+        return &worker_failures_said;
+    }
+    const worker_failures_said = [_]?Operation{
         null, null, null, null, .ship_failed, null, null, null, null,
     };
-    pub const worker_operations = [_][]const Operation{
+    pub fn worker_operations() []const []const Operation {
+        return &worker_operations_said;
+    }
+    const worker_operations_said = [_][]const Operation{
         &.{}, &.{}, &.{}, &.{}, &.{.lamp_shipped}, &.{}, &.{}, &.{}, &.{},
     };
-    const cron_intervals_ms = [_]?u32{
+    pub fn cron_intervals_ms() []const ?u32 {
+        return &cron_intervals_ms_said;
+    }
+    const cron_intervals_ms_said = [_]?u32{
         null, null, null, null, null, null, null, 30_000, 3_600_000,
     };
     const request_body_max = 64;
@@ -1172,9 +1184,18 @@ const TestProjectBare = struct {
     pub fn status_name(status: Status) []const u8 {
         return @tagName(status);
     }
-    pub const operation_statuses = [_][]const Status{&.{.ok}};
-    pub const worker_failures = [_]?Operation{null};
-    pub const worker_operations = [_][]const Operation{&.{}};
+    pub fn operation_statuses() []const []const Status {
+        return &operation_statuses_said;
+    }
+    const operation_statuses_said = [_][]const Status{&.{.ok}};
+    pub fn worker_failures() []const ?Operation {
+        return &worker_failures_said;
+    }
+    const worker_failures_said = [_]?Operation{null};
+    pub fn worker_operations() []const []const Operation {
+        return &worker_operations_said;
+    }
+    const worker_operations_said = [_][]const Operation{&.{}};
 };
 
 const test_setup =

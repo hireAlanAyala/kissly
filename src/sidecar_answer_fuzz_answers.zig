@@ -423,7 +423,7 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
     // An operation no handler serves any more, which a route may name,
     // has no status, `ok` neither. Of a status that is not the
     // operation's the keep byte says nothing.
-    const statuses = App.operation_statuses[@intFromEnum(context.operation)];
+    const statuses = App.operation_statuses()[@intFromEnum(context.operation)];
     const status_known = shape.status != .unknown and statuses.len > 0;
     if (shape.keep == 1 and shape.status == .ok and status_known) return .refuse;
     if (shape.writes > protocol.writes_max) return .refuse;
@@ -523,7 +523,7 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
 /// A status the build read in the operation's handle that is not `ok`;
 /// null when it has none.
 fn status_refusal(prng: *PRNG, operation: App.Operation) ?App.Status {
-    const statuses = App.operation_statuses[@intFromEnum(operation)];
+    const statuses = App.operation_statuses()[@intFromEnum(operation)];
     if (statuses.len <= 1) return null;
     assert(std.mem.indexOfScalar(App.Status, statuses, .ok) != null);
     const start = prng.index(statuses);
@@ -535,7 +535,7 @@ fn status_refusal(prng: *PRNG, operation: App.Operation) ?App.Status {
 /// A status the build did not read in the operation's handle: one of the
 /// project's that is another's, when it draws one, or no status at all.
 fn status_other(prng: *PRNG, operation: App.Operation) []const u8 {
-    const statuses = App.operation_statuses[@intFromEnum(operation)];
+    const statuses = App.operation_statuses()[@intFromEnum(operation)];
     const drawn = statuses_all[prng.index(statuses_all)];
     if (std.mem.indexOfScalar(App.Status, statuses, drawn) == null) return App.status_name(drawn);
     return ([_][]const u8{ "zz", "", "OK", "ok\n", "s" ** 300 })[prng.int_inclusive(u8, 4)];

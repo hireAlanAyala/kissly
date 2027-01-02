@@ -121,7 +121,7 @@ pub fn assemble_query_params(
             // The ids as the SDK gives them (32 lowercase hex, as `id`):
             // text, the bytes the sidecar's check compares. No visitor
             // is never sent here: only a request's prefetch reads one
-            // (`project.cron_intervals_check` refuses a cron's), and a
+            // (`check_cron_parameters` refuses a cron's), and a
             // request always has a visitor.
             .visitor => {
                 assert(context.visitor != 0);

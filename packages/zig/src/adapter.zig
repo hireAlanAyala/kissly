@@ -772,7 +772,7 @@ fn param_set(params: *protocol.parse.RouteParams, name: []const u8, value: []con
         held.* = value;
         return;
     }
-    // `routes_check`: a pattern's names and its query's together fit.
+    // `tables_check.zig`: a pattern's names and its query's together fit.
     assert(params.len < protocol.parse.max_route_params);
     params.keys[params.len] = name;
     params.values[params.len] = value;

@@ -2,10 +2,9 @@
 //!
 //! The build writes the tables and refuses a mistake at the developer's
 //! line. This holds the tables to the same rules whoever wrote them, and is
-//! what everything that reads a table relies on. Today the compiler makes
-//! these checks from the project file (`src/app.zig`, `project.zig`,
-//! `files.zig`, `migrations.zig`), and nothing but tests calls this; it is
-//! to run at every start, and in the build, by the compiler.
+//! what everything that reads a table relies on. Every command makes it first
+//! (`src/tables_refusal.zig`), and a test has the compiler make it too, on
+//! the project that is compiled into it.
 //!
 //! - **It trusts nothing of the contents.** A table is as long as it says
 //!   and its texts are memory: the compiler made them. Each length is
@@ -17,8 +16,9 @@
 //!   makes that safe: what a check relies on was checked before it, in
 //!   `check`'s order.
 //!
-//! The sentences are the compiler's of today, word for word, where it had
-//! one. A text in them that is longer than any valid one is cut.
+//! The sentences were the compiler's, word for word, where it had one: until
+//! 2027-01-02 these checks were made of the project file as it was compiled.
+//! A text in them that is longer than any valid one is cut.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -834,7 +834,11 @@ fn check_live_operations(tables: *const Tables, said: *Said) Refusal!void {
             return refuse(said, error.LiveRouteNone, "operation {s} is live and has no " ++
                 "route", .{name});
         }
-        // A stream's renders are a sidecar's (`src/app.zig`).
+        // Ours, for now. A stream's first render is answered where a
+        // sidecar's page is (`server.zig`, `stream_first_render_end`), and
+        // its re-renders are dispatched as a sidecar's request; a Zig
+        // handler's page is rendered elsewhere, and no project has one that
+        // is live (`docs/plans/todo.md`, "Live updates").
         if (operation.native) {
             return refuse(said, error.LiveNative, "action {s} is live and has a Zig handler: " ++
                 "only a sidecar's action can be live", .{name});

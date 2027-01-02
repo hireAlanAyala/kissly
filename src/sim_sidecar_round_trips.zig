@@ -192,7 +192,7 @@ test "1-RT: rerouted to an operation that renders → 200 in two round trips" {
     // trip: it runs that query ahead); only the handlers' `route`
     // functions can tell, and the simulated sidecar's names
     // list_products, a read that renders.
-    assert(App.prefetch_specs[@intFromEnum(ops.list_collections)] != null);
+    assert(App.prefetch_specs()[@intFromEnum(ops.list_collections)] != null);
     h.io.inject_get(TestHarness.http_slot, "/collections");
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp.expect_ok();
@@ -644,7 +644,7 @@ test "2-RT: a search of 4,000 characters on the TypeScript example is served" {
     comptime assert(4_012 <= http.body_max);
     comptime assert(4_012 <= App.route_body_max);
     comptime assert(4_000 > sidecar_dispatch.handle_render_params_max);
-    assert(App.prefetch_specs[@intFromEnum(ops.list_products)] != null);
+    assert(App.prefetch_specs()[@intFromEnum(ops.list_products)] != null);
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -821,8 +821,8 @@ test "2-RT: a route result that names a cron's operation is a violation" {
     h.connect_sidecar();
     h.connect_http();
 
-    const cron_operation = App.crons[0];
-    comptime assert(App.is_cron(cron_operation));
+    const cron_operation = App.crons()[0];
+    assert(App.is_cron(cron_operation));
     h.sidecar.route_operation = cron_operation;
     const calls_before = h.sidecar.calls_processed;
     const mark = marks.check("route_prefetch: route result names .{s}, a cron");

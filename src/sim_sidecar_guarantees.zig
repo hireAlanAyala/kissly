@@ -120,7 +120,7 @@ fn road_go(h: *TestHarness, road: Road) !bool {
             }
         },
         .cron => {
-            const index = for (App.crons, 0..) |cron, index| {
+            const index = for (App.crons(), 0..) |cron, index| {
                 if (cron == purge) break index;
             } else unreachable;
             const runs_before = h.sidecar.cron_calls_processed;

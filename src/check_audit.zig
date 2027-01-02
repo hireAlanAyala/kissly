@@ -91,7 +91,7 @@ pub const Audit = struct {
         const asserts = try arena.alloc(Tests, facts.asserts.len);
         @memset(asserts, .{});
         var named: std.ArrayListUnmanaged(check_audit_list.Named) = .empty;
-        for (App.worker_failures, App.worker_operations, 0..) |failure_maybe, actions, value| {
+        for (App.worker_failures(), App.worker_operations(), 0..) |failure_maybe, actions, value| {
             // Only a worker has a failure action.
             const failure = failure_maybe orelse continue;
             const worker: App.Operation = @enumFromInt(value);
