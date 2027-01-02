@@ -6,6 +6,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#293](https://github.com/hireAlanAyala/kissly/pull/293)
+
+  Nothing you see changes: a test holds that what a build or the server writes is never taken by
+  `kissly dev` for a save, so that no build begins the next one.
+
 - [#292](https://github.com/hireAlanAyala/kissly/pull/292)
 
   Inside the build, and nothing you see changes: in our own repository the builds of a project
