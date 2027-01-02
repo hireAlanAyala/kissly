@@ -59,6 +59,13 @@ line in the agents' instructions, or a tool with a bad option. Then it becomes a
   errors come back. It shows a team where their agent goes wrong again and again, which is a rule
   for their `AGENTS.md` or a `CHECK` in their schema. And it shows what Kissly is worth to them.
 
+**Snag is a plugin** (owner, 2027-01-01: "Say that snag should be a plugin"). What users get in
+stage 5 is not built into Kissly: who wants it copies it into their project as any other plugin,
+reads its code, and owns its rows. Kissly keeps only what a plugin cannot do for itself: saying each
+refusal by its name, in a shape that code can read. To find out when it is designed: a plugin is
+part of an application that runs, and a build's refusal comes before any application does, so how the
+count gets from the one to the other.
+
 Each is worth having alone. Stage 4 waits for the first three to show that the numbers say
 something.
 

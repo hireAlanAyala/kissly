@@ -946,7 +946,8 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
 - [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
   steps cannot end workers. Pass over such a step with a note.
 - [ ] **Far out: what each tool caught at once, counted for ourselves and then for users** (owner,
-  2027-01-01). After the MVP: [what-the-tools-caught.md](what-the-tools-caught.md).
+  2027-01-01). After the MVP; users get it as a plugin, Snag:
+  [what-the-tools-caught.md](what-the-tools-caught.md).
 - [ ] **A testing agent that looks where nothing else can, and the loop round it** (owner, 2027-01-01).
   Six stages, the mending first: [agent-loop.md](agent-loop.md).
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
