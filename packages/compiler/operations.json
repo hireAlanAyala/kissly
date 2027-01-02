@@ -5,5 +5,6 @@
   "save_file": 3,
   "show_build": 4,
   "start_build": 5,
-  "check_text": 6
+  "check_text": 6,
+  "seal_build": 7
 }

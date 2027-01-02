@@ -4,9 +4,10 @@
 //! sent. The application holds no file and no clock; what it is told comes
 //! from here.
 //!
-//! Nothing calls this but its tests yet. It stops before a build is sealed,
-//! because no action seals one: what it leaves is every file's facts, in
-//! the application's database, each with the hash the scanner gives them.
+//! Nothing calls this but its tests yet. What it leaves is a sealed build:
+//! every file's facts, in the application's database, each with the hash the
+//! scanner gives them. It asks for no generated file, which no action makes
+//! yet.
 //!
 //! - **The bytes hashed are the bytes sent.** A file's text is given once,
 //!   read by whoever calls. It is hashed, cut in pieces and read for its
@@ -184,7 +185,7 @@ const File = struct {
 };
 
 /// Build the project: when this returns, the application holds the facts of
-/// every file. `gpa` is used by several threads at once. For an error that
+/// every file, and the build is sealed. `gpa` is used by several threads at once. For an error that
 /// names a file, `file_refused` is its path.
 pub fn build(
     gpa: std.mem.Allocator,
@@ -231,8 +232,8 @@ const Run = struct {
     /// What the reader gave, once it was asked.
     read: ?[]const facts.File = null,
 
-    /// One build, or null when a file it sent is missing at its end, or a
-    /// piece of one came in wrong.
+    /// One build, sealed, or null when the application says at its end that
+    /// it lacks a file, or a piece of one came in wrong.
     fn build_once(run: *Run) Error!?Result {
         run.file_refused.* = "";
         const id = std.fmt.bytesToHex(random: {
@@ -269,12 +270,26 @@ const Run = struct {
         assert(result.sent + result.known == result.named);
         assert(result.sent == unread.items.len);
 
-        // The same is asked of the application: it has read every file.
-        if (result.sent > 0) {
-            try run.name(&id);
-            for (run.files) |*file| if (file.state != .known) return null;
+        // The application counts for itself: it has read every file.
+        return if (try run.seal(&id)) result else null;
+    }
+
+    /// End the build, which is then shown and takes nothing more. False when
+    /// a file it named has no reading.
+    fn seal(run: *Run, id: *const [32]u8) Error!bool {
+        const path = try std.fmt.allocPrint(run.arena, "/builds/{s}/seal", .{id});
+        const answer = try Answer.read(
+            enum { ok, exists, build_unknown, made_by_other, names_short, files_missing },
+            try run.options.sender.send(run.arena, .POST, path, ""),
+        );
+        switch (answer.status) {
+            // Sealed already is as good: the id is ours alone.
+            .ok, .exists => return true,
+            .files_missing => return false,
+            .made_by_other => return error.MadeByOther,
+            // Every file was named, or `name` had failed.
+            .build_unknown, .names_short => return error.AnswerUnknown,
         }
-        return result;
     }
 
     fn start(run: *Run, id: *const [32]u8) Error!void {

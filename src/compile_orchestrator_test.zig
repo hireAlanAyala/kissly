@@ -21,7 +21,7 @@ const StandIn = struct {
     mutex: std.Thread.Mutex = .{},
     faults: Faults = .{},
 
-    builds: std.StringHashMapUnmanaged(u32) = .empty,
+    builds: std.StringHashMapUnmanaged(Build) = .empty,
     /// By the build, the text's hash and the part, `<id> <hash> <part>`.
     pieces: std.StringHashMapUnmanaged([]const u8) = .empty,
     /// By the text's hash: the build whose pieces were joined.
@@ -36,6 +36,13 @@ const StandIn = struct {
     pieces_known: u32 = 0,
     saves_ok: u32 = 0,
     saves: u32 = 0,
+
+    const Build = struct {
+        files: u32,
+        /// Each file named, as `readings` has it.
+        named: std.ArrayListUnmanaged([]const u8) = .empty,
+        sealed: bool = false,
+    };
 
     const Faults = struct {
         made_by: u64 = 0,
@@ -99,13 +106,18 @@ const StandIn = struct {
         const action = words.next() orelse {
             const sent = try parse(struct { files: u32, zig: u8 }, arena, body);
             try testing.expect(!app.builds.contains(id));
-            try app.builds.put(arena, try arena.dupe(u8, id), sent.files);
+            try app.builds.put(arena, try arena.dupe(u8, id), .{ .files = sent.files });
             const made_by = if (app.faults.made_by == 0) facts.made_by() else app.faults.made_by;
             return std.fmt.allocPrint(arena, "ok {d}", .{made_by});
         };
-        try testing.expect(app.builds.contains(id));
+        const build = app.builds.getPtr(id).?;
+        if (std.mem.eql(u8, action, "seal")) {
+            try testing.expectEqualStrings("", body);
+            return app.build_seal(build);
+        }
+        try testing.expect(!build.sealed);
         if (std.mem.eql(u8, action, "names")) {
-            return app.names_answer(try parse(struct {
+            return app.names_answer(build, try parse(struct {
                 files: []const [2][]const u8,
             }, arena, body));
         }
@@ -183,7 +195,15 @@ const StandIn = struct {
         return "ok";
     }
 
-    fn names_answer(app: *StandIn, sent: anytype) ![]const u8 {
+    fn build_seal(app: *StandIn, build: *Build) []const u8 {
+        if (build.sealed) return "exists";
+        if (build.named.items.len < build.files) return "names_short";
+        for (build.named.items) |key| if (!app.readings.contains(key)) return "files_missing";
+        build.sealed = true;
+        return "ok";
+    }
+
+    fn names_answer(app: *StandIn, build: *Build, sent: anytype) ![]const u8 {
         const arena = app.arena.allocator();
         try testing.expect(sent.files.len > 0);
         try testing.expect(sent.files.len <= limits.names_max);
@@ -191,8 +211,10 @@ const StandIn = struct {
         try said.appendSlice("ok");
         for (sent.files, 0..) |named, place| {
             const key = try std.mem.join(arena, " ", &named);
+            try build.named.append(arena, key);
             if (!app.readings.contains(key)) try said.writer().print(" {d}", .{place});
         }
+        try testing.expect(build.named.items.len <= build.files);
         return said.items;
     }
 
@@ -308,12 +330,15 @@ const Project = struct {
         app: *StandIn,
         file_refused: *[]const u8,
     ) orchestrator.Error!orchestrator.Result {
-        return orchestrator.build(testing.allocator, &.{
+        const result = try orchestrator.build(testing.allocator, &.{
             .files = project.files,
             .zig = .process,
             .reader = .{ .context = project, .read = read },
             .sender = app.sender(),
         }, file_refused);
+        // The build it gives back is sealed, and no other was sealed for it.
+        assert(app.builds.get(&result.build).?.sealed);
+        return result;
     }
 };
 
@@ -513,6 +538,11 @@ test "compile orchestrator: each limit of trying, and the one before it" {
         try testing.expectEqual(orchestrator.builds_max, app.builds.count());
         // The sources were read once, whatever the builds.
         try testing.expectEqual(1, project.reads);
+        // A build that misses a file is never sealed.
+        var sealed: u32 = 0;
+        var builds = app.builds.valueIterator();
+        while (builds.next()) |each| sealed += @intFromBool(each.sealed);
+        try testing.expectEqual(@intFromBool(!case.failed), sealed);
         if (case.failed) {
             try testing.expectError(error.FilesMissing, result);
         } else try testing.expectEqual(1, (try result).sent);
@@ -639,8 +669,8 @@ test "compile orchestrator: the repository's Zig projects, and the compiler itse
 
 // The application itself, built and running: the port it listens on is in
 // COMPILER_PORT. Each save is refused unless the facts it read have
-// the scanner's hash. Skipped without it: no gate builds the application
-// yet.
+// the scanner's hash, and each build is sealed and then shown. Skipped
+// without a port: no gate builds the application yet.
 test "compile orchestrator: the same, by the application" {
     const text = std.posix.getenv("COMPILER_PORT") orelse return error.SkipZigTest;
     const port = try std.fmt.parseInt(u16, text, 10);
@@ -662,5 +692,14 @@ test "compile orchestrator: the same, by the application" {
         try testing.expect(first.named > 1);
         try testing.expectEqual(0, second.sent);
         try testing.expectEqual(first.named, second.known);
+        const arena = arena_state.allocator();
+        for ([_]orchestrator.Result{ first, second }) |result| {
+            const sender = http.sender();
+            const address = try std.fmt.allocPrint(arena, "/builds/{s}", .{&result.build});
+            const page = try sender.send_fn(sender.context, arena, .GET, address, "");
+            const files = result.named;
+            const shown = try std.fmt.allocPrint(arena, ">{d} files, 0 errors<", .{files});
+            try testing.expect(std.mem.indexOf(u8, page, shown) != null);
+        }
     }
 }

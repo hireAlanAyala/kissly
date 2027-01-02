@@ -76,7 +76,8 @@ Each finding says where the guide was no help, and what showed it
    reader.
    Exposed by: a reviewer (that it must be this one's), and writing its test.
 13. **`show_build` has nothing to show yet.** No action seals a build tonight,
-    so its `ok` is reached from rows written by hand (`tests/kept/`).
+    so its `ok` is reached from rows written by hand (`tests/kept/`). Mended
+    on 2027-01-02: `seal_build`.
     Exposed by: writing its test.
 
 ## Mistakes in this project's code

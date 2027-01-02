@@ -5,8 +5,9 @@ What must hold in the record of builds, whoever asks. Each has a test in
 
 1. Nothing reads a build that is not sealed. (`unsealed_unread.test`,
    `sealed_read.test`)
-2. No row is changed once written but a build's `sealed`, from 0 to 1.
-   (`piece_unchanged.test`, `name_unchanged.test`)
+2. No row is changed once written but a build's `sealed`, from 0 to 1, and
+   a sealed build takes nothing more. (`piece_unchanged.test`,
+   `name_unchanged.test`, `sealed.test`)
 3. A text has one way of being cut in pieces: every piece but the last is
    12,000 bytes. (`one_cut.test`)
 4. A file's facts are saved whole or not at all. (`facts_whole.test`)
@@ -16,6 +17,9 @@ What must hold in the record of builds, whoever asks. Each has a test in
 7. A text counts only once its pieces were joined and hash to its name, and
    a piece counts only in the build that sent it. (`text_checked.test`,
    `piece_wrong.test`, `read_by_text.test`)
+8. A build is sealed only when every file it said it has is named, and each
+   was read by the Kissly the build is of. (`seal_refused.test`,
+   `read_by_another.test`)
 
 ## Assumptions
 
