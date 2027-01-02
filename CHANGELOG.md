@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#285](https://github.com/hireAlanAyala/kissly/pull/285)
 
   The rest of the Rust adapter, for us and not yet for others: workers, crons and the actions a
   worker names, `kissly new --rust`, `kissly check`, and the build's errors in Rust's words.
@@ -26,7 +26,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Two rules of the adapter kit are still not met, and the report says which
     (`packages/kit/reports/rust.txt`). Not yet: packed files.
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#285](https://github.com/hireAlanAyala/kissly/pull/285)
 
   **Breaking: a worker must name an action when it is done.** That action is where you tell the
   person that it worked or did not, and where you write in the database that it finished.
