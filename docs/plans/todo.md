@@ -683,6 +683,15 @@ how often it is met, times how long it is.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
+## Attack the App (owner, 2027-01-01)
+
+"Make a section called Attack the App and it's a recipe for fuzzing and CFO patrol."
+
+- [ ] The recipe, with its app and test: a script makes up steps from a seed, `kissly repl`
+  plays them, a loop runs it with new seeds and keeps those that failed. With what is there,
+  and no new command. Being written.
+- `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
+
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
 
 The test for each: would an application that is no compiler meet it? Then it is the
