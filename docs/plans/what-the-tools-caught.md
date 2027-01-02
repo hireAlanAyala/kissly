@@ -19,6 +19,20 @@ Tried on 1 January over a week of our own sessions, in 16 seconds: of 1,766 comm
 Kissly, 288 were refused by a name, 182 different names. That is a first count and not clean: it
 holds tests that ask for an error, and errors of the tools' own use (a path that is not there).
 
+## Recorded, or only counted
+
+The owner, the same day: "Snag should count stuff in the compiler but also loose items in the
+agents. It'll be a mix of what it does today and some new stuff."
+
+| What | How it is kept | By whom |
+|---|---|---|
+| A trouble that cost something: a wrong result, a false claim, lost work | a record, as today | marks, and the nightly reader |
+| A mistake a tool refused at once | a number, by tool and name | plain code (new) |
+| An agent's loose mistake: a wrong path or option, a command run again, a step forgotten and then done | a number, by kind | plain code where the output shows it (a command that failed, and its like that then passed); else the nightly reader, which counts slips today without their kind |
+
+A number that grows is what is looked at: the same loose mistake forty times in a week is a missing
+line in the agents' instructions, or a tool with a bad option. Then it becomes a record, once.
+
 ## What is counted
 
 - **Caught at once:** a named refusal, the tool that said it (the build, the schema, an `assert`, a
@@ -34,7 +48,7 @@ holds tests that ask for an error, and errors of the tools' own use (a path that
 
 - [ ] **1. For ourselves, from the transcripts.** Snag counts the names while it collects: a number
   for each day, project, tool and name. No text of the mistake is kept. Left out: what our own tests
-  ask for, and a wrong use of a command.
+  ask for. An agent's loose mistakes are counted apart, by kind.
 - [ ] **2. Its place in Snag's report**, beside what was caught late. Then the audit of snags can
   say of a tool both what it stopped and what it let through.
 - [ ] **3. The errors that take longest to mend**, listed. We write those again, and the count says
