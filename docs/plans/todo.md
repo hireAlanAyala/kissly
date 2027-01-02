@@ -754,8 +754,18 @@ no license. Taking a file out hides it from now on; it stays in the history.
   The owner says "go" on the day: it cannot be taken back, and every clone is made again.
 - [ ] A license, the README and how a change from outside is taken: needed for this, and
   parked by the owner until they say so.
-- `cloud-offerings.md` has an older line between open and private (the adapters and the
-  scanner private too). A project cannot be built without those, so they are open.
+- [ ] **The adapters are private** (ruled by the owner, 2027-01-01: "In hiding stuff let's also
+  keep the adapters private"). Their source leaves the public repository: `packages/ts`,
+  `packages/rust`, `packages/zig`, with what is planned for Blood.
+  - What it cannot hide: the program Kissly hands out holds each adapter's SDK, because a
+    developer's computer builds with it. Rust and Zig are compiled there from source, and the
+    TypeScript one is JavaScript. So whoever installs Kissly can read those.
+  - To make that less: the shared part goes out compiled, as Rust's already does, and the
+    SDK in front of it stays thin. Look at it when each adapter builds for itself.
+  - OWNER: do the guide for writing one (`ADAPTER.md`) and its tests stay public? Advised:
+    yes, with one small example adapter, or nobody outside can add a language.
+- `cloud-offerings.md` has an older line between open and private (the scanner private too).
+  The scanner is carried by the same program, and the same is true of it.
 
 ## Code from outside, in an action (2027-01-01)
 
