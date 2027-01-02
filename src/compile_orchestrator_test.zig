@@ -638,6 +638,84 @@ test "compile orchestrator: what stops a build, and what an answer may say" {
     }
 }
 
+/// A server for one connection, which reads each request once: what came in
+/// that read is what was written at once.
+const OneRead = struct {
+    listener: std.net.Server,
+    requests: u32,
+    failed: ?anyerror = null,
+
+    const answer = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+
+    fn serve(server: *OneRead) void {
+        server.serve_all() catch |err| {
+            server.failed = err;
+        };
+    }
+
+    fn serve_all(server: *OneRead) !void {
+        const connection = try server.listener.accept();
+        // Closed when a request is not whole: the client is not left waiting.
+        defer connection.stream.close();
+
+        for (0..server.requests) |_| {
+            var buffer: [64 * 1024]u8 = undefined;
+            const text = buffer[0..try connection.stream.read(&buffer)];
+            const head_end = std.mem.indexOf(u8, text, "\r\n\r\n") orelse return error.HeadCut;
+            const length_name = "Content-Length: ";
+            const body_len = if (std.mem.indexOf(u8, text[0..head_end], length_name)) |at| length: {
+                const value = text[at + length_name.len .. head_end];
+                break :length try std.fmt.parseInt(usize, value, 10);
+            } else 0;
+            if (text.len != head_end + 4 + body_len) return error.BodyInAnotherWrite;
+            try connection.stream.writeAll(answer);
+        }
+        var buffer: [1]u8 = undefined;
+        if (try connection.stream.read(&buffer) != 0) return error.MoreCame;
+    }
+};
+
+test "compile orchestrator: a request is one write, and all go over one connection" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const requests = [_]struct { orchestrator.Method, []const u8 }{
+        .{ .POST, "" },
+        .{ .POST, "{\"files\": 1}" },
+        .{ .GET, "" },
+        // The largest there is: a piece of a text.
+        .{ .POST, "x" ** (16 * 1024) },
+        .{ .POST, "{}" },
+    };
+    var server: OneRead = .{
+        .listener = try std.net.Address.initIp4(.{ 127, 0, 0, 1 }, 0).listen(.{}),
+        .requests = requests.len,
+    };
+    defer server.listener.deinit();
+
+    const thread = try std.Thread.spawn(.{}, OneRead.serve, .{&server});
+    const sent = sent: {
+        // Joined once the client has closed its connection, whatever it met.
+        defer thread.join();
+
+        const port = server.listener.listen_address.getPort();
+        var http = orchestrator.Http.init(testing.allocator, port);
+        defer http.deinit();
+
+        const sender = http.sender();
+        for (requests, 0..) |request, count| {
+            const method, const body = request;
+            const said = sender.send_fn(sender.context, arena, method, "/builds/a", body) catch
+                break :sent count;
+            try testing.expectEqualStrings("ok", said);
+        }
+        break :sent requests.len;
+    };
+    if (server.failed) |err| return err;
+    try testing.expectEqual(requests.len, sent);
+}
+
 /// The repository's own Zig projects whose actions run beside the server.
 const projects = [_][]const u8{ "examples/first-app-zig/src", "packages/compiler/src" };
 
