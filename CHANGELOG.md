@@ -6,13 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#294](https://github.com/hireAlanAyala/kissly/pull/294)
+- [#NEXT](https://github.com/hireAlanAyala/kissly/pull/NEXT)
 
   A `kissly dev` that is killed leaves nothing running. Its server and the processes of the
   handlers went on, and the next `kissly dev` was refused the database (`database_in_use`) until
   you found and stopped them yourself.
 
-- [#293](https://github.com/hireAlanAyala/kissly/pull/293)
+- [#296](https://github.com/hireAlanAyala/kissly/pull/296)
 
   Nothing you see changes: a test holds that what a build or the server writes is never taken by
   `kissly dev` for a save, so that no build begins the next one.
@@ -27,6 +27,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
   `kissly replay --all` says that calls the server had no room to keep are not in the file. "skipped
   0" read as if every call was there.
+
+  The guide says why there is so little error handling, and why every page is answered with 200
+  (`few-errors-to-handle.md`).
 
   In our own repository, `gates.sh` runs `tidy` before all else, so a line too long is said in
   seconds.
