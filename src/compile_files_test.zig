@@ -42,6 +42,8 @@ const Whole = struct {
     read: []const facts.File,
     /// A number for every action.
     registry: []const facts.Numbered,
+    /// Whether the facts of a file are not as they were read.
+    damaged: bool = false,
 
     fn of(arena: std.mem.Allocator, sample: Sample) !Whole {
         var reading = scan_test.Reading.init(arena);
@@ -185,19 +187,12 @@ test "compile files: a project that is let in is refused or written" {
         const base = &bases[prng.index(bases)];
         const changed = try arena.dupe(facts.File, base.read);
         const file = &changed[prng.index(changed)];
-        const text = try take_test.list_text(
-            arena,
-            try take_test.damaged(arena, &prng, file.facts),
-        );
-        file.facts = facts.json_read(arena, &.{text}) catch |err| switch (err) {
-            error.FactsDamaged => continue,
-            error.OutOfMemory => return err,
-        };
-        if (!take.takeable(file.facts)) continue;
+        file.facts = try file_damaged(arena, &prng, file.facts) orelse continue;
         // Where its handlers run, and its language, follow from no fact.
         if (prng.chance(.{ .numerator = 1, .denominator = 8 })) {
             file.language = prng.enum_uniform(facts.Language);
         }
+        const text = try take_test.list_text(arena, file.facts);
         errdefer std.debug.print("{s}: {s}\n", .{ file.path, text });
         const paths = try arena.alloc([]const u8, changed.len);
         for (changed, paths) |*one, *path| path.* = one.path;
@@ -292,6 +287,7 @@ test "compile files: what is made of the same has the same lines" {
     defer made.deinit();
 
     var again: u32 = 0;
+    var damaged: u32 = 0;
     for (0..1000) |_| {
         var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
         defer arena_state.deinit();
@@ -306,6 +302,7 @@ test "compile files: what is made of the same has the same lines" {
             .made => |all| all,
             .input_damaged, .not_emittable => continue,
         };
+        damaged += @intFromBool(whole.damaged);
         for (all.actions) |*action| {
             const there = try made.getOrPut(action.made_of);
             if (there.found_existing) {
@@ -317,6 +314,9 @@ test "compile files: what is made of the same has the same lines" {
     }
     // Most of a project is as it was, and is found.
     try testing.expect(again > made.count());
+    // Some of it was not. Of a thousand about 45 are, and a generator that gave
+    // none would leave the test green.
+    try testing.expect(damaged > 10);
 }
 
 /// A change or a few that leave a project one: a file is gone, its facts are
@@ -334,11 +334,9 @@ fn whole_change(arena: std.mem.Allocator, prng: *PRNG, whole: *Whole) !void {
         1 => {
             const changed = try arena.dupe(facts.File, whole.read);
             const file = &changed[prng.index(changed)];
-            const list = try list_damaged(arena, prng, file.facts) orelse continue;
-            if (!take.takeable(list)) continue;
-            if (plan_numbered(list)) continue;
-            file.facts = list;
+            file.facts = try file_damaged(arena, prng, file.facts) orelse continue;
             whole.read = changed;
+            whole.damaged = true;
         },
         2 => {
             // Those after it move up, or into a gap.
@@ -366,12 +364,28 @@ fn whole_change(arena: std.mem.Allocator, prng: *PRNG, whole: *Whole) !void {
     };
 }
 
-/// A plan's number is where its function is when it is kept apart, and in its
-/// file it has none: no reader gives such a list.
-fn plan_numbered(list: []const facts.Fact) bool {
-    return for (list) |*fact| {
-        if (fact.kind == .plan and fact.number != 0) break true;
-    } else false;
+/// A file's facts damaged, and still a list that a reader could give. Null:
+/// they are none. Whatever takes a file's facts whole is given no other: the
+/// application lets in more, but never a plan in the list of its file.
+fn file_damaged(
+    arena: std.mem.Allocator,
+    prng: *PRNG,
+    list: []const facts.Fact,
+) !?[]const facts.Fact {
+    const changed = try list_damaged(arena, prng, list) orelse return null;
+    if (!take.takeable(changed)) return null;
+    // Each plan has no number, as where its function is says what it is under,
+    // and all that is under it is there before the next.
+    var plan: ?u32 = null;
+    for (changed, 0..) |*fact, seq| {
+        if (fact.kind == .plan) {
+            if (fact.number != 0) return null;
+            plan = @intCast(seq);
+        } else if (plan) |last| {
+            if (fact.under < last) return null;
+        }
+    }
+    return changed;
 }
 
 /// A text with a few of its bytes changed, left out, or said twice.
