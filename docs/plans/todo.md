@@ -2087,6 +2087,11 @@ What it would take for a Kissly application to run Kissly's own build.
 - **What to take from it now:** a failing step of our build, kit or benchmark
   names its inputs by their content and keeps them.
 
+- [ ] **Old builds are removed, and those that never ended** (2027-01-02). Of 2,000 kept builds,
+  133 of 156 MB were whole copies of the generated files, and a save at 37 files went from 6.2 to
+  6.9 ms. And when a build is killed, the pieces and the facts it had sent are removed by nobody.
+  After the steps for projects of any size; before `kissly build` uses it for anybody.
+
 ## Two places built ahead of need (2026-12-24)
 
 Noted with the owner the day escaping was caught running ahead of what
