@@ -824,6 +824,28 @@ own package file, and Kissly adds nothing beside it. The developer answers for w
   with no special rights. It stops a mistake, not an attacker. The data then needs a folder
   of its own, which it does not have in development. Not ruled: when it is built, and what a
   machine without it does.
+- [ ] **The clean-up of the history takes these out too** (owner, 2027-01-01: "once it's in
+  history it's there forever. I think this is something we need to be careful for. Also this
+  is becoming a security surface"; and then: "Don't stop publishing but note this for the
+  history clean up"). Work goes on being published until then.
+  - What tells an attacker where to look: the lists of flaws not mended yet in `docs/plans`
+    (the adapters' audit, a package and the database's file), how the attacks work, and every
+    old version of these pages.
+  - What tells a competitor how: this section, the design pages, the plans, the adapters.
+  - About 200 old branches hold the same files. They are deleted with the history.
+  - It cannot be taken back from who has a copy. So a flaw that can hurt a live site is
+    mended first, and written here after.
+
+## A value's own type, and its column's (owner's question, 2027-01-01)
+
+"Should we have the adapters report the primitive type of each value they send to us in a
+lifecycle function?" They do: each value of a write or a query carries its type (`integer`,
+`float`, `text`, `blob`, `null`), and the rest is JSON, which says its own.
+
+- [ ] What is missing is that nobody compares it with the column. SQLite keeps the text
+  `abc` in an INTEGER column of an ordinary table, in silence. A table marked `STRICT`
+  refuses it. Advised: `kissly new` writes `STRICT` tables, and the guide says so; then, if
+  it is wanted, the build asks for it of a new table. OWNER: yes?
 
 ## The privacy recipes (owner, 2027-01-01)
 
@@ -869,8 +891,8 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
     64 runs for each process, which gave twice the requests for the same work.
   - [ ] 2. What an action is sent is learned: from the pages' calls and values, the words of
     its file, the tables and the answers. Not the shop's orders: their body is a list.
-  - [ ] 3. Rules over all rows, asked after every step. OWNER: a file `tests/always.test` with
-    `expect` steps only, no new word? Advised: yes.
+  - [ ] 3. Rules over all rows, asked after every step, in one file, `tests/always.test`, with
+    `expect` steps only (ruled by the owner, 2027-01-01: "Yes one file is good").
   - [ ] 4. The report says what it never reached, and what is written and nothing checks.
   - [ ] 5. Old pages, a worker that ends twice, a stop halfway.
   - [ ] 6. `patrol`. It prints and rings at first. OWNER, later: a command of the developer's
