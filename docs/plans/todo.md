@@ -695,9 +695,7 @@ Designed with a trial: no profiler of ours, no new command, nothing for an adapt
 which request, action and query was slow, and how much of it was waiting; the language's own
 profiler says which line. In this order, each landing alone:
 
-- [ ] 0. **`kissly trace` cannot read its own trace** once one request was answered: the server
-  writes a line for `kissly benchmark` into it that the reader does not know. A fault, and
-  the first thing to mend, with a test of a trace that holds answered requests.
+- [x] 0. `kissly trace` reads its own trace again, and traces the server `dev` runs (#289).
 - [ ] 1. The guide walks from "a page is slow" to the line with the tools there are. For a
   slow query it points to `audit.txt`, the only tool that names the query and the cause.
 - [ ] 2. `trace` names each query with its time, those the server runs by itself too. Today
@@ -1494,11 +1492,14 @@ would break a promise.
 - [ ] A server lives on when its `kissly dev` is killed.
 - [ ] Nobody can ask what a build that was refused or killed left behind.
 - [ ] Of 364 kinds of build error, building a project reaches only about 75: why not the rest?
-- [ ] **In the compiler's application, a wrong piece of a text stays for good**, and every later
-  save of that text is refused. With the step where the application reads sources itself: a
-  piece belongs to a build, and a saved file names the build whose pieces were right. That
-  step also has to hash a source of several pieces before anything reads it: nothing does
-  yet. Only our own build sends there.
+- [x] In the compiler's application, a wrong piece of a text ends its own build and no later
+  one, and a source of several pieces is hashed before anything reads it (#289).
+- [ ] **A first build sends about five requests for each file**: 4,508 for 900 files, where
+  about 910 would do. The source and its facts of most files fit one request together, and
+  `name_files` can say which texts are hashed already. After the application hands back the
+  project's files, and before `dev` uses it. The counts test shows it fall.
+- [ ] The application is given every source again when one changed, for the same reason the
+  counts test says: its own reader is not wired in yet. After that step too.
 
 Found by writing the application itself (`packages/compiler/FINDINGS.md`). Mend in the
 next SDK batch; any project meets them:
@@ -1513,6 +1514,11 @@ next SDK batch; any project meets them:
 - [ ] The guide does not say that a route's data is counted as JSON against `body_max`, so a
   body that fits can still be refused; nor that bytes are given as `t.Blob` in Zig; nor
   where an action takes more memory than its stack holds.
+- [ ] **A program that sends a request in two writes waits for the system's timer** on every
+  request but a connection's first: the server acknowledges the first write late, and the
+  sender holds the second until it does. Our own build met it, and now sends one write. Any
+  other client that keeps its connection may meet it: look whether the server can
+  acknowledge at once, and what that costs, measured by the rules.
 - [ ] **`kissly check` did not find an assert two requests could reach**: the second has to
   name the hash the first was saved under. Its random requests could use again a value an
   earlier request sent. A reviewer found it, by reading.
