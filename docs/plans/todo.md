@@ -686,7 +686,7 @@ how often it is met, times how long it is.
 ## Ready to be open source (owner, 2027-01-01)
 
 "Add a todo get this open source ready. Hide tests and cloud stuff and clo", and then: "And
-CLI, and rewrite history".
+CLI, and rewrite history". And: "Also hide plans".
 
 **Everything is public today**: the whole repository, with its tests, plans and history, and
 no license. Taking a file out hides it from now on; it stays in the history.
@@ -702,9 +702,14 @@ no license. Taking a file out hides it from now on; it stays in the history.
 - [ ] How hidden tests still hold every change: they move to a private repository that runs
   them against each public commit. A change from outside is told "passed" or "failed", with
   enough words to mend it. Designed before a file moves.
-- [ ] The plans for hosting leave the public repository: `cloud-offerings.md`,
-  `cfo-as-service.md`, and the lines in other plans that speak of them. The hosting code is
-  in a private repository already. Code that keeps files in a bucket stays: it is a feature.
+- [ ] The plans are hidden (ruled): all of `docs/plans`, this page and the roadmap too, and
+  `HANDOFF.md`. They move to the private repository, and the pages and the code that name
+  a plan say the reason themselves. What an outsider should know of what comes next is a short
+  public list. Every agent is told the new place for to-dos in the same change.
+- [ ] The hosting code is in a private repository already, and the plans for it go with the
+  plans. Code that keeps files in a bucket stays: it is a feature.
+- [ ] OWNER: `docs/internal` too? Advised: the decisions stay, as they are the proof of care that
+  sells trust; the business pages (the mission, the dictator's page) go.
 - [ ] The history is rewritten (ruled), last, when the hidden parts have moved. Advised: the
   public repository starts again from one commit, and today's is made private and kept whole.
   The owner says "go" on the day: it cannot be taken back, and every clone is made again.
