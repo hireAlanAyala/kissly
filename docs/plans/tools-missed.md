@@ -108,6 +108,10 @@ holds the kind of a value and not its sense: NULL, 2 as a boolean and `'1e3'` st
   run leaves out is found an hour later.
 - [ ] A failed test stands under thousands of expected warnings of others. Say the failures again
   at the end.
+- [ ] **The compiler's `held` is a claim** (2027-01-02, its designer's review): it names the build whose
+  bytes the caller has in memory, no longer a hash of them (`packages/compiler/src/seal_build.zig`,
+  `src/compile_orchestrator.zig`). Only tests pass it today. Whoever passes it first for real keeps
+  the id together with the bytes, and never takes it for files found on the disk.
 - [ ] **The suites that start servers run in a box, as TigerBeetle's crash test does** (2027-01-02;
   theirs: `src/stdx/unshare.zig`): when its first process ends, Linux ends every process in it.
   With a `/dev/shm` of its own, nothing of ours outlives a run, however it ended. Two agents and
