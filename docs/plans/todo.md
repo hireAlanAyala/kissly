@@ -1560,6 +1560,14 @@ migration today. What needs code is a cron that takes a few rows a run until non
   Nothing says it today. Try it first on a copy with many rows, with people saving meanwhile.
 - [ ] Only if that turns out awkward: a run-once action of the framework's own, which starts
   with a version, says how far it is, and is recorded as done. New syntax: the owner's.
+  What it would be (owner: "Is there a potential new primitive hiding in these questions?"):
+  **an action that goes through every row once, and ends.** The server keeps its place, in
+  the same save as the rows it changed. So a crash repeats nothing and skips nothing, it
+  knows when it is done, and it can be stopped and watched. Filling a new column, making a
+  table again from kept events and writing to every customer are all this. What a cron does
+  not give: the place, the end, and a word when the code changed half way. The bar: much
+  better and more correct than a cron with a column for what is done. To judge it, write
+  three of these as crons first and count what went wrong.
 - [ ] A recipe, **"keep what happened beside what is"**: one action saves the event and its
   result together, and a migration can make the results again from the events. For totals and
   reports, not for what a person was already told. Offered to the owner, not ruled.
