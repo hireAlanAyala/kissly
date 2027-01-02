@@ -59,6 +59,19 @@ pub const file_bytes_max = 64 * 1024 * 1024;
 
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
+/// The id under which the application keeps a build, from its file. The same
+/// at each try, so that a build handed on again is known. The file's name is
+/// in it: two builds of the same sources are two builds.
+pub fn build_id(name: Name, bytes: []const u8) [32]u8 {
+    assert(bytes.len > 0);
+    var first = name;
+    first.tries = 0;
+    var hasher = Sha256.init(.{});
+    hasher.update(first.text().const_slice());
+    hasher.update(bytes);
+    return std.fmt.bytesToHex(hasher.finalResult()[0..16].*, .lower);
+}
+
 // =====================================================================
 // The name of a build's file
 // =====================================================================
@@ -543,4 +556,15 @@ test "compile record: the newest builds stay, and nothing else is deleted" {
     try testing.expectEqual(5, names[0].time_ms);
     try testing.expectEqual(9, names[1].time_ms);
     try tmp.dir.access("next", .{});
+}
+
+test "compile record: a build's id is the same at each try, and no other build's" {
+    const name: Name = .{ .time_ms = 1_798_000_000_000, .process = 7, .tries = 0 };
+    const id = build_id(name, "a");
+    var other = name;
+    other.tries = 2;
+    try std.testing.expectEqualStrings(&id, &build_id(other, "a"));
+    try std.testing.expect(!std.mem.eql(u8, &id, &build_id(name, "b")));
+    other.process = 8;
+    try std.testing.expect(!std.mem.eql(u8, &id, &build_id(other, "a")));
 }

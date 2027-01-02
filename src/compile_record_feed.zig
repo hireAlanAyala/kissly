@@ -8,9 +8,13 @@
 //! it ends. A build that comes after that look waits for the next build's.
 //!
 //! It may be killed at any moment. A build's file is deleted once the
-//! application has sealed the build, so the next process hands it on again.
-//! Nothing reads a build that was cut short. One killed between the two is
-//! kept twice, and nothing is lost.
+//! application has sealed the build, so the next process hands it on again:
+//! under the same id, which follows from the file (`record.build_id`), so a
+//! build that was cut short is gone on with, and one that was sealed already
+//! is not kept twice (`build_sealed`). Nothing reads a build that was cut
+//! short. Twice is possible in one case, and harmless: the application lost
+//! a file while it was given the build, the orchestrator began a second one
+//! under a random id, and the process was killed after that was sealed.
 //!
 //! The server it starts ends with it, however it ends
 //! (`PR_SET_PDEATHSIG`): one left behind would hold the record's database, and
@@ -245,8 +249,9 @@ fn build_feed(
             return true;
         },
     };
+    const id = record.build_id(name, bytes);
     var refused: []const u8 = "";
-    const result = build_send(gpa, arena, &build, port, steps, &refused) catch |err| {
+    const sent = build_send(gpa, arena, &build, id, port, steps, &refused) catch |err| {
         log("{d}: {s} {s}", .{ name.time_ms, @errorName(err), refused });
         switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -260,24 +265,28 @@ fn build_feed(
         }
         return true;
     };
-    defer result.deinit(gpa);
+    defer if (sent) |*result| result.deinit(gpa);
 
     steps.next();
     try spool.deleteFile(tried.text().const_slice());
-    log("{d}: kept as {s}: {d} files, {d} of them sent", .{
-        name.time_ms, &result.build, result.named, result.sent,
-    });
+    if (sent) |*result| {
+        log("{d}: kept as {s}: {d} files, {d} of them sent", .{
+            name.time_ms, &result.build, result.named, result.sent,
+        });
+    } else log("{d}: kept before, as {s}", .{ name.time_ms, &id });
     return true;
 }
 
+/// Null: the application has this build already.
 fn build_send(
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
     build: *const record.Build,
+    id: [32]u8,
     port: u16,
     steps: *Steps,
     refused: *[]const u8,
-) orchestrator.Error!orchestrator.Result {
+) orchestrator.Error!?orchestrator.Result {
     const sources = try arena.alloc(orchestrator.Source, build.files.len);
     for (build.files, build.texts, sources) |*file, text, *source| {
         source.* = .{ .path = file.path, .text = text };
@@ -287,15 +296,37 @@ fn build_send(
     defer http.deinit();
 
     var counted: Counted = .{ .sender = http.sender(), .steps = steps };
-    return orchestrator.build(gpa, &.{
+    const sender: orchestrator.Sender = .{ .context = &counted, .send_fn = Counted.send };
+    if (try build_sealed(arena, sender, &id)) return null;
+    return try orchestrator.build(gpa, &.{
         .files = sources,
+        .id = id,
         .zig = build.options.zig,
         .operations = build.operations,
         .body_max = build.options.body_max,
         .folder = build.folder,
         .reader = .{ .context = &reader, .read = Reader.read },
-        .sender = .{ .context = &counted, .send_fn = Counted.send },
+        .sender = sender,
     }, refused);
+}
+
+/// Whether the application has sealed a build of this id. A page that says
+/// neither yes nor no is an error: a guess would lose a build or keep it
+/// twice.
+fn build_sealed(
+    arena: std.mem.Allocator,
+    sender: orchestrator.Sender,
+    id: *const [32]u8,
+) orchestrator.Error!bool {
+    const path = try std.fmt.allocPrint(arena, "/builds/{s}", .{id});
+    const page = try sender.send_fn(sender.context, arena, .GET, path, "");
+    for ([_][]const u8{ "not_found", "not_sealed" }) |answer| {
+        const mark = try std.fmt.allocPrint(arena, "<p id=\"answer\">{s}<", .{answer});
+        if (std.mem.indexOf(u8, page, mark) != null) return false;
+    }
+    // Only a sealed build is shown.
+    if (std.mem.indexOf(u8, page, "<h1>Build ") == null) return error.AnswerUnknown;
+    return true;
 }
 
 /// The facts were read by the scan, and are in the build's file.

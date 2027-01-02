@@ -100,7 +100,8 @@ const Session = struct {
     }
 
     /// A process that is killed at any of its steps loses no build, and the
-    /// next one goes on.
+    /// next one goes on and keeps none twice. Each step has a build of its
+    /// own: one that was begun before has fewer steps left.
     fn killed_at_each_step(session: *Session, work: std.fs.Dir) !void {
         for (1..steps_max) |step| {
             {
@@ -109,15 +110,11 @@ const Session = struct {
                     return error.RecordBusy;
                 defer lock.release();
 
-                // One build, until it is kept: it is found in every state
-                // that a killed process leaves it in.
-                if (try session.spool_count(work) == 0) {
-                    try session.edit(work, @intCast(step));
-                    _ = try session.build();
-                    try session.processes_wait();
-                }
-                // Or it would be given up after a few of these.
-                try session.tries_forget(work);
+                try testing.expectEqual(0, try session.spool_count(work));
+                try session.edit(work, @intCast(step));
+                _ = try session.build();
+                try session.processes_wait();
+                try testing.expectEqual(1, try session.spool_count(work));
             }
             const ended = try session.shell_feed(
                 "{cli} __feed --stop-at={step}",
@@ -131,11 +128,13 @@ const Session = struct {
                     try testing.expectEqual(0, code);
                     // Past its last step: it was killed at each before.
                     try testing.expect(step > steps_min);
-                    try testing.expectEqual(0, try session.spool_count(work));
                     return session.record_whole(work);
                 },
                 else => return error.FeederStopped,
             }
+            const next = try session.shell_feed("{cli} __feed", .{ .cli = session.cli });
+            try testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, next.term);
+            try session.record_whole(work);
         }
         return error.StepsTooMany;
     }
@@ -223,19 +222,6 @@ const Session = struct {
         return error.BuildFailed;
     }
 
-    fn tries_forget(session: *Session, work: std.fs.Dir) !void {
-        var spool = try work.openDir(try session.path_in(record.spool_name), .{
-            .iterate = true,
-        });
-        defer spool.close();
-
-        for (try record.names_read(session.shell.arena.allocator(), spool)) |name| {
-            var again = name;
-            again.tries = 0;
-            try spool.rename(name.text().const_slice(), again.text().const_slice());
-        }
-    }
-
     fn shell_feed(
         session: *Session,
         comptime command: []const u8,
@@ -277,7 +263,8 @@ const Session = struct {
         return false;
     }
 
-    /// Every build that was made is kept, sealed, with the text it was of.
+    /// Every build that was made is kept, sealed, with the text it was of,
+    /// and once: no two builds of this test have the same text.
     fn record_whole(session: *Session, work: std.fs.Dir) !void {
         const shell = session.shell;
         try testing.expectEqual(0, try session.spool_count(work));
@@ -310,7 +297,7 @@ const Session = struct {
             _ = c.sqlite3_bind_text(statement, 1, edited_path, edited_path.len, null);
             _ = c.sqlite3_bind_text(statement, 2, hash, hash.len, null);
             try testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(statement));
-            try testing.expect(c.sqlite3_column_int(statement, 0) > 0);
+            try testing.expectEqual(1, c.sqlite3_column_int(statement, 0));
         }
     }
 

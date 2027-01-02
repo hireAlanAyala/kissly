@@ -1094,8 +1094,6 @@ cache; asked with `bash src/scripts/builds.sh`. What is not there yet:
   refused" can be asked.
 - [ ] "Who writes this table" cannot be asked: the SQL of a `[handle]` is no fact that a scan
   gives yet (the head of `src/compile_facts_scan.zig`).
-- [ ] A process killed between the seal of a build and the deletion of its file keeps that build
-  twice. It goes when the orchestrator takes a build's id from who calls.
 - [ ] The time of a build is when it was kept, not when it was made: some seconds later, and more
   when several waited.
 - [ ] Nothing deletes an old build. Over 256 MiB the record is begun again whole. It should keep
