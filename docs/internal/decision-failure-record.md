@@ -330,6 +330,26 @@ Not recorded, each on purpose:
   stuck): it has no reference, its page none, and no record. In
   development its page says so (below).
 
+## What the log prints (2027-01-01)
+
+A line of the server's or an SDK's own says what failed and where, and
+not what a visitor sent: the log is kept by the machine, for as long as
+the machine keeps it, and nobody deletes a person from it.
+
+- An address no action takes is printed without its query, which is said
+  by its size: `get /products/0 (and a query of 4 bytes)`. The path
+  stays: it is what a developer looks for, and an id that is none is
+  said by what it was.
+- A body, or a worker's data, that is not JSON is said by its size and
+  the byte where it stops being JSON (`packages/ts/src/json_stop.ts`).
+  The words of JavaScript's own `JSON.parse` quote the text. The Rust
+  SDK says the byte and the kind of fault, the Zig one that it is not
+  JSON; neither quotes.
+
+What an action throws is its own text, and is printed and kept as it is.
+A route that lets `JSON.parse(req.body)` throw puts a piece of the body
+there.
+
 ## Workers
 
 A worker talks to the outside, so it is never replayed; its record

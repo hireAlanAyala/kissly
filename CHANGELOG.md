@@ -6,6 +6,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  What your application deletes is written over in the database's file, and is in no backup made
+  after it. Before, a deleted row, and a text that an update replaced, stayed in the file until
+  something else took its place, and was copied into backups. SQLite still leaves a stray copy of
+  a few rows. What else still holds them: backups made before, the server's log of saves
+  (`site.db.wal`), and `site.db-wal` until the server stops. In a database that you have already,
+  `VACUUM` clears what was deleted before.
+
+  The log no longer prints what a visitor sent in two places: the query of an address that no
+  action takes, and the text of a body that is not JSON. It says their size, and where the body
+  stops being JSON.
+
 - [#283](https://github.com/hireAlanAyala/kissly/pull/283)
 
   The build takes ordinary code it refused. Each of these is now yours to write:
