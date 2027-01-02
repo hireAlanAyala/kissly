@@ -63,6 +63,14 @@ From GitHub's own records, 31 December to 2 January, for planning and not to be 
   test that holds every command to it comes first. `kissly failures` shows the newest 20 and counts
   the rest by kind, and `failures --all` gives them whole (owner, the same day). Not built: a probe of
   the size, pages, a budget, JSON, a query command. Each is paid for with another turn.
+  The rules are written (`../internal/cli-rules.md`; owner, 2027-01-02: "Write this", "And add it to
+  todo"). To build, after #293 to #295, which change the same output:
+  - [ ] The list of commands, each one that looks or one that changes, and the test that walks it.
+  - [ ] The one function that ends every command, and asserts that verdict, counts and exit code agree.
+  - [ ] Every command held to the four rules once; what breaks one is mended or named here.
+  Counted afterwards (2027-01-02): the shorter texts save under 1% of an agent's cost. They are built
+  because they are clearer. A failed test's line keeps what the page answered, and there is no fixed
+  size that cuts.
 - [x] **6. ARM before the landing: looked at, and not built** (2027-01-02). It would hold each landing
   for about 17 minutes more, to save about 25 in one of eight. What stopped most of them is step 7's.
   Again when a branch waits a long time for its turn anyway.

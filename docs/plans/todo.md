@@ -1144,6 +1144,18 @@ some days before the application is asked first. What is not there yet:
 **Looked like flaws, and are decisions that stay**: 21 writes an action (the trial just fitted),
 a page of 128 KB, the 135 MB kept free for failures (an option lowers it), one write at a time.
 
+## The command line's rules, held by a test (owner, 2027-01-02: "Write this", "And add it to todo")
+
+- [ ] `../internal/cli-rules.md` has the four rules. The list of commands, the test that walks it and the one
+  function that ends a command: `a-shorter-loop.md`, step 5.
+
+## For our server: no memory is asked for after the start (owner, 2027-01-02)
+
+- [ ] "let's take their lock by doing a CP and make sure we are 1:1": TigerBeetle's `static_allocator.zig`,
+  on from the moment the server serves. First the start of a handler process again, which builds its
+  command anew each time (`OS.spawn`, `src/dte/supervisor.zig`).
+- [ ] `kissly reset` leaves the record of calls behind (found by a designer, 2027-01-02).
+
 ## What was missing or awkward in our tools while the compiler was built (owner, 2027-01-02)
 
 - [ ] `tools-missed.md` has the list, the wrong ones first: those go with the next batch for the SDKs.
