@@ -709,6 +709,24 @@ no license. Taking a file out hides it from now on; it stays in the history.
 - `cloud-offerings.md` has an older line between open and private (the adapters and the
   scanner private too). A project cannot be built without those, so they are open.
 
+## The privacy recipes (owner, 2027-01-01)
+
+"Add a Todo documentin the privacy recipes". The subjects below are proposed, not ruled.
+
+- [ ] **Delete a person**, first: one action removes or blanks every row about them, a test
+  then looks for them in every table, and the page says what still holds them and for how
+  long: backups, the server's log of saves, records of failures, and other companies' systems.
+- [ ] **Show people only their own**: a query asks by who is signed in, never by an id from
+  the address, and a test asks as the wrong person. `ask-dont-trust` is near: widen that one
+  if it holds this.
+- [ ] **Give a person their data**: one page with everything kept about them. It reads the
+  same list of tables as the deletion, so neither can forget one.
+- [ ] **Keep nothing you don't need**: a cron that deletes what is old.
+
+Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
+(`site/docs/STRUCTURE.md`). None may say more than holds: what a deletion leaves behind is in
+`decision-database.md`, "A deleted row". It lands with `deleted-is-gone`, so these come after.
+
 ## Attack the App (owner, 2027-01-01)
 
 "Make a section called Attack the App and it's a recipe for fuzzing and CFO patrol."
