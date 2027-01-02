@@ -30,8 +30,8 @@ const marks = @import("dte/marks.zig");
 /// The browser engine's build the server under test is of.
 const build: u128 = 0xb11d;
 const body_max = App.request_body_max;
-const Connection = ConnectionType(SimIO, body_max, build);
-const Page = failure_page.TooLargeType(body_max, build);
+const Connection = ConnectionType(SimIO, body_max, true);
+const Page = failure_page.TooLargeType(body_max, true);
 const client = 0;
 const listen_fd: SimIO.fd_t = 1;
 
@@ -58,7 +58,7 @@ const Harness = struct {
         // No server: the test is the loop, and runs the IO itself.
         h.io.submit_required = false;
         h.pool = try ResponsePool.init(std.testing.allocator);
-        h.bounds = .{};
+        h.bounds = .{ .engine_build = build };
         h.conns[0] = Connection.init(
             &h.io,
             @ptrCast(h),
@@ -179,7 +179,7 @@ const Who = @typeInfo(@TypeOf(Page.write)).@"fn".params[2].type.?;
 
 fn expect_answer(bytes: []const u8, limit: http.TooLarge.Limit, who: Who) !void {
     var buffer: [http.send_buf_max]u8 = undefined;
-    const len = Page.write(&buffer, limit, who);
+    const len = Page.write(&buffer, limit, who, build);
     try std.testing.expectEqualStrings(buffer[0..len], bytes);
 }
 

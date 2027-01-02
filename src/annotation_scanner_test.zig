@@ -9,6 +9,7 @@ const std = @import("std");
 const scanner = @import("annotation_scanner.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const annotation_binding = @import("annotation_binding.zig");
+const annotation_code = @import("annotation_code.zig");
 const assert = std.debug.assert;
 const Phase = scanner.Phase;
 const PrefetchQuery = scanner.PrefetchQuery;
@@ -899,7 +900,11 @@ fn test_worker_uses(path: []const u8, content: []const u8, expected: []const Exp
     try expect_errors(&files, &scanned, &.{});
 
     var diagnostics: Diagnostics = .{};
-    worker_uses_check(&diagnostics, 0, .{ .path = path, .code = content }, annotations.items);
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+
+    const code = try annotation_code.code_read(arena.allocator(), path, content);
+    worker_uses_check(&diagnostics, 0, code, annotations.items);
     try expect_errors(&files, &diagnostics, expected);
 }
 
@@ -3200,7 +3205,7 @@ test "build_digest: its vectors, and each text is framed by its length" {
     try std.testing.expect(forward != backward);
 }
 
-test "build digest: a bound function renamed changes the manifest and not the project text" {
+test "build digest: a function or a file renamed changes the manifest and not the project text" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
 
@@ -3213,10 +3218,17 @@ test "build digest: a bound function renamed changes the manifest and not the pr
     const sources = [_][]const u8{
         "export function route(req) { return { id: req.params.id }; }\n",
         "export function accept(req) { return { id: req.params.id }; }\n",
+        "export function route(req) { return { id: req.params.id }; }\n",
     };
+    const paths = [sources.len][]const u8{ "h/items.ts", "h/items.ts", "h/a/shop.ts" };
     var project_texts: [sources.len][]const u8 = undefined;
     var manifests: [sources.len][]const u8 = undefined;
-    for (sources, &project_texts, &manifests) |route_source, *project_text, *manifest| {
+    for (
+        sources,
+        paths,
+        &project_texts,
+        &manifests,
+    ) |route_source, path, *project_text, *manifest| {
         var annotations = std.ArrayList(Annotation).init(arena);
         const content = try std.mem.concat(arena, u8, &.{
             "// [route] .get_item\n// match GET /items/:id\n",
@@ -3232,7 +3244,7 @@ test "build digest: a bound function renamed changes the manifest and not the pr
             0,
             content,
             "//",
-            "h/items.ts",
+            path,
             &annotations,
         );
         try std.testing.expectEqual(@as(u32, 0), errors);
@@ -3248,11 +3260,14 @@ test "build digest: a bound function renamed changes the manifest and not the pr
         manifest.* = try scanner.manifest_text(arena, annotations.items, &.{}, &.{}, null);
     }
     try std.testing.expectEqualStrings(project_texts[0], project_texts[1]);
+    try std.testing.expectEqualStrings(project_texts[0], project_texts[2]);
     try std.testing.expect(!std.mem.eql(u8, manifests[0], manifests[1]));
+    try std.testing.expect(!std.mem.eql(u8, manifests[0], manifests[2]));
     try std.testing.expect(std.mem.indexOf(u8, manifests[1], "\"function\": \"accept\"") != null);
     const digest_route = scanner.build_digest(project_texts[0], manifests[0]);
     const digest_accept = scanner.build_digest(project_texts[1], manifests[1]);
     try std.testing.expect(digest_route != digest_accept);
+    try std.testing.expect(digest_route != scanner.build_digest(project_texts[2], manifests[2]));
 
     // The manifest as written: the digest on the second line, the
     // manifest hashed once that line is taken out.
@@ -3741,17 +3756,48 @@ test "prefetch_declared: an arrow's header ends at its `=>`" {
     try std.testing.expectEqualStrings("none", bound.body.text(content));
 }
 
-test "prefetch_declared: what is returned is the queries, each once, in order" {
-    try std.testing.expectError(error.OrderDiffers, test_prefetch_keys(
+test "prefetch_queries_named: the server's names are the sidecar's, in the order of the calls" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    // As `return { b, a }` reads: the names in the order returned.
+    const queries = [_]PrefetchQuery{
+        .{ .sql = "SELECT 1", .mode = .query, .key = "b", .params = &.{} },
+        .{ .sql = "SELECT 2", .mode = .query_all, .key = "a", .params = &.{} },
+    };
+    const keys = [_]body_checks.PrefetchKey{
+        .{ .key = "a", .mode = .query },
+        .{ .key = "b", .mode = .query_all },
+    };
+    const named = (try body_checks.prefetch_queries_named(arena.allocator(), &queries, &keys)).?;
+    try std.testing.expectEqualStrings("a", named[0].key);
+    try std.testing.expectEqualStrings("SELECT 1", named[0].sql);
+    try std.testing.expectEqualStrings("b", named[1].key);
+    try std.testing.expectEqualStrings("SELECT 2", named[1].sql);
+
+    // The two did not read the same: another kind, number or name.
+    for ([_][]const body_checks.PrefetchKey{
+        &.{ keys[1], keys[0] },
+        keys[0..1],
+        &.{ keys[0], .{ .key = "c", .mode = .query_all } },
+    }) |other| {
+        const read = try body_checks.prefetch_queries_named(arena.allocator(), &queries, other);
+        try std.testing.expectEqual(null, read);
+    }
+}
+
+test "prefetch_declared: what is returned is the queries, each once" {
+    // In the order they are made, whatever order they are returned in.
+    try std.testing.expectEqualStrings("target:query source:query_all ", try test_prefetch_keys(
         \\  const target = db.query("SELECT 2", []);
-        \\  const source = db.query("SELECT 1", []);
+        \\  const source = db.queryAll("SELECT 1", []);
         \\  return { source, target };
     ));
-    try std.testing.expectError(error.OrderDiffers, test_prefetch_keys(
+    try std.testing.expectEqualStrings("a:query b:query ", try test_prefetch_keys(
         \\  const a = db.query("SELECT 1", []);
         \\  return { b: db.query("SELECT 2", []), a };
     ));
-    try std.testing.expectError(error.OrderDiffers, test_prefetch_keys(
+    try std.testing.expectError(error.QueryReturnedTwice, test_prefetch_keys(
         \\  const a = db.query("SELECT 1", []);
         \\  return { a, again: a };
     ));
@@ -4589,9 +4635,9 @@ test "scan: a cron's interval is read, and a [cron] annotates no function" {
             .content = "// [worker] .a\n// every 1m\nexport async function a() {}\n",
             .error_at = .{ .kind = .comment_under_annotation, .line = 2, .column = 1 },
         },
-        // A [cron] followed by a comment.
+        // A [cron] followed by a second, mistyped.
         .{
-            .content = "// [cron] .a\n// every 1m\n// what follows\n\n",
+            .content = "// [cron] .a\n// every 1m\n// evrey 2m\n\n",
             .error_at = .{ .kind = .comment_under_annotation, .line = 3, .column = 1 },
         },
     };
@@ -4962,13 +5008,12 @@ test "scan: a route's `// live` is read, once, alone, in both languages" {
     }
     {
         // A sentence that begins with "live" after another phase is a
-        // comment, which no annotation but a [route] has under it.
+        // comment.
         var result = try test_scan_ts("// [render] .a\n// live data is read\n" ++
             "export function render() {}\n");
         defer free_test_scan(&result.annotations);
 
-        try result.expect_one(.{ .kind = .comment_under_annotation, .line = 2, .column = 1 });
-        // The [render] binds its function all the same.
+        try std.testing.expectEqual(@as(u32, 0), result.errors);
         try std.testing.expectEqual(@as(usize, 1), result.annotations.items.len);
         try std.testing.expect(result.annotations.items[0].binding == .function);
     }

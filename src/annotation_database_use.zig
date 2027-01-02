@@ -137,10 +137,7 @@ const Phase = struct {
     /// A name's own word, read or written: a variable, or a key that is
     /// one (`{ db }`), and no member, key or type of that name.
     fn word(phase: *const Phase, node: ts.Node) ?[]const u8 {
-        const names = eql(node.kind(), "identifier") or
-            eql(node.kind(), "shorthand_property_identifier") or
-            eql(node.kind(), "shorthand_property_identifier_pattern");
-        return if (names) phase.text(node) else null;
+        return word_of(phase.content, node);
     }
 
     fn refuse(phase: *const Phase, kind: Kind, at: ts.Node, name: []const u8) void {
@@ -158,6 +155,14 @@ const Phase = struct {
         phase.diagnostics.add(made);
     }
 };
+
+/// `Phase.word`, of a file's `content`.
+pub fn word_of(content: []const u8, node: ts.Node) ?[]const u8 {
+    const names = eql(node.kind(), "identifier") or
+        eql(node.kind(), "shorthand_property_identifier") or
+        eql(node.kind(), "shorthand_property_identifier_pattern");
+    return if (names) content[node.start()..node.end()] else null;
+}
 
 /// The shape to write instead: a function makes values, and the phase
 /// has the SQL.
@@ -194,7 +199,7 @@ fn function_find(statement: ts.Node, header: Span) ?ts.Node {
     }
 }
 
-fn function_like(node: ts.Node) bool {
+pub fn function_like(node: ts.Node) bool {
     // Its `parameter` is the error.
     if (eql(node.kind(), "catch_clause")) return false;
     return node.child_by_field("parameters") != null or node.child_by_field("parameter") != null;
@@ -315,7 +320,7 @@ const Words = struct {
     fn shadowed(words: *const Words, node: ts.Node) bool {
         for (words.frames.items[1..]) |*frame| {
             const declares = frame.declares orelse
-                scope_declares(words.phase, frame.node, words.name);
+                scope_declares(words.phase.content, frame.node, words.name);
             frame.declares = declares;
             if (!declares) continue;
             if (eql(frame.node.kind(), "for_in_statement")) {
@@ -363,10 +368,13 @@ fn uses_check(phase: *const Phase, parameter: ?ts.Node) error{OutOfMemory}!void 
             .type_only, .method_unknown => continue,
             .call => {
                 // Both go through the file in order.
-                while (read_last == null or read_last.? < node.start()) {
-                    read_last = if (read.next()) |call| call.name.start else phase.function.end();
+                // By where the method's name ends: `db` itself may stand
+                // elsewhere in the code (`annotation_code.zig`).
+                const method_end = words.within(0).?.end();
+                while (read_last == null or read_last.? < method_end) {
+                    read_last = if (read.next()) |call| call.name.end else phase.function.end();
                 }
-                if (read_last.? != node.start()) phase.refuse(.db_call_not_read, node, "");
+                if (read_last.? != method_end) phase.refuse(.db_call_not_read, node, "");
                 continue;
             },
             .other => |said| said,
@@ -424,16 +432,18 @@ fn argument_of(words: *const Words, last: ts.Node) bool {
     return last.start() >= function.start() and last.end() <= function.end();
 }
 
-fn scope_declares(phase: *const Phase, scope: ts.Node, name: []const u8) bool {
+/// Whether the function, block, loop or `catch` at `scope` declares
+/// `name`, in the file `content`.
+pub fn scope_declares(content: []const u8, scope: ts.Node, name: []const u8) bool {
     // A function's, an arrow's one, a catch's.
     for ([_][]const u8{ "parameters", "parameter" }) |field| {
         const declared = scope.child_by_field(field) orelse continue;
-        if (binds(phase, declared, name)) return true;
+        if (binds(content, declared, name)) return true;
     }
     if (eql(scope.kind(), "for_in_statement")) {
         const kind = scope.child_by_field("kind") orelse return false;
-        if (eql(phase.text(kind), "var")) return false;
-        return binds(phase, scope.child_by_field("left").?, name);
+        if (eql(content[kind.start()..kind.end()], "var")) return false;
+        return binds(content, scope.child_by_field("left").?, name);
     }
     const block = eql(scope.kind(), "statement_block") or eql(scope.kind(), "for_statement") or
         eql(scope.kind(), "switch_case") or eql(scope.kind(), "switch_default");
@@ -450,14 +460,14 @@ fn scope_declares(phase: *const Phase, scope: ts.Node, name: []const u8) bool {
             child.child_by_field("name").?
         else
             continue;
-        if (binds(phase, declared, name)) return true;
+        if (binds(content, declared, name)) return true;
     }
     return false;
 }
 
 /// Whether a parameter list, a pattern or a `const` declares `name`: its
 /// words, but for types, computed keys and what stands after an `=`.
-fn binds(phase: *const Phase, pattern: ts.Node, name: []const u8) bool {
+pub fn binds(content: []const u8, pattern: ts.Node, name: []const u8) bool {
     var cursor = ts.Cursor.init(pattern);
     defer cursor.deinit();
 
@@ -468,7 +478,7 @@ fn binds(phase: *const Phase, pattern: ts.Node, name: []const u8) bool {
         const passed = value or eql(cursor.field() orelse "", "type") or
             eql(node.kind(), "computed_property_name");
         if (!passed) {
-            if (phase.word(node)) |word| if (eql(word, name)) return true;
+            if (word_of(content, node)) |word| if (eql(word, name)) return true;
             if (cursor.child_first()) continue;
         }
         if (eql(node.kind(), "=")) value = true;

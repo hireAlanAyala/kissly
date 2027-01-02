@@ -380,7 +380,7 @@ fn typescript_only(kind: Kind) bool {
         .prefetch_returns_twice,
         .prefetch_value_not_query,
         .prefetch_query_not_returned,
-        .prefetch_order_differs,
+        .prefetch_query_twice,
         .prefetch_too_many_queries,
         .prefetch_key_not_name,
         .sql_not_literal,

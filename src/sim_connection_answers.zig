@@ -23,7 +23,7 @@ const http = @import("dte/http.zig");
 const http_response = @import("dte/http_response.zig");
 const ResponsePool = @import("dte/response_pool.zig").ResponsePool;
 
-const Connection = ConnectionType(SimIO, App.request_body_max, 0xb11d);
+const Connection = ConnectionType(SimIO, App.request_body_max, true);
 const client = 0;
 const listen_fd: SimIO.fd_t = 1;
 const request = "GET /page HTTP/1.1\r\n\r\n";
@@ -50,7 +50,7 @@ const Harness = struct {
         h.io.submit_required = false;
         h.io.recv_whole = true;
         h.pool = try ResponsePool.init(std.testing.allocator);
-        h.bounds = .{};
+        h.bounds = .{ .engine_build = 0xb11d };
         h.conns[0] = Connection.init(
             &h.io,
             @ptrCast(h),

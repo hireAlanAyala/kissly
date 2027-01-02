@@ -718,6 +718,17 @@ test "sdk imports: a static named import is the one door" {
     try build_diagnostic.expect_errors(&files, &diagnostics, &.{});
 }
 
+test "sdk imports: types are not there when the file runs, by whatever door" {
+    for ([_][]const u8{
+        "import type * as tw from \"kissly\";",
+        "import type /* all */ * as tw\n  from 'kissly';",
+        "import type Kissly from \"kissly\";",
+        "export type { Page } from \"kissly\";",
+        "export type * from \"kissly\";",
+        "export type * as tw from \"kissly\";",
+    }) |content| try test_sdk_imports(content, &.{});
+}
+
 test "sdk imports: every other door is refused, each with its own kind" {
     // Each at the module's string literal, its opening quote.
     const cases = [_]struct { content: []const u8, kind: Kind, line: u32, column: u32 }{
@@ -728,10 +739,10 @@ test "sdk imports: every other door is refused, each with its own kind" {
             .column = 21,
         },
         .{
-            .content = "import type * as tw from \"kissly\";",
-            .kind = .sdk_imported_as_namespace,
+            .content = "import type from \"kissly\";",
+            .kind = .sdk_imported_by_default,
             .line = 1,
-            .column = 26,
+            .column = 18,
         },
         .{
             .content = "import tw from \"kissly\";",

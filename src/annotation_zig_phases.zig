@@ -87,8 +87,9 @@ pub fn check(
 /// Every use of the SDK's `worker` and `action` in a file: a call of a name
 /// written out, `t.worker.<name>(...)` in the own code of a [handle] and
 /// `t.action.<name>(...)` in that of a [worker], so that the build sees
-/// each worker a handle starts and each action a worker names. What is
-/// started is a [worker] of the scan; what a worker names is held to
+/// each worker a handle starts and each action a worker names. Either may
+/// be named at the file's top, `const action = t.action;`, and then is that
+/// word. What is started is a [worker] of the scan; what a worker names is held to
 /// `annotation_binding.worker_targets_check`.
 pub fn uses_check(
     arena: std.mem.Allocator,
@@ -105,10 +106,16 @@ pub fn uses_check(
 
     if (tree.errors.len > 0) return;
     for (tree.nodes.items(.tag), 0..) |tag, index| {
-        if (tag != .field_access) continue;
+        if (tag != .field_access and tag != .identifier) continue;
         const node: Node.Index = @intCast(index);
-        const starts = sdk_member_is(&tree, node, body_checks.primitive_worker);
-        if (!starts and !sdk_member_is(&tree, node, body_checks.primitive_operation)) continue;
+        const starts = sdk_word_is(&tree, node, body_checks.primitive_worker);
+        if (!starts and !sdk_word_is(&tree, node, body_checks.primitive_operation)) continue;
+        // What names it is read where the name is used.
+        const member = if (starts)
+            body_checks.primitive_worker
+        else
+            body_checks.primitive_operation;
+        if (tag == .field_access and file_constant_of(&tree, node, member)) continue;
 
         const inside = function_own_phase(
             &tree,
@@ -213,9 +220,10 @@ test "packs_use: what a Zig file does with packed files" {
     }
 }
 
-/// The actions a worker's own code names, `t.action.<name>(...)`, in the
-/// order it names them, once each: where each name is in `source`, the
-/// worker's file. None when the file does not parse.
+/// The actions a worker's own code names, `t.action.<name>(...)` or by the
+/// file's name for `t.action`, in the order it names them, once each:
+/// where each name is in `source`, the worker's file. None when the file
+/// does not parse.
 pub fn actions_named(
     arena: std.mem.Allocator,
     source: []const u8,
@@ -230,9 +238,9 @@ pub fn actions_named(
     const declaration = function_find(&tree, body_start) orelse return &.{};
     var names = std.ArrayList(Span).init(arena);
     for (tree.nodes.items(.tag), 0..) |tag, index| {
-        if (tag != .field_access) continue;
+        if (tag != .field_access and tag != .identifier) continue;
         const node: Node.Index = @intCast(index);
-        if (!sdk_member_is(&tree, node, body_checks.primitive_operation)) continue;
+        if (!sdk_word_is(&tree, node, body_checks.primitive_operation)) continue;
         if (!own_code(&tree, declaration, node)) continue;
         const name = member_called(&tree, node) orelse continue;
         for (names.items) |known| {
@@ -740,6 +748,30 @@ pub fn sdk_member_is(tree: *const Ast, node: Node.Index, member: []const u8) boo
     return sdk_import_is(tree, variable.ast.init_node);
 }
 
+/// Whether `node` is the SDK's `member`: itself, `<sdk>.<member>`, or the
+/// file's name for it, `const action = t.action;`. Under another name it is
+/// not followed: a handle is taken to write by the word `worker`
+/// (`annotation_body_checks.handle_write_word`), and one that read
+/// `jobs.charge(...)` would be built as a read. In Zig no name inside hides
+/// one of the file's top.
+fn sdk_word_is(tree: *const Ast, node: Node.Index, member: []const u8) bool {
+    if (tree.nodes.items(.tag)[node] == .field_access) return sdk_member_is(tree, node, member);
+    assert(tree.nodes.items(.tag)[node] == .identifier);
+    if (!std.mem.eql(u8, tree.getNodeSource(node), member)) return false;
+    const variable = constant_find(tree, member) orelse return false;
+    const value = variable.ast.init_node;
+    if (variable.visib_token != null) return false;
+    if (tree.nodes.items(.tag)[value] != .field_access) return false;
+    return sdk_member_is(tree, value, member);
+}
+
+/// Whether `node`, the SDK's `member`, is the value of the file's constant
+/// of that name, which no other file can name.
+fn file_constant_of(tree: *const Ast, node: Node.Index, member: []const u8) bool {
+    const variable = constant_find(tree, member) orelse return false;
+    return variable.ast.init_node == node and variable.visib_token == null;
+}
+
 fn sdk_import_is(tree: *const Ast, node: Node.Index) bool {
     const import = "@" ++ "import(\"" ++ product.package ++ "\")";
     return std.mem.eql(u8, tree.getNodeSource(node), import);
@@ -878,7 +910,13 @@ fn rows_said(tree: *const Ast, arguments: []const Node.Index) RowsSaid {
             .number_literal => if (std.fmt.parseInt(u32, text, 0)) |_| {
                 return .said;
             } else |_| {},
-            else => {},
+            .negation => {
+                const negated = tree.nodes.items(.data)[value].lhs;
+                if (tree.nodes.items(.tag)[negated] != .number_literal) return .said;
+            },
+            .string_literal, .multiline_string_literal, .char_literal => {},
+            // Not written out: the server compares what it is.
+            else => return .said,
         }
         return .{ .unread = value };
     }
@@ -1213,8 +1251,13 @@ test "write rows: a write that can miss says them, in the third argument" {
     inline for (.{ ".{});", "other);" }) |options| {
         try refusals_expect(comptime handle_source(update ++ options), &.{unstated});
     }
-    // A count that is not written out is refused where it is.
-    inline for (.{ "n", ".all", "-1", "4294967296", "1.5" }) |rows| {
+    // A count that is not written out is the server's to compare.
+    inline for (.{ "n", "ids.len", "@intCast(n)", "if (a) 1 else .any", "-n" }) |rows| {
+        const source = comptime handle_source(update ++ ".{ .rows = " ++ rows ++ " });");
+        try refusals_expect(source, &.{});
+    }
+    // One that is, and is no count, is refused where it is.
+    inline for (.{ "\"any\"", ".all", "-1", "4294967296", "1.5" }) |rows| {
         const source = comptime handle_source(update ++ ".{ .rows = " ++ rows ++ " });");
         try refusals_expect(source, &.{.{ .write_rows_unstated, rows, "an UPDATE" }});
     }
@@ -1381,11 +1424,54 @@ test "SDK uses: a handle starts a worker and a worker names an action, each by a
         const source = comptime worker_source(started, body);
         try refusals_expect(source, &.{.{ kind, at, name }});
     }
-    // At the top of the file, by the import itself too.
+    // At the top of the file, a part of it, or a name other files have.
     const sdk = "@" ++ "import(\"" ++ product.package ++ "\")";
-    const top = comptime worker_source("", "") ++ "const w = " ++ sdk ++ ".worker;\n";
-    const refused: Refused = .{ .worker_used_outside_handle, sdk ++ ".worker", "" };
-    try refusals_expect(top, &.{refused});
+    inline for (.{
+        .{ "const w = " ++ sdk ++ ".worker;\n", sdk ++ ".worker" },
+        .{ "const worker = t.worker.charge;\n", "t.worker" },
+        .{ "pub const worker = t.worker;\n", "t.worker" },
+        .{ "var worker = t.worker;\n", "t.worker" },
+    }) |case| {
+        const refused: Refused = .{ .worker_used_outside_handle, case[1], "" };
+        try refusals_expect(comptime worker_source("", "") ++ case[0], &.{refused});
+    }
+}
+
+test "SDK uses: `worker` and `action` named at the top of the file are followed" {
+    const names = "const worker = t.worker;\nconst action = t.action;\n";
+    const start = "    worker.charge(ctx.id, .{});";
+    const end = "    if (a) action.paid(ctx.id, .{}) else action.unpaid(ctx.id, .{});";
+    const source = comptime worker_source(start, end) ++ names;
+    try refusals_expect(source, &.{});
+
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var diagnostics: Diagnostics = .{};
+    var annotations = std.ArrayList(Annotation).init(arena);
+    _ = try scanner.file_scan(arena, &diagnostics, 0, source, "src/a.zig", &annotations);
+    const named = try actions_named(arena, source, &annotations.items[1]);
+    try testing.expectEqual(2, named.len);
+    try testing.expectEqualStrings("paid", named[0].text(source));
+    try testing.expectEqualStrings("unpaid", named[1].text(source));
+
+    // What is refused of the SDK's word is refused of the name.
+    inline for (.{
+        .{ "    worker.charged(1, .{});", "", .worker_not_declared, "charged", "charged" },
+        .{ "    f(worker);", "", .worker_not_called, "worker", "" },
+        .{ "    const c = worker.charge;", "", .worker_not_called, "worker", "" },
+        .{ "    action.paid(1, .{});", "", .action_used_outside_worker, "action", "" },
+        .{ "", "    worker.charge(1, .{});", .worker_used_outside_handle, "worker", "" },
+        .{ "", "    f(action);", .action_not_called, "action", "" },
+    }) |case| {
+        const started, const body, const kind, const at, const name = case;
+        const refused = comptime worker_source(started, body) ++ names;
+        try refusals_expect(refused, &.{.{ kind, at, name }});
+    }
+    const helper = comptime worker_source("", "") ++ names ++
+        "fn f() void {\n    worker.charge(1, .{});\n}\n";
+    try refusals_expect(helper, &.{.{ .worker_used_outside_handle, "worker", "" }});
 }
 
 test "statements: a lifecycle's SQL in order, its names, and what is not read" {
