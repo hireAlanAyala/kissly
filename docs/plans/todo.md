@@ -945,28 +945,8 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   - OWNER, when it is designed: where it is sent and kept, and how a developer turns it on.
 - [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
   steps cannot end workers. Pass over such a step with a note.
-- [ ] **The attacking agent looks where nothing else can** (owner, 2027-01-01: "a testing agent in
-  [the agents md] that understands what kind of problems aren't easily caught by other means
-  (fuzzing, asserting, etc.) and specifically targets those problems"). Level Serious has an
-  attacker (`docs/guide/level-serious.md`, step 2), but its brief does not say what the tools have
-  covered already. The owner, told that December's trial of a testing agent did not clearly win:
-  "I think a testing agent will perform better if we do this right." That trial was one run of each
-  way, and its agent was told to test the written rules. Being designed as an agent of its own:
-  - First it reads what is held: the asserts, `audit.txt`, the tests, what `attack` reached.
-  - Then it spends its time on what those cannot show: a rule nobody wrote; an assert or a test
-    that states the wrong rule; an amount that breaks no rule and is wrong; two rules at odds; rare
-    events in a chain (a room closed and opened again, a mail that did not come); an outside
-    service that lies; a page whose words are untrue; who sees what.
-  - For each find it says which tool could hold it from now on: a check, an assert or a test.
-  - Compared on the booking application, same tokens and several runs of each: today's attacker,
-    this one, and the building agent with the same brief. It is shipped only if it wins.
-  - Designed 2027-01-01 (the design folder, `testing-agent/DESIGN.md`): the attacker of Level Serious
-    becomes this agent, with a new brief, and no agent is added. Of 49 real faults on record every
-    one was found by attacking, none by random requests, and 18 of them no tool built or planned
-    could have shown. "Who sees what" stays in the brief, though no fault on record is one: it would
-    cost the most.
-  - OWNER: the comparison takes about 1.5 million output tokens (15 runs, about 20 hidden faults).
-    Advised: after Wednesday 6 January, when the weekly limit starts again. The brief waits for it.
+- [ ] **A testing agent that looks where nothing else can, and the loop round it** (owner, 2027-01-01).
+  Six stages, the mending first: [agent-loop.md](agent-loop.md).
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
 
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
