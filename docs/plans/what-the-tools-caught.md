@@ -46,6 +46,16 @@ line in the agents' instructions, or a tool with a bad option. Then it becomes a
 
 ## The stages
 
+- [ ] **0. Every error has a number of its own, for ever** (owner, 2027-01-01: "Maybe we can log the
+  errors by ID and handle this manually", and "I generally like unique [IDs] on everything, just in
+  case"). One list in the repository, a line for each error: its number and its name.
+  - A new error takes the next number. A renamed one keeps its number. One that is gone keeps its
+    line, marked gone, and its number is never given again.
+  - A test refuses an error with no number, a number used twice, and a line that was taken out. So
+    it costs whoever adds an error one line, and nobody can forget it.
+  - People read the name, as today. The number is for programs: Snag's rows, the failure record.
+  - Worth doing early, before the first renames: a number given later cannot join what was counted
+    under two names.
 - [ ] **1. For ourselves, from the transcripts.** Snag counts the names while it collects: a number
   for each day, project, tool and name. No text of the mistake is kept. Left out: what our own tests
   ask for. An agent's loose mistakes are counted apart, by kind.
@@ -63,15 +73,11 @@ line in the agents' instructions, or a tool with a bad option. Then it becomes a
 stage 5 is not built into Kissly: who wants it copies it into their project as any other plugin,
 reads its code, and owns its rows. The reason is the owner's: "Because we don't want to promise
 compatibility." A copy is the user's from that day on: we may change Snag, its tables and its report
-without breaking anybody. The names of refusals are no promise either: they change between versions,
-so Snag counts a name it does not know as it is, and never fails on one. The owner: "Maybe we can
-log the errors by ID and handle this manually." Advised: the name is the ID, as each error has one
-and no other error shares it, and a number beside it would be a second thing to keep right. When we
-rename one, we write a line by hand in a short list of Snag's, the old name and the new, and the two
-counts are one again. Kissly keeps only what a plugin cannot do for itself: saying each
-refusal by its name, in a shape that code can read. To find out when it is designed: a plugin is
-part of an application that runs, and a build's refusal comes before any application does, so how the
-count gets from the one to the other.
+without breaking anybody. The names of refusals are no promise either: Snag counts by the number,
+and one it does not know is counted as it is, never an error. Kissly keeps only what a plugin cannot
+do for itself: saying each refusal by its number and name, in a shape that code can read. To find out
+when it is designed: a plugin is part of an application that runs, and a build's refusal comes before
+any application does, so how the count gets from the one to the other.
 
 Each is worth having alone. Stage 4 waits for the first three to show that the numbers say
 something.

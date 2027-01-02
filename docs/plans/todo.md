@@ -945,6 +945,9 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   - OWNER, when it is designed: where it is sent and kept, and how a developer turns it on.
 - [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
   steps cannot end workers. Pass over such a step with a note.
+- [ ] **Every error gets a number of its own, never given to another** (owner, 2027-01-01): a list of
+  one line for each of about 600 errors, and a test. Small, and worth doing before the first
+  renames. How: [what-the-tools-caught.md](what-the-tools-caught.md), stage 0.
 - [ ] **Far out: what each tool caught at once, counted for ourselves and then for users** (owner,
   2027-01-01). After the MVP; users get it as a plugin, Snag:
   [what-the-tools-caught.md](what-the-tools-caught.md).
