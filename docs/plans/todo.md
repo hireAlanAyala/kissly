@@ -842,10 +842,8 @@ own package file, and Kissly adds nothing beside it. The developer answers for w
 lifecycle function?" They do: each value of a write or a query carries its type (`integer`,
 `float`, `text`, `blob`, `null`), and the rest is JSON, which says its own.
 
-- [ ] What is missing is that nobody compares it with the column. SQLite keeps the text
-  `abc` in an INTEGER column of an ordinary table, in silence. A table marked `STRICT`
-  refuses it. Advised: `kissly new` writes `STRICT` tables, and the guide says so; then, if
-  it is wanted, the build asks for it of a new table. OWNER: yes?
+Nobody compares it with the column. That is the database adapter's, and is in its plan
+(`../internal/decision-database-adapter.md`, "Work that waits for the adapter").
 
 ## The privacy recipes (owner, 2027-01-01)
 
