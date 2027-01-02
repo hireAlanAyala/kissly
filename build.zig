@@ -2144,7 +2144,7 @@ fn compile_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     compile.root_module.addAnonymousImport("compile", .{
         .root_source_file = b.path("packages/compiler/src/compile.zig"),
     });
-    for ([_][]const u8{ "compile_facts", "compile_scan" }) |name| {
+    for ([_][]const u8{ "compile_facts", "compile_scan", "compile_take" }) |name| {
         compile.root_module.addAnonymousImport(b.fmt("{s}_source", .{name}), .{
             .root_source_file = b.path(b.fmt("packages/compiler/src/{s}.zig", .{name})),
         });

@@ -37,6 +37,16 @@ pub const path_bytes_max = 255;
 /// src/build_diagnostic.zig).
 pub const files_max = 65_536;
 
+/// What the server holds a project to, and the text of its files with it.
+/// Its own are `statuses_max` and `worker_operations_max`
+/// (`src/dte/protocol.zig`) and `body_max_floor` and `body_max_ceiling`
+/// (`src/dte/http.zig`), with the reason of each; Kissly's build is not
+/// made when one here is another number (`src/annotation_emit.zig`).
+pub const statuses_max = 1_000;
+pub const worker_operations_max = 32;
+pub const body_max_floor = 1024;
+pub const body_max_ceiling = 65_535;
+
 comptime {
     assert(piece_text_bytes == 16_000);
     assert(source_parts_max == 11);

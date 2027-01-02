@@ -288,8 +288,20 @@ const Errors = struct {
 
     pub fn add_emitter_source(errors: *Errors, file: SourceFile, offset: usize) void {
         errors.emit(
-            "{s}:{d}: error: takes a source file's code; an emitter is given facts\n",
+            "{s}:{d}: error: takes source code; an emitter is given facts\n",
             .{ file.path, file.line_number(offset) },
+        );
+    }
+
+    pub fn add_compiler_import(
+        errors: *Errors,
+        file: SourceFile,
+        offset: usize,
+        import_path: []const u8,
+    ) void {
+        errors.emit(
+            "{s}:{d}: error: imports '{s}'; the compiler takes only its own\n",
+            .{ file.path, file.line_number(offset), import_path },
         );
     }
 
@@ -380,6 +392,7 @@ fn tidy_file(
         tidy_vector_writes(file, errors);
         tidy_fact_fields(file, errors);
         tidy_emitter_source(file, errors);
+        tidy_compiler_imports(file, errors);
         tidy_database_opens(file, errors);
         tidy_log_references(file, errors);
         tidy_assert_cost(file, errors);
@@ -1257,7 +1270,13 @@ test tidy_fact_fields {
 /// what came back from the facts' stored form, and no source text: a thing
 /// it read there would be missing from a build made of kept facts.
 fn tidy_emitter_source(file: SourceFile, errors: *Errors) void {
-    if (!std.mem.eql(u8, file.path, "src/annotation_emit.zig")) return;
+    const emitters = [_][]const u8{
+        "src/annotation_emit.zig",
+        "packages/compiler/src/compile_emit.zig",
+    };
+    for (emitters) |path| {
+        if (std.mem.eql(u8, file.path, path)) break;
+    } else return;
     for ([_][]const u8{ "CodeRecord", "FileRecord" }) |name| {
         const offset = std.mem.indexOf(u8, file.text, name) orelse continue;
         errors.add_emitter_source(file, offset);
@@ -1270,10 +1289,60 @@ test tidy_emitter_source {
         \\pub const Code = scanner.CodeRecord;
     ;
     try check_tidy_file("src/annotation_emit.zig", text, snap(@src(),
-        \\src/annotation_emit.zig:2: error: takes a source file's code; an emitter is given facts
+        \\src/annotation_emit.zig:2: error: takes source code; an emitter is given facts
+        \\
+    ));
+    const beside =
+        \\const scan = @import("compile_scan.zig");
+        \\pub const File = scan.FileRecord;
+    ;
+    try check_tidy_file("packages/compiler/src/compile_emit.zig", beside, snap(@src(),
+        \\packages/compiler/src/compile_emit.zig:2: error: takes source code; an emitter is given facts
         \\
     ));
     try check_tidy_file("src/annotation_sql.zig", text, snap(@src(),
+        \\
+    ));
+}
+
+/// Our addition (no TB analog): a file of the compiler's application takes
+/// nothing of Kissly but its neighbours. The build takes the same files as
+/// a module, where a file of `src/` would be in two modules, and an action
+/// is compiled on a machine where there is no `src/` at all.
+fn tidy_compiler_imports(file: SourceFile, errors: *Errors) void {
+    const directory = "packages/compiler/src/";
+    if (!std.mem.startsWith(u8, file.path, directory)) return;
+
+    const needle = "@" ++ "import(\"";
+    var offset: usize = 0;
+    while (std.mem.indexOfPos(u8, file.text, offset, needle)) |found| {
+        const start = found + needle.len;
+        const end = std.mem.indexOfScalarPos(u8, file.text, start, '"') orelse return;
+        offset = end;
+        const import_path = file.text[start..end];
+        // What the SDK gives an action, and the standard library.
+        for ([_][]const u8{ "std", "kissly" }) |module| {
+            if (std.mem.eql(u8, import_path, module)) break;
+        } else {
+            const beside = std.mem.endsWith(u8, import_path, ".zig") and
+                std.mem.indexOfScalar(u8, import_path, '/') == null;
+            if (!beside) errors.add_compiler_import(file, found, import_path);
+        }
+    }
+}
+
+test tidy_compiler_imports {
+    const import = "@" ++ "import";
+    const text = "pub const a = " ++ import ++ "(\"std\");\n" ++
+        "pub const b = " ++ import ++ "(\"compile_scan.zig\");\n" ++
+        "pub const c = " ++ import ++ "(\"../../../src/a.zig\");\n" ++
+        "pub const d = " ++ import ++ "(\"compile\");\n";
+    try check_tidy_file("packages/compiler/src/a.zig", text, snap(@src(),
+        \\packages/compiler/src/a.zig:3: error: imports '../../../src/a.zig'; the compiler takes only its own
+        \\packages/compiler/src/a.zig:4: error: imports 'compile'; the compiler takes only its own
+        \\
+    ));
+    try check_tidy_file("src/a.zig", text, snap(@src(),
         \\
     ));
 }

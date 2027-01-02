@@ -8,6 +8,7 @@ const t = @import("kissly");
 
 const facts = @import("compile_facts.zig");
 const limits = @import("limits.zig");
+const take = @import("compile_take.zig");
 
 pub const Status = enum {
     ok,
@@ -305,6 +306,9 @@ fn facts_read(
             else => {},
         }
     }
+    // Nor what no list of a build could be made of when it is sealed: an
+    // annotation's facts that no reader puts under it.
+    if (!take.takeable(all)) return error.FactsDamaged;
     assert(facts.facts_own(all).len == all.len);
     const file: facts.File = .{
         .path = data.path,

@@ -120,6 +120,16 @@ Counted also when small.
     `check_text` and in `save_file`. (`one_cut.test`, `pieces_from_first.test`)
     Exposed by: writing the assert (every piece but the last is 12,000 bytes)
     and asking which request could reach it.
+23. `save_file` kept facts that no build could be made of: a query with no
+    name for its answer, or a handle that asks as a prefetch does. Each fact is
+    right alone and stands under one it may stand under, which is all that was
+    asked. What makes a build's files of them counts on more, and would have
+    ended the program at the seal, with the file long since saved. All it
+    counts on is one function now (`takeable` in `compile_take.zig`), asked
+    where the facts come in. (`list_unmade.test`)
+    Exposed by: the builder's reading, while moving the code the seal will run.
+    The good list of `asked_kept.test` was such a list itself: it was written
+    by hand, and passed for one a reader makes until the function refused it.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes
