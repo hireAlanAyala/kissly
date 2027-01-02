@@ -35,7 +35,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0x563cb6238fd4413d;
+pub const readers_digest: u64 = 0xbbe8a8d0fe6b2934;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.

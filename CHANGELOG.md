@@ -17,6 +17,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A query that gives a count the name of a table, `(SELECT count(*) FROM lines ...) AS lines`,
     was `NOT KNOWN`. It says what it finds by.
 
+- [#290](https://github.com/hireAlanAyala/kissly/pull/290)
+
+  Inside the build, and nothing you see changes: the application that is to compile projects
+  (`packages/compiler`) makes the project file and the manifest. `zig build test-compile --
+  --second=app` builds every project of the repository with it and with the scanner, and compares
+  every file. What it does not take yet is a list of names.
+
 - [#288](https://github.com/hireAlanAyala/kissly/pull/288)
 
   `kissly check` no longer says now and then, on a busy computer, that a worker sent nothing and

@@ -1956,6 +1956,9 @@ pub const ScanOptions = struct {
     /// list an auditor reads (`audit_facts.zig`): `kissly check` gives
     /// it. Null: nowhere.
     audit_path: ?[]const u8 = null,
+    /// What makes the text of the project file and of the manifest in place
+    /// of the emitters: `compile_way.zig`, when it is asked for.
+    texts_maker: ?compile_facts_scan.TextsMaker = null,
 };
 
 /// After a scan given `client`, once the SDK's codegen has
@@ -2714,6 +2717,17 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
 
         try diagnostics_report(stderr, files.items, &diagnostics, 0);
 
+        // Before anything is written beside the registry.
+        const made_already = if (opts.texts_maker) |maker|
+            try maker.make(maker.context, allocator, &.{
+                .scan = project,
+                .files = files.items[0..codes.items.len],
+                .operations_path = registry_path.?,
+                .out_dir = std.fs.path.dirname(out_path) orelse ".",
+            })
+        else
+            null;
+
         // The copy, beside the one that runs: the caller puts it in
         // place (`client_swap`) once the module that imports it is
         // written too.
@@ -2779,6 +2793,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             project.statuses,
             project.options.body_max,
             run_dir,
+            made_already,
             .{
                 .served = served_text,
                 .served_learned = served_text_learned,

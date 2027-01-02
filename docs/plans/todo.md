@@ -1018,7 +1018,14 @@ framework's, and mended there, never by an exception for the compiler.
 
 - [ ] OWNER: `KISSLY_GENERATE_ONLY` and `KISSLY_COMPILE_WITH` are variables for that test alone: the
   first ends `build` and `dev` before the server is compiled, the second says what makes the
-  files. Neither is in a help or the guide. Say if you want them another way.
+  files, and with `app` two more name its port and a file to say in what it did
+  (`KISSLY_COMPILE_APP`, `KISSLY_COMPILE_SAID`). None is in a help or the guide. Say if you
+  want them another way.
+- [ ] With the application as the second way (`--second=app`) every project is built from
+  nothing only. Still to come: small changes in one folder, builds that are killed, and the
+  application's own server killed in the middle of a build.
+- [ ] The projects it does not take are in `src/testdata/compile_compare_app.txt`, each with
+  why. The list is to become empty.
 
 What its series found in today's build: three things a used `framework/` keeps that one
 from nothing does not have. Nothing reads any of them, so no build and no running site is

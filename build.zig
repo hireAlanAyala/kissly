@@ -3939,6 +3939,8 @@ fn build_ci(
         // The application that is to be the second of the two ways, by its
         // own check and by the orchestrator.
         build_ci_step(b, step_ci, &.{"test-compiler-app"});
+        // And as the second way: it is built by then, and is not again.
+        build_ci_step(b, step_ci, &.{ "test-compile", "--", "--second=app" });
     }
 
     if (test_sim) {

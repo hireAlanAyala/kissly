@@ -172,6 +172,8 @@ pub fn generated_write(
     op_statuses: []const OperationStatuses,
     body_max: ?u32,
     run_dir: ?[]const u8,
+    /// Both texts, when something else made them (`compile_facts_scan.TextsMaker`).
+    made_already: ?emit.Texts,
     embedded: struct {
         /// The project file's text for the files the server serves
         /// (`annotation_files.project_text`); empty when there is none.
@@ -196,7 +198,7 @@ pub fn generated_write(
 
     const arena = arena_state.allocator();
     const out_dir = std.fs.path.dirname(project_zig_path) orelse ".";
-    const made = try emit.texts_of(arena, &.{
+    const made = made_already orelse try emit.texts_of(arena, &.{
         .annotations = annotations,
         .registry = registry,
         .targets = targets,
