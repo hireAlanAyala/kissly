@@ -12,9 +12,10 @@ const Fact = facts.Fact;
 const Kind = facts.Kind;
 
 /// The files whose code decides what a fact of a source file says, and the
-/// facts' own. What makes no fact, a rule or an emitter, is not among them.
-/// One that is missing here is the way this check fails in silence: its
-/// change leaves `made_by` as it was, and old facts are taken for new.
+/// facts' own. What makes no fact, a rule or an emitter, is in `others`.
+/// One that is missing in both fails the test "every file a reader
+/// imports": its change would leave `made_by` as it was, and old facts
+/// would be taken for new.
 const readers = [_]struct { path: []const u8, source: []const u8 }{
     .{
         .path = "packages/compiler/src/compile_facts.zig",
@@ -26,6 +27,8 @@ const readers = [_]struct { path: []const u8, source: []const u8 }{
         .source = @embedFile("annotation_body_checks.zig"),
     },
     .{ .path = "src/annotation_code.zig", .source = @embedFile("annotation_code.zig") },
+    // Whether a comment under an annotation was meant as a directive.
+    .{ .path = "src/annotation_comment.zig", .source = @embedFile("annotation_comment.zig") },
     .{
         .path = "src/annotation_database_use.zig",
         .source = @embedFile("annotation_database_use.zig"),
@@ -45,7 +48,41 @@ const readers = [_]struct { path: []const u8, source: []const u8 }{
     .{ .path = "src/annotation_sql.zig", .source = @embedFile("annotation_sql.zig") },
     .{ .path = "src/annotation_zig_phases.zig", .source = @embedFile("annotation_zig_phases.zig") },
     .{ .path = "src/annotation_zig_plan.zig", .source = @embedFile("annotation_zig_plan.zig") },
+    // Which grammar a file is read with, and the grammars.
+    .{ .path = "src/client_closure.zig", .source = @embedFile("client_closure.zig") },
     .{ .path = "src/compile_facts_scan.zig", .source = @embedFile("compile_facts_scan.zig") },
+    .{ .path = "src/tree_sitter.zig", .source = @embedFile("tree_sitter.zig") },
+};
+
+/// What a reader imports and no fact follows from.
+const others = [_][]const u8{
+    // Rules, which refuse a project or say nothing: what they refuse has no
+    // facts.
+    "annotation_call_shape.zig",    "annotation_get_writes.zig",
+    "annotation_handle_end.zig",    "annotation_mistakes.zig",
+    "annotation_native_sql.zig",    "annotation_plugins.zig",
+    "annotation_queries.zig",       "annotation_query_limit.zig",
+    "annotation_render_checks.zig", "annotation_rust_project.zig",
+    "annotation_rust_reads.zig",    "annotation_size.zig",
+    "annotation_zig_outside.zig",
+    // Writers, and what they are given beside the facts.
+      "annotation_audit.zig",
+    "annotation_client.zig",        "annotation_files.zig",
+    "annotation_migrations.zig",    "annotation_rust_glue.zig",
+    "annotation_statuses.zig",      "audit_facts.zig",
+    // Which files are read, not what is in one.
+    "annotation_folders.zig",
+    // The client's, whose own build is beside the facts. Of it a reader asks
+    // which grammar a file has (`client_closure.zig`).
+          "client_literals.zig",
+    "client_literals_zig.zig",
+    // The words of a refusal.
+         "build_diagnostic.zig",
+    "command_error.zig",            "product.zig",
+    // The server's, for its limits and its rule of which route is asked.
+    "dte/files.zig",                "dte/http.zig",
+    "dte/parse.zig",                "dte/protocol.zig",
+    "dte/route_table.zig",
 };
 
 /// The digest of the readers' source: the first 8 bytes of SHA-256 over
@@ -90,6 +127,37 @@ test "compile facts: a reader that changed has a digest of its own" {
     }
     try testing.expect(digest != readers_digest_of("a line more"));
     try testing.expect(facts.made_by() != 0);
+}
+
+test "compile facts: every file a reader imports is a reader, or is said not to be one" {
+    var others_imported = [_]bool{false} ** others.len;
+    for (readers) |reader| {
+        const import = "@import(\"";
+        var from: usize = 0;
+        while (std.mem.indexOfPos(u8, reader.source, from, import)) |at| {
+            const start = at + import.len;
+            from = std.mem.indexOfScalarPos(u8, reader.source, start, '"').?;
+            const name = reader.source[start..from];
+            // A module: `std`, `stdx`, the facts themselves.
+            if (!std.mem.endsWith(u8, name, ".zig")) continue;
+            // Named in what a build writes, and not imported by the reader.
+            if (std.mem.indexOfScalar(u8, name, '{') != null) continue;
+            const is_reader = for (readers) |other| {
+                if (std.mem.eql(u8, std.fs.path.basename(other.path), name)) break true;
+            } else false;
+            const other_index = for (others, 0..) |other, index| {
+                if (std.mem.eql(u8, other, name)) break index;
+            } else null;
+            if (other_index) |index| others_imported[index] = true;
+            if (is_reader != (other_index != null)) continue;
+            std.debug.print("{s} imports {s}: a reader, or one of `others`?\n", .{
+                reader.path, name,
+            });
+            return error.ReaderUnlisted;
+        }
+    }
+    // A name that no reader imports any more is taken out.
+    for (others_imported) |imported| try testing.expect(imported);
 }
 
 test "compile facts: numbers, which are in databases, stay what they are" {
@@ -195,18 +263,25 @@ fn view_random(comptime View: type, arena: std.mem.Allocator, prng: *PRNG) !View
 }
 
 /// A fact of a random kind, held to its kind's two functions: what the one
-/// makes the other reads.
-fn fact_random(arena: std.mem.Allocator, prng: *PRNG, seq: u32) !Fact {
+/// makes the other reads. It comes after the facts `before`, under one of
+/// them that its kind may be under.
+fn fact_random(arena: std.mem.Allocator, prng: *PRNG, before: []const Fact) !Fact {
+    const kind, const under = while (true) {
+        // Ends: a function may be under none, whatever is before it.
+        const kind = prng.enum_uniform(Kind);
+        const under = prng.int_inclusive(u32, @intCast(before.len));
+        if (under == before.len) {
+            if (facts.under_allows(kind, null)) break .{ kind, facts.none };
+        } else if (facts.under_allows(kind, before[under].kind)) break .{ kind, under };
+    };
     const place: facts.Place = .{
         .lifecycle = prng.enum_uniform(facts.Lifecycle),
-        // The first is under none, which some kinds may not be.
-        .under = if (seq == 0) facts.none else prng.int_inclusive(u32, seq - 1),
+        .under = under,
         .start = prng.int_inclusive(u32, 100),
         .end = prng.range_inclusive(u32, 200, std.math.maxInt(u32)),
         .line = prng.range_inclusive(u32, 1, std.math.maxInt(u32)),
         .action = try text_random(arena, prng, 1),
     };
-    const kind = if (seq == 0) .function else prng.enum_uniform(Kind);
     switch (kind) {
         inline else => |comptime_kind| {
             const name = @tagName(comptime_kind);
@@ -225,7 +300,7 @@ fn fact_random(arena: std.mem.Allocator, prng: *PRNG, seq: u32) !Fact {
 
 fn file_random(arena: std.mem.Allocator, prng: *PRNG, count: u32) !facts.File {
     const list = try arena.alloc(Fact, count);
-    for (list, 0..) |*fact, seq| fact.* = try fact_random(arena, prng, @intCast(seq));
+    for (list, 0..) |*fact, seq| fact.* = try fact_random(arena, prng, list[0..seq]);
     var file = file_empty;
     file.facts = list;
     return file;
@@ -295,7 +370,7 @@ test "compile facts: JSON as others read it, in the columns' order" {
         .{ .binds = .function, .comment_refused = false, .function = "prefetch" },
     );
     const query = facts.query_fact(
-        .{ .lifecycle = .prefetch, .under = 0, .start = 40, .end = 60, .line = 2, .action = "a" },
+        .{ .lifecycle = .prefetch, .start = 40, .end = 60, .line = 2, .action = "a" },
         .{
             .gives = .list,
             .sql = "SELECT \"é\"\n\x01",
@@ -304,18 +379,24 @@ test "compile facts: JSON as others read it, in the columns' order" {
             .values = 2,
         },
     );
-    file.facts = &.{ annotation, query };
+    const parameter = facts.parameter_fact(
+        .{ .lifecycle = .prefetch, .under = 1, .start = 62, .end = 64, .line = 2, .action = "a" },
+        .{ .source = .literal, .literal = -7 },
+    );
+    file.facts = &.{ annotation, query, parameter };
     const text = try json_of(arena, &file);
     try testing.expectEqualStrings(
         \\[[0,1,2,1,0,null,3,20,1,0,"get_order","prefetch",""],
     ++
-        \\[1,5,2,2,3,0,40,60,2,2,"a","select","SELECT \"é\"\n\u0001"]]
+        \\[1,5,2,2,3,null,40,60,2,2,"a","select","SELECT \"é\"\n\u0001"],
+    ++
+        \\[2,6,2,3,0,1,62,64,2,-7,"a","",""]]
     , text);
 
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
-    const last = parsed.array.items[1].array.items;
-    try testing.expectEqual(13, last.len);
-    try testing.expectEqualStrings(facts.query_of(&query).sql, last[12].string);
+    const second = parsed.array.items[1].array.items;
+    try testing.expectEqual(13, second.len);
+    try testing.expectEqualStrings(facts.query_of(&query).sql, second[12].string);
 }
 
 test "compile facts: a damaged text is refused, or is another's whole" {
@@ -363,7 +444,8 @@ test "compile facts: each thing a list may not hold" {
     const arena = arena_state.allocator();
     const good = "[[0,3,0,0,1,null,3,20,1,9,\"\",\"f\",\"\"]]";
     try testing.expectEqual(1, (try facts.json_read(arena, &.{good})).len);
-    const literal = good[0 .. good.len - 1] ++ ",[1,6,2,3,0,0,3,20,1,-7,\"a\",\"\",\"\"]]";
+    const query = "[[0,5,2,1,0,null,3,20,1,1,\"a\",\"\",\"\"]";
+    const literal = query ++ ",[1,6,2,3,0,0,3,20,1,-7,\"a\",\"\",\"\"]]";
     try testing.expectEqual(2, (try facts.json_read(arena, &.{literal})).len);
     for ([_][]const u8{
         "",
@@ -391,7 +473,10 @@ test "compile facts: each thing a list may not hold" {
         "[[0,32,2,1,0,null,3,20,1,0,\"\",\"\",\"\"]]",
         // A parameter under no query, and a number of one that is no literal.
         "[[0,6,2,1,0,null,3,20,1,0,\"a\",\"\",\"\"]]",
-        good[0 .. good.len - 1] ++ ",[1,6,2,1,0,0,3,20,1,7,\"a\",\"\",\"\"]]",
+        query ++ ",[1,6,2,1,0,0,3,20,1,7,\"a\",\"\",\"\"]]",
+        // A parameter and a function, each under a function.
+        good[0 .. good.len - 1] ++ ",[1,6,2,3,0,0,3,20,1,-7,\"a\",\"\",\"\"]]",
+        good[0 .. good.len - 1] ++ ",[1,3,0,0,1,0,3,20,1,9,\"\",\"g\",\"\"]]",
         // One value more, one less.
         "[[0,3,0,0,1,null,3,20,1,9,\"\",\"f\",\"\",0]]",
         "[[0,3,0,0,1,null,3,20,1,9,\"\",\"f\"]]",
@@ -413,7 +498,7 @@ test "compile facts: each thing a list may not hold" {
         };
     }
     // A list left out, one said twice, one with nothing, none at all.
-    const second = "[[1,3,0,0,1,0,3,20,1,9,\"\",\"g\",\"\"]]";
+    const second = "[[1,3,0,0,1,null,3,20,1,9,\"\",\"g\",\"\"]]";
     try testing.expectEqual(2, (try facts.json_read(arena, &.{ good, second })).len);
     for ([_][]const []const u8{
         &.{},
@@ -471,20 +556,31 @@ test "compile facts: every field is in the hash" {
 
 test "compile facts: what is of the file alone is before what is of the project" {
     const place: facts.Place = .{ .start = 0, .end = 9, .line = 1, .action = "a" };
-    const annotation = facts.annotation_fact(place, .{
-        .binds = .none,
-        .comment_refused = false,
-        .function = "",
+    const function = facts.function_fact(place, .{
+        .name = "prefetch",
+        .body_start = 5,
+        .exported = true,
+        .asynchronous = false,
+        .expression = false,
     });
     var under = place;
     under.under = 0;
     const plan = facts.plan_fact(under, .one_trip);
+    under.under = 1;
+    const query = facts.query_fact(under, .{
+        .gives = .row,
+        .sql = "SELECT ?1",
+        .word = "select",
+        .plain = true,
+        .values = 1,
+    });
+    under.under = 2;
     const parameter = facts.server_parameter_fact(under, .{ .source = .now });
-    const list = [_]Fact{ annotation, plan, parameter };
+    const list = [_]Fact{ function, plan, query, parameter };
     for (0..list.len + 1) |len| {
         try testing.expectEqual(@min(len, 1), facts.facts_own(list[0..len]).len);
     }
-    var taken = facts.facts_under(&list, .server_parameter, 0);
-    try testing.expectEqual(&list[2], taken.next().?);
+    var taken = facts.facts_under(&list, .server_parameter, 2);
+    try testing.expectEqual(&list[3], taken.next().?);
     try testing.expectEqual(null, taken.next());
 }

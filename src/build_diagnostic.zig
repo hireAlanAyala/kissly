@@ -369,6 +369,23 @@ fn characters_count(text: []const u8) u32 {
 // Writing: the one function that renders a list
 // =====================================================================
 
+/// Every place an error points at is in its file.
+fn places_check(files: []const File, diagnostic: *const Diagnostic) void {
+    assert(diagnostic.file < files.len);
+    const size = files[diagnostic.file].content.len;
+    assert(diagnostic.span.start <= diagnostic.span.end);
+    assert(diagnostic.span.end <= size);
+    if (diagnostic.annotation) |annotation| {
+        assert(annotation.start <= annotation.end);
+        assert(annotation.end <= size);
+    }
+    if (diagnostic.related) |related| {
+        assert(related.file < files.len);
+        assert(related.span.start <= related.span.end);
+        assert(related.span.end <= files[related.file].content.len);
+    }
+}
+
 /// Sorts the list's errors by path and then by place, and writes them,
 /// then the line that says the build stopped, if it did. `unreadable` is how many files the build
 /// could not read (each already said in a plain line): the build stops
@@ -376,6 +393,7 @@ fn characters_count(text: []const u8) u32 {
 /// build writes a diagnostic.
 pub fn write(writer: anytype, files: []const File, list: *List, unreadable: u32) !void {
     assert(files.len <= files_max);
+    for (list.errors_slice()) |*diagnostic| places_check(files, diagnostic);
     sort(files, list.errors[0..list.errors_count]);
     for (list.errors_slice()) |*diagnostic| {
         try diagnostic_write(writer, files, diagnostic);

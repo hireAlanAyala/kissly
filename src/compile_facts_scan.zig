@@ -261,6 +261,10 @@ pub fn round(
     const paths = try arena.alloc([]const u8, scan.sources.len);
     for (scan.sources, paths) |source, *path| path.* = source.path;
     const returned = try scan_of_project(arena, &project, paths);
+    // Nothing is lost on the way, and nothing is there that was not.
+    assert(returned.annotations.len == scan.annotations.len);
+    assert(returned.targets.len == scan.targets.len);
+    assert(returned.statuses.len == scan.statuses.len);
 
     // What came back says what was given, of every file: a build writes
     // files only from facts that it reads as it wrote them.
@@ -279,7 +283,13 @@ pub fn project_of_scan(
     scan: *const Scan,
 ) error{OutOfMemory}!facts.Project {
     assert(scan.annotations.len == scan.reads.len);
+    // The annotations come file by file, in the order of the files.
+    for (scan.annotations, 0..) |*ann, index| {
+        assert(ann.file_index < scan.sources.len);
+        if (index > 0) assert(scan.annotations[index - 1].file_index <= ann.file_index);
+    }
     const files = try arena.alloc(facts.File, scan.sources.len);
+    var annotations_made: usize = 0;
     for (scan.sources, files, 0..) |*source, *file, index| {
         var maker: Maker = .{
             .scan = scan,
@@ -288,7 +298,9 @@ pub fn project_of_scan(
             .of_project = std.ArrayList(Fact).init(arena),
         };
         for (scan.annotations, scan.reads) |*ann, *read| {
-            if (ann.file_index == index) try maker.annotation_make(ann, read);
+            if (ann.file_index != index) continue;
+            try maker.annotation_make(ann, read);
+            annotations_made += 1;
         }
         const own: u32 = @intCast(maker.made.items.len);
         for (maker.of_project.items) |fact| {
@@ -311,11 +323,14 @@ pub fn project_of_scan(
             .facts = maker.made.items,
         };
     }
+    // Every annotation is of one file of the scan: none is left out.
+    assert(annotations_made == scan.annotations.len);
     std.mem.sort(facts.File, files, {}, struct {
         fn less(_: void, a: facts.File, b: facts.File) bool {
             return std.mem.lessThan(u8, a.path, b.path);
         }
     }.less);
+    facts.files_check(files);
     return .{ .files = files, .registry = scan.registry, .options = scan.options };
 }
 
@@ -628,6 +643,7 @@ pub fn scan_of_project(
     paths: []const []const u8,
 ) error{OutOfMemory}!Scan {
     assert(paths.len == project.files.len);
+    facts.files_check(project.files);
     var lists: Lists = .{
         .arena = arena,
         .zig = project.options.zig,
@@ -773,6 +789,7 @@ const Taker = struct {
         assert(std.mem.eql(u8, fact.action, ann.operation));
         assert(fact.under >= taker.first);
         assert(fact.under < seq);
+        assert(facts.under_allows(fact.kind, list[fact.under].kind));
         switch (fact.kind) {
             .directive => try taker.directive_take(fact),
             .mutation => taker.read.may_write = switch (facts.mutation_of(fact)) {

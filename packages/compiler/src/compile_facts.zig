@@ -34,7 +34,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0xc43b48834299ba64;
+pub const readers_digest: u64 = 0xf6c1c5e334a09196;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.
@@ -151,6 +151,21 @@ pub const File = struct {
         return std.mem.readInt(u128, digest[0..16], .big);
     }
 };
+
+/// What holds of the files of every project, held to where one is made and
+/// where one is read.
+pub fn files_check(files: []const File) void {
+    for (files, 0..) |*file, index| {
+        // In the order of their paths, so that equal projects are equal, and
+        // no path is there twice: one of two readings would be lost.
+        if (index > 0) assert(std.mem.lessThan(u8, files[index - 1].path, file.path));
+        // One Kissly read them all, which is this one: facts of another are
+        // never used.
+        assert(file.made_by == made_by());
+        // A fact is of a place in its file.
+        for (file.facts) |*fact| assert(fact.end <= file.bytes);
+    }
+}
 
 fn hash_number(hasher: *std.crypto.hash.sha2.Sha256, comptime T: type, value: T) void {
     var bytes: [@sizeOf(T)]u8 = undefined;
@@ -858,24 +873,22 @@ fn fact_valid(fact: *const Fact) bool {
         },
     }
     if (!number_valid(fact)) return false;
+    if (fact.under == none and !under_allows(fact.kind, null)) return false;
     const named = fact.name.len > 0;
-    const under = fact.under != none;
     return switch (fact.kind) {
         .annotation => fact.action.len > 0 and
             named == (how_of(.annotation, fact) == .function),
-        .directive, .parameter, .constraint, .index => under,
         // One way at most of saying what stands for an absent value.
-        .server_parameter => under and @popCount(fact.flags) <= 1,
+        .server_parameter => @popCount(fact.flags) <= 1,
         .function => named and fact.start < fact.number and fact.number <= fact.end,
         .call => switch (how_of(.call, fact)) {
             .worker, .action => named,
             .page, .pack, .unpack, .assert, .database_given => true,
         },
-        .query => true,
-        .status, .key, .use, .declared, .table, .migration => named,
+        .directive, .query, .parameter, .constraint, .index => true,
+        .status, .key, .use, .declared, .table, .column, .migration => named,
         .import => fact.text.len > 0,
         .plan, .mutation => fact.action.len > 0,
-        .column => under and named,
     };
 }
 
@@ -891,9 +904,38 @@ fn number_valid(fact: *const Fact) bool {
     return fact.number >= 0 and fact.number <= std.math.maxInt(u32);
 }
 
-/// Whether the fact at `seq` of a file is under one before it, or none.
-fn under_valid(fact: *const Fact, seq: u32) bool {
-    return fact.under == none or fact.under < seq;
+/// Whether a fact of `kind` may be under one of `under`, or, for null,
+/// under none. A parameter is a query's and a column a table's: under
+/// another, it would be read as no one's, or as what it is not.
+pub fn under_allows(kind: Kind, under: ?Kind) bool {
+    const over = under orelse return switch (kind) {
+        .annotation, .function, .call, .query, .import, .use, .declared => true,
+        .table, .migration => true,
+        .directive, .parameter, .status, .key, .mutation, .plan => false,
+        .server_parameter, .column, .constraint, .index => false,
+    };
+    return switch (kind) {
+        .annotation, .import, .table, .migration => false,
+        .directive, .mutation => over == .annotation,
+        // Of a [handle] with no function, which has one status.
+        .status => over == .annotation or over == .function,
+        .function => over == .annotation,
+        .call, .use, .declared, .plan => over == .function,
+        // One that the server runs is under the plan that says so.
+        .query => over == .function or over == .plan,
+        .key => over == .function or over == .query,
+        .parameter, .server_parameter => over == .query,
+        .column, .constraint, .index => over == .table,
+    };
+}
+
+/// Whether the last of `facts` is under one before it, of a kind it may be
+/// under, or under none.
+fn under_valid(facts: []const Fact) bool {
+    const fact = &facts[facts.len - 1];
+    if (fact.under == none) return under_allows(fact.kind, null);
+    if (fact.under >= facts.len - 1) return false;
+    return under_allows(fact.kind, facts[fact.under].kind);
 }
 
 // =====================================================================
@@ -909,9 +951,9 @@ pub const WriteError = error{TextNotUtf8};
 pub fn json_write(file: *const File, writer: anytype) !void {
     assert(file.facts.len < none);
     try writer.writeByte('[');
-    for (file.facts, 0..) |*fact, seq| {
+    for (0..file.facts.len) |seq| {
         if (seq > 0) try writer.writeByte(',');
-        try json_fact_write(fact, @intCast(seq), writer);
+        try json_fact_write(file.facts[0 .. seq + 1], writer);
     }
     try writer.writeByte(']');
 }
@@ -930,11 +972,11 @@ pub fn json_lists(
     var lists = std.ArrayList([]const u8).init(arena);
     var list = std.ArrayList(u8).init(arena);
     try list.append('[');
-    for (file.facts, 0..) |*fact, seq| {
+    for (0..file.facts.len) |seq| {
         const before = list.items.len;
         if (before > 1) try list.append(',');
         const fact_start = list.items.len;
-        try json_fact_write(fact, @intCast(seq), list.writer());
+        try json_fact_write(file.facts[0 .. seq + 1], list.writer());
         const fact_size = list.items.len - fact_start;
         // With the brackets round it.
         if (fact_size + 2 > bytes_max) return error.FactTooLong;
@@ -952,15 +994,19 @@ pub fn json_lists(
     }
     try list.append(']');
     assert(list.items.len <= bytes_max);
+    // Only a file with no facts has a list with none.
+    if (file.facts.len > 0) assert(list.items.len > 2);
     try lists.append(list.items);
     return lists.items;
 }
 
-/// One fact: its place in the file and then the columns of the table
-/// `facts`, in their order.
-fn json_fact_write(fact: *const Fact, seq: u32, writer: anytype) !void {
+/// The last of `facts`, which are its file's up to it: its place in the
+/// file and then the columns of the table `facts`, in their order.
+fn json_fact_write(facts: []const Fact, writer: anytype) !void {
+    const seq: u32 = @intCast(facts.len - 1);
+    const fact = &facts[seq];
     if (!fact_valid(fact)) unreachable; // Its reader's mistake.
-    if (!under_valid(fact, seq)) unreachable;
+    if (!under_valid(facts)) unreachable;
     try writer.print("[{d},{d},{d},{d},{d},", .{
         seq,      @intFromEnum(fact.kind), @intFromEnum(fact.lifecycle),
         fact.how, fact.flags,
@@ -1013,6 +1059,7 @@ pub fn json_read(arena: std.mem.Allocator, lists: []const []const u8) ReadError!
             if (facts.items.len >= none) return error.FactsDamaged;
             const seq: u32 = @intCast(facts.items.len);
             try facts.append(try reader.fact_read(arena, seq));
+            if (!under_valid(facts.items)) return error.FactsDamaged;
             if (reader.take(',')) continue;
             try reader.expect(']');
             break;
@@ -1075,7 +1122,6 @@ const JsonReader = struct {
             .text = text,
         };
         if (!fact_valid(&fact)) return error.FactsDamaged;
-        if (!under_valid(&fact, seq)) return error.FactsDamaged;
         return fact;
     }
 
