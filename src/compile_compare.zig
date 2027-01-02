@@ -13,12 +13,18 @@
 //! a build is the same twice, and that this program would see one that is
 //! not.
 //!
+//! That it would is asked of it at each run (`Damage`): six faults are
+//! planted in what the second way left, one at a time, and each must be
+//! seen, and be the one thing seen.
+//!
 //! The samples are one list (`compile_compare_samples.zig`). Each says how
 //! its build ends, so two ways that both fail for a reason of this machine
 //! are not taken for two that agree.
 //!
 //!     ./zig/zig build test-compile
 //!     ./zig/zig build test-compile -- --sample=examples/first-app
+//!     ./zig/zig build test-compile -- --sample=examples/first-app --damage=file_missing
+//!     ./zig/zig build test-compile -- --quick
 //!
 //! Not in `fuzzers.zig` nor `cfo.zig`: a fuzzer there is one process, and
 //! this starts thousands. `test-transfer` is the precedent.
@@ -52,6 +58,85 @@ const way_second: Way = .scanner;
 /// How a project is built: the two differ in what they write
 /// (`annotation_client.Options`).
 const Mode = enum { build, dev };
+
+/// A fault planted in what the second way left (`Damage.plant`), which the
+/// comparison must see. Each is one a second way could make.
+const Damage = enum {
+    /// One byte of a generated file.
+    byte_changed,
+    file_missing,
+    file_more,
+    /// One line of what the build said.
+    line_dropped,
+    /// A refused build that ended as one that passed.
+    exit_code_zero,
+    /// Two actions with each other's numbers.
+    numbers_swapped,
+
+    const byte_path = "framework/manifest.json";
+    const missing_path = "framework/project.generated.zig";
+    const more_path = "framework/run/more.js";
+    const numbers_path = "operations.json";
+
+    /// A sample that has what the damage is done to.
+    fn sample_name(damage: Damage) []const u8 {
+        return switch (damage) {
+            .byte_changed, .file_missing, .file_more, .numbers_swapped => "examples/first-app",
+            .line_dropped, .exit_code_zero => "mistakes/ts/01-annotation_not_read",
+        };
+    }
+
+    fn plant(damage: Damage, arena: std.mem.Allocator, built: std.fs.Dir, ended: *Ended) !void {
+        switch (damage) {
+            .byte_changed => {
+                const text = try built.readFileAlloc(arena, byte_path, tree.file_size_max);
+                text[text.len / 2] ^= 1;
+                try built.writeFile(.{ .sub_path = byte_path, .data = text });
+            },
+            .file_missing => try built.deleteFile(missing_path),
+            .file_more => try built.writeFile(.{ .sub_path = more_path, .data = "" }),
+            .line_dropped => {
+                const first = std.mem.indexOfScalar(u8, ended.stderr, '\n') orelse
+                    return error.NothingToDamage;
+                ended.stderr = ended.stderr[first + 1 ..];
+            },
+            .exit_code_zero => {
+                if (ended.code() != 1) return error.NothingToDamage;
+                ended.term = .{ .Exited = 0 };
+            },
+            .numbers_swapped => {
+                const text = try built.readFileAlloc(arena, numbers_path, tree.file_size_max);
+                // Two that are there, each once: `: 1,` and `: 2,`.
+                const one = std.mem.indexOf(u8, text, ": 1,") orelse return error.NothingToDamage;
+                const two = std.mem.indexOf(u8, text, ": 2,") orelse return error.NothingToDamage;
+                text[one + 2] = '2';
+                text[two + 2] = '1';
+                try built.writeFile(.{ .sub_path = numbers_path, .data = text });
+            },
+        }
+    }
+
+    /// Whether what was seen is the damage and nothing else.
+    fn seen(damage: Damage, compared: *const Compared) bool {
+        const ends_same = std.meta.eql(compared.a.term, compared.b.term);
+        const stderr_same = compared.stderr == null;
+        if (compared.stdout != null) return false;
+        switch (damage) {
+            .line_dropped => return !stderr_same and ends_same and compared.files.len == 0,
+            .exit_code_zero => return !ends_same and stderr_same and compared.files.len == 0,
+            else => {},
+        }
+        if (!ends_same or !stderr_same or compared.files.len != 1) return false;
+        const file = &compared.files[0];
+        return switch (damage) {
+            .byte_changed => file.what == .text and std.mem.eql(u8, file.path, byte_path),
+            .file_missing => file.what == .only_a and std.mem.eql(u8, file.path, missing_path),
+            .file_more => file.what == .only_b and std.mem.eql(u8, file.path, more_path),
+            .numbers_swapped => file.what == .text and std.mem.eql(u8, file.path, numbers_path),
+            .line_dropped, .exit_code_zero => unreachable, // Answered above.
+        };
+    }
+};
 
 /// How many builds run at once: as many as there are processors, and no
 /// more than this. Each holds some 100 MB and most of one processor; with
@@ -87,6 +172,12 @@ const CLIArgs = struct {
     zig: []const u8,
     /// One sample, by its name.
     sample: ?[]const u8 = null,
+    /// Left in what the second way made of every sample: the run fails, and
+    /// shows what a difference looks like.
+    damage: ?Damage = null,
+    /// The samples but the largest, which takes longer than all others:
+    /// `gates.sh --quick`.
+    quick: bool = false,
 };
 
 pub fn main() !u8 {
@@ -246,10 +337,13 @@ const Run = struct {
             };
             run.samples = chosen[0..1];
         }
+        // The largest is the first of the list.
+        if (run.cli_args.quick and run.samples.len > 1) run.samples = run.samples[1..];
 
         try stdout.print("test-compile: {s} against {s}\n", .{
             @tagName(way_first), @tagName(way_second),
         });
+        const damages_seen = try run.damages_check(arena, stdout);
         const jobs = @min(try std.Thread.getCpuCount(), jobs_max);
         var threads: [jobs_max]std.Thread = undefined;
         for (threads[0..jobs], 0..) |*thread, job| {
@@ -268,7 +362,37 @@ const Run = struct {
             });
         }
         const kinds_kept = run.cli_args.sample != null or try run.kinds_check(arena, stdout);
-        return run.different == 0 and folders_missing == 0 and kinds_kept;
+        return run.different == 0 and folders_missing == 0 and kinds_kept and damages_seen;
+    }
+
+    /// Plant each damage and see that it is seen. Before the samples: when
+    /// this program is blind, what it says of them is worth nothing.
+    fn damages_check(run: *Run, arena: std.mem.Allocator, writer: anytype) !bool {
+        // One is left in by hand, in one sample or all.
+        if (run.cli_args.damage != null or run.cli_args.sample != null) return true;
+        const damages = std.enums.values(Damage);
+        var seen: u32 = 0;
+        for (damages) |damage| {
+            const sample = for (run.samples) |*sample| {
+                if (std.mem.eql(u8, sample.name, damage.sample_name())) break sample;
+            } else return error.SampleOfDamageNotFound;
+            var folder = try run.work.makeOpenPath("damage", .{ .iterate = true });
+            defer folder.close();
+
+            const name = "damage";
+            const compared = try run.sample_compare(arena, folder, name, sample, .build, damage);
+            if (damage.seen(&compared)) {
+                seen += 1;
+            } else {
+                try writer.print("test-compile: NOT SEEN  {s}, planted in {s}. What was seen:\n", .{
+                    @tagName(damage), sample.name,
+                });
+                try compared.print(writer);
+            }
+            try run.work.deleteTree("damage");
+        }
+        try writer.print("  planted damage seen: {d} of {d}\n", .{ seen, damages.len });
+        return seen == damages.len;
     }
 
     fn folders_check(run: *Run, arena: std.mem.Allocator) !u32 {
@@ -347,24 +471,47 @@ const Run = struct {
         var folder = try run.work.makeOpenPath(name, .{ .iterate = true });
         defer folder.close();
 
-        var before = try folder.makeOpenPath("before", .{ .iterate = true });
-        defer before.close();
-
-        try samples_list.prepare(arena, sample, &run.bases, before);
-        const a = try run.way_run(arena, folder, name, "a", sample, mode, way_first);
-        const b = try run.way_run(arena, folder, name, "b", sample, mode, way_second);
-        const compared = try Compared.make(arena, folder, a, b);
-        const expected = end_expected(sample, &a);
+        const damage = run.cli_args.damage;
+        const compared = try run.sample_compare(arena, folder, name, sample, mode, damage);
+        const expected = end_expected(sample, &compared.a);
 
         run.mutex.lock();
         defer run.mutex.unlock();
 
         run.compared += 1;
-        kinds_add(&run.kinds, a.stderr);
+        kinds_add(&run.kinds, compared.a.stderr);
         if (compared.same() and expected) return;
         run.different += 1;
         if (run.different > samples_shown_max) return;
         try run.difference_print(arena, folder, sample, mode, &compared);
+    }
+
+    /// The sample made in `before/`, built one way into `a/` and the other
+    /// into `b/`, and the two compared.
+    fn sample_compare(
+        run: *Run,
+        arena: std.mem.Allocator,
+        folder: std.fs.Dir,
+        folder_name: []const u8,
+        sample: *const Sample,
+        mode: Mode,
+        damage: ?Damage,
+    ) !Compared {
+        {
+            var before = try folder.makeOpenPath("before", .{ .iterate = true });
+            defer before.close();
+
+            try samples_list.prepare(arena, sample, &run.bases, before);
+        }
+        const a = try run.way_run(arena, folder, folder_name, "a", sample, mode, way_first);
+        var b = try run.way_run(arena, folder, folder_name, "b", sample, mode, way_second);
+        if (damage) |planted| {
+            var built = try folder.openDir("b", .{});
+            defer built.close();
+
+            try planted.plant(arena, built, &b);
+        }
+        return Compared.make(arena, folder, a, b);
     }
 
     /// Build a copy of `before` one way, in a folder whose path is the same
@@ -412,12 +559,14 @@ const Run = struct {
     ) !void {
         const stdout = std.io.getStdOut().writer();
         try stdout.print("test-compile: {s}  {s}, as {s}\n  A: {s}, from nothing\n" ++
-            "  B: {s}, from nothing\n", .{
+            "  B: {s}, from nothing{s}{s}\n", .{
             if (compared.same()) "WRONG END" else "DIFFERENT",
             sample.name,
             @tagName(mode),
             @tagName(way_first),
             @tagName(way_second),
+            if (run.cli_args.damage == null) "" else ", then the damage ",
+            if (run.cli_args.damage) |damage| @tagName(damage) else "",
         });
         try compared.print(stdout);
         if (!end_expected(sample, &compared.a)) {
@@ -490,7 +639,14 @@ const Compared = struct {
         };
         if (compared.stdout != null) try streams[0].print(writer);
         if (compared.stderr != null) try streams[1].print(writer);
-        try writer.print("  exit code: {d} and {d}\n", .{ compared.a.code(), compared.b.code() });
+        try writer.print("  {s}exit code: {d} and {d}\n", .{
+            if (compared.stdout == null and compared.stderr == null)
+                "what was printed: the same    "
+            else
+                "",
+            compared.a.code(),
+            compared.b.code(),
+        });
     }
 };
 

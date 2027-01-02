@@ -3820,6 +3820,11 @@ fn build_ci(
         // The core as a library, between separate processes
         // (`build_core`): the everyday count, and every planted fault.
         build_ci_step(b, step_ci, &.{"test-transfer"});
+        // Every project built two ways (`build_compile_compare`). Once: the
+        // files a build writes are the same on every processor.
+        if (b.graph.host.result.cpu.arch == .x86_64) {
+            build_ci_step(b, step_ci, &.{"test-compile"});
+        }
     }
 
     if (test_sim) {

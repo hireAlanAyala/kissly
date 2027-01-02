@@ -80,6 +80,11 @@
 #                         every planted fault caught
 #                         (src/transfer_driver.zig). Its five million
 #                         messages (test-transfer-full) are CI's alone
+#   build test-compile    CI's test job, on x86-64: every project of the
+#                         repository built two ways, every file compared,
+#                         and every planted damage seen
+#                         (src/compile_compare.zig). --quick runs it
+#                         without the project of a thousand actions
 #   example               CI's clients job's example script
 #                         (src/scripts/ci.zig): the CLI built, the
 #                         TypeScript example's production build
@@ -180,6 +185,7 @@ gates_together=(
     "build test-rust"
     "build test-integration"
     "build test-transfer"
+    "build test-compile"
 )
 # What --quick runs side by side, after gates_first. A gate that CI does
 # not run has to be here: nothing else would run it before a merge.
@@ -189,6 +195,7 @@ gates_quick=(
     "build ledger"
     "build test-kit"
     "build test-surface"
+    "build test-compile -- --quick"
 )
 # One at a time again: these measure time. The benchmarks do nothing
 # else, and the browser tests wait fixed times, of 100 ms and up, for a
