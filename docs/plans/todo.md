@@ -965,13 +965,13 @@ data"). All three held that day.
 
 - [x] **A deleted row stays in the database's file** until SQLite writes over it, and may be
   copied into a backup. Since 2027-01-01 it is written over (`secure_delete=ON`,
-  `decision-database.md`, "A deleted row").
+  `decision-database.md`, "A deleted row"), but for the stray copies below.
 - [ ] **SQLite leaves a stray copy of a few deleted rows, also with `secure_delete=ON`**: 1
   to 87 of 15,000 deleted at random beside 10,000 that stay, found 2027-01-01. When it lays a
   page out anew (`rebuildPage` in sqlite3.c) it moves the rows and does not clear where they
-  were; a row deleted later is cleared in its new place only. One line there cleared nearly
-  all of them in a copy of the file. To do: report it to SQLite, and until they mend it
-  decide whether we carry that line, with the work on one SQLite (`sqlite-one-version`).
+  were; a row deleted later is cleared in its new place only. To do: report it to SQLite.
+  Nothing else is ours: a database engine's internals are its adapter maintainers' work
+  (owner, 2027-01-01).
 - [ ] **SQLite's own log (`site.db-wal`) keeps old pages** until it writes over them, which on a
   quiet site may be never while the server runs. A stop ends the file. A
   `wal_checkpoint(TRUNCATE)` at a quiet moment would too. What it costs is not measured.

@@ -544,7 +544,8 @@ is written over with zeros in the database's file: `secure_delete=ON`,
 one of `settings`, and set as well on the connections of `backup`,
 `restore` and `reset` that write. Without it the bytes stay until SQLite
 puts something else there, and a backup copies them, because it copies
-pages and not rows. Held by `src/deleted_row_test.zig`, which searches
+pages and not rows. It is no promise for every row: SQLite can leave a
+stray copy of a few in the file, and so in a backup (below). Held by `src/deleted_row_test.zig`, which searches
 the files' bytes.
 
 Read in sqlite3.c, 3.49.2:
@@ -573,9 +574,9 @@ more than about a page is what it leaves, so it does not do.
   (`rebuildPage`) it does not clear where the rows were, so a row
   deleted after it was moved may be left in its old place. Of 15,000
   rows deleted at random beside 10,000 that stay, 1 to 87 had left some
-  of their bytes (without the setting, about 8,000). One line in
-  `rebuildPage` left 0 to 2 of them. SQLite's file is not changed by us:
-  `docs/plans/todo.md`.
+  of their bytes (without the setting, about 8,000). It is SQLite's to
+  mend: what is inside a database engine is the work of who maintains
+  it, and we carry no change of it (owner, 2027-01-01).
 
 ## Costs
 
