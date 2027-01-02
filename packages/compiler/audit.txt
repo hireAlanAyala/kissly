@@ -340,7 +340,7 @@ query    save_file pieces  src/save_file.zig                            finds by
 query    save_file pieces  src/save_file.zig                            finds by pieces.build, pieces.text_hash
 query    save_file source  src/save_file.zig                            finds by texts.text_hash
 query    save_file source_piece  src/save_file.zig                      finds by builds.id
-query    save_file source_piece  src/save_file.zig                      finds by pieces.build, pieces.text_hash, pieces.part
+query    save_file source_piece  src/save_file.zig                      finds by pieces.build, pieces.text_hash
 query    save_file reading  src/save_file.zig                           finds by builds.id
 query    save_file reading  src/save_file.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
 query    save_file INSERT pieces  src/save_file.zig                     finds by builds.id

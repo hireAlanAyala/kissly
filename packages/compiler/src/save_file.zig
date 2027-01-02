@@ -46,7 +46,8 @@ pub const Prefetch = struct {
     /// Of the facts' text, as this build sent them.
     pieces: []const PieceRow,
     source: ?SourceRow,
-    /// The source's first piece, when this build sent one before.
+    /// The source's last piece, when this build sent one before: of a source
+    /// of one piece it is that one, or says that there are others.
     source_piece: ?PieceRow,
     /// There already: who reads this text again gets the same facts.
     reading: ?ReadingRow,
@@ -128,7 +129,8 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
         .source_piece = storage.query(
             PieceRow,
             "SELECT part, part_bytes FROM builds JOIN pieces ON pieces.build = builds.build " ++
-                "WHERE builds.id = ?1 AND pieces.text_hash = ?2 AND pieces.part = 0",
+                "WHERE builds.id = ?1 AND pieces.text_hash = ?2 " ++
+                "ORDER BY pieces.part DESC LIMIT 1",
             .{ ctx.id, ctx.data.text_hash },
         ),
         .reading = storage.query(
@@ -350,9 +352,10 @@ fn source_of(rows: *const Prefetch, data: *const Data, sent: ?[]const u8) Source
     }
     const text = sent orelse return .missing;
     const piece = rows.source_piece orelse return .sent;
-    assert(piece.part == 0);
     // A piece of a text said to be longer is kept before anybody can hash it,
-    // and rule 2 lets no one mend it: this build cannot have the text.
+    // and rule 2 lets no one mend it: this build cannot have the text. Nor
+    // may one stay beside it, as `check_text` and `put_piece` have it.
+    if (piece.part > 0) return .differs;
     if (!std.mem.eql(u8, piece.part_bytes.bytes, text)) return .differs;
     return .sent_again;
 }
