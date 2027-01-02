@@ -1086,8 +1086,6 @@ its name goes from there when it is mended.
 - [ ] A killed build leaves the file it was writing under a name of random letters, for
   ever (`std.fs.AtomicFile`; `package_write` in `cli.zig`, `src/project_guide.zig`,
   `src/annotation_files.zig`). `dev` is stopped often, so they add up.
-- [ ] How long the whole form takes on GitHub is not measured: read it in the first run of
-  the job, and lower `series_builds` if it is the longest thing there.
 
 From the review of the application as the second way (2027-01-02), none of it urgent:
 
