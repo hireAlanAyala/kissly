@@ -72,7 +72,7 @@ kissly POST /builds/$build/texts {"text_hash": "e1a4c0cbd5443e4edeff0aa6b1fdb961
     -> check_text ok
 kissly POST /builds/$build/seal {"options": "e1a4c0cbd5443e4edeff0aa6b1fdb961"}
     -> seal_build not_emittable
-expect SELECT count(*), (SELECT count(*) FROM outputs), (SELECT max(sealed) FROM builds) FROM named WHERE path = ':options'
+expect SELECT count(*), (SELECT count(*) FROM build_lines), (SELECT max(sealed) FROM builds) FROM named WHERE path = ':options'
     -> 0, 0, 0
 kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
     -> seal_build ok

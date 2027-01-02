@@ -6,6 +6,7 @@ const std = @import("std");
 test {
     _ = @import("compile_facts.zig");
     _ = @import("compile_files.zig");
+    _ = @import("compile_lines.zig");
     _ = @import("limits.zig");
     _ = @import("parts.zig");
 }

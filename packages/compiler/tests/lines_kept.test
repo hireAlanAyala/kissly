@@ -1,0 +1,64 @@
+test: an action whose lines are another build's keeps no more, and one with other lines keeps its own
+
+kissly POST /builds/$build {"files": 2, "zig": 2, "plans": 1}
+    -> start_build ok
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"], [":operations", "66dd0521f2fa1b7b41168b0c91456651"], [":plan/src/a.zig", "693bb7ddc53a479878ca4fa3b5d66e91"]]}
+    -> name_files ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "source": "Y29uc3QgYSA9IDE7Cg==", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> save_file ok
+kissly POST /builds/$build/files {"path": "src/b.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "d86e0d6f2cb881c0ce86832b8d8dba06", "facts_parts": 1, "facts_bytes": 323, "facts_hash": "c842f371bbb15239af3207b1f4722df1", "source": "Y29uc3QgYSA9IDI7Cg==", "facts": "W1swLDEsMywxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJoYW5kbGUiLCIiXSxbMSwzLDMsMCwxLDAsMCwzLDIsMiwiZ2V0X29yZGVyIiwiaGFuZGxlIiwiIl0sWzIsMzQsMywyLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbMyw3LDMsMCwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwibm90X2ZvdW5kIiwiIl0sWzQsNywzLDAsMCwxLDAsMywxLDAsImdldF9vcmRlciIsIm9rIiwiIl0sWzUsMSw0LDEsMCxudWxsLDAsMywxLDAsImdldF9vcmRlciIsInJlbmRlciIsIiJdLFs2LDMsNCwwLDEsNSwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyZW5kZXIiLCIiXV0="}
+    -> save_file ok
+kissly POST /builds/$build/files {"path": ":operations", "text_hash": "66dd0521f2fa1b7b41168b0c91456651", "bytes": 32, "parts": 1, "language": 0, "facts_text_hash": "0e457df482592b04e868cfab15ca0247", "facts_parts": 1, "facts_bytes": 84, "facts_hash": "330ae04d4f929d92a77811d4464a73aa", "source": "MzMwYWUwNGQ0ZjkyOWQ5MmE3NzgxMWQ0NDY0YTczYWE=", "facts": "W1swLDE0LDAsMCwwLG51bGwsMCwwLDEsMCwiIiwicm9vdCIsIiJdLFsxLDE0LDAsMCwwLG51bGwsMCwwLDEsMSwiIiwiZ2V0X29yZGVyIiwiIl1d"}
+    -> save_file ok
+kissly POST /builds/$build/files {"path": ":plan/src/a.zig", "text_hash": "693bb7ddc53a479878ca4fa3b5d66e91", "bytes": 65, "parts": 1, "language": 0, "facts_text_hash": "b300bf523138ed77440b44b0d1a6eb5a", "facts_parts": 1, "facts_bytes": 254, "facts_hash": "83d0af6ff7054ef61c825fd7b53cee77", "source": "Yjc5YjE0YmQyNTg0ZGQ1MmIwZjBlZjA0MmEyYTRmMTAKODNkMGFmNmZmNzA1NGVmNjFjODI1ZmQ3YjUzY2VlNzc=", "facts": "W1swLDMyLDIsMSwwLG51bGwsMCwzLDEsNCwiZ2V0X29yZGVyIiwiIiwiIl0sWzEsNSwyLDEsMywwLDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbMiw2LDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzMsMzMsMiwxLDAsMSwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbNCw4LDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwib3JkZXIiLCIiXV0="}
+    -> save_file ok
+kissly POST /builds/$build/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "part": 0, "parts": 1, "bytes": 38, "text": "eyJib2R5X21heCI6bnVsbCwiZm9sZGVyIjoiZnJhbWV3b3JrIn0="}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "bytes": 38, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+    -> seal_build ok
+expect SELECT count(DISTINCT lines_hash), (SELECT count(*) FROM made), (SELECT count(*) FROM build_lines) FROM lines
+    -> 3, 2, 3
+kissly POST /builds/$body {"files": 2, "zig": 2, "plans": 1}
+    -> start_build ok
+kissly POST /builds/$body/names {"files": [["src/a.zig", "630643435bad6c66cc8b2138c56f740d"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"], [":operations", "66dd0521f2fa1b7b41168b0c91456651"], [":plan/src/a.zig", "a68a14565bdd21910864ab7ca52e6379"]]}
+    -> name_files ok
+kissly POST /builds/$body/files {"path": "src/a.zig", "text_hash": "630643435bad6c66cc8b2138c56f740d", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "source": "Y29uc3QgYSA9IDM7Cg==", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> save_file ok
+kissly POST /builds/$body/files {"path": ":plan/src/a.zig", "text_hash": "a68a14565bdd21910864ab7ca52e6379", "bytes": 65, "parts": 1, "language": 0, "facts_text_hash": "b300bf523138ed77440b44b0d1a6eb5a", "facts_parts": 1, "facts_bytes": 254, "facts_hash": "83d0af6ff7054ef61c825fd7b53cee77", "source": "NjMwNjQzNDM1YmFkNmM2NmNjOGIyMTM4YzU2Zjc0MGQKODNkMGFmNmZmNzA1NGVmNjFjODI1ZmQ3YjUzY2VlNzc=", "facts": "W1swLDMyLDIsMSwwLG51bGwsMCwzLDEsNCwiZ2V0X29yZGVyIiwiIiwiIl0sWzEsNSwyLDEsMywwLDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbMiw2LDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzMsMzMsMiwxLDAsMSwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbNCw4LDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwib3JkZXIiLCIiXV0="}
+    -> save_file ok
+kissly POST /builds/$body/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held": "$build"}
+    -> seal_build ok_held
+expect SELECT count(DISTINCT lines_hash), (SELECT count(*) FROM made), (SELECT count(*) FROM build_lines) FROM lines
+    -> 3, 3, 6
+kissly POST /builds/$route {"files": 2, "zig": 2, "plans": 1}
+    -> start_build ok
+kissly POST /builds/$route/names {"files": [["src/a.zig", "97ebfc64564236744c0c76715ffa73ef"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"], [":operations", "66dd0521f2fa1b7b41168b0c91456651"], [":plan/src/a.zig", "b3217c744ca5774cfa293e582454d4b1"]]}
+    -> name_files ok
+kissly POST /builds/$route/files {"path": "src/a.zig", "text_hash": "97ebfc64564236744c0c76715ffa73ef", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "d9945406382e1987b6cdf4a6c27771ad", "facts_parts": 1, "facts_bytes": 500, "facts_hash": "32c52bd7b6a60ae0a282ce175b70e071", "source": "Y29uc3QgYSA9IDQ7Cg==", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXIvOmlkIl0sWzMsMSwyLDEsMCxudWxsLDAsMywxLDAsImdldF9vcmRlciIsInByZWZldGNoIiwiIl0sWzQsMywyLDAsMSwzLDAsMywyLDIsImdldF9vcmRlciIsInByZWZldGNoIiwiIl0sWzUsMTMsMiwxLDAsNCwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbNiw1LDIsMSwzLDUsMCwzLDEsMSwiZ2V0X29yZGVyIiwic2VsZWN0IiwiU0VMRUNUIG5hbWUgRlJPTSBvcmRlcnMgV0hFUkUgaWQgPSA/MSJdLFs3LDYsMiwxLDAsNiwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbOCw4LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwib3JkZXIiLCIiXSxbOSw4LDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwib3JkZXIiLCIiXV0="}
+    -> save_file ok
+kissly POST /builds/$route/files {"path": ":plan/src/a.zig", "text_hash": "b3217c744ca5774cfa293e582454d4b1", "bytes": 65, "parts": 1, "language": 0, "facts_text_hash": "b300bf523138ed77440b44b0d1a6eb5a", "facts_parts": 1, "facts_bytes": 254, "facts_hash": "83d0af6ff7054ef61c825fd7b53cee77", "source": "OTdlYmZjNjQ1NjQyMzY3NDRjMGM3NjcxNWZmYTczZWYKODNkMGFmNmZmNzA1NGVmNjFjODI1ZmQ3YjUzY2VlNzc=", "facts": "W1swLDMyLDIsMSwwLG51bGwsMCwzLDEsNCwiZ2V0X29yZGVyIiwiIiwiIl0sWzEsNSwyLDEsMywwLDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbMiw2LDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzMsMzMsMiwxLDAsMSwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXSxbNCw4LDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwib3JkZXIiLCIiXV0="}
+    -> save_file ok
+kissly POST /builds/$route/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held": "$build"}
+    -> seal_build ok
+expect SELECT count(DISTINCT lines_hash), (SELECT count(*) FROM made), (SELECT count(*) FROM build_lines) FROM lines
+    -> 4, 4, 9
+expect SELECT count(*) FROM build_lines AS a JOIN build_lines AS b USING (number, lines_hash) WHERE a.build = 1 AND b.build = 3
+    -> 2
+kissly GET /builds/$route/outputs/project/0
+    -> get_output ok
+expect SELECT group_concat(instr(text, '"/order/:id"') > 0, ' ' ORDER BY text) FROM lines WHERE section = 8 AND place <> ''
+    -> "1 0"
+kissly POST /builds/$size {"files": 2, "zig": 2, "plans": 1}
+    -> start_build ok
+kissly POST /builds/$size/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"], [":operations", "66dd0521f2fa1b7b41168b0c91456651"], [":plan/src/a.zig", "693bb7ddc53a479878ca4fa3b5d66e91"]]}
+    -> name_files ok
+kissly POST /builds/$size/pieces {"text_hash": "89e4257bf76c1ac5419f14f86935a54d", "part": 0, "parts": 1, "bytes": 38, "text": "eyJib2R5X21heCI6ODE5MiwiZm9sZGVyIjoiZnJhbWV3b3JrIn0="}
+    -> put_piece ok
+kissly POST /builds/$size/texts {"text_hash": "89e4257bf76c1ac5419f14f86935a54d", "bytes": 38, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$size/seal {"options": "89e4257bf76c1ac5419f14f86935a54d", "held": "$build"}
+    -> seal_build ok
+expect SELECT count(*), sum(a.lines_hash = b.lines_hash), max(a.lines_hash = b.lines_hash OR a.number = -1) FROM build_lines AS a JOIN build_lines AS b USING (number) WHERE a.build = 1 AND b.build = 4
+    -> 3, 2, 1

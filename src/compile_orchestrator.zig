@@ -139,13 +139,19 @@ pub const Options = struct {
     /// id, as all have when this is null.
     id: ?[32]u8 = null,
     /// The two generated files of an earlier build, when whoever calls has
-    /// them: they are fetched only when this build's are others.
+    /// them: they are fetched only when this build's are others, or when the
+    /// application has that build no more.
     held: ?Held = null,
     reader: Reader,
     sender: Sender,
 };
 
-pub const Held = struct { project: []const u8, manifest: []const u8 };
+pub const Held = struct {
+    /// The build they were fetched from, as `Result` named it.
+    build: [32]u8,
+    project: []const u8,
+    manifest: []const u8,
+};
 
 pub const Result = struct {
     /// The build's id, as it is in the application's addresses.
@@ -447,27 +453,35 @@ const Run = struct {
         return true;
     }
 
-    /// A generated file, of `gpa`: every part of it, in order.
+    /// A generated file, of `gpa`: page after page, each from where the last
+    /// one ended.
     fn output(run: *Run, id: *const [32]u8, output_name: []const u8) Error![]const u8 {
         var text = std.ArrayList(u8).init(run.gpa);
         errdefer text.deinit();
 
-        var parts: u32 = 1;
-        var part: u32 = 0;
-        while (part < parts) : (part += 1) {
+        var rows: ?u32 = null;
+        var from: u32 = 0;
+        // Each page is of one row at least, so this ends.
+        while (from < rows orelse 1) {
             const path = try std.fmt.allocPrint(
                 run.arena,
                 "/builds/{s}/outputs/{s}/{d}",
-                .{ id, output_name, part },
+                .{ id, output_name, from },
             );
             const page = try run.options.sender.send(run.arena, .GET, path, "");
             const answer = try Answer.read(enum { ok, not_found, not_sealed }, page);
             // It was sealed above, with both files.
             if (answer.status != .ok) return error.AnswerUnknown;
-            const said = std.fmt.parseInt(u32, answer.rest, 10) catch return error.AnswerUnknown;
-            if (said == 0 or said > limits.output_parts_max) return error.AnswerUnknown;
-            if (part > 0 and said != parts) return error.AnswerUnknown;
-            parts = said;
+            const cut = std.mem.indexOfScalar(u8, answer.rest, ' ') orelse
+                return error.AnswerUnknown;
+            const next = std.fmt.parseInt(u32, answer.rest[0..cut], 10) catch
+                return error.AnswerUnknown;
+            const said = std.fmt.parseInt(u32, answer.rest[cut + 1 ..], 10) catch
+                return error.AnswerUnknown;
+            if (next <= from or next > said) return error.AnswerUnknown;
+            if (said != rows orelse said) return error.AnswerUnknown;
+            rows = said;
+            from = next;
             const base64 = try Answer.text(page);
             const decoder = std.base64.standard.Decoder;
             const size = decoder.calcSizeForSlice(base64) catch return error.AnswerUnknown;
@@ -475,7 +489,7 @@ const Run = struct {
             decoder.decode(try text.addManyAsSlice(size), base64) catch
                 return error.AnswerUnknown;
         }
-        assert(part == parts);
+        assert(from == rows.?);
         assert(text.items.len > 0);
         return text.toOwnedSlice();
     }
@@ -507,9 +521,6 @@ const Run = struct {
     /// End the build, which is then shown and takes nothing more. Null when
     /// a file it named has no reading.
     fn seal(run: *Run, id: *const [32]u8) Error!?Sealed {
-        const held = run.options.held;
-        const held_project: ?[32]u8 = if (held) |files| limits.hash_of(files.project) else null;
-        const held_manifest: ?[32]u8 = if (held) |files| limits.hash_of(files.manifest) else null;
         const path = try std.fmt.allocPrint(run.arena, "/builds/{s}/seal", .{id});
         const answer = try Answer.read(
             enum {
@@ -529,15 +540,14 @@ const Run = struct {
             },
             try run.options.sender.send(run.arena, .POST, path, try json(run.arena, .{
                 .options = @as([]const u8, &run.options_text.hash),
-                .held_project = if (held_project) |*hash| @as([]const u8, hash) else null,
-                .held_manifest = if (held_manifest) |*hash| @as([]const u8, hash) else null,
+                .held = if (run.options.held) |*held| @as([]const u8, &held.build) else null,
             })),
         );
         switch (answer.status) {
             // Sealed already is as good: the id is ours alone.
             .ok, .exists => return .sealed,
             .ok_held => {
-                if (held == null) return error.AnswerUnknown;
+                if (run.options.held == null) return error.AnswerUnknown;
                 return .sealed_held;
             },
             .files_missing => return null,
@@ -545,7 +555,7 @@ const Run = struct {
             .made_by_other => return error.MadeByOther,
             // Every file was named, or `name` had failed.
             .build_unknown, .names_short => return error.AnswerUnknown,
-            // The id is ours alone, and the hashes are hashes.
+            // The id is ours alone, and the hash is one.
             .malformed, .inputs_differ => return error.AnswerUnknown,
             .input_damaged, .not_emittable => return error.ProjectRefused,
             .too_large => return error.ProjectTooLarge,

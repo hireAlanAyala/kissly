@@ -31,12 +31,18 @@ What must hold in the record of builds, whoever asks. Each has a test in
    numbers of its actions (`:operations`) and as many plans (`:plan/PATH`) as
    it said, and each of these was read by the Kissly the build is of.
    (`seal_refused.test`, `names_apart.test`, `read_by_another.test`)
-9. A sealed build has both generated files, made of its own facts and of the
-   options it names, and a build that can have none is not sealed. The numbers
-   and the plans are facts too, kept as what they are and as nothing else; a
-   plan says which source of its file it is of, and is of no other.
+9. A sealed build has the lines of both generated files, made of its own facts
+   and of the options it names, and a build that can have none is not sealed.
+   The numbers and the plans are facts too, kept as what they are and as nothing
+   else; a plan says which source of its file it is of, and is of no other.
    (`files_made.test`, `inputs_refused.test`, `apart_saved.test`,
    `not_emittable.test`, `seal_large.test`)
+10. What is made of the same has the same lines. The lines of an action, and
+    those of the whole build, are kept once, under their own hash, and written
+    whole in one action: those that are there are whole, whoever wrote them.
+    What an action's lines follow from is kept with their hash, and the same
+    with the hash of others is refused: something was left out of it, and the
+    next build would get the lines of an older one. (`lines_kept.test`)
 
 ## Assumptions
 

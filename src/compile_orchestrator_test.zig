@@ -12,6 +12,7 @@ const compile_files = @import("compile").files;
 const emit = @import("compile").emit;
 const facts = @import("compile").facts;
 const limits = @import("compile").limits;
+const lines = @import("compile").lines;
 const orchestrator = @import("compile_orchestrator.zig");
 const scan_test = @import("compile_facts_scan_test.zig");
 const scanner = @import("annotation_scanner.zig");
@@ -37,6 +38,10 @@ const StandIn = struct {
     parts: std.StringHashMapUnmanaged(std.ArrayListUnmanaged([]const facts.Fact)) = .empty,
     /// By the path and the text's hash: the hash of the facts.
     readings: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// The number of each, as `files.version` is, and the lines of everything
+    /// any were made of.
+    versions: std.StringHashMapUnmanaged(i64) = .empty,
+    made: std.AutoHashMapUnmanaged([32]u8, [32]u8) = .empty,
     /// The facts of a reading that is of no file.
     apart: std.StringHashMapUnmanaged([]const facts.Fact) = .empty,
     /// The same: the file, with its own facts.
@@ -67,6 +72,7 @@ const StandIn = struct {
         /// Each reading named, as `readings` has it.
         named: std.ArrayListUnmanaged([]const u8) = .empty,
         sealed: bool = false,
+        rows: []const lines.Row = &.{},
         made: ?emit.Texts = null,
     };
 
@@ -178,8 +184,7 @@ const StandIn = struct {
         if (std.mem.eql(u8, action, "seal")) {
             return app.build_seal(build, try parse(struct {
                 options: []const u8,
-                held_project: ?[]const u8,
-                held_manifest: ?[]const u8,
+                held: ?[]const u8,
             }, arena, body));
         }
         if (build.sealed) return "build_sealed";
@@ -295,7 +300,11 @@ const StandIn = struct {
 
         // They were named in this order.
         const files = try arena.alloc(facts.File, build.files);
-        for (files, build.named.items[0..build.files]) |*file, key| file.* = app.files.get(key).?;
+        const versions = try arena.alloc(i64, build.files);
+        for (files, versions, build.named.items[0..build.files]) |*file, *version, key| {
+            file.* = app.files.get(key).?;
+            version.* = try app.version_of(key);
+        }
         const plans = try arena.alloc(compile_files.Plan, build.plans);
         for (plans, build.named.items[build.files..][0..build.plans]) |*plan, key| {
             const path = key[0..std.mem.indexOfScalar(u8, key, ' ').?];
@@ -310,27 +319,46 @@ const StandIn = struct {
             plan.* = .{
                 .path = path[limits.plan_prefix.len..],
                 .facts = app.apart.get(key).?,
+                .version = try app.version_of(key),
             };
         }
-        build.made = switch (try compile_files.files_make(arena, &.{
+        const whole = switch (try compile_files.files_make(arena, &.{
             .files = files,
+            .versions = versions,
             .zig = if (build.zig == 1) .server else .process,
             .operations = app.apart.get(build.named.items[build.files + build.plans]).?,
             .options = options.items,
             .plans = plans,
         })) {
-            .made => |texts| texts,
+            .made => |whole| whole,
             .not_emittable => return "not_emittable",
             .input_damaged => return "input_damaged",
-            .too_large => return "too_large",
         };
+        _ = lines.written_of(arena, &whole, &.{}) catch |err| switch (err) {
+            error.TooLarge => return "too_large",
+            error.OutOfMemory => return err,
+        };
+        build.rows = try lines.rows_sorted(arena, &whole);
+        build.made = try lines.texts_join(arena, &whole);
         build.sealed = true;
-        try testing.expectEqual(sent.held_project == null, sent.held_manifest == null);
-        const project = sent.held_project orelse return "ok";
-        if (!std.mem.eql(u8, project, &limits.hash_of(build.made.?.project))) return "ok";
-        const manifest = sent.held_manifest.?;
-        if (!std.mem.eql(u8, manifest, &limits.hash_of(build.made.?.manifest))) return "ok";
+        // The same inputs, the same lines: as the application has it.
+        for (whole.actions) |*action| {
+            const there = try app.made.getOrPut(arena, action.made_of);
+            if (there.found_existing) {
+                try testing.expectEqualStrings(&there.value_ptr.*, &action.lines.hash);
+            } else there.value_ptr.* = action.lines.hash;
+        }
+        const held = app.builds.getPtr(sent.held orelse return "ok") orelse return "ok";
+        if (!held.sealed) return "ok";
+        if (!std.mem.eql(u8, held.made.?.project, build.made.?.project)) return "ok";
+        if (!std.mem.eql(u8, held.made.?.manifest, build.made.?.manifest)) return "ok";
         return "ok_held";
+    }
+
+    fn version_of(app: *StandIn, key: []const u8) !i64 {
+        const there = try app.versions.getOrPut(app.arena.allocator(), key);
+        if (!there.found_existing) there.value_ptr.* = app.versions.count();
+        return there.value_ptr.*;
     }
 
     fn output(app: *StandIn, arena: std.mem.Allocator, path: []const u8) ![]const u8 {
@@ -340,20 +368,26 @@ const StandIn = struct {
         }
         var words = std.mem.tokenizeScalar(u8, path, '/');
         assert(std.mem.eql(u8, words.next().?, "builds"));
-        const made = app.builds.get(words.next().?).?.made.?;
+        const build = app.builds.get(words.next().?).?;
         assert(std.mem.eql(u8, words.next().?, "outputs"));
         const project = std.mem.eql(u8, words.next().?, "project");
-        const part = std.fmt.parseInt(u32, words.next().?, 10) catch unreachable;
-        const text = if (project) made.project else made.manifest;
-        var parts: compile_files.PartIterator = .{ .rest = text };
-        var count: u32 = 0;
-        var wanted: []const u8 = "";
-        while (parts.next()) |each| : (count += 1) {
-            if (count == part) wanted = each;
+        const from = std.fmt.parseInt(u32, words.next().?, 10) catch unreachable;
+        var rows: u32 = 0;
+        var next = from;
+        var wanted = std.ArrayList(u8).init(arena);
+        for (build.rows) |*row| {
+            if (project != (@intFromEnum(row.section) < lines.manifest_first)) continue;
+            defer rows += 1;
+
+            if (rows != next) continue;
+            if (wanted.items.len + row.text.len > limits.output_part_bytes) continue;
+            try wanted.appendSlice(row.text);
+            next += 1;
         }
-        const base64 = try arena.alloc(u8, std.base64.standard.Encoder.calcSize(wanted.len));
-        return std.fmt.allocPrint(arena, "<p id=\"answer\">ok {d}</p>\n<p id=\"text\">{s}</p>", .{
-            count, std.base64.standard.Encoder.encode(base64, wanted),
+        const base64 = try arena.alloc(u8, std.base64.standard.Encoder.calcSize(wanted.items.len));
+        const page = "<p id=\"answer\">ok {d} {d}</p>\n<p id=\"text\">{s}</p>";
+        return std.fmt.allocPrint(arena, page, .{
+            next, rows, std.base64.standard.Encoder.encode(base64, wanted.items),
         });
     }
 
@@ -511,8 +545,8 @@ const StandIn = struct {
         const first: u32 = @intCast(all.items.len);
 
         var lists = std.ArrayList([]const u8).init(arena);
-        var lines = std.mem.splitScalar(u8, text, '\n');
-        while (lines.next()) |line| try lists.append(line);
+        var each = std.mem.splitScalar(u8, text, '\n');
+        while (each.next()) |list| try lists.append(list);
         const part = try facts.part_json_read(arena, first, lists.items);
         const own = try arena.dupe(facts.Fact, part.facts);
         for (own) |*fact| {
@@ -754,10 +788,8 @@ test "compile orchestrator: how many requests a build is, and how many files it 
 
         var refused: []const u8 = "";
         var project = try project_small(arena, case.files, &.{});
-        const made_first = made: {
-            const result = try project.build(&app, &refused);
-            break :made app.builds.get(&result.build).?.made.?;
-        };
+        const result_first = try project.build(&app, &refused);
+        const made_first = app.builds.get(&result_first.build).?.made.?;
         try testing.expectEqual(case.nothing_known, app.requests + app.saves_apart);
         try testing.expectEqual(case.files, project.files_read);
 
@@ -766,6 +798,7 @@ test "compile orchestrator: how many requests a build is, and how many files it 
         // Neither generated file says anything of what changed, so neither is
         // fetched.
         var changed: Project = .{ .arena = arena, .files = files, .held = .{
+            .build = result_first.build,
             .project = made_first.project,
             .manifest = made_first.manifest,
         } };
@@ -1451,14 +1484,25 @@ test "compile orchestrator: a generated file is fetched unless it is the one hel
     var refused: []const u8 = "";
     var project: Project = .{ .arena = testing.allocator, .files = &.{} };
     const first = try project.build(&app, &refused);
-    const made = app.builds.get(&first.build).?.made.?;
-    for ([_]struct { project: []const u8, manifest: []const u8, fetched: u32 }{
-        .{ .project = made.project, .manifest = made.manifest, .fetched = 0 },
+    var other = project;
+    other.operations = "{\"root\":0,\"b\":1}";
+    const second = try other.build(&app, &refused);
+    for ([_]struct { build: [32]u8, fetched: u32 }{
+        .{ .build = first.build, .fetched = 0 },
         // `Project.build` compares what it is given with what was made.
-        .{ .project = made.manifest, .manifest = made.manifest, .fetched = 2 },
-        .{ .project = made.project, .manifest = "", .fetched = 2 },
+        .{ .build = second.build, .fetched = 2 },
+        // One that the application never had, or has no more.
+        .{ .build = @splat('0'), .fetched = 2 },
     }) |case| {
-        project.held = .{ .project = case.project, .manifest = case.manifest };
+        const made = if (app.builds.get(&case.build)) |build| build.made.? else emit.Texts{
+            .project = "",
+            .manifest = "",
+        };
+        project.held = .{
+            .build = case.build,
+            .project = made.project,
+            .manifest = made.manifest,
+        };
         app.requests = 0;
         _ = try project.build(&app, &refused);
         // Start, names and seal: with no file there are the numbers.
@@ -1497,21 +1541,22 @@ test "compile orchestrator: what a seal and a generated file may say" {
     for ([_][]const u8{
         "<p id=\"answer\">not_sealed</p>",
         "<p id=\"answer\">not_found 1</p>" ++ text ++ "YQ==</p>",
-        "<p id=\"answer\">ok 1</p>", // With no text.
+        "<p id=\"answer\">ok 1 1</p>", // With no text.
         "<p id=\"answer\">ok</p>" ++ text ++ "YQ==</p>",
-        "<p id=\"answer\">ok 0</p>" ++ text ++ "YQ==</p>",
-        "<p id=\"answer\">ok 5</p>" ++ text ++ "YQ==</p>",
-        "<p id=\"answer\">ok 1</p>" ++ text ++ "</p>",
-        "<p id=\"answer\">ok 1</p>" ++ text ++ "YQ</p>",
-        "<p id=\"answer\">ok 1</p>" ++ text ++ "Y!==</p>",
+        "<p id=\"answer\">ok 1</p>" ++ text ++ "YQ==</p>",
+        "<p id=\"answer\">ok 0 1</p>" ++ text ++ "YQ==</p>", // It comes no further.
+        "<p id=\"answer\">ok 2 1</p>" ++ text ++ "YQ==</p>", // Further than there is.
+        "<p id=\"answer\">ok 1 1</p>" ++ text ++ "</p>",
+        "<p id=\"answer\">ok 1 1</p>" ++ text ++ "YQ</p>",
+        "<p id=\"answer\">ok 1 1</p>" ++ text ++ "Y!==</p>",
     }) |page| {
         errdefer std.debug.print("{s}\n", .{page});
         app.faults.output = page;
         try testing.expectError(error.AnswerUnknown, project.build(&app, &refused));
     }
-    // How many parts a file has is said with each, and is always the same.
-    app.faults.output = "<p id=\"answer\">ok 2</p>" ++ text ++ "YQ==</p>";
-    app.faults.output_later = "<p id=\"answer\">ok 3</p>" ++ text ++ "YQ==</p>";
+    // How many rows a file has is said with each page, and is always the same.
+    app.faults.output = "<p id=\"answer\">ok 1 2</p>" ++ text ++ "YQ==</p>";
+    app.faults.output_later = "<p id=\"answer\">ok 3 3</p>" ++ text ++ "YQ==</p>";
     try testing.expectError(error.AnswerUnknown, project.build(&app, &refused));
 }
 
@@ -1637,6 +1682,7 @@ fn project_build_twice(
             .folder = try std.fs.path.join(arena, &.{ folder, "framework" }),
             // The second build is given what the first gave back.
             .held = if (index == 0) null else .{
+                .build = results[0].build,
                 .project = texts.project,
                 .manifest = texts.manifest,
             },

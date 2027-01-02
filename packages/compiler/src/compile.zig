@@ -9,5 +9,6 @@ pub const facts = @import("compile_facts.zig");
 pub const files = @import("compile_files.zig");
 pub const limits = @import("limits.zig");
 pub const parts = @import("parts.zig");
+pub const lines = @import("compile_lines.zig");
 pub const scan = @import("compile_scan.zig");
 pub const take = @import("compile_take.zig");

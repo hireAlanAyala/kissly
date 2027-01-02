@@ -76,25 +76,38 @@ pub const body_max_ceiling = 65_535;
 
 /// What `seal_build` is given at once: every fact of a build and its other
 /// inputs, as the rows that hold them. One action's rows have room for
-/// 235,544 bytes at our `body_max`; the rest is for what the sums leave out.
+/// 235,544 bytes at our `body_max`; the rest is for the lines of the build its
+/// caller holds (1,001 rows of 50 bytes) and what the sums leave out.
 /// The scanner takes a project with more.
 pub const seal_bytes_max = 150_000;
 
-/// A generated file is kept in parts of at most this: one value of a write
-/// holds 65,535 bytes, and a page a part as base64 (`output_text_bytes`).
+/// The lines of a generated file that one page gives, as base64
+/// (`output_text_bytes`): one value of a row holds 65,535 bytes.
 pub const output_part_bytes = 60_000;
 pub const output_text_bytes = std.base64.standard.Encoder.calcSize(output_part_bytes);
 
-/// Both generated files together: an action's writes have room for 262,144
-/// bytes, with their SQL.
-pub const outputs_bytes_max = 200_000;
+/// Of the lines in one place of a generated file, what one row keeps. As JSON
+/// it is at most six times as long, with every byte escaped, and then still
+/// fits one value of a write (`written_list_bytes`).
+pub const line_bytes_max = 10_000;
 
-/// The parts of one generated file, each at least as long as
-/// `output_part_bytes` less a character cut in two.
-pub const output_parts_max = 4;
+/// A list of rows, as JSON, is one value of a write: at most 65,535 bytes.
+pub const written_list_bytes = 65_000;
+
+/// Every list that one action writes, together: its writes have room for
+/// 262,144 bytes, with their SQL.
+pub const written_bytes_max = 240_000;
+
+/// Those lists, of three tables. No two of one that follow each other would
+/// fit one.
+pub const written_lists_max = 2 * written_bytes_max / written_list_bytes + 3;
 
 comptime {
-    assert(output_parts_max * (output_part_bytes - 3) >= outputs_bytes_max);
+    // Any row of lines is in one page, and with its numbers in one list.
+    assert(line_bytes_max <= output_part_bytes);
+    assert(6 * line_bytes_max + 2 * path_bytes_max + 200 <= written_list_bytes);
+    // Beside them a seal writes two rows.
+    assert(written_lists_max + 2 <= 21);
     assert(output_text_bytes == 80_000);
     assert(piece_text_bytes == 16_000);
     assert(save_text_bytes_max <= piece_text_bytes);

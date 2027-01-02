@@ -173,6 +173,15 @@ Counted also when small.
     Exposed by: `kissly check`'s random requests, in two runs of code broken on
     purpose elsewhere. The same seed had not met it in the code as it was.
 
+30. A build that ended with an error named a file from memory it had given
+    back. The name of what follows from more files than one is made by the
+    build, where a file's is its caller's, and the error held either. It names
+    the source now, as the caller gave it. The stand-in of the unit tests never
+    failed such a request, and said so in a comment. (`compile_orchestrator.zig`,
+    "the file an error names is there after the build")
+    Exposed by: `test-compile -- --second=app`, a build whose server is killed,
+    in one run of many; the same seed did not show it again.
+
 Until the 29th, `kissly check`'s 6,400 random requests had found nothing.
 Running it by hand (a file of 35,200 bytes in three pieces, and one of 128,000
 with 198,186 bytes of facts) found nothing either.
