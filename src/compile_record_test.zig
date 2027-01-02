@@ -12,6 +12,7 @@ const c = @import("dte/sqlite.zig").c;
 const place = @import("compile_record_place.zig");
 const facts = @import("compile").facts;
 const limits = @import("compile").limits;
+const paths = @import("dte/testing/paths.zig");
 const product = @import("product.zig");
 const record = @import("compile_record.zig");
 const Shell = @import("shell.zig");
@@ -136,7 +137,7 @@ const Session = struct {
                 "{cli} __feed --stop-at={step}",
                 .{ .cli = session.cli, .step = step },
             );
-            // The server it started is killed with it.
+            // The server it started ends with it.
             try session.processes_wait();
             switch (ended.term) {
                 .Signal => |signal| try testing.expectEqual(std.posix.SIG.KILL, signal),
@@ -465,7 +466,24 @@ const Session = struct {
         try shell.pushd(try shell.fmt("{s}/p", .{session.folder}));
         defer shell.popd();
 
-        return shell.exec_raw(command, arguments);
+        const ended = try shell.exec_raw(command, arguments);
+        if (ended.term == .Signal) try session.memory_remove();
+        return ended;
+    }
+
+    /// The shared memory of the server whose process was killed before it
+    /// stopped it: the last that said its port in the log of the two. Goes
+    /// when the memory has no name (docs/plans/shared-memory-without-a-name.md).
+    fn memory_remove(session: *Session) !void {
+        const arena = session.shell.arena.allocator();
+        const log_path = try session.path(record.log_name);
+        const said = try std.fs.cwd().readFileAlloc(arena, log_path, 16 * 1024 * 1024);
+        const before = "listening on 127.0.0.1:";
+        const start = (std.mem.lastIndexOf(u8, said, before) orelse return) + before.len;
+        const end = std.mem.indexOfScalarPos(u8, said, start, ',') orelse return;
+        const port = try std.fmt.parseInt(u16, said[start..end], 10);
+        try session.processes_wait();
+        paths.shared_memory_remove(port);
     }
 
     /// Until no process works in the project: neither one that hands builds

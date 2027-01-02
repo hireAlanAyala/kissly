@@ -506,6 +506,14 @@ const Server = struct {
         _ = posix.waitpid(server.process, 0);
         _ = std.c.alarm(0);
         posix.close(server.output);
+        // No server removes its shared memory, and this one's port is used
+        // once: it would stay until the machine restarts. Goes when it has
+        // no name (docs/plans/shared-memory-without-a-name.md).
+        var buffer: [48]u8 = undefined;
+        inline for (.{ "/framework-{d}", "/framework-{d}-workers" }) |format| {
+            const name = std.fmt.bufPrintZ(&buffer, format, .{server.port}) catch unreachable;
+            _ = std.c.shm_unlink(name.ptr);
+        }
     }
 
     /// In the process that was made for it, where nothing may be allocated.

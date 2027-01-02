@@ -4998,6 +4998,9 @@ pub const ProjectServer = struct {
                 .{group},
             );
         }
+        // No server removes it. Goes when the memory has no name
+        // (docs/plans/shared-memory-without-a-name.md).
+        if (dev.port > 0) paths.shared_memory_remove(dev.port);
     }
 
     /// The server alone is killed and waited for, as a server that dies
