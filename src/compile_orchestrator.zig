@@ -30,6 +30,7 @@ const assert = std.debug.assert;
 const compile_files = @import("compile").files;
 const facts = @import("compile").facts;
 const limits = @import("compile").limits;
+const Cut = @import("compile").parts.Cut;
 
 /// The files sent at the same time. Their pieces do not hang on each
 /// other, and the server saves one at a time whatever we do, so more would
@@ -209,17 +210,9 @@ const Text = struct {
         return .{ .bytes = bytes, .hash = limits.hash_of(bytes) };
     }
 
-    fn parts(text: *const Text) u32 {
-        return limits.parts_of(@intCast(text.bytes.len));
-    }
-
-    fn part(text: *const Text, index: u32) []const u8 {
-        assert(index < text.parts());
-        const start = index * limits.piece_bytes;
-        const end = @min(start + limits.piece_bytes, text.bytes.len);
-        // Every piece but the last is whole (the application's rule 3).
-        if (index + 1 < text.parts()) assert(end - start == limits.piece_bytes);
-        return text.bytes[start..end];
+    /// As the application has it (rule 3).
+    fn cut(text: *const Text) Cut {
+        return limits.pieces(@intCast(text.bytes.len));
     }
 };
 
@@ -841,9 +834,9 @@ const FileSender = struct {
         const body = try json(arena, .{
             .text_hash = @as([]const u8, &text.hash),
             .bytes = text.bytes.len,
-            .parts = text.parts(),
+            .parts = text.cut().count(),
         });
-        for (0..limits.hash_steps_of(text.parts())) |_| {
+        for (0..limits.hash_steps_of(text.cut().count())) |_| {
             const answer = try Answer.read(
                 enum {
                     ok,
@@ -881,8 +874,8 @@ const FileSender = struct {
         // The bytes hashed are the bytes sent.
         assert(std.mem.eql(u8, &limits.hash_of(text.bytes), &text.hash));
         var sent: usize = 0;
-        for (0..text.parts()) |index| {
-            const piece = text.part(@intCast(index));
+        for (0..text.cut().count()) |index| {
+            const piece = text.cut().at(text.bytes, @intCast(index));
             const answer = try Answer.read(
                 enum {
                     ok,
@@ -897,7 +890,7 @@ const FileSender = struct {
                 try sender.run.options.sender.send(arena, .POST, path, try json(arena, .{
                     .text_hash = @as([]const u8, &text.hash),
                     .part = index,
-                    .parts = text.parts(),
+                    .parts = text.cut().count(),
                     .bytes = text.bytes.len,
                     .text = try base64_of(arena, piece),
                 })),
@@ -930,10 +923,10 @@ const FileSender = struct {
             .path = file.path,
             .text_hash = @as([]const u8, &file.text.hash),
             .bytes = file.text.bytes.len,
-            .parts = file.text.parts(),
+            .parts = file.text.cut().count(),
             .language = if (file.language) |language| @intFromEnum(language) else 0,
             .facts_text_hash = @as([]const u8, &facts_text.hash),
-            .facts_parts = facts_text.parts(),
+            .facts_parts = facts_text.cut().count(),
             .facts_bytes = facts_text.bytes.len,
             .facts_hash = @as([]const u8, &said.facts_hash),
             .source = if (within.source) try text_within(arena, &file.text) else null,
@@ -985,7 +978,7 @@ const facts_list_bytes_max = 65_535;
 
 /// A text as it goes within the request that saves its file.
 fn text_within(arena: std.mem.Allocator, text: *const Text) error{OutOfMemory}![]const u8 {
-    assert(text.parts() == 1);
+    assert(text.cut().count() == 1);
     // The bytes hashed are the bytes sent.
     assert(std.mem.eql(u8, &limits.hash_of(text.bytes), &text.hash));
     return base64_of(arena, text.bytes);

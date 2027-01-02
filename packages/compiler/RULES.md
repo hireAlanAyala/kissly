@@ -9,7 +9,8 @@ What must hold in the record of builds, whoever asks. Each has a test in
    a sealed build takes nothing more. (`piece_unchanged.test`,
    `name_unchanged.test`, `sealed.test`)
 3. A text has one way of being cut in pieces: every piece but the last is
-   12,000 bytes. (`one_cut.test`)
+   12,000 bytes (`limits.pieces`), which `src/parts.zig` cuts by and checks.
+   (`one_cut.test`, `pieces_from_first.test`)
 4. A file's facts are saved whole or not at all. Too long for one action,
    they come in parts of whole trees, each after the one before it, and the
    file is read by nobody until the last is there and all of them hash to
@@ -51,6 +52,9 @@ What must hold in the record of builds, whoever asks. Each has a test in
 - What follows from more than one file (which queries the server runs before
   an action's program) is worked out outside and sent. Here it is held to its
   form, and to being of a file the build named, and not worked out again.
+- The pieces of a build that never ended, and of a text that never came whole,
+  are removed by nobody. They are in nobody's way: the database is a cache, and
+  is thrown away whole.
 - A file need not be named by the build it is saved in: a reading belongs to
   the text, and not to the build.
 

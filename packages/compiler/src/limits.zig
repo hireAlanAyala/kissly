@@ -50,7 +50,7 @@ pub const facts_part_bytes_max = facts_bytes_max - 2 * facts_lists_max;
 /// The parts of one file's facts. The longest source is 1 MiB, and a fact of
 /// it some 100 bytes: one for every eight bytes of source would be 66 parts.
 pub const facts_file_parts_max = 128;
-pub const facts_parts_max = parts_of(facts_bytes_max);
+pub const facts_parts_max = pieces(facts_bytes_max).count();
 
 /// The files one request names: with paths of an ordinary length they fit
 /// its body.
@@ -98,8 +98,8 @@ comptime {
     assert(output_text_bytes == 80_000);
     assert(piece_text_bytes == 16_000);
     assert(save_text_bytes_max <= piece_text_bytes);
-    assert(parts_of(source_bytes_max) == 88);
-    assert(hash_steps_of(parts_of(source_bytes_max)) == 6);
+    assert(pieces(source_bytes_max).count() == 88);
+    assert(hash_steps_of(pieces(source_bytes_max).count()) == 6);
     assert(hash_step_parts * piece_bytes % Sha256.block_length == 0);
     assert((hash_step_parts + 1) * piece_bytes < 235_544);
     assert(facts_parts_max == 17);
@@ -114,27 +114,11 @@ pub fn pieces(bytes: u32) parts.Cut {
     return .{ .bytes = bytes, .part_bytes = piece_bytes };
 }
 
-/// How many pieces a text of `bytes` is cut in: one at least, so that an
-/// empty text is there too.
-pub fn parts_of(bytes: u32) u32 {
-    return pieces(bytes).count();
-}
-
-/// The bytes of one piece of a text of `bytes`: rule 3, from which every
-/// action that writes or joins pieces takes it.
-pub fn piece_bytes_of(bytes: u32, part: u32) u32 {
-    return pieces(bytes).size_at(part);
-}
-
 /// The actions that hash a text of so many pieces, one at least.
 pub fn hash_steps_of(count: u32) u32 {
     assert(count > 0);
     return std.math.divCeil(u32, count, hash_step_parts) catch unreachable;
 }
-
-pub const hash_state_max = parts.hash_state_bytes_max;
-pub const hash_state = parts.hash_save;
-pub const hash_resume = parts.hash_resume;
 
 /// A hash as it is sent and kept: 32 lowercase hex digits.
 pub fn hash_valid(text: []const u8) bool {
@@ -259,7 +243,7 @@ test "parts: a text has one way of being cut" {
     for ([_][2]u32{
         .{ 0, 1 },      .{ 1, 1 },      .{ 11_999, 1 },   .{ 12_000, 1 },            .{ 12_001, 2 },
         .{ 24_000, 2 }, .{ 24_001, 3 }, .{ 200_000, 17 }, .{ source_bytes_max, 88 },
-    }) |case| try std.testing.expectEqual(case[1], parts_of(case[0]));
+    }) |case| try std.testing.expectEqual(case[1], pieces(case[0]).count());
     // And an action hashes so many of them.
     for ([_][2]u32{ .{ 1, 1 }, .{ 16, 1 }, .{ 17, 2 }, .{ 32, 2 }, .{ 33, 3 } }) |case| {
         try std.testing.expectEqual(case[1], hash_steps_of(case[0]));

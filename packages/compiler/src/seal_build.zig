@@ -12,6 +12,7 @@ const facts = @import("compile_facts.zig");
 const emit = @import("compile_emit.zig");
 const files_made = @import("compile_files.zig");
 const limits = @import("limits.zig");
+const Run = @import("parts.zig").Run;
 
 pub const Status = enum {
     ok,
@@ -364,11 +365,17 @@ fn text_of(
 ) error{ OutOfMemory, InputsMissing }![]const u8 {
     // Nobody checked it: no build holds it whole.
     if (pieces.len == 0) return error.InputsMissing;
-    var text = std.ArrayList(u8).init(arena);
-    for (pieces, 0..) |*piece, part| {
-        assert(piece.part == part);
-        try text.appendSlice(piece.part_bytes.bytes);
+    var bytes: u32 = 0;
+    for (pieces) |*piece| bytes += @intCast(piece.part_bytes.bytes.len);
+    assert(bytes <= limits.seal_bytes_max);
+    var run = Run.from(limits.pieces(bytes), 0);
+    var text = try std.ArrayList(u8).initCapacity(arena, bytes);
+    for (pieces) |*piece| {
+        // They were joined once (`check_text`), and no row is changed.
+        run.take(piece.part, piece.part_bytes.bytes.len) catch unreachable;
+        text.appendSliceAssumeCapacity(piece.part_bytes.bytes);
     }
+    assert(run.whole());
     // Rule 7: joined, these pieces hashed to its name when the row was written.
     assert(std.mem.eql(u8, &limits.hash_of(text.items), hash));
     return text.items;

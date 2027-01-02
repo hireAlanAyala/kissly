@@ -211,7 +211,7 @@ const StandIn = struct {
 
     fn piece_put(app: *StandIn, id: []const u8, sent: anytype) ![]const u8 {
         const arena = app.arena.allocator();
-        try testing.expectEqual(limits.parts_of(sent.bytes), sent.parts);
+        try testing.expectEqual(limits.pieces(sent.bytes).count(), sent.parts);
         try testing.expect(sent.part < sent.parts);
         const bytes = try text_decoded(arena, sent.text);
         if (sent.part + 1 < sent.parts) try testing.expectEqual(limits.piece_bytes, bytes.len);
@@ -256,7 +256,7 @@ const StandIn = struct {
 
     fn text_check(app: *StandIn, id: []const u8, sent: anytype) ![]const u8 {
         const arena = app.arena.allocator();
-        try testing.expectEqual(limits.parts_of(sent.bytes), sent.parts);
+        try testing.expectEqual(limits.pieces(sent.bytes).count(), sent.parts);
         if (app.texts.contains(sent.text_hash)) return "known";
         if (app.faults.texts_lost > 0) {
             app.faults.texts_lost -= 1;
@@ -812,7 +812,7 @@ test "compile orchestrator: a large file goes in pieces, and a sending cut short
     // 40,000 bytes, four pieces. The characters are of two bytes after the
     // first, so each cut falls inside one.
     const text = "x" ++ "é" ** 19_999 ++ "\n";
-    try testing.expectEqual(4, limits.parts_of(text.len));
+    try testing.expectEqual(4, limits.pieces(text.len).count());
     var project = try project_small(arena, 0, &.{.{ .path = "src/large.zig", .text = text }});
     // The build's start, its names, two pieces.
     app.faults.sends_max = 4;
@@ -938,6 +938,48 @@ test "compile orchestrator: the longest file is hashed in steps" {
     try testing.expectEqual(2 + 17 + 2, app.requests);
 }
 
+test "compile orchestrator: stopped at any request of a text of three steps" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var refused: []const u8 = "";
+    const parts = 2 * limits.hash_step_parts + 1;
+    const text = "x" ** (2 * limits.hash_step_parts * limits.piece_bytes) ++ "\n";
+    var project = try project_small(arena, 0, &.{.{ .path = "src/large.zig", .text = text }});
+    var whole = StandIn.init();
+    defer whole.deinit();
+
+    const first = try project.build(&whole, &refused);
+    const made = whole.builds.get(&first.build).?.made.?;
+    try testing.expect(made.project.len > 0);
+    // Up to the two that read what was made.
+    const requests = 6 + 2 + parts + 3 + 1;
+    try testing.expectEqual(requests, whole.requests);
+
+    const id = limits.hash_of("a build that is stopped");
+    for (0..requests - 2) |sends| {
+        // The same build is gone on with, or another is begun beside it.
+        for ([_]?[32]u8{ id, null }) |kept| {
+            var app = StandIn.init();
+            defer app.deinit();
+
+            project.id = id;
+            app.faults.sends_max = @intCast(sends);
+            try testing.expectError(error.SendFailed, project.build(&app, &refused));
+            try testing.expectEqual(sends, app.requests);
+            app.faults.sends_max = std.math.maxInt(u32);
+            project.id = kept;
+            const result = try project.build(&app, &refused);
+            // What the build gives back was held to it in `Project.build`.
+            const again = app.builds.get(&result.build).?.made.?;
+            try testing.expectEqualStrings(made.project, again.project);
+            try testing.expectEqualStrings(made.manifest, again.manifest);
+            try testing.expectEqual(1, app.saves_ok);
+        }
+    }
+}
+
 /// A project of one file, whose facts are too long for one action. It can be
 /// saved, and not be sealed: what is made of them is too long as well.
 fn project_many(arena: std.mem.Allocator) Project {
@@ -1060,7 +1102,7 @@ test "compile orchestrator: a wrong piece ends its build, and the next one is ri
     const arena = arena_state.allocator();
     var refused: []const u8 = "";
     for ([_][]const u8{ "const a = 1;\n", "x" ** (limits.piece_bytes + 1) }) |text| {
-        const parts = limits.parts_of(@intCast(text.len));
+        const parts = limits.pieces(@intCast(text.len)).count();
         for (1..orchestrator.builds_max + 1) |wrong| {
             var app = StandIn.init();
             defer app.deinit();
