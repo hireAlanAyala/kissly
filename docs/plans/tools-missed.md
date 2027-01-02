@@ -6,10 +6,14 @@ the ones more than one agent met first.
 
 ## Wrong: mend with the next batch for the SDKs
 
-- [ ] SQL put together of two texts with `++` is refused as no write when the second begins
+- [x] SQL put together of two texts with `++` is refused as no write when the second begins
   with SELECT (`handle_sql_not_write`). Four agents met it.
-- [ ] `"a<b"` in a plain Zig `test` block is refused as markup (`client_literal_ends_in_tag`).
-- [ ] `kissly dev` with a relative `KISSLY_CACHE` ends with a bare error and a stack.
+- [x] `"a<b"` in a plain Zig `test` block is refused as markup (`client_literal_ends_in_tag`).
+- [x] `kissly dev` with a relative `KISSLY_CACHE` ends with a bare error and a stack.
+- [ ] **A request just under the size limit can fail as if the application were at fault.** Kissly
+  writes the fields a request left out into its data, and the data then passes the 16,384 bytes.
+  The compiler counts them in its route and declines. Another application does not know to. The
+  limit is to hold what Kissly adds too, or to be answered as a request that is too large.
 - [ ] `kissly replay --all` says "skipped 0" when the server had dropped most of the calls (it
   keeps 8 a tick): a busy minute looks whole and is not.
 - [ ] `assert`s of a Zig project are in no line of `audit.txt`.
@@ -33,6 +37,20 @@ the ones more than one agent met first.
 - [ ] `kissly dev` never says how long a save took, and the aim is about that.
 - [ ] `kissly benchmark` knows actions and not a whole job of many requests, throws away what the
   program printed, and cannot hold two versions whose requests differ against each other.
+
+## Is there one thing under several of these?
+
+- [ ] Owner, 2027-01-02: "Are these complaints a potential new primtiives? First the whole point of
+  actions is composition of actions and they're supposed to feel like piping in unix."
+  Designed the same day. Advice: no new primitive in an action. In Unix the pipe is in the shell,
+  and our only shell is the page: a caller that is a program has no place in `check`.
+- [ ] OWNER: `kissly check` runs a program that calls the application, as `benchmark` does, and
+  writes down what it sent as steps of a test. By a line `callers` in `.framework` (advised), by
+  `kissly check -- <program>`, or not now.
+- [ ] OWNER: an action that names the next one from its handle waits, with `again` (advised): a cron
+  over the rows that are owed does it, and it invites cutting one save in two.
+- [ ] OWNER: a guide recipe: a whole is made in parts, each part is rows, one last small write makes
+  it real.
 
 ## Awkward: a server run by something that is not us
 
