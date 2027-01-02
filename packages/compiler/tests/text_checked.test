@@ -10,7 +10,7 @@ kissly POST /builds/$build/texts {"text_hash": "x", "bytes": 13, "parts": 1}
     -> check_text malformed
 kissly POST /builds/$build/texts {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 2}
     -> check_text malformed
-kissly POST /builds/$build/texts {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 200001, "parts": 17}
+kissly POST /builds/$build/texts {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 1048577, "parts": 88}
     -> check_text too_large
 kissly POST /builds/$build/texts {"text_hash": "8d81357c45ded27abf48fcbc1243c071", "bytes": 12001, "parts": 2}
     -> check_text pieces_missing

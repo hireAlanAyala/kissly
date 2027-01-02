@@ -1,0 +1,59 @@
+test: a text longer than one action reads is hashed in steps, and counts at the last
+
+kissly POST /builds/$build {"files": 1, "zig": 2}
+    -> start_build ok
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 0, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 1, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 2, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 3, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 4, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 5, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 6, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 7, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 8, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 9, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 10, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 11, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 12, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 13, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 14, "parts": 16, "bytes": 192000}
+kissly plays whole_piece {"build": "$build", "hash": "fb4291872d424396cdb1921486b6065b", "part": 15, "parts": 16, "bytes": 192000}
+kissly POST /builds/$build/texts {"text_hash": "fb4291872d424396cdb1921486b6065b", "bytes": 192000, "parts": 16}
+    -> check_text ok
+expect SELECT count(*) FROM hashing
+    -> 0
+kissly POST /builds/$build/texts {"text_hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "bytes": 192001, "parts": 17}
+    -> check_text pieces_missing
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 0, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 1, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 2, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 3, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 4, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 5, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 6, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 7, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 8, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 9, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 10, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 11, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 12, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 13, "parts": 17, "bytes": 192001}
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 14, "parts": 17, "bytes": 192001}
+kissly POST /builds/$build/texts {"text_hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "bytes": 192001, "parts": 17}
+    -> check_text pieces_missing
+kissly plays whole_piece {"build": "$build", "hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 15, "parts": 17, "bytes": 192001}
+kissly POST /builds/$build/texts {"text_hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "bytes": 192001, "parts": 17}
+    -> check_text more
+expect SELECT max(pieces_done), count(*), min(length(state)) FROM hashing WHERE text_hash = '53231cd25f7ddfb6a940c24cdf2ac3e5'
+    -> 16, 1, 32
+kissly POST /builds/$build/texts {"text_hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "bytes": 192001, "parts": 17}
+    -> check_text pieces_missing
+kissly POST /builds/$build/pieces {"text_hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "part": 16, "parts": 17, "bytes": 192001, "text": "eg=="}
+    -> put_piece ok
+ann POST /builds/$build/texts {"text_hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "bytes": 192001, "parts": 17}
+    -> check_text ok
+kissly POST /builds/$build/texts {"text_hash": "53231cd25f7ddfb6a940c24cdf2ac3e5", "bytes": 192001, "parts": 17}
+    -> check_text known
+expect SELECT bytes, parts FROM texts ORDER BY bytes
+    -> 192000, 16
+    -> 192001, 17
