@@ -960,6 +960,13 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   - For each find it says which tool could hold it from now on: a check, an assert or a test.
   - Compared on the booking application, same tokens and several runs of each: today's attacker,
     this one, and the building agent with the same brief. It is shipped only if it wins.
+  - Designed 2027-01-01 (the design folder, `testing-agent/DESIGN.md`): the attacker of Level Serious
+    becomes this agent, with a new brief, and no agent is added. Of 49 real faults on record every
+    one was found by attacking, none by random requests, and 18 of them no tool built or planned
+    could have shown. "Who sees what" stays in the brief, though no fault on record is one: it would
+    cost the most.
+  - OWNER: the comparison takes about 1.5 million output tokens (15 runs, about 20 hidden faults).
+    Advised: after Wednesday 6 January, when the weekly limit starts again. The brief waits for it.
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
 
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
