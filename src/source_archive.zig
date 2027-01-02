@@ -29,15 +29,16 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-/// The build file a user's machine runs, and the root files of the
-/// programs it builds: the server, the one `kissly check` runs, and that
-/// of a project's Zig actions.
+/// The build file a user's machine runs, and the root files of what it
+/// builds: the server, the program `kissly check` runs, the tables that both
+/// are linked with, and the program of a project's Zig actions.
 /// The `stdx` module is named in the build file, not imported by path,
 /// so it is a root too.
 const roots = [_][]const u8{
     "build_project.zig",
     "src/main.zig",
     "src/check_main.zig",
+    "src/tables_object.zig",
     "src/dte/stdx/stdx.zig",
     // The program of a project's Zig actions (`build_actions.zig`).
     "packages/core/sidecar_core.h",
@@ -305,6 +306,7 @@ test "archive: the server's source, the same bytes each time" {
     try std.testing.expect(holds(paths, "build_project.zig"));
     try std.testing.expect(holds(paths, "src/main.zig"));
     try std.testing.expect(holds(paths, "src/check_main.zig"));
+    try std.testing.expect(holds(paths, "src/tables_object.zig"));
     try std.testing.expect(holds(paths, "src/dte/server.zig"));
     try std.testing.expect(holds(paths, "src/dte/stdx/stdx.zig"));
     try std.testing.expect(holds(paths, "src/vendor/sqlite3/sqlite3.c"));

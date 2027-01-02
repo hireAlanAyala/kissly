@@ -32,6 +32,11 @@ const HandleRender = @import("dte/sidecar_dispatch.zig").HandleRenderType(App.bo
 /// (it imports this file as `host`).
 pub const dte = @import("dte.zig");
 
+comptime {
+    // Run here too, with the example's own project in production's mode.
+    _ = @import("tables_linked_test.zig");
+}
+
 const Server = @import("dte/server.zig").ServerType(App, IO, App.Storage);
 const Slot = Server.PipelineSlot;
 const Connection = std.meta.Child(@FieldType(Server, "connections"));

@@ -208,7 +208,10 @@ pub fn files(comptime File: type) []const File {
             .bytes = file_small_bytes,
         },
         .{
-            .path = std.fmt.comptimePrint("/engine-{x:0>32}.js", .{engine_build}),
+            // `engine_build`, as a build writes it (`tables_check.zig` holds
+            // the two to each other). `comptimePrint` of it would compile the
+            // functions that print, which the tables' object may not hold.
+            .path = "/engine-0123456789abcdef0011223344556677.js",
             .content_type = "text/javascript; charset=utf-8",
             .digest = engine_build,
             .bytes = file_pattern(file_engine_size, 1),
@@ -280,10 +283,12 @@ comptime {
     assert(native_worker_operation.is_worker());
 }
 
-/// The server runs no queries ahead of a native handler.
+/// The server runs no queries ahead of a native handler. The type is written
+/// out: `@TypeOf` of the call would compile the function it calls, which the
+/// tables' object may not hold (`src/tables_object.zig`).
 pub fn prefetch_specs(
     comptime PrefetchSpec: type,
-) @TypeOf(generated.prefetch_specs(PrefetchSpec)) {
+) [generated.live_operations.len]?PrefetchSpec {
     var specs = generated.prefetch_specs(PrefetchSpec);
     specs[@intFromEnum(native_operation)] = null;
     assert(specs[@intFromEnum(live_operation)] != null);

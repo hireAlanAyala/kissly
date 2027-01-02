@@ -185,6 +185,8 @@ comptime {
     _ = @import("replay.zig");
     _ = @import("state_machine_test.zig");
     _ = @import("tables_check_test.zig");
+    _ = @import("tables_linked_test.zig");
+    _ = @import("tables_refusal.zig");
 
     // Framework tests.
     _ = @import("dte/bench.zig");

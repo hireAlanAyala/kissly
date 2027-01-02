@@ -3,9 +3,13 @@
 //! Data only. What a name means when the file does not declare it is what
 //! `src/app.zig` says of the same name. Nothing of the contents is checked
 //! here but what makes a number of the file the same number in the tables:
-//! the rest is `dte/tables_check.zig`'s. This is to be the root of an object
-//! of its own, which the server is linked with; for now `src/app.zig`
-//! imports it.
+//! the rest is `dte/tables_check.zig`'s.
+//!
+//! The root of an object of its own, which every program that has a project
+//! is linked with (`project_add` in `build_project.zig`), and which shows one
+//! name, `tables.symbol_name`. Everything here is worked out by the compiler:
+//! the object holds no function, so nothing in it can panic, and no trace is
+//! ever printed from it.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -17,6 +21,14 @@ const migrations = @import("dte/migrations.zig");
 const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const tables = @import("dte/tables.zig");
+
+/// Where a project with Zig handlers finds the framework (it imports its
+/// object's root as `host`): only what its root file works a limit out with,
+/// and not `dte.zig`, which is the whole framework. A project file the scan
+/// wrote imports nothing.
+pub const dte = struct {
+    pub const protocol = @import("dte/protocol.zig");
+};
 
 comptime {
     assert(@intFromEnum(project.Operation.root) == 0);
@@ -133,8 +145,7 @@ else
     http.body_max;
 
 pub const value: tables.Tables = .{
-    // No object is linked yet, so there is no source to tell apart.
-    .source_id = [_]u8{'0'} ** 32,
+    .source_id = tables.source_id,
     .registry_checksum = project.registry_checksum,
     .build_digest = project.build_digest,
     .request_body_max = request_body_max,
@@ -167,4 +178,71 @@ pub const value: tables.Tables = .{
         project.development_engine
     else
         null,
+};
+
+const pointer: *const tables.Tables = &value;
+
+comptime {
+    // A test that imports this file is linked with the object too, whose name
+    // this is.
+    if (@import("root") == @This()) @export(&pointer, .{ .name = tables.symbol_name });
+}
+
+/// The object is data, and the compiler holds it to that: whatever can fail
+/// a check when it runs, in a build with checks, calls one of these, and none
+/// compiles. A function of a project file that is not worked out by the
+/// compiler alone came in once by its return type, with everything that
+/// prints a trace.
+pub const panic = struct {
+    const message = "a function is compiled into the tables' object, which is to be data only";
+
+    pub fn call(_: []const u8, _: ?usize) noreturn {
+        @compileError(message);
+    }
+
+    fn with_nothing() noreturn {
+        @compileError(message);
+    }
+
+    fn with_size(_: usize) noreturn {
+        @compileError(message);
+    }
+
+    fn with_sizes(_: usize, _: usize) noreturn {
+        @compileError(message);
+    }
+
+    fn with_any(_: anytype, _: anytype) noreturn {
+        @compileError(message);
+    }
+
+    pub fn unwrapError(_: anyerror) noreturn {
+        @compileError(message);
+    }
+
+    pub const sentinelMismatch = with_any;
+    pub const inactiveUnionField = with_any;
+    pub const outOfBounds = with_sizes;
+    pub const startGreaterThanEnd = with_sizes;
+    pub const sliceCastLenRemainder = with_size;
+    pub const reachedUnreachable = with_nothing;
+    pub const unwrapNull = with_nothing;
+    pub const castToNull = with_nothing;
+    pub const incorrectAlignment = with_nothing;
+    pub const invalidErrorCode = with_nothing;
+    pub const castTruncatedData = with_nothing;
+    pub const negativeToUnsigned = with_nothing;
+    pub const integerOverflow = with_nothing;
+    pub const shlOverflow = with_nothing;
+    pub const shrOverflow = with_nothing;
+    pub const divideByZero = with_nothing;
+    pub const exactDivisionRemainder = with_nothing;
+    pub const integerPartOutOfBounds = with_nothing;
+    pub const corruptSwitch = with_nothing;
+    pub const shiftRhsTooBig = with_nothing;
+    pub const invalidEnumValue = with_nothing;
+    pub const forLenMismatch = with_nothing;
+    pub const memcpyLenMismatch = with_nothing;
+    pub const memcpyAlias = with_nothing;
+    pub const noreturnReturned = with_nothing;
 };

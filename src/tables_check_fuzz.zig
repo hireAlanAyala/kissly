@@ -20,7 +20,6 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
-const App = @import("app.zig");
 const constants = @import("dte/constants.zig");
 const files = @import("dte/files.zig");
 const http = @import("dte/http.zig");
@@ -434,7 +433,7 @@ fn flag_change(prng: *PRNG, copy: *Copy) void {
 /// More of one kind, about as many as there may be.
 fn grown_change(prng: *PRNG, copy: *Copy) !void {
     // Grown already, perhaps to the most: once is enough.
-    if (copy.operations.len > App.tables_value.operations.len) return;
+    if (copy.operations.len > tables_file.get().operations.len) return;
     switch (prng.chances(.{
         .absent = 2,
         .operations = 2,
@@ -749,7 +748,7 @@ pub fn main(gpa: std.mem.Allocator, args: FuzzArgs) !void {
     var refused = [_]u64{0} ** refusals_count;
     for (0..events_max) |_| {
         _ = arena_state.reset(.retain_capacity);
-        var copy = try Copy.init(arena_state.allocator(), &App.tables_value);
+        var copy = try Copy.init(arena_state.allocator(), tables_file.get());
         const changes = prng.int_inclusive(u32, 3);
         for (0..changes) |_| try change(&prng, &copy);
 

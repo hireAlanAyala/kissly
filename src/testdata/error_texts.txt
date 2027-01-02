@@ -1679,6 +1679,18 @@ error[trial_unread]: {s}: whether this database is a trial could not be read
   = why: a trial runs no cron and no worker, and a server that did not know would run them all
   = help: if the disk is sound, the database is damaged: put your last backup in its place, `kissly restore --as=<site|trial> --data=<folder> <your backup>`
 
+# src/tables_refusal.zig
+
+error[tables_other]: the project's tables were compiled from another framework source
+  = saved: nothing was changed
+  = why: the tables are what the build made of the project's actions, and are linked to this program: what another source wrote in them cannot be read here
+  = help: build the project again, `kissly build`
+
+error[tables_refused]: the project's tables are refused: {s}
+  = saved: nothing was changed
+  = why: the tables are what the build made of the project's actions, and no command runs on tables that break a rule
+  = help: build the project again, `kissly build`. If that changes nothing, it is a fault of Kissly, not of your project: report it, with these lines
+
 # src/toolchain.zig
 
 error[compiler_download]: the compiler that builds your server could not be downloaded

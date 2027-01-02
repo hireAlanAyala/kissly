@@ -1,9 +1,18 @@
 //! A project's tables as data: what its project file says, as one value
-//! that names no type of the project (`docs/internal/files.md`).
+//! that names no type of the project (`docs/internal/files.md`), and the one
+//! symbol by which a program finds the value it is linked with (`get`).
 //!
-//! The server is to be compiled once and linked with this value. Until
-//! then it is made beside the server (`src/tables_object.zig`), and the
-//! server still reads the project file through `src/app.zig`.
+//! The value is an object of its own, compiled apart from
+//! `src/tables_object.zig` and linked to every program that has a project
+//! (`project_add` in `build_project.zig`). The framework is to be compiled
+//! once, with no project; until then `src/app.zig` also reads the project
+//! file when it is compiled.
+//!
+//! `Tables` is an ordinary struct, whose layout is the compiler's choice. It
+//! is the same in the two objects because one compiler makes both from one
+//! source, for one machine and in one mode. The source id stands for that: it
+//! is in the symbol's name, so objects of two sources do not link, and it is
+//! in the value, where `verify` reads it.
 //!
 //! An operation and a status are numbers here, whose names are in the
 //! tables. Nothing about the contents is promised by these types: a number
@@ -11,10 +20,54 @@
 //! promised is what `tables_check.zig` passed, and nothing reads a table
 //! before it did.
 
+const std = @import("std");
+const assert = std.debug.assert;
+const build_options = @import("build_options");
+
 const files = @import("files.zig");
 const migrations = @import("migrations.zig");
 const project = @import("project.zig");
 const protocol = @import("protocol.zig");
+
+/// The framework's source, as 32 hex digits: what the CLI that builds a
+/// user's project says it is. In the repository's own builds it is 32 zeros:
+/// one build makes both objects from the one source there is, so there is
+/// nothing to tell apart.
+pub const source_id: [32]u8 = build_options.framework_source_id;
+
+comptime {
+    for (source_id) |digit| {
+        assert(std.ascii.isHex(digit));
+        assert(!std.ascii.isUpper(digit));
+    }
+}
+
+/// What `src/tables_object.zig` gives the value under.
+pub const symbol_name = "framework_tables_" ++ source_id;
+
+/// A pointer to the value and not the value: only a type whose layout the C
+/// ABI fixes can be a symbol's own. Nothing but `get` may name this. A program
+/// with no project has no such symbol, and the linker asks for what is named.
+const linked = @extern(*const *const Tables, .{ .name = symbol_name });
+
+/// The tables this program is linked with. Nothing of them may be read before
+/// `verify` and then `tables_check.check` passed.
+pub fn get() *const Tables {
+    return linked.*;
+}
+
+pub const SourceError = error{TablesOfAnotherSource};
+
+/// Whether the linked tables are of this framework's source: before this
+/// nobody knows that their fields are where this source reads them.
+pub fn verify() SourceError!void {
+    return verify_source(get());
+}
+
+/// `verify`, of tables that are given.
+pub fn verify_source(tables: *const Tables) SourceError!void {
+    if (!std.mem.eql(u8, &tables.source_id, &source_id)) return error.TablesOfAnotherSource;
+}
 
 /// An operation, by its number in `operations.json`. Every project has
 /// `root`, which stands for no operation.
@@ -46,10 +99,11 @@ pub const OperationSaid = struct {
 /// operation has the number. `tables_check.zig` holds every field to what
 /// is said here, but where a field says that another does.
 pub const Tables = struct {
-    /// The source of the framework these tables were compiled from, as 32
-    /// hex digits. First, because it says whether the rest can be read at
-    /// all. Nobody reads or checks it yet: nothing is linked.
-    source_id: [32]u8,
+    /// The source of the framework these tables were compiled from
+    /// (`source_id` above). It says whether the rest can be read at all, so it
+    /// is at the start of the value whatever the other fields are: a layout
+    /// puts what is aligned most first, and of those the first declared.
+    source_id: [32]u8 align(16),
     /// The checksum of the operations' numbers and names, as the scanner
     /// made it from `operations.json`. A sidecar states its own in READY.
     registry_checksum: u32,
@@ -126,4 +180,8 @@ pub const Tables = struct {
     /// whether the pages use the engine. Null in every other build, where
     /// `engine_build` says it.
     development_engine: ?bool,
+
+    comptime {
+        assert(@offsetOf(Tables, "source_id") == 0);
+    }
 };

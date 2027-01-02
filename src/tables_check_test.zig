@@ -14,26 +14,22 @@ const migrations = @import("dte/migrations.zig");
 const project = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const tables_check = @import("dte/tables_check.zig");
+const tables_file = @import("dte/tables.zig");
 const tables_testing = @import("tables_testing.zig");
 
 const Copy = tables_testing.Copy;
 const Migration = migrations.Migration;
 const Refusal = tables_check.Refusal;
 const Said = tables_check.Said;
-const Status = @import("dte/tables.zig").Status;
-const Operation = @import("dte/tables.zig").Operation;
-
-test "tables: the compiled-in project's keep every rule" {
-    var said: Said = .{};
-    try tables_check.check(&App.tables_value, &said);
-    try testing.expectEqualStrings("", said.sentence());
-}
+const Status = tables_file.Status;
+const Operation = tables_file.Operation;
 
 test "tables: the compiler can make the check" {
     comptime {
         @setEvalBranchQuota(project.branches_max);
         var said: Said = .{};
-        tables_check.check(&App.tables_value, &said) catch @compileError(said.sentence());
+        const tables = &@import("tables_object.zig").value;
+        tables_check.check(tables, &said) catch @compileError(said.sentence());
     }
 }
 
@@ -84,7 +80,7 @@ test "app: a test's own operations answer as an enum with gaps" {
 
 test "tables: the checksum of the tables is the enum's" {
     const of_enum = comptime protocol.registry_checksum(App.Operation);
-    const operations = App.tables_value.operations;
+    const operations = tables_file.get().operations;
     try testing.expectEqual(of_enum, tables_check.registry_checksum(operations));
     // A number with no operation adds nothing, as in an enum with a gap.
     const Gap = enum(protocol.OperationValue) { root = 0, later = 3, sooner = 1 };
@@ -106,39 +102,6 @@ test "tables: the checksum of the tables is the enum's" {
     try testing.expect(of_gap != tables_check.registry_checksum(&gap));
 }
 
-test "tables: the value says what the binding says" {
-    const tables = &App.tables_value;
-    for (std.enums.values(App.Operation)) |operation| {
-        const said = &tables.operations[@intFromEnum(operation)];
-        try testing.expect(said.exists);
-        try testing.expectEqualStrings(@tagName(operation), said.name);
-        try testing.expectEqual(operation.is_mutation(), said.mutation);
-        try testing.expectEqual(operation.is_worker(), said.worker);
-    }
-    for (std.enums.values(App.Status)) |status| {
-        const name = tables.status_names[@intFromEnum(status)];
-        try testing.expectEqualStrings(@tagName(status), name);
-    }
-    try testing.expectEqual(App.routes.len, tables.routes.len);
-    for (App.routes, tables.routes) |*route, *said| {
-        try testing.expectEqual(@intFromEnum(route.operation), @intFromEnum(said.operation));
-        try testing.expectEqual(route.method, said.method);
-        try testing.expectEqualStrings(route.pattern, said.pattern);
-        try testing.expectEqual(route.query_params.len, said.query_params.len);
-    }
-    for (App.operation_statuses, tables.operation_statuses) |statuses, said| {
-        try testing.expectEqual(statuses.len, said.len);
-        for (statuses, said) |a, b| try testing.expectEqual(@intFromEnum(a), @intFromEnum(b));
-    }
-    try testing.expectEqual(App.build_digest, tables.build_digest);
-    try testing.expectEqual(App.request_body_max, tables.request_body_max);
-    try testing.expectEqual(App.route_body_max, tables.route_body_max);
-    try testing.expectEqual(App.engine_build, tables.engine_build);
-    try testing.expectEqual(App.uses_pack, tables.uses_pack);
-    try testing.expectEqual(App.build_learned, tables.development_engine != null);
-    try testing.expectEqual(App.schema.digest, tables.schema.digest);
-}
-
 /// A rule broken: what breaks it, and what is then said.
 const Case = struct {
     refusal: Refusal,
@@ -152,7 +115,7 @@ test "tables: each rule broken alone is refused by its name" {
 
     for (cases) |case| {
         _ = arena_state.reset(.retain_capacity);
-        var copy = try Copy.init(arena_state.allocator(), &App.tables_value);
+        var copy = try Copy.init(arena_state.allocator(), tables_file.get());
         var said: Said = .{};
         try tables_check.check(&copy.tables, &said);
         try case.broken(&copy);
@@ -177,7 +140,7 @@ test "tables: a text longer than a valid one is cut, and the sentence is whole" 
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    var copy = try Copy.init(arena_state.allocator(), &App.tables_value);
+    var copy = try Copy.init(arena_state.allocator(), tables_file.get());
     const long = try copy.arena.alloc(u8, 100_000);
     @memset(long, 'a');
     copy.routes[0].pattern = long;

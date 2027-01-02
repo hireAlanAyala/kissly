@@ -57,4 +57,6 @@ comptime {
     _ = @import("sim_sidecar_guarantees.zig");
     _ = @import("sim_sidecar_stop.zig");
     _ = @import("sim_os.zig");
+    // The one project in tests with a Zig handler among a sidecar's.
+    _ = @import("tables_linked_test.zig");
 }

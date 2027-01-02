@@ -73,6 +73,7 @@ const checksum = @import("dte/checksum.zig").checksum;
 const repl = @import("repl.zig");
 const replay = @import("replay_command.zig");
 const sqlite = @import("dte/sqlite.zig");
+const tables_refusal = @import("tables_refusal.zig");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
@@ -153,6 +154,9 @@ const audit_size_max = 16 * 1024 * 1024;
 
 pub fn main() !u8 {
     stdx.panic_bounded.faults_install();
+    // As the project's server does, and before the commands of it that this
+    // program has too.
+    if (tables_refusal.linked_refused()) return @intFromEnum(Exit.failed);
     var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
     defer switch (gpa.deinit()) {
         .ok => {},

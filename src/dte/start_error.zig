@@ -36,6 +36,9 @@ pub const Name = enum {
     node_missing,
     node_old,
     build_differs,
+    /// The tables the program is linked with (`tables_refusal.zig`).
+    tables_other,
+    tables_refused,
     setting_form,
     setting_unknown,
     setting_gone,

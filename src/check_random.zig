@@ -70,14 +70,14 @@ const StepRun = check_failure.StepRun;
 const run_requests = 200;
 
 /// The project's crons, as a run makes them late by their names.
-const crons: [App.crons.len]check_random_steps.Cron = crons: {
-    var list: [App.crons.len]check_random_steps.Cron = undefined;
-    for (App.crons, &list) |operation, *cron| cron.* = .{
+fn crons_make(arena: std.mem.Allocator) ![]const check_random_steps.Cron {
+    const crons = try arena.alloc(check_random_steps.Cron, App.crons.len);
+    for (App.crons, crons) |operation, *cron| cron.* = .{
         .name = App.operation_name(operation),
         .interval_ms = App.cron_intervals_ms[@intFromEnum(operation)].?,
     };
-    break :crons list;
-};
+    return crons;
+}
 
 /// The most steps of a run's quiet end: an end for each worker that may
 /// run at once, the crons' time, and as many again for what those ask
@@ -570,7 +570,7 @@ pub const Random = struct {
             .inputs = random.inputs,
             .tables = &tables,
             .request_body_max = App.request_body_max,
-            .crons = &crons,
+            .crons = try crons_make(arena),
             .endings = &random.endings,
             .run = number,
             .runs_count = runs_count,

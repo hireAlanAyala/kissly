@@ -46,7 +46,6 @@
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 16384 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
 15296 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
-13776 memset x1 trace.init  # startup: the answers' counts by action and status, none yet
 12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 9764 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text

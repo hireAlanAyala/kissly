@@ -24,6 +24,7 @@ const log = marks.wrap_log(std.log.scoped(.app));
 const project = @import("project");
 const project_shapes = @import("dte/project.zig");
 const route_table = @import("dte/route_table.zig");
+const tables_file = @import("dte/tables.zig");
 const framework_files = @import("dte/files.zig");
 const migrations = @import("dte/migrations.zig");
 const fw_message = @import("dte/message.zig");
@@ -34,9 +35,17 @@ const fw_worker = @import("dte/worker.zig");
 pub const Operation = project.Operation;
 pub const Status = project.Status;
 
-/// The project's tables as data. The server reads the names and the kinds
-/// of the operations and statuses from it, and the rest from the project.
-pub const tables_value = @import("tables_object.zig").value;
+/// The project's tables as data, which this program is linked with. Nothing
+/// may be read of them before they are checked (`tables_refusal.zig`), which
+/// is the first thing a command does.
+pub fn tables() *const tables_file.Tables {
+    return tables_file.get();
+}
+
+// Until the framework is compiled with no project, only the names and the
+// kinds of the operations and statuses are read from the linked tables. What
+// else is below is read from the project file by the compiler, and is the same
+// as the tables have (`tables_check_test.zig`).
 
 // =====================================================================
 // The operations and statuses, as data
@@ -52,14 +61,14 @@ pub const tables_value = @import("tables_object.zig").value;
 
 /// An operation's name, as `operations.json` has it.
 pub fn operation_name(operation: Operation) []const u8 {
-    const said = &tables_value.operations[@intFromEnum(operation)];
+    const said = &tables().operations[@intFromEnum(operation)];
     assert(said.exists);
     return said.name;
 }
 
 /// A status's name, which is what crosses the wire.
 pub fn status_name(status: Status) []const u8 {
-    const name = tables_value.status_names[@intFromEnum(status)];
+    const name = tables().status_names[@intFromEnum(status)];
     assert(name.len > 0);
     return name;
 }
@@ -68,7 +77,7 @@ pub fn status_name(status: Status) []const u8 {
 /// or a record; null when the project has none.
 pub fn operation_from_value(value: protocol.OperationValue) ?Operation {
     if (value >= operation_values_end()) return null;
-    if (!tables_value.operations[value].exists) return null;
+    if (!tables().operations[value].exists) return null;
     return @enumFromInt(value);
 }
 
@@ -76,7 +85,7 @@ pub fn operation_from_value(value: protocol.OperationValue) ?Operation {
 pub fn operation_from_name(name: []const u8) ?Operation {
     // A number no operation has is named by the empty text.
     if (name.len == 0) return null;
-    for (tables_value.operations, 0..) |*said, value| {
+    for (tables().operations, 0..) |*said, value| {
         if (std.mem.eql(u8, said.name, name)) return @enumFromInt(value);
     }
     return null;
@@ -84,7 +93,7 @@ pub fn operation_from_name(name: []const u8) ?Operation {
 
 /// The operations there are, `root` first, in the order of their values.
 pub fn operations() []const Operation {
-    return &operations_list;
+    return operations_list;
 }
 
 /// The statuses there are, in the order of their values.
@@ -95,17 +104,17 @@ pub fn statuses() []const Status {
 /// One past the highest value an operation has: the length of a table by
 /// value, which may have places no operation has the value of.
 pub fn operation_values_end() u32 {
-    return tables_value.operations.len;
+    return @intCast(tables().operations.len);
 }
 
 /// One past the highest value a status has, as `operation_values_end`.
 pub fn status_values_end() u32 {
-    return tables_value.status_names.len;
+    return @intCast(tables().status_names.len);
 }
 
 /// Whether the operation has a Zig handler, compiled into the server.
 pub fn operation_is_native(operation: Operation) bool {
-    const said = &tables_value.operations[@intFromEnum(operation)];
+    const said = &tables().operations[@intFromEnum(operation)];
     assert(said.exists);
     return said.native;
 }
@@ -116,33 +125,26 @@ pub fn operation_is_sidecar(operation: Operation) bool {
     return !operation_is_native(operation);
 }
 
-const operations_list = list: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    var count: u32 = 0;
-    for (tables_value.operations) |said| count += @intFromBool(said.exists);
-    var list: [count]Operation = undefined;
-    var index: u32 = 0;
-    for (tables_value.operations, 0..) |said, value| {
-        if (!said.exists) continue;
-        list[index] = @enumFromInt(value);
-        index += 1;
-    }
-    assert(index == count);
-    break :list list;
-};
+/// The compiler's, as the types are. The tables' are the same.
+const operations_list = project_shapes.EnumOperationsType(Operation).operations();
 
 const statuses_list = list: {
     @setEvalBranchQuota(project_shapes.branches_max);
-    var count: u32 = 0;
-    for (tables_value.status_names) |name| count += @intFromBool(name.len > 0);
-    var list: [count]Status = undefined;
+    const values_end = end: {
+        var end: u32 = 0;
+        for (std.enums.values(Status)) |status| end = @max(end, @intFromEnum(status) + 1);
+        break :end end;
+    };
+    var by_value = [_]?Status{null} ** values_end;
+    for (std.enums.values(Status)) |status| by_value[@intFromEnum(status)] = status;
+
+    var list: [std.enums.values(Status).len]Status = undefined;
     var index: u32 = 0;
-    for (tables_value.status_names, 0..) |name, value| {
-        if (name.len == 0) continue;
-        list[index] = @enumFromInt(value);
+    for (by_value) |status_maybe| {
+        list[index] = status_maybe orelse continue;
         index += 1;
     }
-    assert(index == count);
+    assert(index == list.len);
     break :list list;
 };
 
@@ -269,10 +271,11 @@ pub const routes_need_sidecar: bool = need: {
 };
 
 comptime {
+    @setEvalBranchQuota(project_shapes.branches_max);
     project_shapes.size_check(Operation, Status);
     // What a name is written into is sized by this, for any project.
-    for (operations()) |operation| {
-        assert(operation_name(operation).len <= protocol.operation_name_max);
+    for (operations_list) |operation| {
+        assert(@tagName(operation).len <= protocol.operation_name_max);
     }
     project_shapes.routes_check(routes);
 
@@ -285,7 +288,7 @@ comptime {
 
 /// The checksum of the operations' numbers and names, which a sidecar
 /// states in READY: this server takes no other's.
-pub const registry_checksum: u32 = tables_value.registry_checksum;
+pub const registry_checksum: u32 = project.registry_checksum;
 
 /// The digest of the build this server is compiled from (the scanner's,
 /// `build_digest` in the project file): what a sidecar's READY must state;

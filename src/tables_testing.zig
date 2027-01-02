@@ -1,7 +1,7 @@
 //! A project's tables that a test can change, for the tests and the fuzzer
 //! of `dte/tables_check.zig`.
 //!
-//! A copy of the compiled-in project's, the shop's. The shop has Zig
+//! A copy of the linked project's, the shop's. The shop has Zig
 //! handlers and leaves most kinds of table empty, so the copy is given what
 //! it lacks: two workers, a cron, a live operation that is a page of the
 //! engine, files, and packs. The operations taken for them are named in

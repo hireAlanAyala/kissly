@@ -423,42 +423,13 @@ comptime {
 /// bound to this app's operations and its largest body.
 pub const Message = dte.app.Message;
 
-comptime {
-    assert(@sizeOf(Message) == 704);
-}
-
 /// Maximum number of items returned in a single list response.
 /// Constrained by send_buf_max — the rendered HTML for list_max items
-/// must fit in one response. See comptime assertion below. 15: the
+/// must fit in one response. `prelude.zig` asserts it. 15: the
 /// most product cards of the escape's real growth (6, `"` → `&quot;`)
 /// that fit; 18 assumed a growth of 5, and a page of 18 products whose
 /// names and descriptions were quotes did not fit its buffer.
 pub const list_max = 15;
-
-/// Maximum rendered HTML size per row type. HTML escaping expands
-/// special characters up to 6x (" → &quot;). These are worst-case
-/// upper bounds used to prove list responses fit in send_buf_max.
-const html_escape_factor = dte.html.escaped_growth_max;
-/// product card: tags(~200) + escaped_name + escaped_desc + uuid(32) + numbers(40)
-const product_card_rendered_max = 200 +
-    product_name_max * html_escape_factor +
-    product_description_max * html_escape_factor + 32 + 40;
-/// collection card: tags(~80) + escaped_name + uuid(32)
-const collection_card_rendered_max = 80 + collection_name_max * html_escape_factor + 32;
-/// order row: tags(~120) + uuid(32) + numbers(60) + status(20)
-const order_row_rendered_max = 232;
-
-comptime {
-    // A native handler renders into the connection's own buffer: it never
-    // borrows a large one.
-    const response_body_max = dte.app.response_body_max(.connection);
-
-    // Worst case: list_products with list_max product cards.
-    // If this assertion fails, either reduce list_max or increase send_buf_max.
-    assert(list_max * product_card_rendered_max <= response_body_max);
-    assert(list_max * collection_card_rendered_max <= response_body_max);
-    assert(list_max * order_row_rendered_max <= response_body_max);
-}
 
 pub const ProductList = extern struct {
     items: [list_max]Product,

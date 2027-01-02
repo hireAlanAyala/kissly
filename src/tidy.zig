@@ -2341,6 +2341,9 @@ const DeadFilesDetector = struct {
             "test_runner.zig",
             "main.zig",
             "check_main.zig",
+            // The root of a project's tables object (`tables_link` in
+            // build_project.zig).
+            "tables_object.zig",
             "benchmark_main.zig",
             "sim.zig",
             "sim_sidecar.zig",
