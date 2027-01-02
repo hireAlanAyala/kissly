@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#286](https://github.com/hireAlanAyala/kissly/pull/286)
 
   What your application deletes is written over in the database's file. Before, a deleted row,
   and a text that an update replaced, stayed in the file until something else took its place, and
