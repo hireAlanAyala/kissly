@@ -73,6 +73,7 @@ const checksum = @import("dte/checksum.zig").checksum;
 const repl = @import("repl.zig");
 const replay = @import("replay_command.zig");
 const sqlite = @import("dte/sqlite.zig");
+const tables_prepared = @import("dte/tables_prepared.zig");
 const tables_refusal = @import("tables_refusal.zig");
 
 /// Where the project compiled into this binary finds the framework
@@ -157,6 +158,7 @@ pub fn main() !u8 {
     // As the project's server does, and before the commands of it that this
     // program has too.
     if (tables_refusal.linked_refused()) return @intFromEnum(Exit.failed);
+    try tables_prepared.make();
     var gpa: std.heap.GeneralPurposeAllocator(.{}) = .{};
     defer switch (gpa.deinit()) {
         .ok => {},

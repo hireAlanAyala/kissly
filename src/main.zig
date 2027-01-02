@@ -49,6 +49,7 @@ const start_address = @import("start_address.zig");
 const start_refusal = @import("start_refusal.zig");
 const start_runs = @import("start_runs.zig");
 const pack_start = @import("pack_start.zig");
+const tables_prepared = @import("dte/tables_prepared.zig");
 const tables_refusal = @import("tables_refusal.zig");
 const trace_file = @import("trace_file.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
@@ -118,6 +119,7 @@ pub fn main() !void {
     const cmd = stdx.flags(&args, Command);
     // Before any command, and so before anything reads a table.
     if (tables_refusal.linked_refused()) std.process.exit(1);
+    try tables_prepared.make();
     // From the project's folder, wherever in it the command was typed.
     // Outside one, a server that needs its files says so (`start`).
     _ = project_root.enter();
@@ -2734,7 +2736,7 @@ fn answers_counted_write(state: *RunState, client: admin.Client, path: []const u
     if (!state.development) {
         return state.admin.respond(client, "error: not a development server\n");
     }
-    const methods = Trace.Tracer.answers_methods(App.routes);
+    const methods = Trace.Tracer.answers_methods(App.routes());
     const written = written: {
         const file = std.fs.createFileAbsolute(path, .{ .exclusive = true }) catch |err|
             break :written err;

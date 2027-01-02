@@ -437,9 +437,8 @@ pub fn BeforeType(comptime Project: type) type {
         /// The action a request is for, as the server finds it
         /// (`route_table.zig`), or null.
         fn operation_reached(method: http.Method, path: []const u8) ?Operation {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            const found = route_table.find(Project.routes, method, path) orelse return null;
-            return Project.routes[found.index].operation;
+            const found = Project.route_find(method, path) orelse return null;
+            return Project.routes()[found.index].operation;
         }
 
         fn path_refuse(before: *Before, request: *const check_steps.Request) Error!void {
@@ -448,7 +447,7 @@ pub fn BeforeType(comptime Project: type) type {
             const first = path_first(request.path.text);
             // Those that begin as it does, then the others.
             for ([_]bool{ true, false }) |alike| {
-                for (Project.routes) |route| {
+                for (Project.routes()) |route| {
                     // `/order` and `/orders`: one begins the other.
                     const start = path_first(route.pattern);
                     const begins = std.mem.startsWith(u8, start, first) or
@@ -463,8 +462,8 @@ pub fn BeforeType(comptime Project: type) type {
                     });
                 }
             }
-            if (Project.routes.len == 0) try list.appendSlice(before.arena, "none");
-            const more = Project.routes.len - shown;
+            if (Project.routes().len == 0) try list.appendSlice(before.arena, "none");
+            const more = Project.routes().len - shown;
             if (more > 0) try list.writer(before.arena).print(", and {d} more", .{more});
             try before.refuse(.path_unknown, request.path, "no action has {s} {s}", .{
                 check_steps.method_text(request.method),
@@ -1060,7 +1059,13 @@ const TestProject = struct {
         return @tagName(status);
     }
     const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
-    pub const routes: []const Route = &.{
+    pub fn route_find(method: http.Method, path: []const u8) ?route_table.Found {
+        return route_table.find(routes_said, method, path);
+    }
+    pub fn routes() []const Route {
+        return routes_said;
+    }
+    const routes_said: []const Route = &.{
         .{ .operation = .get_lamp, .method = .get, .pattern = "/lamps/:id" },
         .{ .operation = .list_lamps, .method = .get, .pattern = "/lamps" },
         .{ .operation = .search_lamps, .method = .get, .pattern = "/lamps/search" },
@@ -1152,7 +1157,13 @@ const TestProjectBare = struct {
         }
     };
     const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
-    pub const routes: []const Route = &.{.{ .operation = .home, .method = .get, .pattern = "/" }};
+    pub fn route_find(method: http.Method, path: []const u8) ?route_table.Found {
+        return route_table.find(routes_said, method, path);
+    }
+    pub fn routes() []const Route {
+        return routes_said;
+    }
+    const routes_said: []const Route = &.{.{ .operation = .home, .method = .get, .pattern = "/" }};
     const Status = enum { ok };
     const operations_named = project_shapes.EnumOperationsType(Operation);
     pub const operations = operations_named.operations;
@@ -1474,6 +1485,7 @@ test "check: a file is added only where the project takes them" {
         const operation_from_name = TestProject.operation_from_name;
         const status_name = TestProject.status_name;
         const routes = TestProject.routes;
+        const route_find = TestProject.route_find;
         const operation_statuses = TestProject.operation_statuses;
         const worker_failures = TestProject.worker_failures;
         const worker_operations = TestProject.worker_operations;

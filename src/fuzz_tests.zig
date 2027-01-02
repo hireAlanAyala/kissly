@@ -188,6 +188,9 @@ pub const panic = stdx.panic_bounded.panic;
 pub fn main() !void {
     stdx.panic_bounded.faults_install();
     fuzz.limit_ram();
+    // The tables of the project it is compiled with, as every start.
+    if (@import("tables_refusal.zig").linked_refused()) std.process.exit(1);
+    try @import("dte/tables_prepared.zig").make();
 
     var gpa_allocator: std.heap.GeneralPurposeAllocator(.{}) = .{};
     // Disable "hint" argument for mmap call, which was observed to cause stack overflow.

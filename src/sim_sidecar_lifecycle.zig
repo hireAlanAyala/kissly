@@ -43,7 +43,7 @@ test "project: the server under test is a TypeScript project's" {
     // (`sim_sidecar_project.zig`), for the "native worker" tests.
     const dispatch = native.dispatch;
     try std.testing.expect(dispatch.has_sidecar_handlers);
-    try std.testing.expect(App.routes.len > 0);
+    try std.testing.expect(App.routes().len > 0);
     try std.testing.expect(!App.operation_is_sidecar(native_operation));
     try std.testing.expect(App.prefetch_specs[@intFromEnum(native_operation)] == null);
     inline for (project_names.operations_all) |operation| {
@@ -52,7 +52,7 @@ test "project: the server under test is a TypeScript project's" {
         try std.testing.expect(dispatch.HandlerType(operation_named(operation)) == void);
         // Its workers are known, and have no route.
         if (operation.is_worker()) {
-            for (App.routes) |route| try std.testing.expect(route.operation != operation);
+            for (App.routes()) |route| try std.testing.expect(route.operation != operation);
         }
     }
     try std.testing.expect(worker_operation.is_worker());
@@ -80,11 +80,12 @@ test "project: an address may write when a route of it is a mutation's, its id o
     const parse = @import("dte/parse.zig");
     var writes: u32 = 0;
     for (std.enums.values(@import("dte/http.zig").Method)) |method| {
-        for (App.routes) |address| {
+        for (App.routes()) |address| {
             // A pattern is an address of its own, whose `:id` is no id.
             var expected = false;
-            inline for (App.routes) |route| {
-                if (route.method == method and route.operation.is_mutation() and
+            inline for (project_names.compiled.routes) |route| {
+                if (route.method == method and
+                    operation_named(route.operation).is_mutation() and
                     parse.match_route(address.pattern, route.pattern) != null) expected = true;
             }
             try std.testing.expectEqual(

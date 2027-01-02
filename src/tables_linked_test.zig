@@ -11,10 +11,13 @@ const testing = std.testing;
 
 const App = @import("app.zig");
 const files = @import("dte/files.zig");
+const http = @import("dte/http.zig");
 const native = @import("native.zig");
 /// The project file, whose enums the numbers and names came from.
 const given = @import("project");
+const parse = @import("dte/parse.zig");
 const project = @import("dte/project.zig");
+const route_table = @import("dte/route_table.zig");
 const tables_check = @import("dte/tables_check.zig");
 const tables_file = @import("dte/tables.zig");
 
@@ -100,6 +103,85 @@ fn expect_field(field: std.meta.FieldEnum(Tables), tables: *const Tables) !void 
     }
 }
 
+/// How a route was found until 2027-01-01: each of the project file's tried
+/// in turn, its pattern read by the compiler.
+fn find_in_turn(method: http.Method, path: []const u8) ?route_table.Found {
+    @setEvalBranchQuota(project.branches_max);
+    inline for (comptime given.routes(project.RouteType(given.Operation)), 0..) |route, index| {
+        if (method == route.method) {
+            if (parse.match_route(path, route.pattern)) |params| {
+                if (parse.route_params_id(&params)) |id| {
+                    return .{ .index = index, .id = id, .params = params };
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/// Each path is asked by every method, and has the winner it had.
+fn expect_found_in_turn(path: []const u8) !u32 {
+    errdefer std.debug.print("path {s}\n", .{path});
+    var found_count: u32 = 0;
+    for (std.enums.values(http.Method)) |method| {
+        const expected = find_in_turn(method, path);
+        const found = App.route_find(method, path);
+        try testing.expectEqual(expected == null, found == null);
+        const want = expected orelse continue;
+        found_count += 1;
+        try testing.expectEqual(want.index, found.?.index);
+        try testing.expectEqual(want.id, found.?.id);
+        try testing.expectEqual(want.params.len, found.?.params.len);
+        for (
+            want.params.keys[0..want.params.len],
+            want.params.values[0..want.params.len],
+            found.?.params.keys[0..want.params.len],
+            found.?.params.values[0..want.params.len],
+        ) |key, value, found_key, found_value| {
+            try testing.expectEqualStrings(key, found_key);
+            try testing.expectEqual(value.ptr, found_value.ptr);
+            try testing.expectEqual(value.len, found_value.len);
+        }
+    }
+    return found_count;
+}
+
+test "linked tables: a route is found as by each pattern of the project in turn" {
+    const id = "0123456789abcdef0123456789abcdef";
+    // In the place of each parameter: an id in both its forms, what is none,
+    // and nothing.
+    const values = [_][]const u8{
+        id,        "01234567-89ab-cdef-0123-456789abcdef", "0123456789ABCDEF0123456789ABCDEF",
+        "0" ** 32, id ++ "0",                              "new",
+        ":id",     "",
+    };
+    var found_count: u32 = 0;
+    for (App.routes()) |*route| {
+        for (values) |value| {
+            var buffer: [1024]u8 = undefined;
+            var path = std.io.fixedBufferStream(&buffer);
+            var segments = std.mem.splitScalar(u8, route.pattern[1..], '/');
+            while (segments.next()) |segment| {
+                const parameter = segment.len > 0 and segment[0] == ':';
+                try path.writer().print("/{s}", .{if (parameter) value else segment});
+            }
+            const size = path.pos;
+            found_count += try expect_found_in_turn(buffer[0..size]);
+            // A slash at the end, one segment more, one byte less.
+            try path.writer().writeAll("/");
+            _ = try expect_found_in_turn(buffer[0 .. size + 1]);
+            try path.writer().writeAll("more");
+            _ = try expect_found_in_turn(path.getWritten());
+            _ = try expect_found_in_turn(buffer[0 .. size - 1]);
+        }
+    }
+    // With an id, every route is found.
+    try testing.expect(found_count >= App.routes().len);
+    for ([_][]const u8{ "/", "//", "/nowhere", "/nowhere/at/all", "", "products", "/%20" }) |path| {
+        _ = try expect_found_in_turn(path);
+    }
+}
+
 fn expect_list(comptime Entry: type, expected: []const Entry, actual: []const Entry) !void {
     try testing.expectEqualDeep(expected, actual);
 }
@@ -151,9 +233,9 @@ fn expect_status_names(names: []const []const u8) !void {
 }
 
 fn expect_routes(routes: []const tables_file.Route) !void {
-    try testing.expectEqual(App.routes.len, routes.len);
-    for (App.routes, App.routes_mutations, routes) |*route, mutation, *said| {
-        try testing.expectEqual(said.operation.is_mutation(), mutation);
+    const expected = comptime given.routes(project.RouteType(given.Operation));
+    try testing.expectEqual(expected.len, routes.len);
+    for (expected, routes) |*route, *said| {
         try testing.expectEqual(@intFromEnum(route.operation), @intFromEnum(said.operation));
         try testing.expectEqual(route.method, said.method);
         try testing.expectEqualStrings(route.pattern, said.pattern);

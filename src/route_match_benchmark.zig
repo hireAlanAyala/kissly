@@ -50,7 +50,6 @@ const stdx = @import("stdx");
 const Bench = @import("dte/bench.zig");
 
 const http = @import("dte/http.zig");
-const route_table = @import("dte/route_table.zig");
 const ops = @import("project_names.zig").ops;
 const gen = @import("app.zig");
 
@@ -86,13 +85,8 @@ const probes = [_]Probe{
 /// As the server asks it (`server.zig`, `app.zig`), of a path it did not
 /// know when it was compiled.
 fn route_find(method: http.Method, path: []const u8) ?gen.Operation {
-    @setEvalBranchQuota(100_000);
-    const found = route_table.find(gen.routes, method, path) orelse return null;
-    // By the index alone, as the server's switch: no copy of the table.
-    return switch (found.index) {
-        inline 0...gen.routes.len - 1 => |index| gen.routes[index].operation,
-        else => unreachable,
-    };
+    const found = gen.route_find(method, path) orelse return null;
+    return gen.routes()[found.index].operation;
 }
 
 test "benchmark: route_match" {

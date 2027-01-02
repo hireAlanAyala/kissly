@@ -14,12 +14,18 @@ const project = @import("project");
 
 const App = @import("app.zig");
 const project_shapes = @import("dte/project.zig");
+const tables_file = @import("dte/tables.zig");
 
 /// A field for each of the project's operations: its number.
 pub const ops: NamesType(App.Operation, project.Operation) = .{};
 
 /// A field for each of the project's statuses: its number.
 pub const statuses: NamesType(App.Status, project.Status) = .{};
+
+/// The project's tables as the compiler sees them, for what a test makes
+/// before it runs: a list, the size of an array. A program reads the linked
+/// ones (`App`), which are the same (`tables_linked_test.zig`).
+pub const compiled: *const tables_file.Tables = &@import("tables_object.zig").value;
 
 /// The project's own enum for an operation, for a `switch` over its names.
 /// And for what the compiler is to know of it, its name or its kind: the

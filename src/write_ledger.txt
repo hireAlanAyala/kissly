@@ -46,7 +46,7 @@
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 16384 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
 15296 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
-12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
+12288 memset x2 sort.block.block  # command: `trace` sorts the kinds of span it found; and startup: the routes' segments, sorted once for their index
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 9764 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 9652 memset x1 dte.server_workers.ServerWorkersType.submitted_start  # worker: the body its failure operation is given, once for a run that ended
@@ -66,6 +66,7 @@
 8224 memcpy x1 state_machine.StateMachineType.init_before_tables  # startup: the revoked sessions the server keeps, none yet
 8192 memset x1 dte.revocations.RevocationsType.init  # startup: the revoked sessions, empty
 8192 memset x2 dte.supervisor.SupervisorType.tick  # failure: why a sidecar process did not start, read from the file it left, for each that ended before it paired; and kept, only while the server waits for its first process
+8192 memset x1 dte.tables_check.check  # startup: the routes seen, none yet, to find two that take the same addresses
 8192 memset x1 main.cmd_copy  # command: `restore`, the note that a stopped one left
 8192 memset x1 main.tables_open  # startup: the revoked sessions, empty before they are read
 8192 memset x3 sort.block.block  # command: `failures` and `replay` sort the records they found, and a refused start the rescued files

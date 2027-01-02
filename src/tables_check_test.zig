@@ -646,6 +646,20 @@ const cases = [_]Case{
         }.broken,
     },
     .{
+        .refusal = error.RoutesShared,
+        .sentence = "two routes take the same addresses: /orders/:id and /orders/:number",
+        .broken = &struct {
+            fn broken(copy: *Copy) !void {
+                const count = copy.routes.len;
+                const routes = try copy.arena.alloc(tables_file.Route, count + 1);
+                stdx.copy_disjoint(.exact, tables_file.Route, routes[0..count], copy.routes);
+                routes[count] = copy.routes[copy.page_route];
+                routes[count].pattern = "/orders/:number";
+                copy.tables.routes = routes;
+            }
+        }.broken,
+    },
+    .{
         .refusal = error.RouteBodySidecar,
         .sentence = "body_max (9652) is less than request_body_max (9653), and " ++
             ".get_order is a sidecar handler's: its request's body is its " ++

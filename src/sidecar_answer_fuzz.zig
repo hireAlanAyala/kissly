@@ -96,9 +96,10 @@ const wal_mod = @import("dte/wal.zig");
 const revocations = @import("dte/revocations.zig");
 pub const App = @import("app.zig");
 const project = @import("project");
-const operation_named = @import("project_names.zig").operation_named;
-const operation_number = @import("project_names.zig").operation_number;
-const operations_all = @import("project_names.zig").operations_all;
+const project_names = @import("project_names.zig");
+const operation_named = project_names.operation_named;
+const operation_number = project_names.operation_number;
+const operations_all = project_names.operations_all;
 const sim_io = @import("sim_io.zig");
 const pack_fields = @import("dte/pack_fields.zig");
 const Packs = @import("dte/server_packs.zig").Packs;
@@ -406,7 +407,7 @@ pub const declaration_sql_two_rows = sql: {
 /// the one this project gives a native handler.
 pub const route_operations = operations: {
     var list: []const App.Operation = &.{};
-    for (App.routes) |route| {
+    for (project_names.compiled.routes) |route| {
         if (route.operation == operation_number(project.native_operation)) continue;
         for (list) |seen| {
             if (seen == route.operation) break;
@@ -2545,7 +2546,7 @@ const live_route_path = "/collections/";
 
 pub const live_route_operation: App.Operation = operation: {
     var found: ?App.Operation = null;
-    for (App.routes) |route| {
+    for (project_names.compiled.routes) |route| {
         if (!std.mem.eql(u8, route.pattern, live_route_path ++ ":id")) continue;
         if (route.method != .get) continue;
         assert(App.is_live(route.operation));
@@ -4044,7 +4045,7 @@ fn declined_make(env: *Env, call: Call, answered: *Answered) []const u8 {
         // Bytes that are one by chance: one drawn is sent.
     }
     const guessed = slot.sidecar.operation;
-    const route = App.routes[env.prng.index(App.routes)];
+    const route = App.routes()[env.prng.index(App.routes())];
     const operation = if (guessed == .root) route.operation else guessed;
     return declined_drawn(env, @intFromEnum(operation));
 }

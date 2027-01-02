@@ -218,6 +218,7 @@ comptime {
     _ = @import("dte/multiversion.zig");
     _ = @import("dte/parse.zig");
     _ = @import("dte/route_table.zig");
+    _ = @import("dte/tables_prepared.zig");
     _ = @import("dte/route_table_test.zig");
     _ = @import("dte/pending_dispatch.zig");
     _ = @import("dte/processor.zig");

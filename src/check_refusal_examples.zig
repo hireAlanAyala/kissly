@@ -23,6 +23,7 @@ const check_steps = @import("check_steps.zig");
 const http = @import("dte/http.zig");
 const project_shapes = @import("dte/project.zig");
 const migrations = @import("dte/migrations.zig");
+const route_table = @import("dte/route_table.zig");
 const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
 
 const Kind = check_refusal.Kind;
@@ -82,7 +83,13 @@ fn ShopType(comptime packs: bool) type {
             return @tagName(status);
         }
         pub const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
-        pub const routes: []const Route = &.{
+        pub fn route_find(method: http.Method, path: []const u8) ?route_table.Found {
+            return route_table.find(routes_said, method, path);
+        }
+        pub fn routes() []const Route {
+            return routes_said;
+        }
+        const routes_said: []const Route = &.{
             .{ .operation = .list_products, .method = .get, .pattern = "/products" },
             .{ .operation = .get_order, .method = .get, .pattern = "/orders/:id" },
             .{ .operation = .create_order, .method = .post, .pattern = "/orders" },

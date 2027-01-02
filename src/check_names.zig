@@ -12,8 +12,6 @@ const std = @import("std");
 
 const check_steps = @import("check_steps.zig");
 const http = @import("dte/http.zig");
-const project_shapes = @import("dte/project.zig");
-const route_table = @import("dte/route_table.zig");
 
 const Error = error{OutOfMemory};
 
@@ -80,18 +78,17 @@ pub fn of(comptime Project: type) *const Names {
             }
             try path.appendSlice(arena, text[pos..]);
             const end = std.mem.indexOfScalar(u8, path.items, '?') orelse path.items.len;
-            @setEvalBranchQuota(project_shapes.branches_max);
-            const found = route_table.find(Project.routes, method, path.items[0..end]) orelse
+            const found = Project.route_find(method, path.items[0..end]) orelse
                 return null;
-            return try answer(arena, Project.routes[found.index].operation);
+            return try answer(arena, Project.routes()[found.index].operation);
         }
 
         fn any(arena: std.mem.Allocator) Error!?Answer {
-            for (Project.routes) |route| {
+            for (Project.routes()) |route| {
                 if (route.method != .get) return try answer(arena, route.operation);
             }
-            if (Project.routes.len == 0) return null;
-            return try answer(arena, Project.routes[0].operation);
+            if (Project.routes().len == 0) return null;
+            return try answer(arena, Project.routes()[0].operation);
         }
 
         fn worker(arena: std.mem.Allocator, name: []const u8) Error!?Worker {

@@ -25,6 +25,7 @@ const project = @import("project");
 const project_shapes = @import("dte/project.zig");
 const route_table = @import("dte/route_table.zig");
 const tables_file = @import("dte/tables.zig");
+const tables_prepared = @import("dte/tables_prepared.zig");
 const framework_files = @import("dte/files.zig");
 const migrations = @import("dte/migrations.zig");
 const fw_message = @import("dte/message.zig");
@@ -42,7 +43,8 @@ pub const Status = tables_file.Status;
 
 /// The project's tables as data, which this program is linked with. Nothing
 /// may be read of them before they are checked (`tables_refusal.zig`), which
-/// is the first thing a command does.
+/// is the first thing a command does. What is made of them once is then made
+/// (`dte/tables_prepared.zig`).
 pub fn tables() *const tables_file.Tables {
     return tables_file.get();
 }
@@ -281,31 +283,28 @@ pub const Route = project_shapes.RouteType(Operation);
 
 /// The route table: method and pattern to operation, most specific
 /// first (the first match is the winner).
-pub const routes: []const Route = routes: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    var made: [routes_said.len]Route = undefined;
-    for (routes_said, &made) |route, *target| target.* = .{
-        .operation = @enumFromInt(@intFromEnum(route.operation)),
-        .method = route.method,
-        .pattern = route.pattern,
-        .query_params = route.query_params,
-    };
-    const final = made;
-    break :routes &final;
-};
+pub fn routes() []const Route {
+    return tables().routes;
+}
+
+/// The route a request is for, by its method and its path without a query
+/// string (`route_table.zig`); null when it is no route's.
+pub fn route_find(method: http.Method, path: []const u8) ?route_table.Found {
+    return route_table.find_in(route_index(), method, path);
+}
+
+/// The index of `routes`, made once at the start.
+pub fn route_index() *const route_table.Index {
+    return &tables_prepared.get().route_index;
+}
+
+/// Whether a mutation has a route of this method.
+pub fn method_mutates(method: http.Method) bool {
+    return tables_prepared.get().methods_mutate[@intFromEnum(method)];
+}
 
 /// The route table as the project file has it, for what the compiler checks.
 const routes_said = project.routes(project_shapes.RouteType(project.Operation));
-
-/// By a route's place: whether its operation is a mutation. Read by the
-/// compiler, for as long as the routes are: a method no mutation has then
-/// costs a request nothing (`may_write` in `dte/server_routes.zig`).
-pub const routes_mutations: [routes_said.len]bool = made: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    var made: [routes_said.len]bool = undefined;
-    for (routes_said, &made) |route, *mutation| mutation.* = route.operation.is_mutation();
-    break :made made;
-};
 
 /// Whether a request can need the handlers' process: false when every
 /// route's handler is in Zig, in the server itself.
@@ -985,7 +984,7 @@ pub const Wal = @import("dte/wal.zig").WalType(@This());
 pub fn translate(method: http.Method, raw_path: []const u8, body: []const u8) ?Message {
     var h: HandlersType(Storage) = .{};
     const path = raw_path[0 .. std.mem.indexOfScalar(u8, raw_path, '?') orelse raw_path.len];
-    const found = route_table.find(routes, method, path) orelse return null;
+    const found = route_find(method, path) orelse return null;
     return h.handler_route(&found, raw_path, body);
 }
 

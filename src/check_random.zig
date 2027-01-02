@@ -303,7 +303,7 @@ pub const Random = struct {
     /// and for a button that says nothing but its id. The actions that
     /// need more are the ones named in the report (`report_write`).
     fn routes_add(random: *Random) !void {
-        for (App.routes) |*route| {
+        for (App.routes()) |*route| {
             const name = App.operation_name(route.operation);
             if (random.inputs.actions.getPtr(name)) |action| {
                 if (action.templates.items.len > 0) continue;

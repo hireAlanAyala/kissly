@@ -48,7 +48,6 @@ const failure_record = @import("failure_record.zig");
 const failure_words = @import("failure_words.zig");
 const protocol = @import("protocol.zig");
 const constants = @import("constants.zig");
-const project_shapes = @import("project.zig");
 const failure_page = @import("failure_page.zig");
 const cross_site = @import("cross_site.zig");
 const declines = @import("declines.zig");
@@ -307,14 +306,13 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         } {
             if (request.head) return null;
             const query = std.mem.indexOfScalar(u8, request.path, '?') orelse request.path.len;
-            @setEvalBranchQuota(project_shapes.branches_max);
-            const missed = route_table.find_id_malformed(
-                App.routes,
+            const missed = route_table.find_id_malformed_in(
+                App.route_index(),
                 request.method,
                 request.path[0..query],
             ) orelse return null;
             assert(missed.text.len > 0);
-            return .{ .operation = App.routes[missed.index].operation, .text = missed.text };
+            return .{ .operation = App.routes()[missed.index].operation, .text = missed.text };
         }
 
         /// The line of a request the server itself turned away: its

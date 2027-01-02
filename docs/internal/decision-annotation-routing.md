@@ -110,7 +110,7 @@ side by side where the table has both. The rule is unchanged, and tests
 hold the index to trying each in turn.
 
 - **The server's** (`route_table.zig`, `Index`) is plain data made from
-  the table when it is compiled. A segment is found among its siblings
+  the table once, when the server starts. A segment is found among its siblings
   by halving: no hash, so no address is dearer than another by design of
   whoever sends it. An address is looked up where the request is
   admitted, and its connection keeps what was found

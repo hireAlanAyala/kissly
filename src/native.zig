@@ -143,32 +143,31 @@ pub fn route(
     const query_sep = std.mem.indexOfScalar(u8, raw_path, '?');
     const query_string = if (query_sep) |q| raw_path[q + 1 ..] else "";
 
-    @setEvalBranchQuota(project_shapes.branches_max);
-    inline for (comptime project.routes(Route), 0..) |entry, index| {
-        // A route is data; the native handler, if the operation
-        // has one, is found through the dispatch table: its
-        // `route` is the function under the operation's
-        // `[route]`. A sidecar operation's route function runs
-        // in the sidecar, not here.
-        const HandlerType = dispatch.HandlerType(entry.operation);
-        if (HandlerType == void) continue;
-        if (found.index == index) {
-            var params = found.params;
-            inline for (entry.query_params) |name| {
-                if (parse.query_param(query_string, name)) |value| {
-                    params.keys[params.len] = name;
-                    params.values[params.len] = value;
-                    params.len += 1;
-                }
-            }
-            const message = HandlerType.route(params, body) orelse return null;
-            return message_numbered(&message).*;
+    // A route is data; the native handler, if the operation has one, is found
+    // through the dispatch table: its `route` is the function under the
+    // operation's `[route]`. A sidecar operation's route function runs in the
+    // sidecar, not here.
+    const entry = &App.routes()[found.index];
+    if (!App.operation_is_native(entry.operation)) return null;
+    var params = found.params;
+    for (entry.query_params) |name| {
+        if (parse.query_param(query_string, name)) |value| {
+            params.keys[params.len] = name;
+            params.values[params.len] = value;
+            params.len += 1;
         }
     }
-    return null;
+    @setEvalBranchQuota(project_shapes.branches_max);
+    switch (operation_typed(entry.operation)) {
+        inline else => |operation| {
+            const HandlerType = dispatch.HandlerType(operation);
+            // `operation_typed`: it has one.
+            if (HandlerType == void) unreachable;
+            const message = HandlerType.route(params, body) orelse return null;
+            return message_numbered(&message).*;
+        },
+    }
 }
-
-const Route = project_shapes.RouteType(project.Operation);
 
 /// The handler's `prefetch`; null when the storage was busy.
 pub fn prefetch(storage: anytype, message: *const App.Message) ?PrefetchCache {

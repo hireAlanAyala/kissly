@@ -92,8 +92,8 @@ test "duplicate insert returns false" {
 }
 
 test "project file: the reference app's handlers are all native" {
-    try std.testing.expect(App.routes.len > 0);
-    for (App.routes) |route| try std.testing.expect(!route.operation.is_worker());
+    try std.testing.expect(App.routes().len > 0);
+    for (App.routes()) |route| try std.testing.expect(!route.operation.is_worker());
     try std.testing.expect(!dte.native.dispatch.is_sidecar_operation(.get_product));
     // Its worker operations have handlers only in the TypeScript
     // example, so here they are the sidecar's.

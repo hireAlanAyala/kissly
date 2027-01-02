@@ -151,8 +151,8 @@ pub const Tables = struct {
     /// a number no status has, as for 0.
     status_names: []const []const u8,
     /// Method and pattern to operation, the winner of any two first. The
-    /// router reads it. That no two take the same addresses is refused where
-    /// the routes' index is made (`route_table.zig`), not by the check.
+    /// router reads it, by an index that is made of it at the start
+    /// (`tables_prepared.zig`). No two take the same addresses.
     routes: []const Route,
     /// By operation: the queries the server runs itself, before it calls the
     /// sidecar. Null where the sidecar declares them, or a Zig handler runs.

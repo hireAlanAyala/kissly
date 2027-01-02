@@ -30,6 +30,7 @@ const check_steps = @import("check_steps.zig");
 const http = @import("dte/http.zig");
 const project_shapes = @import("dte/project.zig");
 const paths = @import("dte/testing/paths.zig");
+const route_table = @import("dte/route_table.zig");
 const sqlite = @import("dte/sqlite.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
@@ -79,7 +80,13 @@ const Project = struct {
         return @tagName(status);
     }
     pub const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
-    pub const routes: []const Route = &.{
+    pub fn route_find(method: http.Method, path: []const u8) ?route_table.Found {
+        return route_table.find(routes_said, method, path);
+    }
+    pub fn routes() []const Route {
+        return routes_said;
+    }
+    const routes_said: []const Route = &.{
         .{ .operation = .make_lamp, .method = .post, .pattern = "/lamps" },
         .{ .operation = .get_lamp, .method = .get, .pattern = "/lamps/:id" },
         .{ .operation = .drop_lamp, .method = .delete, .pattern = "/lamps/:id" },

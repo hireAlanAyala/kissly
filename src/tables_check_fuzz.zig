@@ -27,6 +27,7 @@ const migrations = @import("dte/migrations.zig");
 const parse = @import("dte/parse.zig");
 const project = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
+const route_table = @import("dte/route_table.zig");
 const tables_check = @import("dte/tables_check.zig");
 const tables_file = @import("dte/tables.zig");
 const tables_testing = @import("tables_testing.zig");
@@ -205,9 +206,11 @@ fn route_change(prng: *PRNG, copy: *Copy) !void {
         &copy.routes[copy.page_route]
     else
         &copy.routes[prng.index(copy.routes)];
-    switch (prng.chances(.{ .operation = 3, .method = 2, .pattern = 3, .query = 1 })) {
+    switch (prng.chances(.{ .operation = 3, .method = 2, .pattern = 3, .taken = 2, .query = 1 })) {
         .operation => route.operation = operation_random(prng, copy),
         .method => route.method = prng.enum_uniform(http.Method),
+        // Another route's, whatever its method: the two may meet.
+        .taken => route.pattern = copy.routes[prng.index(copy.routes)].pattern,
         .pattern => {
             const text = try text_random(prng, copy, protocol.route_pattern_max);
             route.pattern = if (prng.boolean()) text else pattern: {
@@ -475,7 +478,12 @@ fn grown_change(prng: *PRNG, copy: *Copy) !void {
         .routes => {
             const count = protocol.operations_max - 1 + prng.int_inclusive(u32, 2);
             const routes = try copy.arena.alloc(tables_file.Route, count);
-            for (routes, 0..) |*route, index| route.* = copy.routes[index % copy.routes.len];
+            for (routes, 0..) |*route, index| {
+                route.* = copy.routes[index % copy.routes.len];
+                // Addresses of its own, for as many as there may be.
+                if (index < copy.routes.len) continue;
+                route.pattern = try std.fmt.allocPrint(copy.arena, "/r{d}/:id", .{index});
+            }
             copy.routes = routes;
             copy.tables.routes = routes;
         },
@@ -671,7 +679,11 @@ fn verify_routes(tables: *const Tables, workers: bool) void {
         @max(tables.route_body_max, protocol.worker_failure_body_max)
     else
         tables.route_body_max;
-    for (tables.routes) |*route| {
+    for (tables.routes, 0..) |*route, index| {
+        for (tables.routes[0..index]) |*other| {
+            if (other.method != route.method) continue;
+            assert(route_table.overlap(other.pattern, route.pattern) != .same);
+        }
         const value = @intFromEnum(route.operation);
         assert(value != 0);
         const operation = &tables.operations[value];

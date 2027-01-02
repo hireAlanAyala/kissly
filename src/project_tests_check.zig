@@ -1238,6 +1238,8 @@ pub fn tests_failing(
         .db = words.next().?,
         .reference = words.next().?,
     });
+    // It says why it refuses (the handlers' process late on a busy machine).
+    errdefer std.debug.print("{s}\n{s}\n", .{ replayed.stdout, replayed.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, replayed.term);
     try std.testing.expect(std.mem.indexOf(u8, replayed.stdout, "byte for byte") != null);
 }

@@ -110,6 +110,9 @@ pub fn main() !void {
     stdx.panic_bounded.faults_install();
     var args = std.process.args();
     const cli = stdx.flags(&args, CliArgs);
+    // The tables of the project it is compiled with, as every start.
+    if (@import("tables_refusal.zig").linked_refused()) std.process.exit(1);
+    try @import("dte/tables_prepared.zig").make();
 
     switch (cli) {
         .verify => |v| verify(v.path),

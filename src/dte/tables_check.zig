@@ -29,6 +29,7 @@ const http = @import("http.zig");
 const migrations = @import("migrations.zig");
 const parse = @import("parse.zig");
 const protocol = @import("protocol.zig");
+const route_table = @import("route_table.zig");
 const tables_file = @import("tables.zig");
 
 const Operation = tables_file.Operation;
@@ -59,6 +60,7 @@ pub const Refusal = error{
     RoutePattern,
     RouteParametersMany,
     RouteWorker,
+    RoutesShared,
     RouteBodySidecar,
 
     // What a prefetch asks, and what a handle answers.
@@ -191,6 +193,7 @@ pub fn check(tables: *const Tables, said: *Said) Refusal!void {
 
     try check_body_limits(tables, said);
     try check_routes(tables, said);
+    try check_routes_apart(tables, said);
     try check_route_bodies(tables, said);
     try check_prefetch_keys(tables, said);
     try check_prefetch_specs(tables, said);
@@ -422,6 +425,55 @@ fn pattern_valid(pattern: []const u8) bool {
     if (pattern.len == 1) return true;
     if (pattern[pattern.len - 1] == '/') return false;
     return std.mem.indexOf(u8, pattern, "//") == null;
+}
+
+/// The places routes are remembered in, by what their addresses are. Twice
+/// as many as there can be routes, so that one always stays free and a search
+/// ends at it, and a power of two, which a hash is cut to.
+const routes_places_count = 2048;
+
+comptime {
+    assert(routes_places_count >= 2 * protocol.operations_max);
+    assert(std.math.isPowerOfTwo(routes_places_count));
+}
+
+/// Two routes of one method that take the same addresses: no request would
+/// reach the second, and the routes' index (`route_table.zig`) has no place
+/// for it. In one pass, a route held only against those whose addresses hash
+/// as its own do.
+fn check_routes_apart(tables: *const Tables, said: *Said) Refusal!void {
+    assert(tables.routes.len <= protocol.operations_max);
+    var places: [routes_places_count]?u16 = @splat(null);
+    for (tables.routes, 0..) |*route, index| {
+        var place = route_hash(route) % routes_places_count;
+        for (0..routes_places_count) |_| {
+            const other = &tables.routes[places[place] orelse break];
+            if (other.method == route.method and
+                route_table.overlap(other.pattern, route.pattern) == .same)
+            {
+                return refuse(said, error.RoutesShared, "two routes take the same addresses: " ++
+                    "{s} and {s}", .{ other.pattern, route.pattern });
+            }
+            place = (place + 1) % routes_places_count;
+        } else unreachable; // More places than routes.
+        assert(places[place] == null);
+        places[place] = @intCast(index);
+    }
+}
+
+/// The same for two routes that take the same addresses: a parameter takes
+/// them whatever it is called.
+fn route_hash(route: *const tables_file.Route) usize {
+    assert(route.pattern[0] == '/');
+    var hash = std.hash.Fnv1a_64.init();
+    hash.update(&.{@intFromEnum(route.method)});
+    var segments = std.mem.splitScalar(u8, route.pattern[1..], '/');
+    while (segments.next()) |segment| {
+        hash.update("/");
+        const parameter = segment.len > 0 and segment[0] == ':';
+        hash.update(if (parameter) ":" else segment);
+    }
+    return @truncate(hash.final());
 }
 
 /// A sidecar handler's `route` is given the request's body in the message:

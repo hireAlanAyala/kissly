@@ -563,9 +563,9 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             if (others > 0) return;
 
             try writer.writeAll("the addresses there are:\n");
-            for (App.routes, 0..) |route, index| {
+            for (App.routes(), 0..) |route, index| {
                 if (index == addresses_said_max) {
-                    try writer.print("  and {d} more\n", .{App.routes.len - index});
+                    try writer.print("  and {d} more\n", .{App.routes().len - index});
                     break;
                 }
                 try writer.print("  {s} {s} is .{s}\n", .{
@@ -574,7 +574,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                     App.operation_name(route.operation),
                 });
             }
-            if (App.routes.len == 0) try writer.writeAll("  none\n");
+            if (App.routes().len == 0) try writer.writeAll("  none\n");
         }
 
         fn method_word(method: http.Method) []const u8 {
