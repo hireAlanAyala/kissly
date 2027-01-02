@@ -5,6 +5,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
+const working = @import("working.zig");
 const testing = std.testing;
 
 const BuildLock = @import("build_lock.zig").BuildLock;
@@ -75,7 +76,10 @@ const Session = struct {
         try session.project_make(work);
         const with = try session.build();
         try testing.expectEqualStrings(without.stdout, with.stdout);
-        try testing.expectEqualStrings(without.stderr, with.stderr);
+        try testing.expectEqualStrings(
+            try working.lines_left_out(arena, without.stderr),
+            try working.lines_left_out(arena, with.stderr),
+        );
         // The process that the build started, and did not wait for.
         try session.processes_wait();
         try testing.expectEqual(0, try session.spool_count(work));

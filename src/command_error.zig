@@ -217,6 +217,10 @@ pub fn write(
     if (stop) |flag| {
         if (flag.load(.acquire)) return;
     }
+    // No line of a step that goes on comes into its middle (`working.zig`).
+    std.debug.lockStdErr();
+    defer std.debug.unlockStdErr();
+
     try writer.print("error[" ++ @tagName(name) ++ "]: " ++ format, args);
 }
 
