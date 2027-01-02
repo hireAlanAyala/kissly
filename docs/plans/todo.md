@@ -832,7 +832,12 @@ own package file, and Kissly adds nothing beside it. The developer answers for w
   itself, and after the three above.
   - Rust: the developer's `Cargo.toml` is the root, and the build writes none. An outside
     package and `cargo test` worked in a trial with a stand-in for our SDK.
-  - Zig: the developer's `build.zig` and `build.zig.zon`, tried the same way.
+  - Zig: the developer's `build.zig` and `build.zig.zon`, tried the same way. The owner asked
+    for this by name (2027-01-02: "Do we have letting Zig use its language packages in the
+    works?", "Put this in the todo"). Today a Zig action can use no outside package and no C
+    library. Done when a project adds one with `zig fetch --save`, an action imports it, and
+    `build`, `check`, `dev` and `replay` all work with it, with no network; the same for a C
+    library that its `build.zig` links; and the guide shows both.
   - Pointed at, not copied in: with a copy the editor finds nothing, and the lockfile lives
     twice. No editor was tried yet: the first thing to try, as it may change the design.
   - Each language's program is built again only when its own files change. Today any save
