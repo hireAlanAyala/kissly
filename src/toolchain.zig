@@ -476,6 +476,14 @@ pub const Kind = struct {
     optimize: Optimize,
     cpu: Cpu,
 
+    /// Whether the build refuses tables the server would refuse as it
+    /// starts. The server that ships starts on another machine, at another
+    /// time and perhaps of another architecture. The others are started here,
+    /// at once, and the compiler takes its time for it.
+    fn tables_checked(kind: Kind) bool {
+        return kind.program == .server and kind.optimize == .ReleaseSafe;
+    }
+
     /// `<cache>/built-<source id>-server-ReleaseSafe-baseline`.
     fn name(kind: Kind, buffer: *[std.fs.max_name_bytes]u8, id: []const u8) []const u8 {
         return std.fmt.bufPrint(buffer, "built-{s}-{s}-{s}-{s}", .{
@@ -543,6 +551,7 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
         try std.fmt.allocPrint(arena, "-Dgit-commit={s}", .{options.git_commit}),
         try std.fmt.allocPrint(arena, "-Drelease={s}", .{options.release}),
         try std.fmt.allocPrint(arena, "-Dframework-source-id={s}", .{options.source_id}),
+        try std.fmt.allocPrint(arena, "-Dtables-checked={}", .{options.kind.tables_checked()}),
         "--cache-dir",
         try std.fs.path.join(arena, &.{ options.cache_dir_path, "zig-cache" }),
         "--global-cache-dir",

@@ -114,6 +114,11 @@ pub fn main() !void {
         std.io.getStdOut().writer().print("{}\n", .{Version{}}) catch {};
         return;
     }
+    if (std.os.argv.len == 2 and
+        std.mem.eql(u8, std.mem.span(std.os.argv[1]), arguments.tables_check))
+    {
+        std.process.exit(@intFromBool(tables_refusal.linked_refused()));
+    }
     help_asked();
     var args = std.process.args();
     const cmd = stdx.flags(&args, Command);

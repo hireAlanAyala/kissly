@@ -39,6 +39,12 @@ pub const Command = union(enum) {
     pub const help = commands.main_help(std.meta.fieldNames(Command));
 };
 
+/// What `kissly dev` gives the server it built, alone, before it ends the one
+/// that serves: whether this one would refuse its project's tables as it
+/// starts. It says why and ends with 1, or ends with 0, and starts nothing.
+/// No command, and in no help: `dev` types it, and no person has a use for it.
+pub const tables_check = "--tables-check";
+
 pub const CreateArgs = struct {
     pub const help =
         \\kissly create: make a site's data, once

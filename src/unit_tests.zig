@@ -555,6 +555,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_migrations.zig",
     "src/project_tests_dev_refusal.zig",
     "src/project_tests_dev_end.zig",
+    "src/project_tests_tables.zig",
     "src/project_tests_dev_repaint.zig",
     "src/project_tests_stop.zig",
     "src/project_tests_handoff.zig",

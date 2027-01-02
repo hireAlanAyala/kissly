@@ -109,6 +109,11 @@ pub const Options = struct {
     /// Which source the framework is, 32 hex digits: what a program and the
     /// tables it is linked with have to have alike (`src/dte/tables.zig`).
     framework_source_id: [32]u8 = framework_source_id_default,
+    /// The compiler makes the start's checks of the project's tables too
+    /// (`src/tables_object.zig`).
+    tables_checked: bool = false,
+    /// The project's Zig handlers are compiled into the server (`Handlers`).
+    handlers_compiled: bool = false,
 };
 
 /// Construct a build_options bundle: one constructor, so every binary's
@@ -129,6 +134,8 @@ pub fn options_add(b: *std.Build, options: Options) *std.Build.Step.Options {
     o.addOption(bool, "actions_program", options.actions_program);
     o.addOption(bool, "actions_rust", options.actions_rust);
     o.addOption([32]u8, "framework_source_id", options.framework_source_id);
+    o.addOption(bool, "tables_checked", options.tables_checked);
+    o.addOption(bool, "handlers_compiled", options.handlers_compiled);
     return o;
 }
 
@@ -635,6 +642,12 @@ pub fn build(b: *std.Build) void {
         .actions_program = actions_folder != null or actions_rust != null,
         .actions_rust = actions_rust != null,
         .framework_source_id = framework_source_id_option(b),
+        .tables_checked = b.option(
+            bool,
+            "tables-checked",
+            "Refuse here the tables the server would refuse as it starts (default: false)",
+        ) orelse false,
+        .handlers_compiled = handlers == .compiled,
     });
     const server = server_add(b, .{
         .name = switch (program) {

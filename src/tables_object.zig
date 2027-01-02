@@ -1,9 +1,11 @@
 //! A project's project file, turned into one value of `tables.Tables`.
 //!
 //! Data only, and with it what is meant where the file does not declare a
-//! name. Nothing of the contents is checked
-//! here but what makes a number of the file the same number in the tables:
-//! the rest is `dte/tables_check.zig`'s.
+//! name. What makes a number of the file the same number in the tables is
+//! checked here. The rest is `dte/tables_check.zig`'s, which every program
+//! runs as it starts, and which the compiler runs here for a server that
+//! ships (`tables_checked`): it may be built for another machine, and is
+//! refused where it is built.
 //!
 //! The root of an object of its own, which every program that has a project
 //! is linked with (`project_add` in `build_project.zig`), and which shows one
@@ -13,6 +15,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const build_options = @import("build_options");
 const project = @import("project");
 
 const files = @import("dte/files.zig");
@@ -21,6 +24,7 @@ const migrations = @import("dte/migrations.zig");
 const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const tables = @import("dte/tables.zig");
+const tables_check = @import("dte/tables_check.zig");
 
 /// Where a project with Zig handlers finds the framework (it imports its
 /// object's root as `host`): only what its root file works a limit out with,
@@ -188,13 +192,46 @@ comptime {
     if (@import("root") == @This()) @export(&pointer, .{ .name = tables.symbol_name });
 }
 
+comptime {
+    if (build_options.tables_checked) {
+        // `check` goes over a value whose every count is bounded, and its texts
+        // byte by byte: no loop here can go on, so none is counted.
+        @setEvalBranchQuota(std.math.maxInt(u32));
+        var said: tables_check.Said = .{};
+        // All of it in the one error: nothing can be put after what the
+        // compiler says.
+        tables_check.check(&value, &said) catch @compileError(refusal(said.sentence()));
+        // The other half of the start's `native.differs`: a server whose
+        // handlers are compiled in is compiled with this same file, and one
+        // without takes tables that name none.
+        if (!build_options.handlers_compiled) {
+            for (value.operations) |operation| if (operation.native) {
+                @compileError(refusal("the server is compiled without the project's Zig " ++
+                    "handlers, and the tables name one for the action " ++ operation.name));
+            };
+        }
+    }
+}
+
+fn refusal(comptime sentence: []const u8) []const u8 {
+    return "the project's tables are refused: " ++ sentence ++ "\n" ++
+        "  = saved: the server built before is as it was\n" ++
+        "  = why: the tables are what the build made of the project's actions, and no " ++
+        "server starts on tables that break a rule\n" ++
+        "  = help: it is a fault of Kissly, not of your project: report it, with these lines";
+}
+
 /// The object is data, and the compiler holds it to that: whatever can fail
 /// a check when it runs, in a build with checks, calls one of these, and none
 /// compiles. A function of a project file that is not worked out by the
 /// compiler alone came in once by its return type, with everything that
 /// prints a trace.
 pub const panic = struct {
-    const message = "a function is compiled into the tables' object, which is to be data only";
+    // The compiler says this too, twice, after a refusal of the tables
+    // (`refusal`), whose sentence it made with functions of this kind: then it
+    // is no mistake of its own.
+    const message = "a function is compiled into the tables' object, which is to be data " ++
+        "only (after a refusal of the tables, above: no other mistake)";
 
     pub fn call(_: []const u8, _: ?usize) noreturn {
         @compileError(message);

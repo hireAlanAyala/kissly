@@ -844,6 +844,7 @@ comptime {
     _ = @import("project_tests_client.zig");
     _ = @import("project_tests_client_outcome.zig");
     _ = @import("project_tests_dev_refusal.zig");
+    _ = @import("project_tests_tables.zig");
     _ = @import("project_tests_dev_end.zig");
     _ = @import("project_tests_dev_repaint.zig");
     _ = @import("project_tests_stop.zig");
@@ -4736,7 +4737,7 @@ pub const ProjectServer = struct {
             "-c",
             // Its processes say when they pair and poll, which is waited
             // for (`debugSay`, shm_client.ts).
-            "KISSLY_ZIG=\"$1\" KISSLY_CACHE=\"$2\" FRAMEWORK_LOG=debug " ++
+            "KISSLY_ZIG=\"${DEV_ZIG:-$1}\" KISSLY_CACHE=\"$2\" FRAMEWORK_LOG=debug " ++
                 "exec \"$0\" dev --port=0 $DEV_FLAGS >\"$3\" 2>&1",
             cli_exe,
             zig_exe,
