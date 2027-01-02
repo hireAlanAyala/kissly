@@ -34,8 +34,8 @@
 76328 memcpy x2 http.Client.Request.wait  # worker: of none; a call to the bucket, on a thread of its own
 76328 memcpy x1 http.Client.open  # worker: of none; a call to the bucket, on a thread of its own
 76320 memcpy x1 http.Client.Request.wait  # worker: of none; a call to the bucket, on a thread of its own
+76312 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 76312 memcpy x1 http.Client.Request.wait  # worker: of none; a call to the bucket, on a thread of its own
-76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 73824 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 69336 memset x1 dte.pack_cloud.Cloud.stop  # failure: the bucket cannot be used, and the server does not start
 69336 memset x1 pack_start.PackFiles.bucket_open  # startup: where the files are in a bucket: what speaks to it, allocated once
@@ -47,8 +47,7 @@
 65647 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 65556 memcpy x1 compress.gzip.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
 65552 memset x1 compress.gzip.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
-65552 memset x1 compress.zlib.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
-65552 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
+65552 memset x2 compress.zlib.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own; and crash: compressed debug information
 65536 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it sends from, for each
 65536 memset x1 trace_command.read  # command: `trace`, the piece of the file it reads into
 47952 memcpy x2 main.tables_open  # startup: where the application packs files: what keeps them, made once
@@ -86,7 +85,6 @@
 12288 memset x2 sort.block.block  # command: `trace` sorts the kinds of span it found; and startup: the routes' segments, sorted once for their index
 10721 memcpy x1 compress.gzip.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
 10721 memcpy x1 compress.zlib.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
-10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
 9652 memset x1 dte.server_workers.ServerWorkersType.submitted_start  # worker: the body its failure operation is given, once for a run that ended
 8472 memset x1 main.server_run  # startup: the place of the supervision in the loop's state, empty
 8464 memcpy x1 main.server_run  # startup: the supervision, returned by `init`
@@ -132,10 +130,10 @@
 4356 memcpy x1 base64.standardBase64DecoderWithIgnore  # startup: where the files are in a bucket: the system's certificates, read once
 4352 memcpy x1 base64.standardBase64DecoderWithIgnore  # startup: where the files are in a bucket: the system's certificates, read once
 4337 memset x1 compress.gzip.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
-4337 memset x1 compress.zlib.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
+4337 memset x2 compress.zlib.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own; and crash: compressed debug information
 4208 memset x1 dte.server.ServerType.poll_shm  # worker: its place let go, once for a run that ended
 4208 memset x1 dte.worker_dispatch.WorkerDispatchOrderedType.free  # worker: its place let go, once for a run that ended
 4134 memset x1 dte.server_workers.ServerWorkersType.run_ended_append  # worker: how it ended, for the log, once for a run that ended
-4111 memset x45 debug.panicExtra  # crash: the words of a panic
+4111 memset x15 debug.panicExtra  # crash: the words of a panic
 4104 memcpy x1 dte.server.ServerType.transaction_end  # request: once for each worker its handle dispatches, into the index: its body
 4097 memset x1 dte.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log

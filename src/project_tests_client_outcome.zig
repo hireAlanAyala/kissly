@@ -253,6 +253,7 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
     try project_tests.handler_edit(shell, dir, generated, handlers_none, native_source);
     try shell.exec(
         "{zig} build --build-file build_project.zig {project} -Dprogram=server " ++
+            "-Dhandlers=compiled " ++
             "-Doptimize=Debug -Dcpu=baseline {commit} --cache-dir {cache} " ++
             "--global-cache-dir {global} --prefix {prefix}",
         .{

@@ -165,11 +165,13 @@ pub const Project = struct {
     }
 };
 
-/// Give a binary its project, both ways it is read today
-/// (docs/internal/decision-project-compile.md): as the module the
-/// framework's files import as `project`, and as the tables it is linked
-/// with. The project's Zig files find the framework through `host`, the root
-/// file of the binary they are compiled into.
+/// Give a binary that is compiled with its project both of what that is
+/// (docs/internal/decision-project-compile.md): the module the framework's
+/// files import as `project`, and the tables it is linked with. The project's
+/// Zig files find the framework through `host`, the root file of the binary
+/// they are compiled into. For a server with Zig handlers in it
+/// (`Handlers.compiled`), and for the tests, simulations, fuzzers and
+/// benchmarks, which are about one project.
 pub fn project_add(b: *std.Build, compile: *std.Build.Step.Compile, options: struct {
     stdx_module: *std.Build.Module,
     build_options: *std.Build.Step.Options,
@@ -220,32 +222,114 @@ pub const Program = enum {
     }
 };
 
-/// An executable of one project. Not installed: the caller decides what
-/// becomes of it.
+/// Whether Zig handlers of the project are compiled into its server.
+pub const Handlers = enum {
+    /// None are: the project is data, and its handlers run in a program of
+    /// their own, whatever their language. So is every project of a user.
+    /// The server is linked of two objects, the framework's, which no file
+    /// of the project is an input of, and the project's tables. The compiler
+    /// keeps the first across saves and across projects.
+    none,
+    /// Some are: code, typed by the project's own enums, that the framework
+    /// calls. The server is one compile, with its project in it, and is
+    /// compiled again when the project changes. By design, and only for the
+    /// reference shop and projects of this repository's tests: a handler
+    /// calls the storage in the server's own memory, by types, and a linked
+    /// object could be given neither.
+    compiled,
+};
+
+pub const Server = struct {
+    /// Not installed: the caller decides what becomes of it.
+    exe: *std.Build.Step.Compile,
+    /// What the framework's source is compiled in: an object of its own, or
+    /// the program itself (`Handlers`). For reading what the compiler made
+    /// of it.
+    framework: *std.Build.Step.Compile,
+};
+
+/// The server of one project, or its other program.
 pub fn server_add(b: *std.Build, options: struct {
     name: []const u8,
     program: Program = .server,
+    handlers: Handlers,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     stdx_module: *std.Build.Module,
     build_options: *std.Build.Step.Options,
     project: Project,
-}) *std.Build.Step.Compile {
+}) Server {
     const exe = b.addExecutable(.{
         .name = options.name,
+        .root_source_file = switch (options.handlers) {
+            .none => null,
+            .compiled => b.path(options.program.root()),
+        },
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    const framework = switch (options.handlers) {
+        .none => framework_add(b, .{
+            .program = options.program,
+            .target = options.target,
+            .optimize = options.optimize,
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
+        }),
+        .compiled => exe,
+    };
+    switch (options.handlers) {
+        .none => {
+            exe.root_module.addObject(framework);
+            tables_link(b, exe, .{
+                .stdx_module = options.stdx_module,
+                .build_options = options.build_options,
+                .project = options.project,
+            });
+        },
+        .compiled => {
+            exe.root_module.addImport("stdx", options.stdx_module);
+            exe.root_module.addOptions("build_options", options.build_options);
+            project_add(b, exe, .{
+                .stdx_module = options.stdx_module,
+                .build_options = options.build_options,
+                .project = options.project,
+            });
+        },
+    }
+    sqlite_link(exe);
+    assert((framework == exe) == (options.handlers == .compiled));
+    return .{ .exe = exe, .framework = framework };
+}
+
+/// The framework as an object, compiled with no project: one for a machine,
+/// a mode, a program and the options, whatever the project. Nothing of a
+/// project may be given to it, its name neither: the compiler's record of
+/// the object would be another for each.
+fn framework_add(b: *std.Build, options: struct {
+    program: Program,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    stdx_module: *std.Build.Module,
+    build_options: *std.Build.Step.Options,
+}) *std.Build.Step.Compile {
+    const framework = b.addObject(.{
+        .name = switch (options.program) {
+            .server => "framework",
+            .check => "framework-check",
+        },
         .root_source_file = b.path(options.program.root()),
         .target = options.target,
         .optimize = options.optimize,
     });
-    exe.root_module.addImport("stdx", options.stdx_module);
-    project_add(b, exe, .{
-        .stdx_module = options.stdx_module,
-        .build_options = options.build_options,
-        .project = options.project,
-    });
-    exe.root_module.addOptions("build_options", options.build_options);
-    sqlite_link(exe);
-    return exe;
+    framework.root_module.addImport("stdx", options.stdx_module);
+    framework.root_module.addOptions("build_options", options.build_options);
+    const project_none: Project = .{ .root = b.path("src/project_none.zig") };
+    project_none.module_add(b, framework.root_module, options.stdx_module);
+    // SQLite's header. SQLite itself is compiled where the two are linked.
+    framework.addIncludePath(b.path("src/vendor/sqlite3"));
+    framework.linkLibC();
+    return framework;
 }
 
 /// How the core is always built: with its checks, and never Debug. It stops
@@ -508,6 +592,10 @@ pub fn build(b: *std.Build) void {
     const program = b.option(Program, "program", "server (default): the project's server. " ++
         "check: its server simulated, for `kissly check`") orelse .server;
 
+    // The CLI never says it: no project of a user has any.
+    const handlers = b.option(Handlers, "handlers", "compiled: the project file names Zig " ++
+        "handlers, to be compiled into the server (default: none)") orelse .none;
+
     const git_commit_str = b.option(
         []const u8,
         "git-commit",
@@ -548,12 +636,13 @@ pub fn build(b: *std.Build) void {
         .actions_rust = actions_rust != null,
         .framework_source_id = framework_source_id_option(b),
     });
-    const exe = server_add(b, .{
+    const server = server_add(b, .{
         .name = switch (program) {
             .server => "server",
             .check => "server-check",
         },
         .program = program,
+        .handlers = handlers,
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
@@ -563,7 +652,7 @@ pub fn build(b: *std.Build) void {
             .name = project_name(b, project_path),
         },
     });
-    program_install(b, exe, optimize);
+    program_install(b, server.exe, optimize);
 
     if (actions_rust) |package| rust_program_install(b, package, .{
         .target = target,
@@ -658,7 +747,8 @@ fn program_install(
 /// compiled its server whole again, and two builds at once ran one after the
 /// other, the second waiting on the lock (found 2026-12-27, in the tests that
 /// build a project). The name is one of the arguments: each project, as it
-/// is now, has its own.
+/// is now, has its own. Given to the tables' object, and never to the
+/// framework's, which is to be the same for every project.
 fn project_name(b: *std.Build, path: []const u8) []const u8 {
     assert(std.fs.path.isAbsolute(path));
     const text = std.fs.cwd().readFileAlloc(b.allocator, path, project_size_max) catch |err| {

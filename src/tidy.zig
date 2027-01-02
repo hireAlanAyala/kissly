@@ -2598,6 +2598,9 @@ const DeadFilesDetector = struct {
             // The root of a project's tables object (`tables_link` in
             // build_project.zig).
             "tables_object.zig",
+            // The project of a framework compiled with none (`framework_add`
+            // there), a module's root.
+            "project_none.zig",
             "benchmark_main.zig",
             "sim.zig",
             "sim_sidecar.zig",

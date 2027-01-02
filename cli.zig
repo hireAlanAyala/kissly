@@ -1404,6 +1404,7 @@ fn server_compile_into(
     try toolchain.server_build(arena, .{
         .zig_exe = zig_exe,
         .source_path = source_path,
+        .source_id = framework_source_id,
         .cache_dir_path = cache.path,
         .project_file = try std.fs.cwd().realpathAlloc(arena, project_file),
         .actions = actions,

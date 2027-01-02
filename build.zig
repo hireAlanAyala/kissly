@@ -1161,6 +1161,12 @@ fn project_is_reference(b: *std.Build) bool {
 
 const project_reference = "examples/ecommerce-zig/project.zig";
 
+/// How the server of `-Dproject` is built: the shop's handlers are in it,
+/// and another's are its sidecar's, as a user's are.
+fn project_handlers(b: *std.Build) build_project.Handlers {
+    return if (project_is_reference(b)) .compiled else .none;
+}
+
 /// The TypeScript example's project file, as `kissly build` wrote it.
 const project_example = "examples/ecommerce-ts/framework/project.generated.zig";
 
@@ -1194,18 +1200,20 @@ fn build_framework(
         emit_llvm_ir: bool,
     },
 ) *std.Build.Step.Compile {
-    const exe = build_project.server_add(b, .{
+    const server = build_project.server_add(b, .{
         .name = "server",
+        .handlers = project_handlers(b),
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
         .project = .{ .root = b.path(project_root(b)) },
     });
+    const exe = server.exe;
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
     if (options.emit_llvm_ir) {
         steps.install.dependOn(&b.addInstallBinFile(
-            exe.getEmittedLlvmIr(),
+            server.framework.getEmittedLlvmIr(),
             "server.ll",
         ).step);
     }
@@ -1231,27 +1239,29 @@ fn build_check(
         build_options: *std.Build.Step.Options,
     },
 ) void {
-    const check_exe = build_project.server_add(b, .{
+    const checked = build_project.server_add(b, .{
         .name = "server-check",
+        .handlers = project_handlers(b),
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
         .project = .{ .root = b.path(project_root(b)) },
     });
-    steps.check.dependOn(&check_exe.step);
+    steps.check.dependOn(&checked.exe.step);
 
     // The other program a project is compiled into.
-    const simulated_exe = build_project.server_add(b, .{
+    const simulated = build_project.server_add(b, .{
         .name = "server-simulated",
         .program = .check,
+        .handlers = project_handlers(b),
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
         .project = .{ .root = b.path(project_root(b)) },
     });
-    steps.check.dependOn(&simulated_exe.step);
+    steps.check.dependOn(&simulated.exe.step);
 }
 
 /// `benchmark`: the shop's load, for our own measurements
@@ -2698,15 +2708,20 @@ fn build_integration_tests(
     integration_tests_options.addOptionPath("server_packs_exe", packs_exe.getEmittedBin());
     // The TypeScript example's: a server that starts processes for its
     // handlers, which the shop's, all in Zig, does not.
-    const handlers_exe = build_project.server_add(b, .{
+    const handlers_server = build_project.server_add(b, .{
         .name = "framework-handlers",
+        // As a user's server is built.
+        .handlers = .none,
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
         .project = .{ .root = b.path("examples/ecommerce-ts/framework/project.generated.zig") },
     });
-    integration_tests_options.addOptionPath("server_handlers_exe", handlers_exe.getEmittedBin());
+    integration_tests_options.addOptionPath(
+        "server_handlers_exe",
+        handlers_server.exe.getEmittedBin(),
+    );
 
     const integration_tests = test_add(b, .{
         .name = "test-integration",
@@ -2736,6 +2751,7 @@ fn integration_packs_exe(b: *std.Build, options: struct {
 }) *std.Build.Step.Compile {
     return build_project.server_add(b, .{
         .name = "framework-packs",
+        .handlers = .compiled,
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
@@ -2745,7 +2761,7 @@ fn integration_packs_exe(b: *std.Build, options: struct {
             // The shop's files are its own, beside its root: a named import.
             .imports = &.{.{ .name = "shop", .root = b.path(project_reference) }},
         },
-    });
+    }).exe;
 }
 
 /// The adapter whose actions are compiled into its program
@@ -3748,6 +3764,7 @@ fn build_ledger(
 ) void {
     const server = build_project.server_add(b, .{
         .name = "server",
+        .handlers = .none,
         .target = build_project.resolve_target(b, "x86_64-linux", .baseline) catch
             @panic("unsupported target: see the error above"),
         .optimize = .ReleaseSafe,
@@ -3765,7 +3782,7 @@ fn build_ledger(
     const copyhound_run = b.addRunArtifact(copyhound);
     // Under a page is not worth a reason (`src/write_ledger.zig`).
     copyhound_run.addArgs(&.{ "writes", "--bytes=4096" });
-    copyhound_run.setStdIn(.{ .lazy_path = server.getEmittedLlvmIr() });
+    copyhound_run.setStdIn(.{ .lazy_path = server.framework.getEmittedLlvmIr() });
 
     const ledger = b.addExecutable(.{
         .name = "write-ledger",
