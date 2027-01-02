@@ -20,6 +20,10 @@ How to read it:
 
 **Ruled by the owner, 2027-01-01.** Each waits for the one above.
 
+**First, before the list goes on: a shorter loop** (`a-shorter-loop.md`; owner, 2027-01-02: "make this
+our next big item once our current work lands"). Less waiting for whoever builds with Kissly, and for
+us. The work in hand is the compiler in Kissly, linked tables and the sidecar bridge's mends.
+
 1. **Rust**: pages, actions, workers, crons and check landed 2027-01-01 (#285). Left: packed
    files, and the kit's two rules it does not meet (`packages/kit/reports/rust.txt`). Then the
    site's `/` sends to Rust (`multi-language-adapters.md`, `languages-and-addresses.md`).
