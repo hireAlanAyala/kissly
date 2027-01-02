@@ -24,9 +24,13 @@ pub const env_cache = "KISSLY_CACHE";
 /// Internal: set by `zig build test-compile` (`compile_compare.zig`) for
 /// the builds it compares, and in no help and no guide. The first ends
 /// `build` and `dev` when a project's files are written; the second says
-/// what writes them (`CompileWith` in cli.zig).
+/// what makes them (`CompileWith` in cli.zig). With `app` the third is the
+/// port the application listens on, and the fourth the file that what it did
+/// is written in (`compile_way.zig`).
 pub const env_generate_only = "KISSLY_GENERATE_ONLY";
 pub const env_compile_with = "KISSLY_COMPILE_WITH";
+pub const env_compile_app = "KISSLY_COMPILE_APP";
+pub const env_compile_said = "KISSLY_COMPILE_SAID";
 
 /// Names that hold the product's joined to another word, and may: each
 /// is outside the code, where only the whole says whose it is.
@@ -35,6 +39,8 @@ pub const joined = [_][]const u8{
     env_cache,
     env_generate_only,
     env_compile_with,
+    env_compile_app,
+    env_compile_said,
     // Of the install script (src/scripts/install.sh).
     "KISSLY_DIR",
     "KISSLY_VERSION",

@@ -772,6 +772,14 @@ pub fn build(b: *std.Build) void {
             "test-compile",
             "Build every project of the repository two ways, and compare every file",
         ),
+        .compiler_app = b.step(
+            "compiler-app",
+            "Build the application that keeps the record of builds (packages/compiler)",
+        ),
+        .test_compiler_app = b.step(
+            "test-compiler-app",
+            "Check that application, and give the repository's projects to it as it runs",
+        ),
         .zig_adapter_app = b.step(
             "zig-adapter-app",
             "Build the program of an app's Zig actions, scanned already (-Dadapter-app)",
@@ -1028,6 +1036,16 @@ pub fn build(b: *std.Build) void {
         // With `-Dtest-filter` too: the whole suite is never what it asked for.
         .project_filter = project_filter orelse test_filter,
         .project_part = project_part,
+    });
+    build_compiler_app(b, .{
+        .cli = steps.cli,
+        .compiler_app = steps.compiler_app,
+        .test_compiler_app = steps.test_compiler_app,
+    }, .{
+        .target = target,
+        .optimize = optimize,
+        .stdx_module = stdx_module,
+        .build_options = main_options,
     });
     build_adapter_tests(b, .{
         .test_adapter = steps.test_adapter,
@@ -2893,6 +2911,69 @@ fn adapter_tests_add(
     return tests;
 }
 
+/// The application that keeps the record of builds (`packages/compiler/`),
+/// built by the CLI of this source as anyone's project is
+/// (`src/compiler_app.zig`), and the test that runs it.
+fn build_compiler_app(
+    b: *std.Build,
+    steps: struct {
+        cli: *std.Build.Step,
+        compiler_app: *std.Build.Step,
+        test_compiler_app: *std.Build.Step,
+    },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) void {
+    const cli_exe = b.getInstallPath(cli_install_dir, "kissly");
+    const program = b.addExecutable(.{
+        .name = "compiler_app",
+        .root_source_file = b.path("src/compiler_app.zig"),
+        .target = b.graph.host,
+        .optimize = options.optimize,
+    });
+    const make = b.addRunArtifact(program);
+    make.addArgs(&.{ cli_exe, b.graph.zig_exe });
+    // When `KISSLY_CACHE` names no other. The gates empty it when it is
+    // over its bound, with the rest of `.zig-cache`.
+    make.addArg(b.pathFromRoot(".zig-cache/tmp/framework-cache"));
+    make.setCwd(b.path("."));
+    // It looks itself whether there is anything to do.
+    make.has_side_effects = true;
+    make.step.dependOn(steps.cli);
+    steps.compiler_app.dependOn(&make.step);
+
+    const test_options = b.addOptions();
+    // What `src/project_tests.zig` starts a project with.
+    test_options.addOption([]const u8, "cli_exe", cli_exe);
+    test_options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
+    const tests = test_add(b, .{
+        .name = "test-compiler-app",
+        .root_source_file = b.path("src/compiler_app_test.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+        // Its own: `project_tests.zig` is imported for its server.
+        .filters = &.{"compiler app"},
+    });
+    tests.root_module.addImport("stdx", options.stdx_module);
+    tests.root_module.addOptions("test_options", test_options);
+    tests.root_module.addOptions("build_options", options.build_options);
+    link_sqlite(tests);
+    tests.linkLibC();
+    tree_sitter_link(b, tests);
+    client_engine_add(b, tests);
+    compile_add(b, tests);
+    const run = test_run(b, tests, "test-compiler-app");
+    run.has_side_effects = true;
+    // As `test-project`'s: it builds a project.
+    run.addArg("--time-limit-s=600");
+    run.step.dependOn(steps.cli);
+    steps.test_compiler_app.dependOn(&run.step);
+}
+
 /// The cross-language replay (`src/adapter_replay.zig`): the TypeScript
 /// application on a real server, and each CALL it answered given to an
 /// adapter. Which adapter is what `options` says and nothing else: its
@@ -3667,7 +3748,7 @@ fn build_ci(
         // its own in CI. Each step of `test` is in one of the three.
         @"test-unit", // The scan and what is generated, unit tests.
         @"test-sim", // The simulations, adapter tests, fuzz smoke, bench.
-        @"test-compile", // Every project built two ways.
+        @"test-compile", // Every project built two ways, and packages/compiler run.
         fuzz, // Fuzz smoke + commit-SHA seeded fuzz run.
         clients, // Example project tests (adapter + integration), the browser engine.
         // `clients` without test-project, which CI divides over machines
@@ -3856,6 +3937,11 @@ fn build_ci(
         // files a build writes are the same on every processor, so CI's job
         // on arm64 has no such part.
         build_ci_step(b, step_ci, &.{"test-compile"});
+        // The application that is to be the second of the two ways, by its
+        // own check and by the orchestrator.
+        build_ci_step(b, step_ci, &.{"test-compiler-app"});
+        // And as the second way: it is built by then, and is not again.
+        build_ci_step(b, step_ci, &.{ "test-compile", "--", "--second=app" });
     }
 
     if (test_sim) {

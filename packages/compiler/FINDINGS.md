@@ -49,9 +49,11 @@ Each finding says where the guide was no help, and what showed it
    tag. The example is `"a>b"` now.
    Exposed by: the build refused it (`client_literal_ends_in_tag`), wrongly.
 8. **`audit.txt` says less of a Zig project**: none of its asserts is listed
-   (`docs/guide/zig.md`, "Not there yet", says so), and a search by the
-   primary key of a table `WITHOUT ROWID` is `NOT KNOWN`, though it is the best
-   there is.
+   (`docs/guide/zig.md`, "Not there yet", says so). Three searches by a
+   primary key were `NOT KNOWN`, though there is none better: each query names
+   a count as a table is named (`AS named`, `AS facts`), and the name was taken
+   for a second table. `max(build)` was `reads all of builds`, and reads one
+   row. Both mended on 2027-01-02.
    Exposed by: nothing of Kissly's (reading `audit.txt`).
 
 ## This project's design
@@ -135,6 +137,27 @@ Counted also when small.
     not the scanner's, which none does. Whoever sends stopped for both. The
     first is `text_differs` now, as it is of a source. (`facts_differ.test`)
     Exposed by: a reviewer.
+25. Facts that `save_file` takes, and lists that are made of them without a
+    fault, can still be of a project no file can be written from: a route whose
+    address does not begin with `/`, a worker that names 33 actions, an action
+    in the server's own language with no render. Whoever wrote the file's text
+    counted on the build's rules having refused those, and the seal runs none
+    of them. Every such condition is in one function now (`emittable` in
+    `compile_emit.zig`), and the seal says `not_emittable`.
+    (`not_emittable.test`; `src/compile_files_test.zig` has each by itself)
+    Exposed by: the builder's reading, when the code came to be run by an
+    action.
+26. Three actions can make a project file too long to keep. Its tables have a
+    line for every number up to the highest, used or not, so a project whose
+    newest action has the number 1,000 has 300,000 bytes of them. The seal says
+    `too_large`, and the build outside takes such a project. (`seal_large.test`)
+    Exposed by: working out a test for the limit of both files.
+27. Four requests could stop the seal. A piece says itself how long its text
+    is, so one more piece could be put beside a text that was checked, and the
+    seal joined all of them and asserted the hash. It joins the ones that were
+    checked now, and `put_piece` takes none beside them. 6,400 random requests
+    had not put the four together. (`piece_beside.test`)
+    Exposed by: a reviewer, reading.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes

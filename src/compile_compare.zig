@@ -9,9 +9,11 @@
 //! alike first. A difference between two runs of one way is a finding
 //! about that way, and is mended there.
 //!
-//! Both ways are today's scanner (`way_second`), so what is proved is that
-//! a build is the same twice, and that this program would see one that is
-//! not.
+//! Both ways are today's scanner unless `--second=app` is given, so what is
+//! proved is that a build is the same twice, and that this program would see
+//! one that is not. With it the second way is the application
+//! (`compile_compare_app.zig`), of every sample built from nothing: it makes
+//! the two generated files it can, and each sample it does not take is named.
 //!
 //! That it would is asked of it at each run (`Damage`): six faults are
 //! planted in what the second way left, one at a time, and each must be
@@ -33,6 +35,7 @@
 //!     ./zig/zig build test-compile -- --sample=examples/first-app --damage=file_missing
 //!     ./zig/zig build test-compile -- --sample=examples/first-app --seed=1 --edits=14
 //!     ./zig/zig build test-compile -- --quick
+//!     ./zig/zig build test-compile -- --second=app
 //!
 //! Not in `fuzzers.zig` nor `cfo.zig`: a fuzzer there is one process, and
 //! this starts thousands. `test-transfer` is the precedent.
@@ -42,6 +45,7 @@ const builtin = @import("builtin");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 
+const compare_app = @import("compile_compare_app.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const edits_make = @import("compile_compare_edits.zig");
 const product = @import("product.zig");
@@ -64,8 +68,6 @@ comptime {
 const Way = enum { scanner, app };
 
 const way_first: Way = .scanner;
-/// The application takes its place here when it is made.
-const way_second: Way = .scanner;
 
 /// How a project is built: the two differ in what they write
 /// (`annotation_client.Options`).
@@ -273,6 +275,8 @@ const CLIArgs = struct {
     scanner: []const u8,
     /// The pinned compiler, for what asks for it.
     zig: []const u8,
+    /// What the first way is compared with.
+    second: Way = .scanner,
     /// One sample, by its name.
     sample: ?[]const u8 = null,
     /// Left in what the second way made of every sample: the run fails, and
@@ -349,6 +353,20 @@ const SeriesCounts = struct {
     known: std.EnumArray(FaultKnown, u32) = .initFill(0),
 };
 
+/// What the samples showed of the application, each counted once for each
+/// mode it is built in.
+const AppCounts = struct {
+    same: u32 = 0,
+    refused: u32 = 0,
+    faults: u32 = 0,
+    /// By the application's own counts.
+    files_sent: u32 = 0,
+    files_known: u32 = 0,
+    /// The samples it does not take: a line each.
+    not_yet: std.ArrayListUnmanaged(u8) = .{},
+    not_yet_count: u32 = 0,
+};
+
 /// What is the same for every sample, and what they have found so far.
 const Run = struct {
     gpa: std.mem.Allocator,
@@ -372,6 +390,10 @@ const Run = struct {
     compared: u32 = 0,
     different: u32 = 0,
     kinds: std.EnumSet(diagnostic.Kind) = .{},
+    /// The second way, when it is the application, and what it showed.
+    app: ?compare_app.App = null,
+    app_expected: compare_app.Expected = .{ .lines = &.{} },
+    app_counts: AppCounts = .{},
     /// The seeds of this run's series.
     seeds: []const u64 = &.{},
     series: SeriesCounts = .{},
@@ -418,10 +440,36 @@ const Run = struct {
         errdefer run.work.close();
 
         try run.bases_make(arena);
+        if (cli_args.second == .app) try run.app_start(arena);
         return run;
     }
 
+    fn app_start(run: *Run, arena: std.mem.Allocator) !void {
+        assert(run.app == null);
+        const cwd = std.fs.cwd();
+        run.app_expected = try compare_app.Expected.read(arena);
+        try run.work.makeDir("app");
+        const environment = run.environments.getPtr(.app);
+        var environment_start = try std.process.getEnvMap(arena);
+        try environment_start.put(product.env_zig, environment.get(product.env_zig).?);
+        run.app = try compare_app.App.start(run.gpa, arena, &.{
+            .cli = run.cli,
+            .zig = environment.get(product.env_zig).?,
+            // As `zig build compiler-app` has it (build.zig).
+            .cache = try std.fs.path.join(arena, &.{
+                try cwd.realpathAlloc(arena, "."), ".zig-cache/tmp/framework-cache",
+            }),
+            .folder = try run.work.realpathAlloc(arena, "app"),
+            .environment = &environment_start,
+        });
+        const port = try std.fmt.allocPrint(arena, "{d}", .{run.app.?.between.port()});
+        try environment.put(product.env_compile_app, port);
+        try environment.put(product.env_compile_said, compare_app.said_path);
+    }
+
     fn deinit(run: *Run) void {
+        run.app_counts.not_yet.deinit(run.gpa);
+        if (run.app) |*app| app.stop();
         for (&run.bases.values) |*base| base.close();
         run.work.close();
     }
@@ -472,8 +520,9 @@ const Run = struct {
         if (run.cli_args.quick and run.samples.len > 1) run.samples = run.samples[1..];
 
         try stdout.print("test-compile: {s} against {s}\n", .{
-            @tagName(way_first), @tagName(way_second),
+            @tagName(way_first), @tagName(run.cli_args.second),
         });
+        if (run.app != null) return run.app_all(arena, stdout);
         if (run.cli_args.seed) |seed| return run.series_again(arena, seed);
         const damages_seen = try run.damages_check(arena, stdout);
         try run.jobs_run(job_run);
@@ -496,6 +545,158 @@ const Run = struct {
         const seeds = [_]u64{ seed_fixed, seed_new };
         run.seeds = try arena.dupe(u64, if (run.cli_args.quick) seeds[0..1] else &seeds);
         return run.series_all_run(stdout);
+    }
+
+    /// The samples with the application as the second way.
+    fn app_all(run: *Run, arena: std.mem.Allocator, writer: anytype) !bool {
+        if (run.cli_args.seed != null or run.cli_args.damage != null) {
+            try writer.writeAll("test-compile: --seed and --damage are of the scanner against " ++
+                "itself\n");
+            return false;
+        }
+        const names_known = try run.app_expected_check(writer);
+        const faults_seen = run.cli_args.sample != null or
+            try run.app_faults_check(arena, writer);
+        const fetched_before = run.app.?.between.fetched.load(.acquire);
+        try run.jobs_run(job_run);
+
+        const counts = &run.app_counts;
+        try writer.print("  samples: {d}, built {d} times each way\n" ++
+            "  the same, both generated files made by the application: {d} " ++
+            "({d} files sent to it, {d} it had read)\n" ++
+            "  refused by the scan before it is asked: {d}\n" ++
+            "  not yet, each made by the scanner: {d}\n{s}" ++
+            "  not yet: small changes in one folder, and builds that are killed\n" ++
+            "  faults: {d}\n", .{
+            run.samples.len,      run.compared,         counts.same,
+            counts.files_sent,    counts.files_known,   counts.refused,
+            counts.not_yet_count, counts.not_yet.items, counts.faults,
+        });
+        // Each in one of them.
+        assert(run.compared == counts.same + counts.refused + counts.not_yet_count + counts.faults);
+        // Pair: what came back through `Between`, and what the builds said.
+        const fetched = run.app.?.between.fetched.load(.acquire) - fetched_before;
+        const made_all = fetched >= counts.same;
+        if (!made_all) try writer.print("  FAULT: {d} builds said that the application made " ++
+            "their files, and {d} fetched them\n", .{ counts.same, fetched });
+        if (counts.same == 0 and run.cli_args.sample == null) {
+            try writer.writeAll("  FAULT: the application made the files of no sample\n");
+            return false;
+        }
+        return names_known and faults_seen and made_all and counts.faults == 0;
+    }
+
+    /// Every line of the list is of a sample there is.
+    fn app_expected_check(run: *const Run, writer: anytype) !bool {
+        var known = true;
+        for (run.app_expected.lines) |*line| {
+            for (run.samples_all) |*sample| {
+                if (std.mem.eql(u8, sample.name, line.sample)) break;
+            } else {
+                known = false;
+                try writer.print("  FAULT: {s} names {s}, and no sample is that\n", .{
+                    compare_app.expected_path, line.sample,
+                });
+            }
+        }
+        return known;
+    }
+
+    /// Plant each fault between the CLI and the application, and see that
+    /// it is taken for what it is.
+    fn app_faults_check(run: *Run, arena: std.mem.Allocator, writer: anytype) !bool {
+        const sample = for (run.samples_all) |*sample| {
+            if (std.mem.eql(u8, sample.name, compare_app.fault_sample)) break sample;
+        } else return error.SampleOfFaultNotFound;
+        const between = run.app.?.between;
+        defer between.plant(null);
+
+        const faults = std.enums.values(compare_app.Fault);
+        var seen: u32 = 0;
+        for (faults) |fault| {
+            var folder = try run.work.makeOpenPath("fault", .{ .iterate = true });
+            defer folder.close();
+
+            between.plant(fault);
+            const way: Way = if (fault == .not_asked) .scanner else .app;
+            const compared = try run.sample_compare(arena, folder, "fault", sample, .build, way);
+            const verdict = run.app_verdict(sample, &compared);
+            if (fault.seen(verdict)) {
+                seen += 1;
+            } else {
+                try writer.print("test-compile: NOT SEEN  {s}, planted in {s}: {}\n", .{
+                    @tagName(fault), sample.name, std.json.fmt(verdict, .{}),
+                });
+                try compared.print(writer);
+            }
+            try run.work.deleteTree("fault");
+        }
+        try writer.print("  planted faults seen: {d} of {d}\n", .{ seen, faults.len });
+        return seen == faults.len;
+    }
+
+    fn app_verdict(
+        run: *const Run,
+        sample: *const Sample,
+        compared: *const Compared,
+    ) compare_app.Verdict {
+        return compare_app.Verdict.of(.{
+            .said = compared.said,
+            .same = compared.same() and end_expected(sample, &compared.a),
+            .refused = sample.refused != null,
+            .scanned = sample.scan != null,
+            .expected = run.app_expected.why(sample.name),
+        });
+    }
+
+    /// Count what a sample showed. Whether the two ways left something else,
+    /// which is then shown as any difference is. The caller holds the mutex.
+    fn app_count(
+        run: *Run,
+        sample: *const Sample,
+        mode: Mode,
+        compared: *const Compared,
+    ) !bool {
+        const counts = &run.app_counts;
+        switch (run.app_verdict(sample, compared)) {
+            .same => {
+                counts.same += 1;
+                counts.files_sent += compared.said.made.sent;
+                counts.files_known += compared.said.made.known;
+                return false;
+            },
+            .refused => {
+                counts.refused += 1;
+                return false;
+            },
+            .not_yet => |why| {
+                counts.not_yet_count += 1;
+                try counts.not_yet.writer(run.gpa).print("    {s}, as {s}: {s}\n", .{
+                    sample.name, @tagName(mode), why,
+                });
+                return false;
+            },
+            .fault => |wrong| {
+                counts.faults += 1;
+                if (counts.faults > samples_shown_max) return wrong == .different;
+                try std.io.getStdOut().writer().print("test-compile: FAULT  {s}, as {s}: {s}\n" ++
+                    "  the build said: {s} {s}\n", .{
+                    sample.name,
+                    @tagName(mode),
+                    wrong.words(),
+                    switch (compared.said) {
+                        .made => "the application made its files",
+                        .nothing => "nothing",
+                        .not_yet, .failed => |said| said.why,
+                    },
+                    switch (compared.said) {
+                        .made, .nothing => "",
+                        .not_yet, .failed => |said| said.file,
+                    },
+                });
+                return wrong == .different;
+            },
+        }
     }
 
     /// Do the work in threads, and wait for them.
@@ -524,7 +725,8 @@ const Run = struct {
             defer folder.close();
 
             const name = "damage";
-            const compared = try run.sample_compare(arena, folder, name, sample, .build, damage);
+            var compared = try run.sample_compare(arena, folder, name, sample, .build, .scanner);
+            try damage_plant(arena, folder, damage, &compared);
             if (damage.seen(&compared)) {
                 seen += 1;
             } else {
@@ -615,8 +817,9 @@ const Run = struct {
         var folder = try run.work.makeOpenPath(name, .{ .iterate = true });
         defer folder.close();
 
-        const damage = run.cli_args.damage;
-        const compared = try run.sample_compare(arena, folder, name, sample, mode, damage);
+        const second = run.cli_args.second;
+        var compared = try run.sample_compare(arena, folder, name, sample, mode, second);
+        if (run.cli_args.damage) |damage| try damage_plant(arena, folder, damage, &compared);
         const expected = end_expected(sample, &compared.a);
 
         run.mutex.lock();
@@ -624,7 +827,9 @@ const Run = struct {
 
         run.compared += 1;
         kinds_add(&run.kinds, compared.a.stderr);
-        if (compared.same() and expected) return;
+        if (run.app != null) {
+            if (!try run.app_count(sample, mode, &compared)) return;
+        } else if (compared.same() and expected) return;
         run.different += 1;
         if (run.different > samples_shown_max) return;
         try run.difference_print(arena, folder, sample, mode, &compared);
@@ -639,7 +844,7 @@ const Run = struct {
         folder_name: []const u8,
         sample: *const Sample,
         mode: Mode,
-        damage: ?Damage,
+        second: Way,
     ) !Compared {
         {
             var before = try folder.makeOpenPath("before", .{ .iterate = true });
@@ -648,14 +853,25 @@ const Run = struct {
             try samples_list.prepare(arena, sample, &run.bases, before);
         }
         const a = try run.way_run(arena, folder, folder_name, "a", sample, mode, way_first);
-        var b = try run.way_run(arena, folder, folder_name, "b", sample, mode, way_second);
-        if (damage) |planted| {
-            var built = try folder.openDir("b", .{});
-            defer built.close();
+        const b = try run.way_run(arena, folder, folder_name, "b", sample, mode, second);
+        var compared = try Compared.make(arena, folder, "a", "b", a, b);
+        compared.said = try compare_app.Said.take(arena, folder);
+        return compared;
+    }
 
-            try planted.plant(arena, built, &b);
-        }
-        return Compared.make(arena, folder, "a", "b", a, b);
+    /// Plant a damage in what the second way left, and compare again.
+    fn damage_plant(
+        arena: std.mem.Allocator,
+        folder: std.fs.Dir,
+        damage: Damage,
+        compared: *Compared,
+    ) !void {
+        var built = try folder.openDir("b", .{});
+        defer built.close();
+
+        var b = compared.b;
+        try damage.plant(arena, built, &b);
+        compared.* = try Compared.make(arena, folder, "a", "b", compared.a, b);
     }
 
     /// Build a copy of `before` one way, in a folder whose path is the same
@@ -708,7 +924,7 @@ const Run = struct {
             sample.name,
             @tagName(mode),
             @tagName(way_first),
-            @tagName(way_second),
+            @tagName(run.cli_args.second),
             if (run.cli_args.damage == null) "" else ", then the damage ",
             if (run.cli_args.damage) |damage| @tagName(damage) else "",
         });
@@ -722,7 +938,9 @@ const Run = struct {
         }
         const kept = try run.keep(arena, folder, &.{ "before", "a", "b" });
         try stdout.print("  kept:  {s}/  (a/, b/, before/)\n" ++
-            "  again: ./zig/zig build test-compile -- --sample={s}\n", .{ kept, sample.name });
+            "  again: ./zig/zig build test-compile -- --sample={s}{s}\n", .{
+            kept, sample.name, if (run.app == null) "" else " --second=app",
+        });
     }
 
     /// Copy what differs out of the work folder, which the next run
@@ -899,7 +1117,7 @@ const Run = struct {
         const name = series_state.sample.name;
         try stdout.print("test-compile: DIFFERENT  {s}, as {s}\n  A: {s}, from nothing\n" ++
             "  B: {s}, build {d} in one folder (seed {d})\n", .{
-            name,   @tagName(series_state.mode), @tagName(way_first), @tagName(way_second),
+            name,   @tagName(series_state.mode), @tagName(way_first), @tagName(way_first),
             builds, seed,
         });
         try compared.print(stdout);
@@ -986,7 +1204,8 @@ const SeriesState = struct {
         const b = try command_run(arena, .{
             .argv = &.{ run.cli, @tagName(series.mode) },
             .cwd = try std.fs.path.join(arena, &.{ work_path, series.folder_name, "p" }),
-            .environment = run.environments.getPtrConst(way_second),
+            // Small changes are of the scanner against itself, as yet.
+            .environment = run.environments.getPtrConst(.scanner),
             .kill_after_ms = if (killed) time_ms * cut_at / cut_parts else null,
         });
         if (killed) return series.cut_check(arena, project, a, b);
@@ -1165,6 +1384,9 @@ const Compared = struct {
     files: []const Difference,
     stdout: ?Difference.Text,
     stderr: ?Difference.Text,
+    /// What the second build said of the application, when it is the second
+    /// way.
+    said: compare_app.Said = .nothing,
 
     fn make(
         arena: std.mem.Allocator,

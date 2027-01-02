@@ -23,6 +23,7 @@ const assert = std.debug.assert;
 
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
+const compile_emit = @import("compile").emit;
 const facts = @import("compile").facts;
 const take = @import("compile").take;
 const scanner = @import("annotation_scanner.zig");
@@ -154,6 +155,28 @@ fn sources_make(
     }
     return sources;
 }
+
+/// What makes both texts in place of the emitters (`compile_way.zig`).
+/// Null: it did not, and has said why; the emitters make both.
+pub const TextsMaker = struct {
+    context: *anyopaque,
+    make: *const fn (
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        given: *const Given,
+    ) anyerror!?compile_emit.Texts,
+
+    pub const Given = struct {
+        /// Refused nothing.
+        scan: *const Scan,
+        /// The files of `scan.sources`, in their order.
+        files: []const FileRecord,
+        /// The registry, as this scan left it on the disk.
+        operations_path: []const u8,
+        /// Where both are written.
+        out_dir: []const u8,
+    };
+};
 
 /// What `scan` holds once every check passed.
 pub const Held = struct {

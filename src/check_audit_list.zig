@@ -357,6 +357,8 @@ fn notes_make(maker: *Maker) !void {
             "finds, have no line",
         "`finds by`: an index leads to the rows with that value. `a range of`: to those from " ++
             "one value to another, which can be most of them",
+        "`reads one row of`: a `max` or a `min` of what the table, or an index, is in the order " ++
+            "of. It is the row at the end",
         "`reads all of`: no index leads to the rows. The table is read row after row, until " ++
             "the query has enough",
         "`sorts for`: no index has that order. Every row found is taken and sorted before the " ++

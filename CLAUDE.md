@@ -190,6 +190,7 @@ node packages/client/test/pages_test.js zig-out/bin/fuzz 12345  # the pages test
 ./zig/zig build check -Dproject=examples/ecommerce-ts/framework/project.generated.zig  # the server for another project
 ./zig/zig build test-compile  # every project built two ways, every file compared; one: -- --sample=examples/first-app; its changes again: --seed=1 --edits=40
 ./zig/zig build test-zig-adapter  # the Zig sidecar (packages/zig/); test-adapter-replay: its answers against TypeScript's; zig-adapter-app -Dadapter-app=<folder> -Dadapter-app-scan=<folder>: an app's program
+./zig/zig build test-compiler-app  # packages/compiler, the record of builds: built, its own `kissly check`, and the repository's Zig projects sent to it; compiler-app: only built, into the cache
 ./zig/zig build test         # simulation tests (27 full-stack scenarios + PRNG fuzz, seeded)
 ./zig/zig build fuzz -- state_machine              # random seed
 ./zig/zig build fuzz -- state_machine 12345        # specific seed

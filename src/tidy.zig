@@ -2568,6 +2568,10 @@ const DeadFilesDetector = struct {
             "kit_app_test.zig",
             "mistakes.zig",
             "fingerprint.zig",
+            // The application that keeps the record of builds: the program
+            // that builds it is imported by its test, a root of its own
+            // (`build_compiler_app`).
+            "compiler_app_test.zig",
             // The cross-language replay: a test root (`build_adapter_replay`).
             "adapter_replay.zig",
             // The server's side of the Zig adapter's live loop: a test root.

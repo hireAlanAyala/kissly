@@ -36,6 +36,12 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
+// For `Span` alone. `kissly check` compiles this file on a user's
+// machine with no module of this name, and may: Zig reads an import
+// only when something uses it, and nothing on the way `check` takes
+// (files, places, gutters, carets) uses a `Span`. The first use of one
+// there stops every user's check with "no module named 'compile'",
+// and of our own tests only `zig build test-project` would say so.
 const lists = @import("compile").scan;
 const protocol = @import("dte/protocol.zig");
 const client = @import("build_diagnostic_client.zig");

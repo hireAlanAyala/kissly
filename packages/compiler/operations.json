@@ -6,5 +6,6 @@
   "show_build": 4,
   "start_build": 5,
   "check_text": 6,
-  "seal_build": 7
+  "seal_build": 7,
+  "get_output": 8
 }

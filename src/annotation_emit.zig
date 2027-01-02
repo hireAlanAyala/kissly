@@ -25,6 +25,7 @@ const WorkerTarget = scanner.WorkerTarget;
 
 comptime {
     // The application's numbers are the server's.
+    assert(compile.limits.operations_max == protocol.operations_max);
     assert(compile.limits.statuses_max == protocol.statuses_max);
     assert(compile.limits.worker_operations_max == protocol.worker_operations_max);
     assert(compile.limits.body_max_floor == http.body_max_floor);
@@ -32,6 +33,8 @@ comptime {
 }
 
 pub const statuses_framework = emit.statuses_framework;
+pub const worker_declared = emit.worker_declared;
+pub const registry_derive_mutations = emit.registry_derive_mutations;
 pub const emit_is_worker = emit.emit_is_worker;
 pub const manifest_text = emit.manifest_text;
 pub const emit_manifest_function = emit.emit_manifest_function;
@@ -169,6 +172,8 @@ pub fn generated_write(
     op_statuses: []const OperationStatuses,
     body_max: ?u32,
     run_dir: ?[]const u8,
+    /// Both texts, when something else made them (`compile_facts_scan.TextsMaker`).
+    made_already: ?emit.Texts,
     embedded: struct {
         /// The project file's text for the files the server serves
         /// (`annotation_files.project_text`); empty when there is none.
@@ -193,26 +198,20 @@ pub fn generated_write(
 
     const arena = arena_state.allocator();
     const out_dir = std.fs.path.dirname(project_zig_path) orelse ".";
-    const tables = try std.mem.concat(arena, u8, &.{
-        try project_zig_text(
-            arena,
-            annotations,
-            registry,
-            targets,
-            statuses,
-            body_max,
-            out_dir,
-        ),
-        try emit.operation_statuses_text(arena, op_statuses, registry),
+    const made = made_already orelse try emit.texts_of(arena, &.{
+        .annotations = annotations,
+        .registry = registry,
+        .targets = targets,
+        .statuses = statuses,
+        .op_statuses = op_statuses,
+        .body_max = body_max,
+        .folder = try folder_of(arena, out_dir),
     });
+    const tables = made.project;
     const project_text = try std.mem.concat(arena, u8, &.{
         tables, embedded.served, embedded.rest,
     });
-    const manifest = try annotation_client.manifest_run_add(
-        arena,
-        try manifest_text(arena, annotations, targets, op_statuses, body_max),
-        run_dir,
-    );
+    const manifest = try annotation_client.manifest_run_add(arena, made.manifest, run_dir);
     const digest = build_digest(project_text, manifest);
     const learned_text: ?[]const u8 = if (embedded.served_learned) |served|
         try std.mem.concat(arena, u8, &.{ tables, served, embedded.rest })

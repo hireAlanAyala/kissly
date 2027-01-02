@@ -49,6 +49,12 @@
 #                         real server, each CALL it answered given to the
 #                         Zig one, every byte compared
 #                         (src/adapter_replay.zig)
+#   build test-compiler-app
+#                         CI's test job, on x86-64: the application of
+#                         packages/compiler/ built as a user's project is,
+#                         its own `kissly check`, and the repository's Zig
+#                         projects sent to it as it runs
+#                         (src/compiler_app_test.zig)
 #   build scripts -- coverage --skip-kcov
 #                         what CI's coverage job runs under kcov, without
 #                         it: each fuzzer with that job's events and its
@@ -87,6 +93,12 @@
 #                         in one folder, some builds killed
 #                         (src/compile_compare.zig). --quick runs it
 #                         without the project of a thousand actions
+#   build test-compile -- --second=app
+#                         CI's test job, on x86-64: the same projects, each
+#                         built once more with the application of
+#                         packages/compiler/ making the two files it can,
+#                         and every project it does not take yet by name
+#                         (src/compile_compare_app.zig)
 #   example               CI's clients job's example script
 #                         (src/scripts/ci.zig): the CLI built, the
 #                         TypeScript example's production build
@@ -182,12 +194,14 @@ gates_together=(
     "build test-adapter"
     "build test-zig-adapter"
     "build test-adapter-replay"
+    "build test-compiler-app"
     "build test-surface"
     "build test-install"
     "build test-rust"
     "build test-integration"
     "build test-transfer"
     "build test-compile"
+    "build test-compile -- --second=app"
 )
 # What --quick runs side by side, after gates_first. A gate that CI does
 # not run has to be here: nothing else would run it before a merge.
