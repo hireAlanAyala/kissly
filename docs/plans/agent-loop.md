@@ -11,33 +11,43 @@ weak half, and it is tried first. It is one application and one chain of attacks
 
 ## The stages
 
-Each waits for the one before it, and each may end the plan.
+The detail of each, the briefs word for word, and every line that changes in the guide are in the
+design folder (`testing-agent/DESIGN-2.md`). Each stage may end the plan. Prices are output tokens.
 
-- [ ] **1. Say what is guaranteed.** One short table for the guide: what Kissly guarantees to an
-  agent (a save is whole, two changes never overwrite each other, a call can be given again), what
-  is a fact about one run, and what is never promised (that the rules are right; that an attack
-  which found nothing means no faults). Costs no trial. The guide and the decisions disagree on how
-  many rounds there are, five or three: one answer.
-- [ ] **2. Try the mending.** The same complaints mended today's way and the new way, several times
-  each; what each broke is counted. The new way: the rule is written first, as little code as
-  possible is changed, and a new agent attacks that change alone. If the new way breaks no less,
-  it is dropped.
+- [ ] **1. Say what is guaranteed, and mend what the guide says now.** No trial. A table for the
+  guide: what Kissly guarantees to an agent (a save is whole, two changes never overwrite each
+  other, a call can be given again), what is a fact about one run, and what is never promised (that
+  the rules are right; that an attack which found nothing means no faults). Three attacks at most,
+  as `decision-grading-tools.md` has it; `level-serious.md` and the templates say five. A find's
+  test must fail on the commit before its mend and pass after. Goes with the next change of the
+  templates.
+- [ ] **2. Try the mending** (about 650,000). The third attack's nine complaints, mended the new way
+  three times and the guide's way once, each attacked once. The new way: the rule is written first,
+  as little code as possible is changed, and a new agent attacks that change alone. It wins with
+  fewer than 3 faults made in two runs of three; 5 are on record for today's way.
 - [ ] **3. The table of states before building.** For each thing that holds money or a promise: its
-  states, what can happen in each, and what the person is then owed. An empty cell is a rule nobody
-  wrote. First on paper: which recorded faults would a cell have shown? Then in one new building.
-- [ ] **4. A machine holds the rule once it is written.** Old commits are played again by random
-  steps with the missing rule stated. The review expects 11 of the 18 faults that no tool showed
-  to speak then. Waits for `kissly attack` ("Attack the App", `todo.md`).
-- [ ] **5. The attacker's new brief.** It looks where nothing else holds, and hands back with each
-  find the cheapest thing that holds it from then on. Tried beside today's brief on an application
-  that is not about booking. Shipped if it is not worse; called better only if it is.
+  states, what can happen in each, and what the person is then owed and told. An empty cell is a
+  rule nobody wrote. On paper it shows 7 of the 18 faults that no tool showed, and it failed once
+  in a real mending. Tried in the building of stage 5.
+- [ ] **4. A machine holds the rule once it is written** (about 150,000, a guess). At the commit
+  before each mending the missing rule is stated as an `assert` or an `expect`, and the tests are
+  run. The review expects 11 of the 18 to speak. With seven or more, `tests/always.test` is next.
+- [ ] **5. The attacker's new brief** (about 650,000, and the building). It looks where nothing else
+  holds. Tried beside today's brief on an application that is not about booking. Shipped if it is
+  not worse; called better only if it is.
 - [ ] **6. Who does what.** The owner: "some of the agents specializers might be overloaded or doing
-  too much. Might be good to break them up but I'm not sure." An agent is split where two of its
-  jobs spoil each other, and not because it is long: each split costs another reading of the
-  project. What stages 2 and 5 show decides it.
+  too much. Might be good to break them up but I'm not sure." Gone through agent by agent: one job
+  was in the wrong place. The attacker finds and proves; what holds a find from then on is said by
+  the one who mends it and knows the cause. One job was done by nobody: attacking a mending alone
+  (stage 2). No other split has a record behind it, and each costs another reading of the project,
+  72,000 to 94,000 tokens. Whether writing proofs cuts a hunt short can be read from the seven
+  attacks we kept (about 50,000 to read), with no run.
 
-OWNER: stages 2 to 5 cost tokens. Each says its price before it is run, and none is run before the
-weekly limit starts again on Wednesday 6 January.
+OWNER: may stages 2, 4 and 5 be run after Wednesday 6 January, when the weekly limit starts again?
+Advised: 4 and 2 first, and 5 only on what they show.
+
+OWNER: after the third attack, is a costly find still mended, with nobody left to attack the mend?
+Advised: it is told, and mended when the person says so.
 
 ## What this replaces
 
