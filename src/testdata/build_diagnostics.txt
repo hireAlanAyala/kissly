@@ -1992,7 +1992,7 @@ error[sql_too_long]: SQL is longer than the server runs
   = help: write a shorter statement: a list of values is given as one parameter, its JSON text (`JSON.stringify(list)`), and read with `WHERE id IN (SELECT value FROM json_each(?1))`
 In a Zig file the help is: write a shorter statement: a list of values is given as one parameter, its JSON text, and read with `WHERE id IN (SELECT value FROM json_each(?1))`
 
-error[sql_not_utf8]: a [prefetch]'s SQL holds bytes that are not UTF-8 text
+error[sql_not_utf8]: SQL holds bytes that are not UTF-8 text
  --> src/orders.zig:4:40
   |
 3 |     return .{

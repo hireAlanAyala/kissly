@@ -13,7 +13,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   Nothing it generates changed. It is the first part of a build that reads again only the files
   you changed.
 
-  - May change what you see: a Zig prefetch whose SQL holds bytes that are not UTF-8 text, by an
+  - May change what you see: SQL of a Zig action that holds bytes that are not UTF-8 text, by an
     escape such as `\xff`, is refused (`sql_not_utf8`). Write the bytes as `x'ff'` in the SQL, or
     give them as a parameter, `t.Blob{ .bytes = ... }`. An escape that makes UTF-8 builds as
     before. A Zig route whose text for a missing query parameter holds such bytes still builds,

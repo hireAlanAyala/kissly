@@ -4,7 +4,7 @@
 //!
 //! - a lifecycle runs what it may, and no REPLACE;
 //! - a statement is no longer than the server runs;
-//! - a prefetch's SQL is text. A file is UTF-8, but a string of Zig may say
+//! - SQL is text. A file is UTF-8, but a string of Zig may say
 //!   other bytes with an escape (`\xff`). Rust has no such escape in a
 //!   string, and one of TypeScript's that is no character is U+FFFD;
 //! - a list's SQL ends with a `LIMIT` whose value is a number.
@@ -117,11 +117,9 @@ fn call_check(
         .nobody => sql_calls.statement_check(diagnostics, ann.*, call.argument, call.sql),
     }
     if (call.sql.len > sql_calls.text_max) say(diagnostics, .sql_too_long, ann, call);
-    // The facts keep a prefetch's SQL, in JSON, which holds no other bytes
+    // And the facts keep a prefetch's, in JSON, which holds no other bytes
     // (`compile_facts_scan.round`).
-    if (ann.phase == .prefetch and !std.unicode.utf8ValidateSlice(call.sql)) {
-        say(diagnostics, .sql_not_utf8, ann, call);
-    }
+    if (!std.unicode.utf8ValidateSlice(call.sql)) say(diagnostics, .sql_not_utf8, ann, call);
     if (refused != null or !call.list) return;
     switch (annotation_query_limit.limit_read(call.sql)) {
         .fixed => {},
@@ -205,7 +203,7 @@ test "native sql: a list in Zig has its most rows in its SQL" {
     try refusals_expect("src/a.zig", worker, &.{.{ .query_all_without_limit, none }});
 }
 
-test "native sql: a prefetch's SQL in Zig is UTF-8, whatever its escapes" {
+test "native sql: SQL in Zig is UTF-8, whatever its escapes" {
     const head = zig_prefetch ++ "    return .{ .row = db.query(Row, ";
     const byte = "\"SELECT '\\xff'\"";
     // Half of a letter, and one whose halves are in two strings.
@@ -226,6 +224,15 @@ test "native sql: a prefetch's SQL in Zig is UTF-8, whatever its escapes" {
             try refusals_expect("src/a.zig", source, &.{});
         }
     }
+    // A write, and what a worker reads.
+    const write = "\"DELETE FROM a WHERE b = '\\xff'\"";
+    const handle = zig_handle ++ "    db.execute(" ++ write ++
+        ", .{}, .{});\n    return .{ .status = .ok };\n}\n";
+    try refusals_expect("src/a.zig", handle, &.{.{ .sql_not_utf8, write }});
+    const worker = "// [worker] .w\n// timeout 5s\n// failed .f\n" ++
+        "pub fn w(ctx: t.WorkerContext(D), db: *t.ReadDb) !void {\n" ++
+        "    _ = db.query(Row, " ++ byte ++ ", .{});\n}\n";
+    try refusals_expect("src/a.zig", worker, &.{.{ .sql_not_utf8, byte }});
 }
 
 test "native sql: a write in Zig replaces no rows, and is a write" {

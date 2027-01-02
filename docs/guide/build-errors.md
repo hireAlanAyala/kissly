@@ -3101,10 +3101,10 @@ In a Zig file the help is: write a shorter statement: a list of values is given 
 
 ## `sql_not_utf8`
 
-a [prefetch]'s SQL holds bytes that are not UTF-8 text.
+SQL holds bytes that are not UTF-8 text.
 
 ```
-error[sql_not_utf8]: a [prefetch]'s SQL holds bytes that are not UTF-8 text
+error[sql_not_utf8]: SQL holds bytes that are not UTF-8 text
  --> src/orders.zig:4:40
   |
 3 |     return .{

@@ -2420,7 +2420,7 @@ const texts_sql = .{
             "{ rows: 1 })`",
     ),
     .sql_not_utf8 = error_text(
-        "a [prefetch]'s SQL holds bytes that are not UTF-8 text",
+        "SQL holds bytes that are not UTF-8 text",
         "an escape in it, such as `\\xff`, makes them",
         "SQL is text, and SQLite takes text as UTF-8: what it does with other bytes is " ++
             "not defined",
