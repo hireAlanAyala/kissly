@@ -30,6 +30,7 @@ const assert = std.debug.assert;
 const compile_files = @import("compile").files;
 const facts = @import("compile").facts;
 const limits = @import("compile").limits;
+const Cut = @import("compile").parts.Cut;
 
 /// The files sent at the same time. Their pieces do not hang on each
 /// other, and the server saves one at a time whatever we do, so more would
@@ -138,13 +139,19 @@ pub const Options = struct {
     /// id, as all have when this is null.
     id: ?[32]u8 = null,
     /// The two generated files of an earlier build, when whoever calls has
-    /// them: they are fetched only when this build's are others.
+    /// them: they are fetched only when this build's are others, or when the
+    /// application has that build no more.
     held: ?Held = null,
     reader: Reader,
     sender: Sender,
 };
 
-pub const Held = struct { project: []const u8, manifest: []const u8 };
+pub const Held = struct {
+    /// The build they were fetched from, as `Result` named it.
+    build: [32]u8,
+    project: []const u8,
+    manifest: []const u8,
+};
 
 pub const Result = struct {
     /// The build's id, as it is in the application's addresses.
@@ -209,17 +216,9 @@ const Text = struct {
         return .{ .bytes = bytes, .hash = limits.hash_of(bytes) };
     }
 
-    fn parts(text: *const Text) u32 {
-        return limits.parts_of(@intCast(text.bytes.len));
-    }
-
-    fn part(text: *const Text, index: u32) []const u8 {
-        assert(index < text.parts());
-        const start = index * limits.piece_bytes;
-        const end = @min(start + limits.piece_bytes, text.bytes.len);
-        // Every piece but the last is whole (the application's rule 3).
-        if (index + 1 < text.parts()) assert(end - start == limits.piece_bytes);
-        return text.bytes[start..end];
+    /// As the application has it (rule 3).
+    fn cut(text: *const Text) Cut {
+        return limits.pieces(@intCast(text.bytes.len));
     }
 };
 
@@ -454,27 +453,35 @@ const Run = struct {
         return true;
     }
 
-    /// A generated file, of `gpa`: every part of it, in order.
+    /// A generated file, of `gpa`: page after page, each from where the last
+    /// one ended.
     fn output(run: *Run, id: *const [32]u8, output_name: []const u8) Error![]const u8 {
         var text = std.ArrayList(u8).init(run.gpa);
         errdefer text.deinit();
 
-        var parts: u32 = 1;
-        var part: u32 = 0;
-        while (part < parts) : (part += 1) {
+        var rows: ?u32 = null;
+        var from: u32 = 0;
+        // Each page is of one row at least, so this ends.
+        while (from < rows orelse 1) {
             const path = try std.fmt.allocPrint(
                 run.arena,
                 "/builds/{s}/outputs/{s}/{d}",
-                .{ id, output_name, part },
+                .{ id, output_name, from },
             );
             const page = try run.options.sender.send(run.arena, .GET, path, "");
             const answer = try Answer.read(enum { ok, not_found, not_sealed }, page);
             // It was sealed above, with both files.
             if (answer.status != .ok) return error.AnswerUnknown;
-            const said = std.fmt.parseInt(u32, answer.rest, 10) catch return error.AnswerUnknown;
-            if (said == 0 or said > limits.output_parts_max) return error.AnswerUnknown;
-            if (part > 0 and said != parts) return error.AnswerUnknown;
-            parts = said;
+            const cut = std.mem.indexOfScalar(u8, answer.rest, ' ') orelse
+                return error.AnswerUnknown;
+            const next = std.fmt.parseInt(u32, answer.rest[0..cut], 10) catch
+                return error.AnswerUnknown;
+            const said = std.fmt.parseInt(u32, answer.rest[cut + 1 ..], 10) catch
+                return error.AnswerUnknown;
+            if (next <= from or next > said) return error.AnswerUnknown;
+            if (said != rows orelse said) return error.AnswerUnknown;
+            rows = said;
+            from = next;
             const base64 = try Answer.text(page);
             const decoder = std.base64.standard.Decoder;
             const size = decoder.calcSizeForSlice(base64) catch return error.AnswerUnknown;
@@ -482,7 +489,7 @@ const Run = struct {
             decoder.decode(try text.addManyAsSlice(size), base64) catch
                 return error.AnswerUnknown;
         }
-        assert(part == parts);
+        assert(from == rows.?);
         assert(text.items.len > 0);
         return text.toOwnedSlice();
     }
@@ -514,9 +521,6 @@ const Run = struct {
     /// End the build, which is then shown and takes nothing more. Null when
     /// a file it named has no reading.
     fn seal(run: *Run, id: *const [32]u8) Error!?Sealed {
-        const held = run.options.held;
-        const held_project: ?[32]u8 = if (held) |files| limits.hash_of(files.project) else null;
-        const held_manifest: ?[32]u8 = if (held) |files| limits.hash_of(files.manifest) else null;
         const path = try std.fmt.allocPrint(run.arena, "/builds/{s}/seal", .{id});
         const answer = try Answer.read(
             enum {
@@ -536,15 +540,14 @@ const Run = struct {
             },
             try run.options.sender.send(run.arena, .POST, path, try json(run.arena, .{
                 .options = @as([]const u8, &run.options_text.hash),
-                .held_project = if (held_project) |*hash| @as([]const u8, hash) else null,
-                .held_manifest = if (held_manifest) |*hash| @as([]const u8, hash) else null,
+                .held = if (run.options.held) |*held| @as([]const u8, &held.build) else null,
             })),
         );
         switch (answer.status) {
             // Sealed already is as good: the id is ours alone.
             .ok, .exists => return .sealed,
             .ok_held => {
-                if (held == null) return error.AnswerUnknown;
+                if (run.options.held == null) return error.AnswerUnknown;
                 return .sealed_held;
             },
             .files_missing => return null,
@@ -552,7 +555,7 @@ const Run = struct {
             .made_by_other => return error.MadeByOther,
             // Every file was named, or `name` had failed.
             .build_unknown, .names_short => return error.AnswerUnknown,
-            // The id is ours alone, and the hashes are hashes.
+            // The id is ours alone, and the hash is one.
             .malformed, .inputs_differ => return error.AnswerUnknown,
             .input_damaged, .not_emittable => return error.ProjectRefused,
             .too_large => return error.ProjectTooLarge,
@@ -841,9 +844,9 @@ const FileSender = struct {
         const body = try json(arena, .{
             .text_hash = @as([]const u8, &text.hash),
             .bytes = text.bytes.len,
-            .parts = text.parts(),
+            .parts = text.cut().count(),
         });
-        for (0..limits.hash_steps_of(text.parts())) |_| {
+        for (0..limits.hash_steps_of(text.cut().count())) |_| {
             const answer = try Answer.read(
                 enum {
                     ok,
@@ -881,8 +884,8 @@ const FileSender = struct {
         // The bytes hashed are the bytes sent.
         assert(std.mem.eql(u8, &limits.hash_of(text.bytes), &text.hash));
         var sent: usize = 0;
-        for (0..text.parts()) |index| {
-            const piece = text.part(@intCast(index));
+        for (0..text.cut().count()) |index| {
+            const piece = text.cut().at(text.bytes, @intCast(index));
             const answer = try Answer.read(
                 enum {
                     ok,
@@ -897,7 +900,7 @@ const FileSender = struct {
                 try sender.run.options.sender.send(arena, .POST, path, try json(arena, .{
                     .text_hash = @as([]const u8, &text.hash),
                     .part = index,
-                    .parts = text.parts(),
+                    .parts = text.cut().count(),
                     .bytes = text.bytes.len,
                     .text = try base64_of(arena, piece),
                 })),
@@ -930,10 +933,10 @@ const FileSender = struct {
             .path = file.path,
             .text_hash = @as([]const u8, &file.text.hash),
             .bytes = file.text.bytes.len,
-            .parts = file.text.parts(),
+            .parts = file.text.cut().count(),
             .language = if (file.language) |language| @intFromEnum(language) else 0,
             .facts_text_hash = @as([]const u8, &facts_text.hash),
-            .facts_parts = facts_text.parts(),
+            .facts_parts = facts_text.cut().count(),
             .facts_bytes = facts_text.bytes.len,
             .facts_hash = @as([]const u8, &said.facts_hash),
             .source = if (within.source) try text_within(arena, &file.text) else null,
@@ -985,7 +988,7 @@ const facts_list_bytes_max = 65_535;
 
 /// A text as it goes within the request that saves its file.
 fn text_within(arena: std.mem.Allocator, text: *const Text) error{OutOfMemory}![]const u8 {
-    assert(text.parts() == 1);
+    assert(text.cut().count() == 1);
     // The bytes hashed are the bytes sent.
     assert(std.mem.eql(u8, &limits.hash_of(text.bytes), &text.hash));
     return base64_of(arena, text.bytes);

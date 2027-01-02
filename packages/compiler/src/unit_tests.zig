@@ -6,7 +6,9 @@ const std = @import("std");
 test {
     _ = @import("compile_facts.zig");
     _ = @import("compile_files.zig");
+    _ = @import("compile_lines.zig");
     _ = @import("limits.zig");
+    _ = @import("parts.zig");
 }
 
 const actions = .{
@@ -35,6 +37,21 @@ test "no action changes or deletes a row, but for the seal" {
         }
     }
     try std.testing.expectEqual(1, seals);
+}
+
+// Rule 3. The size of a piece is said once, in `limits.pieces`, and checked by
+// parts.zig as the pieces are read.
+test "no action cuts a text in its own way" {
+    inline for (actions ++ .{"compile_files.zig"}) |name| {
+        const source = @embedFile(name);
+        for ([_][]const u8{ "Cut{", "Cut = .{", ".part_bytes = " }) |own| {
+            try std.testing.expect(!holds(source, own));
+        }
+    }
+    // Who reads the pieces of a text takes them from a run.
+    inline for (.{ "check_text.zig", "save_file.zig", "seal_build.zig" }) |name| {
+        try std.testing.expect(holds(@embedFile(name), "run.take("));
+    }
 }
 
 // Rule 6. A reading is found by the text it is of and by who read it, and

@@ -2791,6 +2791,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             project.options.body_max,
             run_dir,
             made_already,
+            opts.texts_maker,
             .{
                 .served = served_text,
                 .served_learned = served_text_learned,

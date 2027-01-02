@@ -6,6 +6,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#NEXT](https://github.com/hireAlanAyala/kissly/pull/NEXT)
+
+  A `kissly dev` that is killed leaves nothing running. Its server and the processes of the
+  handlers went on, and the next `kissly dev` was refused the database (`database_in_use`) until
+  you found and stopped them yourself.
+
+  Inside the build, and nothing you see changes: the application that builds keeps a generated file
+  as its lines, so that a build after a small change stores and sends little.
+
+  The site says which databases Kissly works with.
+
 - [#296](https://github.com/hireAlanAyala/kissly/pull/296)
 
   Nothing you see changes: a test holds that what a build or the server writes is never taken by

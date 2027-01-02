@@ -12,6 +12,7 @@ const assert = std.debug.assert;
 const emit = @import("compile_emit.zig");
 const facts = @import("compile_facts.zig");
 const limits = @import("limits.zig");
+const lines = @import("compile_lines.zig");
 const take = @import("compile_take.zig");
 
 /// The text of `:options`, as JSON: what is in no source file and decides an
@@ -26,6 +27,8 @@ pub const Options = struct {
 pub const Given = struct {
     /// Sorted by path, each with its own facts alone.
     files: []const facts.File,
+    /// The number of each file's reading: what its facts are kept under.
+    versions: []const i64,
     zig: @FieldType(facts.Options, "zig"),
     /// The facts of `:operations`.
     operations: []const facts.Fact,
@@ -34,18 +37,17 @@ pub const Given = struct {
 };
 
 /// What follows from more than one file, of each file that has any: its path,
-/// and the facts `facts.plan_apart` gives.
-pub const Plan = struct { path: []const u8, facts: []const facts.Fact };
+/// the facts `facts.plan_apart` gives, and its reading's number.
+pub const Plan = struct { path: []const u8, facts: []const facts.Fact, version: i64 };
 
 pub const Made = union(enum) {
-    made: emit.Texts,
+    made: lines.Whole,
     /// The options or a plan is not what it is to be.
     input_damaged,
     not_emittable: emit.Unemittable,
-    too_large,
 };
 
-/// The files of the build, or why it has none.
+/// The lines of the build's files, or why it has none.
 pub fn files_make(arena: std.mem.Allocator, given: *const Given) error{OutOfMemory}!Made {
     for (given.files) |*file| assert(facts.facts_own(file.facts).len == file.facts.len);
     const options = options_read(arena, given.options) catch |err| switch (err) {
@@ -73,11 +75,28 @@ pub fn files_make(arena: std.mem.Allocator, given: *const Given) error{OutOfMemo
         .input => |input| input,
         .refused => |why| return .{ .not_emittable = why },
     };
-    const texts = try emit.texts_of(arena, &input);
-    assert(texts.project.len > 0);
-    assert(texts.manifest.len > 0);
-    if (texts.project.len + texts.manifest.len > limits.outputs_bytes_max) return .too_large;
-    return .{ .made = texts };
+    return .{ .made = try lines.whole_of(arena, &.{
+        .input = &input,
+        .zig = given.zig,
+        .options = &limits.hash_of(given.options),
+        .readings = try readings_of(arena, given),
+    }) };
+}
+
+fn readings_of(
+    arena: std.mem.Allocator,
+    given: *const Given,
+) error{OutOfMemory}![]const lines.Reading {
+    assert(given.versions.len == given.files.len);
+    const readings = try arena.alloc(lines.Reading, given.files.len);
+    for (given.files, given.versions, readings) |*file, version, *reading| reading.* = .{
+        .path = file.path,
+        .version = version,
+        .plan = for (given.plans) |*plan| {
+            if (std.mem.eql(u8, plan.path, file.path)) break plan.version;
+        } else null,
+    };
+    return readings;
 }
 
 const InputError = error{ OutOfMemory, InputDamaged };
@@ -149,48 +168,4 @@ fn plans_join(
         assert(facts.facts_own(file.facts).len == own);
     }
     return whole;
-}
-
-/// A generated file cut in its parts, each a text of its own: no character is
-/// in two.
-pub const PartIterator = struct {
-    rest: []const u8,
-
-    pub fn next(parts: *PartIterator) ?[]const u8 {
-        if (parts.rest.len == 0) return null;
-        var end = @min(parts.rest.len, limits.output_part_bytes);
-        if (end < parts.rest.len) {
-            // Ends within three bytes: the text is UTF-8.
-            while (parts.rest[end] & 0b1100_0000 == 0b1000_0000) end -= 1;
-        }
-        assert(end > 0);
-        const part = parts.rest[0..end];
-        parts.rest = parts.rest[end..];
-        return part;
-    }
-};
-
-test "parts: no character is cut, and joined they are the text" {
-    const size = limits.output_part_bytes;
-    for ([_][]const u8{
-        "a",
-        "a" ** size,
-        "a" ** (size + 1),
-        "a" ** (size - 1) ++ "é",
-        "a" ** (size - 2) ++ "é" ++ "b",
-        "a" ** (size - 1) ++ "\u{1f600}" ** 20_000,
-    }, [_]u32{ 1, 1, 2, 2, 2, 3 }) |text, count| {
-        var joined = std.ArrayList(u8).init(std.testing.allocator);
-        defer joined.deinit();
-
-        var parts: PartIterator = .{ .rest = text };
-        var counted: u32 = 0;
-        while (parts.next()) |part| : (counted += 1) {
-            try std.testing.expect(std.unicode.utf8ValidateSlice(part));
-            try std.testing.expect(part.len <= size);
-            try joined.appendSlice(part);
-        }
-        try std.testing.expectEqual(count, counted);
-        try std.testing.expectEqualStrings(text, joined.items);
-    }
 }

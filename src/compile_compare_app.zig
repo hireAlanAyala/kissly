@@ -33,6 +33,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const compiler_app = @import("compiler_app.zig");
+const paths = @import("dte/testing/paths.zig");
 
 /// What the CLI writes the answer of the application in, from the project's
 /// folder: beside it, so that it is no file of the project.
@@ -317,6 +318,7 @@ pub const App = struct {
     pub fn start_again(app: *App) !void {
         app.between.server.store(0, .release);
         const term = try app.child.wait();
+        memory_remove(app.between.app_port.load(.acquire));
         if (term != .Signal or term.Signal != std.posix.SIG.KILL) return error.AppEndedByItself;
         const port = try app.server_start();
         app.between.app_port.store(port, .release);
@@ -326,9 +328,18 @@ pub const App = struct {
     /// The server has no shutdown of its own, and its processes end with it.
     pub fn stop(app: *App) void {
         app.between.server.store(0, .release);
+        const port = app.between.app_port.load(.acquire);
         app.between.stop();
         _ = app.child.kill() catch {};
+        memory_remove(port);
         app.arena_state.deinit();
+    }
+
+    /// What no server removes of its own, and each of these has another
+    /// port. Goes when the memory has no name
+    /// (docs/plans/shared-memory-without-a-name.md).
+    fn memory_remove(port: u16) void {
+        paths.shared_memory_remove(port);
     }
 
     fn server_start(app: *App) !u16 {

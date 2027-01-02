@@ -14,6 +14,7 @@ const t = @import("kissly");
 
 const facts = @import("compile_facts.zig");
 const limits = @import("limits.zig");
+const parts = @import("parts.zig");
 const take = @import("compile_take.zig");
 
 pub const Status = enum {
@@ -329,10 +330,8 @@ fn decide(arena: std.mem.Allocator, rows: *const Prefetch, data: *const Data) De
         .missing => return .{ .refused = .pieces_missing },
         .differs => return .{ .refused = .text_differs },
     }
-    const facts_text = sent_facts orelse pieces: {
-        if (!pieces_there(rows.pieces, data)) return .{ .refused = .pieces_missing };
-        break :pieces pieces_join(arena, rows.pieces);
-    };
+    const facts_text = sent_facts orelse pieces_join(arena, rows.pieces, data.facts_bytes) catch
+        return .{ .refused = .pieces_missing };
     const read = facts_given(arena, facts_text, data, before) catch |err| switch (err) {
         error.OutOfMemory => @panic("no memory for the facts of one file"),
         error.TextDiffers => return .{ .refused = .text_differs },
@@ -351,12 +350,12 @@ fn decide(arena: std.mem.Allocator, rows: *const Prefetch, data: *const Data) De
 
 const Place = union(enum) { missing, there, first, after: *const PartRow };
 
-/// Where a part goes: each after the one before it, once. `parts` are the
+/// Where a part goes: each after the one before it, once. `saved` are the
 /// rows from that one on.
-fn part_place(parts: []const PartRow, part: u32) Place {
-    assert(parts.len <= 2);
+fn part_place(saved: []const PartRow, part: u32) Place {
+    assert(saved.len <= 2);
     var before: ?*const PartRow = null;
-    for (parts) |*row| {
+    for (saved) |*row| {
         assert(row.version > 0);
         // None is kept that held nothing.
         assert(row.facts_done > row.part);
@@ -376,10 +375,11 @@ fn text_sent(
 ) error{Malformed}!?[]const u8 {
     const given = base64 orelse return null;
     // Rule 3: longer, it is cut in pieces.
-    if (limits.parts_of(bytes) != 1) return error.Malformed;
+    const cut = limits.pieces(bytes);
+    if (cut.count() != 1) return error.Malformed;
     const decoder = std.base64.standard.Decoder;
     const size = decoder.calcSizeForSlice(given) catch return error.Malformed;
-    if (size != bytes) return error.Malformed;
+    cut.place_check(0, size) catch return error.Malformed;
     const text = arena.alloc(u8, size) catch @panic("no memory for a text of one piece");
     decoder.decode(text, given) catch return error.Malformed;
     return text;
@@ -436,27 +436,13 @@ fn request_read(data: *const Data) enum { good, path_refused, malformed, too_lar
     } else if (data.language != 0 or data.source == null) return .malformed;
     if (data.bytes > limits.source_bytes_max) return .too_large;
     if (data.facts_bytes > limits.facts_bytes_max) return .too_large;
-    if (data.parts != limits.parts_of(data.bytes)) return .malformed;
-    if (data.facts_parts != limits.parts_of(data.facts_bytes)) return .malformed;
+    if (data.parts != limits.pieces(data.bytes).count()) return .malformed;
+    if (data.facts_parts != limits.pieces(data.facts_bytes).count()) return .malformed;
     if (data.facts_part >= limits.facts_file_parts_max) return .too_large;
     // The source is whole before any part is kept, so it comes with the
     // first or before it.
     if (data.facts_part > 0 and data.source != null and reading == .file) return .malformed;
     return .good;
-}
-
-/// Whether every piece of the facts' text is there: the first, the last,
-/// and each between them, each as long as it is to be. Their number alone
-/// does not say it: how long a text is, each request claims for itself, so
-/// part 1 can be there without part 0, or be a shorter text's last.
-fn pieces_there(pieces: []const PieceRow, data: *const Data) bool {
-    if (pieces.len != data.facts_parts) return false;
-    for (pieces, 0..) |piece, part| {
-        if (piece.part != part) return false;
-        const size = limits.piece_bytes_of(data.facts_bytes, piece.part);
-        if (piece.part_bytes.bytes.len != size) return false;
-    }
-    return true;
 }
 
 /// The facts in the text, when they are the ones they were said to be. Of a
@@ -467,13 +453,13 @@ fn facts_given(
     data: *const Data,
     before: ?*const PartRow,
 ) error{ OutOfMemory, TextDiffers, FactsDiffer, FactsDamaged, TooManyLists }!Read {
-    // `text_sent` or `pieces_there` asked for it.
+    // `text_sent` or `pieces_join` asked for it.
     assert(text.len == data.facts_bytes);
     const text_hash = limits.hash_of(text);
     if (!std.mem.eql(u8, &text_hash, data.facts_text_hash)) return error.TextDiffers;
     const part = try part_read(memory, text, data, before);
     var hasher = if (before) |row|
-        limits.hash_resume(row.state.bytes, @intCast(row.hashed))
+        parts.hash_resume(row.state.bytes, @intCast(row.hashed))
     else
         std.crypto.hash.sha2.Sha256.init(.{});
     facts.part_hash(&hasher, &part.part);
@@ -491,26 +477,31 @@ fn facts_given(
         read.facts_hash = limits.hash_end(&hasher);
         if (!std.mem.eql(u8, &read.facts_hash, data.facts_hash)) return error.FactsDiffer;
     } else {
-        const state = try memory.create([limits.hash_state_max]u8);
-        read.state = limits.hash_state(&hasher, state);
+        const state = try memory.create([parts.hash_state_bytes_max]u8);
+        read.state = parts.hash_save(&hasher, state);
     }
     return read;
 }
 
-/// The pieces as the one text they are of. There are as many as the text
-/// has parts, in order of their part.
-fn pieces_join(memory: std.mem.Allocator, pieces: []const PieceRow) []const u8 {
-    assert(pieces.len > 0);
-    assert(pieces.len <= limits.facts_parts_max);
-    const bytes_max = pieces.len * limits.piece_bytes;
-    var text = std.ArrayList(u8).initCapacity(memory, bytes_max) catch
+/// The pieces of the facts' text as the one text they are of, when every one
+/// is there and right for its place. Their number alone does not say it: how
+/// long a text is, each request claims for itself, so part 1 can be there
+/// without part 0, or be a shorter text's last.
+fn pieces_join(
+    memory: std.mem.Allocator,
+    pieces: []const PieceRow,
+    bytes: u32,
+) ![]const u8 {
+    assert(bytes <= limits.facts_bytes_max);
+    var run = parts.Run.from(limits.pieces(bytes), 0);
+    var text = std.ArrayList(u8).initCapacity(memory, bytes) catch
         @panic("no memory for the text of one file's facts");
-    for (pieces, 0..) |piece, part| {
-        // None is left out: `pieces_there`.
-        assert(piece.part == part);
-        assert(piece.part_bytes.bytes.len <= limits.piece_bytes);
+    for (pieces) |*piece| {
+        try run.take(piece.part, piece.part_bytes.bytes.len);
         text.appendSliceAssumeCapacity(piece.part_bytes.bytes);
     }
+    if (!run.whole()) return error.PartMissing;
+    assert(text.items.len == bytes);
     return text.items;
 }
 

@@ -165,6 +165,8 @@ pub const TextsMaker = struct {
         arena: std.mem.Allocator,
         given: *const Given,
     ) anyerror!?compile_emit.Texts,
+    /// Told both, whoever made them: they become the project's files.
+    made: ?*const fn (context: *anyopaque, texts: *const compile_emit.Texts) void = null,
 
     pub const Given = struct {
         /// Refused nothing.

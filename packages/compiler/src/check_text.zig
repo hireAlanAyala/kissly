@@ -12,6 +12,7 @@ const assert = std.debug.assert;
 const t = @import("kissly");
 
 const limits = @import("limits.zig");
+const parts = @import("parts.zig");
 
 pub const Status = enum {
     ok,
@@ -104,12 +105,13 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     if (!limits.hash_valid(data.text_hash)) return .{ .status = .malformed };
     if (data.bytes > limits.source_bytes_max) return .{ .status = .too_large };
     // Rule 3: a text has one way of being cut in pieces.
-    if (data.parts != limits.parts_of(data.bytes)) return .{ .status = .malformed };
+    const cut = limits.pieces(data.bytes);
+    if (data.parts != cut.count()) return .{ .status = .malformed };
 
     if (ctx.prefetched.text) |text| {
         // This action wrote it, after the lines below.
         assert(text.build > 0);
-        assert(text.parts == limits.parts_of(text.bytes));
+        assert(text.parts == limits.pieces(text.bytes).count());
         // The size is what the request says of it, and can be wrong.
         if (text.bytes != data.bytes) return .{ .status = .text_differs };
         return .{ .status = .known };
@@ -122,25 +124,23 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     // A step is taken of a longer text only, so this request says another
     // size of it than one before.
     if (done >= data.parts) return .{ .status = .text_differs };
-    const last = data.parts - done <= limits.hash_step_parts;
-    const pieces = step_of(&data, done, ctx.prefetched.pieces) orelse
-        return .{ .status = .pieces_missing };
     var hasher = if (ctx.prefetched.hashing) |*row|
-        limits.hash_resume(row.state.bytes, @as(u64, done) * limits.piece_bytes)
+        parts.hash_resume(row.state.bytes, @as(u64, done) * limits.piece_bytes)
     else
         std.crypto.hash.sha2.Sha256.init(.{});
-    for (pieces) |*piece| hasher.update(piece.part_bytes.bytes);
+    const run = step_hash(&hasher, cut, done, ctx.prefetched.pieces) catch
+        return .{ .status = .pieces_missing };
 
-    if (!last) {
-        var state: [limits.hash_state_max]u8 = undefined;
+    if (!run.whole()) {
+        var state: [parts.hash_state_bytes_max]u8 = undefined;
         db.execute(
             "INSERT INTO hashing (build, text_hash, pieces_done, state) SELECT build, " ++
                 "?2, ?3, ?4 FROM builds WHERE id = ?1 AND sealed = 0",
             .{
                 ctx.id,
                 data.text_hash,
-                done + limits.hash_step_parts,
-                t.Blob{ .bytes = limits.hash_state(&hasher, &state) },
+                run.next,
+                t.Blob{ .bytes = parts.hash_save(&hasher, &state) },
             },
             .{ .rows = 1 },
         );
@@ -163,29 +163,30 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
 fn hashing_check(row: *const HashingRow) void {
     assert(row.pieces_done > 0);
     assert(row.pieces_done % limits.hash_step_parts == 0);
-    assert(row.pieces_done < limits.parts_of(limits.source_bytes_max));
+    assert(row.pieces_done < limits.pieces(limits.source_bytes_max).count());
     assert(row.state.bytes.len == 32);
 }
 
-/// The pieces of this step, or null when they are not all there: from the
-/// first that is not hashed on, none left out, and each as long as rule 3
-/// has it. Each was held to the size its own request gave, and two requests
-/// need not give the same.
-fn step_of(data: *const Data, done: u32, pieces: []const PieceRow) ?[]const PieceRow {
-    assert(done < data.parts);
-    const left = data.parts - done;
-    const count = @min(left, limits.hash_step_parts);
-    if (pieces.len < count) return null;
-    // Nor is there one after the text's last.
-    if (left == count and pieces.len > count) return null;
-    for (pieces[0..count], done..) |*piece, part| {
-        if (piece.part != part) return null;
-        const size = limits.piece_bytes_of(data.bytes, piece.part);
-        if (piece.part_bytes.bytes.len != size) return null;
-        // Else what is kept of the hash would not be of whole blocks.
-        if (left > count) assert(size == limits.piece_bytes);
+/// The pieces of this step, hashed: from the first that is not on, each right
+/// for its place. Each was held to the size its own request gave, and two
+/// requests need not give the same.
+fn step_hash(
+    hasher: *std.crypto.hash.sha2.Sha256,
+    cut: parts.Cut,
+    done: u32,
+    pieces: []const PieceRow,
+) !parts.Run {
+    assert(done < cut.count());
+    var run = parts.Run.from(cut, done);
+    for (pieces, 0..) |*piece, index| {
+        // After a step there is the next one's first, and after the text's
+        // last there is none: asked for, it is refused.
+        if (index == limits.hash_step_parts and !run.whole()) break;
+        try run.take(piece.part, piece.part_bytes.bytes.len);
+        hasher.update(piece.part_bytes.bytes);
     }
-    return pieces[0..count];
+    if (!run.whole() and run.next - done < limits.hash_step_parts) return error.PartMissing;
+    return run;
 }
 
 // [render] .check_text
