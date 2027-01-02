@@ -85,6 +85,12 @@ build error says what to write. If that is not enough, search
 | Always, while you write | `kissly dev` | What the build refuses, at each save |
 | When something failed | `kissly replay <reference>` | The same call again, on the code as it is now |
 
+**A command that takes long** (`check` on a grown project, `benchmark`): run it
+once, in the background, and let its end wake you. Do not sleep and look in:
+after some minutes each look sends your whole conversation again at full price.
+Chain what belongs together so that it stops at the first failure, and read the
+exit code and the last lines.
+
 ## How the code is written
 
 Mostly TigerBeetle's practices, whose database keeps money right. Safety
