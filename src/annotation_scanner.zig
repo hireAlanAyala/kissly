@@ -96,6 +96,8 @@ const annotation_comment = @import("annotation_comment.zig");
 const annotation_code = @import("annotation_code.zig");
 const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_database_use = @import("annotation_database_use.zig");
+const compile_facts_scan = @import("compile_facts_scan.zig");
+const annotation_emit = @import("annotation_emit.zig");
 const annotation_folders = @import("annotation_folders.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
 const annotation_query_limit = @import("annotation_query_limit.zig");
@@ -103,7 +105,6 @@ const annotation_placement = @import("annotation_placement.zig");
 const annotation_plugins = @import("annotation_plugins.zig");
 const annotation_size = @import("annotation_size.zig");
 const annotation_audit = @import("annotation_audit.zig");
-const annotation_statuses = @import("annotation_statuses.zig");
 const annotation_zig_plan = @import("annotation_zig_plan.zig");
 const annotation_rust = @import("annotation_rust.zig");
 const annotation_rust_reads = @import("annotation_rust_reads.zig");
@@ -1068,6 +1069,9 @@ pub const StatusSet = struct {
 pub const OperationStatuses = struct {
     operation: []const u8,
     statuses: []const []const u8,
+    /// Where the `[handle]` names each, in its file: read once the build
+    /// has no error (`compile_facts_scan.statuses_place`), and empty before.
+    places: []const Span = &.{},
 };
 
 /// Language-specific pattern for extracting status literals.
@@ -2108,6 +2112,8 @@ pub const ScanOptions = struct {
 /// client file the scan made are put in place
 /// (`annotation_client.swap`).
 pub const client_swap = annotation_client.swap;
+/// Where the copy is until then.
+pub const client_next_path = annotation_client.next_path_of;
 
 /// The scanner as a program of its own (`zig build scan`). Its exit
 /// code is what `main` returns: nothing below it ends the process.
@@ -2774,6 +2780,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     var registry = std.ArrayList(OperationEntry).init(allocator);
     defer registry.deinit();
 
+    var returned: ?compile_facts_scan.Scan = null;
     if (registry_path) |path| {
         registry = registry_load(allocator, path, stderr) catch |err| switch (err) {
             error.RegistryInvalid => return error.BuildRefused,
@@ -2797,7 +2804,48 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             try registry_locked_write(stderr, path, registry.items[registry.items.len - added ..]);
             return error.BuildRefused;
         }
-        registry_derive_mutations(registry.items, annotations.items, codes.items, targets);
+        // From here on a generated file is written of what the facts say,
+        // and of what came back from the form they are kept in.
+        const held = try compile_facts_scan.scan_make(allocator, &.{
+            .annotations = annotations.items,
+            .codes = codes.items,
+            .files = files.items,
+            .targets = targets,
+            .statuses = op_statuses.items,
+            .registry = registry.items,
+            .options = .{
+                .body_max = opts.body_max,
+                .zig = switch (opts.zig) {
+                    .server => .server,
+                    .process => .process,
+                },
+                .development = if (opts.client) |given| given.development else false,
+            },
+        });
+        var file_refused: []const u8 = "";
+        returned = compile_facts_scan.round(allocator, &held, &file_refused) catch |err| {
+            switch (err) {
+                error.OutOfMemory => return err,
+                error.TextNotUtf8 => try command_error.write(
+                    stderr,
+                    .command_failed,
+                    "the build could not keep what it read of {s}\n" ++
+                        "  = why: a string of it makes bytes that are not UTF-8 text, with an " ++
+                        "escape\n" ++
+                        "  = help: this is a fault of Kissly, not of your project: report it, " ++
+                        "with these lines. Until it is mended, write the string without the " ++
+                        "escape\n",
+                    .{file_refused},
+                ),
+            }
+            return error.BuildRefused;
+        };
+        registry_derive_mutations(
+            registry.items,
+            returned.?.annotations,
+            returned.?.reads,
+            returned.?.targets,
+        );
         // Rewritten only when it grew: an unchanged registry is left
         // byte for byte as it was committed.
         if (added > 0) try registry_write(allocator, path, registry.items);
@@ -2809,12 +2857,12 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 "  = help: give both\n", .{});
             return error.BuildRefused;
         }
-        var statuses = try statuses_collect(
+        const project = &returned.?;
+        var statuses = try annotation_emit.statuses_collect(
             allocator,
             &diagnostics,
-            annotations.items,
-            codes.items,
-            op_statuses.items,
+            project.annotations,
+            project.statuses,
         );
         defer statuses.deinit();
 
@@ -2832,7 +2880,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     .actions = scan_dir,
                     .plugins = if (opts.zig == .process) opts.plugins_dir else null,
                 },
-                annotations.items,
+                project.annotations,
                 codes.items,
                 files.items,
                 result,
@@ -2851,7 +2899,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             try annotation_files.write(allocator, served_dir, served);
             served_text = try annotation_files.project_text(
                 allocator,
-                annotations.items,
+                project.annotations,
                 registry.items,
                 served,
                 if (opts.client.?.development) served_dir else null,
@@ -2860,7 +2908,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             if (opts.client.?.development) {
                 served_text_learned = try annotation_files.project_text_learned(
                     allocator,
-                    annotations.items,
+                    project.annotations,
                     registry.items,
                     served,
                     served_dir,
@@ -2872,18 +2920,18 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         try annotation_migrations.write(allocator, out_dir, schema);
         const embedded_text = try std.mem.concat(allocator, u8, &.{
             try annotation_migrations.project_text(allocator, schema),
-            pack_text(uses_pack, pack_deletes.len > 0),
+            annotation_emit.pack_text(uses_pack, pack_deletes.len > 0),
         });
-        const digests = try generated_write(
+        const digests = try annotation_emit.generated_write(
             allocator,
             out_path,
             manifest_path.?,
-            annotations.items,
+            project.annotations,
             registry.items,
-            targets,
+            project.targets,
             statuses.items,
-            op_statuses.items,
-            opts.body_max,
+            project.statuses,
+            project.options.body_max,
             run_dir,
             .{
                 .served = served_text,
@@ -2901,19 +2949,19 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             allocator,
             path,
             scan_dir,
-            annotations.items,
-            codes.items,
+            project.annotations,
+            project.reads,
             registry.items,
-            targets,
+            project.targets,
             digests.build,
         );
         if (opts.actions_rust_path) |path| try annotation_rust_glue.write(allocator, .{
             .out_dir = path,
             .scan_dir = scan_dir,
             .build_digest = digests.build,
-            .body_max = opts.body_max,
+            .body_max = project.options.body_max,
             .client = client,
-        }, annotations.items, codes.items, files.items, registry.items, targets);
+        }, project.annotations, codes.items, files.items, registry.items, project.targets);
         if (says) try stdout.print("Project: {s}\nManifest: {s}\n", .{
             out_path, manifest_path.?,
         });
@@ -4378,7 +4426,7 @@ pub const OperationEntry = struct {
 /// (`  "name": 1000,`). A longer file was not written by the build.
 const registry_file_size_max = (protocol.operations_max + 1) *
     (protocol.operation_name_max + 16);
-const registry_value_root = 0;
+pub const registry_value_root = 0;
 /// What an operation's number is stored as: in the generated enum, in
 /// a WAL entry, in a frame.
 pub const OperationValue = u16;
@@ -4575,7 +4623,7 @@ fn operation_name_reserved(name: []const u8) bool {
 
 /// The same of a status, for the generated list of them
 /// (`emit_status_enum`).
-fn status_name_reserved(name: []const u8) bool {
+pub fn status_name_reserved(name: []const u8) bool {
     return std.mem.eql(u8, name, "_") or std.mem.eql(u8, name, "from_string");
 }
 
@@ -4600,7 +4648,7 @@ fn operation_entry_value_less(_: void, a: OperationEntry, b: OperationEntry) boo
     return a.value < b.value;
 }
 
-fn string_less(_: void, a: []const u8, b: []const u8) bool {
+pub fn string_less(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.lessThan(u8, a, b);
 }
 
@@ -4771,11 +4819,12 @@ pub fn cron_prefetch_check(diagnostics: *Diagnostics, annotations: []const Annot
 
 /// Mark as reads the operations whose scanned `[handle]` cannot write,
 /// as workers those with a `[worker]` phase, and as submitted those a
-/// worker names (`targets`).
+/// worker names (`targets`). `reads` are of the annotations, at their
+/// indexes.
 pub fn registry_derive_mutations(
     registry: []OperationEntry,
     annotations: []const Annotation,
-    files: []const CodeRecord,
+    reads: []const compile_facts_scan.Read,
     targets: []const WorkerTarget,
 ) void {
     for (registry) |*entry| {
@@ -4794,7 +4843,10 @@ pub fn registry_derive_mutations(
         // reads. A submitted operation's commit is in the log, with the
         // end of the run it records, whatever it writes.
         if (entry.worker or entry.submitted) continue;
-        entry.mutation = operation_may_write(annotations, files, entry.name);
+        entry.mutation = for (annotations, reads) |ann, read| {
+            if (ann.phase != .execute) continue;
+            if (std.mem.eql(u8, ann.operation, entry.name)) break read.may_write;
+        } else true;
     }
 }
 
@@ -4826,233 +4878,6 @@ pub fn operation_may_write(
     return handle_may_write(header, function.body.text(content), line_comment);
 }
 
-fn registry_checksum(allocator: std.mem.Allocator, registry: []const OperationEntry) !u32 {
-    const entries = try allocator.alloc(protocol.RegistryEntry, registry.len);
-    defer allocator.free(entries);
-
-    for (registry, entries) |source, *target| {
-        target.* = .{ .name = source.name, .value = source.value };
-    }
-    return protocol.registry_checksum_entries(entries);
-}
-
-/// Statuses every project has: `ok`, which every handler can return, and
-/// which one with no function answers.
-pub const statuses_framework = [_][]const u8{"ok"};
-
-/// The project's status list: the framework's, then every status a
-/// scanned `[handle]` returns, by name. A status crosses the wire as
-/// its name and its number is stored nowhere, so unlike operations the
-/// numbers may change from build to build. A status that cannot be
-/// one, and the status that passes the limit, are added to
-/// `diagnostics`, where the `[handle]` that returns it names it.
-/// `op_statuses` are read from the bodies of `files`
-/// (`extract_statuses_from_handle`).
-pub fn statuses_collect(
-    allocator: std.mem.Allocator,
-    diagnostics: *Diagnostics,
-    annotations: []const Annotation,
-    files: []const CodeRecord,
-    op_statuses: []const OperationStatuses,
-) !std.ArrayList([]const u8) {
-    var statuses = std.ArrayList([]const u8).init(allocator);
-    errdefer statuses.deinit();
-
-    const statuses_max = protocol.statuses_max;
-    for (op_statuses) |operation| {
-        for (operation.statuses) |name| {
-            if (!snake_case_valid(name) or status_name_reserved(name)) {
-                diagnostics.add(status_diagnostic(
-                    .status_name_invalid,
-                    annotations,
-                    files,
-                    operation.operation,
-                    name,
-                ));
-                continue;
-            }
-            const listed = for (statuses.items) |existing| {
-                if (std.mem.eql(u8, existing, name)) break true;
-            } else for (statuses_framework) |existing| {
-                if (std.mem.eql(u8, existing, name)) break true;
-            } else false;
-            if (listed) continue;
-            if (statuses.items.len + statuses_framework.len == statuses_max) {
-                diagnostics.add(status_diagnostic(
-                    .statuses_too_many,
-                    annotations,
-                    files,
-                    operation.operation,
-                    name,
-                ));
-            }
-            try statuses.append(name);
-        }
-    }
-    std.mem.sort([]const u8, statuses.items, {}, string_less);
-    try statuses.insertSlice(0, &statuses_framework);
-    if (diagnostics.errors_total == 0) assert(statuses.items.len <= statuses_max);
-    return statuses;
-}
-
-/// A diagnostic about `status`, which `operation`'s `[handle]` returns:
-/// at where its body names it, under its annotation.
-fn status_diagnostic(
-    kind: Kind,
-    annotations: []const Annotation,
-    files: []const CodeRecord,
-    operation: []const u8,
-    status: []const u8,
-) Diagnostic {
-    const handle = for (annotations) |ann| {
-        if (ann.phase == .execute and std.mem.eql(u8, ann.operation, operation)) break ann;
-    } else unreachable; // A status is read from a [handle].
-    // A status the framework's are not is read from a body: a skipped
-    // [handle] returns only `ok`.
-    assert(handle.binding == .function);
-    const content = files[handle.file_index].code;
-    const place = status_returned(handle, content, status) orelse unreachable;
-    assert(place.file == handle.file_index);
-    return diagnostic.make(kind, handle.file_index, place.span, .{
-        .annotation = handle.span,
-        .name = status,
-    });
-}
-
-/// The `Status` enum of the project file.
-fn emit_status_enum(w: anytype, statuses: []const []const u8) !void {
-    assert(statuses.len >= statuses_framework.len);
-    assert(statuses.len <= protocol.statuses_max);
-    try w.writeAll(
-        \\/// Every status a handler of this project returns, plus the framework's
-        \\/// own. A status crosses the wire as its name; the numbers are not
-        \\/// stored anywhere and may change between builds.
-        \\pub const Status = enum(u16) {
-        \\
-    );
-    // A status may be a word of Zig's (`error`, `test`): quoted then.
-    for (statuses, 1..) |name, value| {
-        try w.print("    {} = {d},\n", .{ std.zig.fmtId(name), value });
-    }
-    try w.writeAll(
-        \\};
-        \\
-        \\
-    );
-}
-
-/// `Operation.is_worker`, as a method body inside the enum.
-pub fn emit_is_worker(w: anytype, registry: []const OperationEntry) !void {
-    assert(registry.len > 0);
-    assert(!registry[0].worker);
-    try w.writeAll(
-        \\    /// The operation is a worker: it has a [worker] phase, and is run
-        \\    /// for a dispatch. A request never runs it. An operation with no
-        \\    /// handler in the scan is not known to be one.
-        \\    pub fn is_worker(op: Operation) bool {
-        \\        return switch (op) {
-        \\
-    );
-    for ([_]bool{ true, false }) |worker| {
-        var count: u32 = 0;
-        for (registry) |entry| {
-            if (entry.worker != worker) continue;
-            try w.print("            .{},\n", .{std.zig.fmtId(entry.name)});
-            count += 1;
-        }
-        // An arm with no operations is not valid Zig. Root is never a
-        // worker, so only the worker arm can be empty.
-        if (count > 0) try w.print("            => {},\n", .{worker});
-        if (count == 0) assert(worker);
-    }
-    try w.writeAll(
-        \\        };
-        \\    }
-        \\
-    );
-}
-
-fn emit_operations_section(
-    allocator: std.mem.Allocator,
-    w: anytype,
-    registry: []const OperationEntry,
-    statuses: []const []const u8,
-) !void {
-    assert(statuses.len >= statuses_framework.len);
-    assert(statuses.len <= protocol.statuses_max);
-    assert(registry.len > 0);
-    assert(registry[0].value == registry_value_root);
-    assert(!registry[0].mutation);
-
-    try w.writeAll(
-        \\/// The project's operations, from operations.json. A value stands for
-        \\/// its operation on the wire and in every WAL entry, so it never
-        \\/// changes and is never given to another name. New operations are
-        \\/// assigned the next value by the scanner.
-        \\pub const Operation = enum(u16) {
-        \\
-    );
-    for (registry) |entry| {
-        // So may an action (`resume`): quoted here and wherever the
-        // file writes `.name`.
-        try w.print("    {} = {d},\n", .{ std.zig.fmtId(entry.name), entry.value });
-    }
-    try w.writeAll(
-        \\
-        \\    /// Derived by the scanner from each [handle]: an operation is a
-        \\    /// read only when its handler cannot write or dispatch. An
-        \\    /// operation with no handler in the scan is a write.
-        \\    pub fn is_mutation(op: Operation) bool {
-        \\        return switch (op) {
-        \\
-    );
-    for ([_]bool{ false, true }) |mutation| {
-        var count: u32 = 0;
-        for (registry) |entry| {
-            if (entry.mutation != mutation) continue;
-            try w.print("            .{},\n", .{std.zig.fmtId(entry.name)});
-            count += 1;
-        }
-        // An arm with no operations is not valid Zig. Root is always a
-        // read, so only the write arm can be empty.
-        if (count > 0) try w.print("            => {},\n", .{mutation});
-        if (count == 0) assert(mutation);
-    }
-    try w.writeAll(
-        \\        };
-        \\    }
-        \\
-        \\
-    );
-    try emit_is_worker(w, registry);
-    try w.writeAll(
-        \\
-        \\    pub fn from_string(name: []const u8) ?Operation {
-        \\        const operations_count = @typeInfo(Operation).@"enum".fields.len;
-        \\        @setEvalBranchQuota(1_000 + 2 * operations_count);
-        \\        for (comptime std.enums.values(Operation)) |op| {
-        \\            if (std.mem.eql(u8, @tagName(op), name)) return op;
-        \\        }
-        \\        return null;
-        \\    }
-        \\};
-        \\
-        \\
-    );
-    try emit_status_enum(w, statuses);
-    try w.writeAll(
-        \\/// Checksum of the registry above, as the scanner computed it from
-        \\/// operations.json. A sidecar reports the checksum of its registry
-        \\/// in READY and the server refuses a different one. protocol.zig
-        \\/// asserts at comptime that this equals the enum's own checksum.
-        \\
-    );
-    try w.print(
-        "pub const registry_checksum: u32 = 0x{x:0>8};\n",
-        .{try registry_checksum(allocator, registry)},
-    );
-}
-
 fn registry_write(
     allocator: std.mem.Allocator,
     path: []const u8,
@@ -5073,1150 +4898,4 @@ fn registry_write(
     defer file.close();
 
     try file.writeAll(buf.items);
-}
-
-/// The annotation manifest as JSON, as it is hashed: the file written
-/// has the build's digest besides (`manifest_file_text`).
-/// This is the contract between the scanner and language adapters.
-/// Annotations are sorted by file + line for deterministic output
-/// regardless of filesystem directory walk order.
-pub fn manifest_text(
-    arena: std.mem.Allocator,
-    annotations: []const Annotation,
-    targets: []const WorkerTarget,
-    op_statuses: []const OperationStatuses,
-    body_max: ?u32,
-) ![]const u8 {
-    // Sort for deterministic output — filesystem walk order varies.
-    const sorted = try arena.dupe(Annotation, annotations);
-    std.mem.sort(Annotation, sorted, {}, struct {
-        fn less(_: void, a: Annotation, b: Annotation) bool {
-            const file_cmp = std.mem.order(u8, a.file, b.file);
-            if (file_cmp != .eq) return file_cmp == .lt;
-            return a.line < b.line;
-        }
-    }.less);
-
-    var buf = std.ArrayList(u8).init(arena);
-    const w = buf.writer();
-
-    // The project's body limit, for the SDK to refuse at `route` what
-    // the server refuses (codegen.ts). Only when set: without it the
-    // SDK has the framework's default.
-    try w.writeAll("{\n");
-    if (body_max) |limit| try w.print("  \"body_max\": {d},\n", .{limit});
-    try w.writeAll("  \"annotations\": [\n");
-    for (sorted, 0..) |ann, i| {
-        if (i > 0) try w.writeAll(",\n");
-        // Line numbers are intentionally omitted from the committed manifest.
-        // They churn on every unrelated handler edit and pollute the CI
-        // `git diff --exit-code` drift check. Codegen locates function
-        // bodies by searching for the `// [phase] .operation` annotation
-        // marker, which is stable under line-number drift.
-        // `runtime` is the language-runtime tag from the LanguageAdapter
-        // that owns this file's extension. Recorded per-annotation so
-        // downstream consumers (Phase 2's dispatcher table) can route
-        // each operation to the right runtime.
-        //
-        // `find_adapter` is unreachable-null here: every collected
-        // annotation came through `scan_file_content`, which only
-        // proceeds if `find_adapter(path)` returned a value. By
-        // construction `ann.file` matches an adapter's extension.
-        const adapter = find_adapter(ann.file) orelse unreachable;
-        try w.print("    {{ \"phase\": \"{s}\", \"operation\": \"{s}\", " ++
-            "\"file\": \"{s}\", \"runtime\": \"{s}\", \"has_body\": {s}", .{
-            @tagName(ann.phase),
-            ann.operation,
-            ann.file,
-            if (ann.zig_in_process) "sidecar" else @tagName(adapter.runtime),
-            if (ann.binding == .function) "true" else "false",
-        });
-        try emit_manifest_function(w, ann);
-
-        // Include route match for translate (route) phase annotations.
-        if (ann.route_match) |rm| {
-            try w.print(", \"route_match\": {{ \"method\": \"{s}\", \"pattern\": \"{s}\"", .{
-                @tagName(rm.method), rm.pattern,
-            });
-            if (rm.query_params.len > 0) {
-                try w.writeAll(", \"query_params\": [");
-                for (rm.query_params, 0..) |name, qi| {
-                    if (qi > 0) try w.writeAll(", ");
-                    try w.print("\"{s}\"", .{name});
-                }
-                try w.writeAll("]");
-            }
-            try w.writeAll(" }");
-        }
-        // Whether a page of the operation held open is sent again (the
-        // project file holds the same, `live_operations`).
-        if (ann.phase == .translate) try w.print(", \"live\": {}", .{ann.live});
-
-        // The queries the server runs itself for a sidecar operation
-        // (one round trip), as the parameters each is given, in terms
-        // of the routed message. The server runs them before `route`
-        // has run, on parameters it took from the request; the sidecar
-        // works out from this list what `route`'s result calls for and
-        // refuses the server's rows if the two differ. Absent when the
-        // operation takes two round trips.
-        const beside = adapter.runtime == .sidecar or ann.zig_in_process;
-        if (ann.phase == .prefetch and beside and ann.two_trips == null) {
-            try emit_manifest_queries(w, ann.prefetch_queries);
-        }
-
-        // The names a sidecar handler's prefetch returns its queries
-        // under, in the order it makes them: how the sidecar names the
-        // row sets it is given, whoever ran the queries.
-        if (ann.phase == .prefetch and beside) {
-            try w.writeAll(", \"keys\": [");
-            for (ann.prefetch_keys, 0..) |key, key_index| {
-                if (key_index > 0) try w.writeAll(", ");
-                try w.print("{{ \"key\": \"{s}\", \"mode\": \"{s}\" }}", .{
-                    key.key,
-                    switch (key.mode) {
-                        .query => "query",
-                        .query_all => "queryAll",
-                    },
-                });
-            }
-            try w.writeAll("]");
-        }
-
-        if (ann.phase == .worker) try emit_manifest_worker(w, ann, targets);
-        if (ann.phase == .cron) try emit_manifest_cron(w, ann);
-
-        // Include statuses for execute (handle) phase annotations.
-        if (ann.phase == .execute) {
-            for (op_statuses) |os| {
-                if (std.mem.eql(u8, os.operation, ann.operation)) {
-                    try w.writeAll(", \"statuses\": [");
-                    for (os.statuses, 0..) |s, j| {
-                        if (j > 0) try w.writeAll(", ");
-                        try w.print("\"{s}\"", .{s});
-                    }
-                    try w.writeAll("]");
-                    break;
-                }
-            }
-        }
-
-        try w.writeAll(" }");
-    }
-    try w.writeAll("\n  ]\n}\n");
-    return buf.items;
-}
-
-/// The name of the function an annotation binds, in its manifest
-/// entry, right after `has_body`: the name the adapter imports it by
-/// (`Annotation.binding`). Only an annotation that binds a function has
-/// one; a skipped handle and a cron have none.
-pub fn emit_manifest_function(w: anytype, ann: Annotation) !void {
-    switch (ann.binding) {
-        .none => assert(ann.phase == .cron),
-        .skipped => assert(ann.phase == .execute),
-        .function => |function| {
-            assert(ann.phase != .cron);
-            assert(function.name.len > 0);
-            assert(function.line > ann.line);
-            try w.print(", \"function\": \"{s}\"", .{function.name});
-        },
-        // The build stops on a refusal before it writes the manifest.
-        .refused => unreachable,
-    }
-}
-
-/// A worker in its manifest entry: its timeout, what the server allows
-/// a run of it; the operation that runs when it fails; and the
-/// operations its body names, in the order it names them (`targets`).
-/// The project file holds the same (`worker_timeouts_ms`,
-/// `worker_failures`, `worker_operations`).
-pub fn emit_manifest_worker(w: anytype, ann: Annotation, targets: []const WorkerTarget) !void {
-    assert(ann.phase == .worker);
-    try w.print(", \"timeout_ms\": {d}", .{worker_timeout_ms(ann)});
-    try w.print(", \"failed\": \"{s}\"", .{ann.failed.?});
-    try w.writeAll(", \"operations\": [");
-    var count: u32 = 0;
-    for (targets) |target| {
-        if (target.failure) continue;
-        if (!std.mem.eql(u8, target.worker, ann.operation)) continue;
-        if (count > 0) try w.writeAll(", ");
-        try w.print("\"{s}\"", .{target.operation});
-        count += 1;
-    }
-    try w.writeAll("]");
-}
-
-/// A cron's interval in its manifest entry: what the server waits from
-/// the end of one run to the start of the next (the project file holds
-/// the same, `cron_intervals_ms`).
-pub fn emit_manifest_cron(w: anytype, ann: Annotation) !void {
-    assert(ann.phase == .cron);
-    assert(ann.binding == .none);
-    try w.print(", \"every_ms\": {d}", .{ann.every_ms.?});
-}
-
-fn emit_server_param(w: anytype, param: ServerParam) !void {
-    switch (param) {
-        .path_id => try w.writeAll(".{ .source = .id, .field = \"\", .int_val = 0 }"),
-        .no_id => try w.writeAll(".{ .source = .no_id, .field = \"\", .int_val = 0 }"),
-        .path_param => |name| try w.print(
-            ".{{ .source = .path_param, .field = \"{s}\", .int_val = 0 }}",
-            .{name},
-        ),
-        .body_field => |body_field| try w.print(
-            ".{{ .source = .body_field, .field = \"{s}\", .int_val = 0, .absent = .{s} }}",
-            .{ body_field.field, @tagName(body_field.absent) },
-        ),
-        .query_param => |query| try w.print(
-            ".{{ .source = .query_param, .field = \"{s}\", .int_val = 0, " ++
-                ".absent = .{s}, .fallback = \"{}\" }}",
-            .{ query.name, @tagName(query.absent), std.zig.fmtEscapes(query.fallback) },
-        ),
-        .literal_int => |value| try w.print(
-            ".{{ .source = .literal_int, .field = \"\", .int_val = {d} }}",
-            .{value},
-        ),
-        .body_json_array => |array| try w.print(
-            ".{{ .source = .body_json_array, " ++
-                ".field = \"{s}\", .subfield = \"{s}\", .int_val = 0 }}",
-            .{ array.field, array.subfield },
-        ),
-        .now => try w.writeAll(".{ .source = .now, .field = \"\", .int_val = 0 }"),
-        .visitor => try w.writeAll(".{ .source = .visitor, .field = \"\", .int_val = 0 }"),
-        .user => try w.writeAll(".{ .source = .user, .field = \"\", .int_val = 0 }"),
-    }
-}
-
-pub fn emit_manifest_queries(w: anytype, queries: []const PrefetchQuery) !void {
-    try w.writeAll(", \"queries\": [");
-    for (queries, 0..) |query, query_index| {
-        if (query_index > 0) try w.writeAll(", ");
-        try w.writeAll("{ \"params\": [");
-        for (query.params, 0..) |param, param_index| {
-            if (param_index > 0) try w.writeAll(", ");
-            switch (param.source) {
-                .id => try w.writeAll("{ \"source\": \"id\" }"),
-                .body_field => try w.print(
-                    "{{ \"source\": \"body_field\", \"field\": \"{s}\" }}",
-                    .{param.field},
-                ),
-                .literal_int => try w.print(
-                    "{{ \"source\": \"literal_int\", \"value\": {d} }}",
-                    .{param.int_val},
-                ),
-                .body_json_array => try w.print(
-                    "{{ \"source\": \"body_json_array\", \"field\": \"{s}\", " ++
-                        "\"subfield\": \"{s}\" }}",
-                    .{ param.field, param.subfield },
-                ),
-                .now => try w.writeAll("{ \"source\": \"now\" }"),
-                .visitor => try w.writeAll("{ \"source\": \"visitor\" }"),
-                .user => try w.writeAll("{ \"source\": \"user\" }"),
-            }
-        }
-        try w.writeAll("] }");
-    }
-    try w.writeAll("]");
-}
-
-/// The project's route table, from the `// match` directives, the winner
-/// of two that match one address first (`route_table.zig`). It is the
-/// single source of truth for routing in every language.
-pub fn emit_routes_section(
-    allocator: std.mem.Allocator,
-    w: anytype,
-    annotations: []const Annotation,
-) !void {
-    // Collect route entries from translate-phase annotations.
-    const RouteEntry = struct {
-        operation: []const u8,
-        method: []const u8,
-        pattern: []const u8,
-        query_params: []const []const u8,
-    };
-    var routes = std.ArrayList(RouteEntry).init(allocator);
-    defer routes.deinit();
-
-    for (annotations) |ann| {
-        if (ann.phase != .translate) continue;
-        const rm = ann.route_match orelse continue;
-        // A route is data for every language: the method and pattern
-        // that select an operation. Which runtime then serves the
-        // operation is the dispatch table's business, not the route's.
-        try routes.append(.{
-            .operation = ann.operation,
-            .method = @tagName(rm.method),
-            .pattern = rm.pattern,
-            .query_params = rm.query_params,
-        });
-    }
-
-    // Of two that match one address, the one that wins it first
-    // (`route_table.zig`); then by name, for one order everywhere.
-    const Order = struct {
-        fn less_than(_: void, a: RouteEntry, b: RouteEntry) bool {
-            const order = route_table.before(a.pattern, b.pattern);
-            if (order != .eq) return order == .lt;
-            return std.mem.order(u8, a.operation, b.operation) == .lt;
-        }
-    };
-    std.mem.sort(RouteEntry, routes.items, {}, Order.less_than);
-
-    try w.writeAll(
-        \\/// The routes, from the handlers' `// match` directives, most specific
-        \\/// pattern first. `Route` is the framework's route type for this
-        \\/// project's operations. Worker operations have no route.
-        \\pub fn routes(comptime Route: type) []const Route {
-        \\
-    );
-    if (routes.items.len == 0) {
-        try w.writeAll("    return &.{};\n}\n");
-        return;
-    }
-    try w.writeAll("    return &[_]Route{\n");
-
-    for (routes.items) |route| {
-        try w.print("        .{{ .operation = .{}, .method = .{s}, " ++
-            ".pattern = \"{s}\", .query_params = &.{{", .{
-            std.zig.fmtId(route.operation), route.method, route.pattern,
-        });
-        // As `zig fmt` writes a list: spaces inside the braces once
-        // there are two elements. The committed file must pass both
-        // the format check and the freshness check.
-        const names = route.query_params;
-        if (names.len > 1) try w.writeAll(" ");
-        for (names, 0..) |name, qi| {
-            if (qi > 0) try w.writeAll(", ");
-            try w.print("\"{s}\"", .{name});
-        }
-        if (names.len > 1) try w.writeAll(" ");
-        try w.writeAll("} },\n");
-    }
-
-    try w.writeAll("    };\n}\n");
-}
-
-/// A phase of a native operation as the generated table names it: the
-/// file its function is in, as `@import` takes it from the table's
-/// directory, and the function's name in that file.
-pub const BoundPhase = struct {
-    import_path: []const u8,
-    name: []const u8,
-};
-
-/// A native operation's phases, each the function under its
-/// annotation, in whichever file and under whichever name. Null
-/// `handle`: the request's `[handle]` has no function under it.
-pub const HandlerBinding = struct {
-    operation: []const u8,
-    route: BoundPhase,
-    prefetch: BoundPhase,
-    handle: ?BoundPhase,
-    render: BoundPhase,
-};
-
-/// The project's native (Zig) handlers, in registry order: every
-/// operation whose phases run natively (an operation's phases share a
-/// runtime, the check in `scan`). `out_dir` is the directory the table
-/// is written to; import paths are relative to it, as `@import` wants
-/// them.
-pub fn handler_bindings_collect(
-    arena: std.mem.Allocator,
-    annotations: []const Annotation,
-    registry: []const OperationEntry,
-    targets: []const WorkerTarget,
-    out_dir: []const u8,
-) ![]const HandlerBinding {
-    var bindings = std.ArrayList(HandlerBinding).init(arena);
-    for (registry) |entry| {
-        const first: Annotation = for (annotations) |ann| {
-            if (std.mem.eql(u8, ann.operation, entry.name)) break ann;
-        } else continue;
-        // Every annotation came through the walk, from a file an
-        // adapter claims.
-        const adapter = find_adapter(first.file) orelse unreachable;
-        if (adapter.runtime != .native or first.zig_in_process) continue;
-
-        // A native operation is a request: a `[worker]` and a `[cron]`
-        // in a Zig file are refused (`phases_check`, `cron_check`), and
-        // so is a worker that names one (`worker_targets_check`).
-        const kind = annotation_binding.operation_kind(annotations, targets, entry.name);
-        assert(kind == .request);
-        const name = entry.name;
-        const route = try handler_phase_bound(arena, annotations, name, .translate, out_dir);
-        const prefetch = try handler_phase_bound(arena, annotations, name, .prefetch, out_dir);
-        const handle = try handler_phase_bound(arena, annotations, name, .execute, out_dir);
-        const render = try handler_phase_bound(arena, annotations, name, .render, out_dir);
-        // A request's route, prefetch and render are functions; only its
-        // handle may have none (`phase_need`).
-        assert(route != null);
-        assert(prefetch != null);
-        assert(render != null);
-        try bindings.append(.{
-            .operation = entry.name,
-            .route = route.?,
-            .prefetch = prefetch.?,
-            .handle = handle,
-            .render = render.?,
-        });
-    }
-    return bindings.items;
-}
-
-/// The function under `phase` of a native request, as the table names
-/// it. Null: a `[handle]` with no function under it.
-pub fn handler_phase_bound(
-    arena: std.mem.Allocator,
-    annotations: []const Annotation,
-    operation: []const u8,
-    phase: Phase,
-    out_dir: []const u8,
-) !?BoundPhase {
-    // A request has each of its four phases once (`phases_check`,
-    // `duplicate_check`): the build stops before it writes a table.
-    const found: Annotation = for (annotations) |ann| {
-        if (ann.phase == phase and std.mem.eql(u8, ann.operation, operation)) break ann;
-    } else unreachable;
-    const bound = switch (found.binding) {
-        .function => |function| function,
-        .skipped => {
-            assert(phase == .execute);
-            return null;
-        },
-        // Only a `[cron]` binds none; the build stops on a refusal
-        // before it writes a table.
-        .none, .refused => unreachable,
-    };
-    assert(bound.name.len > 0);
-
-    const relative = try std.fs.path.relative(arena, out_dir, found.file);
-    // `@import` takes forward slashes on every platform.
-    std.mem.replaceScalar(u8, relative, std.fs.path.sep, '/');
-    assert(std.mem.endsWith(u8, relative, ".zig"));
-    return .{ .import_path = relative, .name = bound.name };
-}
-
-/// The table `dte/handler_dispatch.zig` derives dispatch from:
-/// for each native operation, its four phases by the functions under
-/// their annotations. Zig requires string literals for `@import`, so
-/// this is the one part of dispatch that cannot be derived.
-pub fn emit_handlers(w: anytype, bindings: []const HandlerBinding) !void {
-    try w.writeAll(
-        \\/// The project's native (Zig) handlers, by operation: each phase is the
-        \\/// function under its annotation. An operation that is not here runs in
-        \\/// the sidecar. The framework derives dispatch from this table.
-        \\
-    );
-    if (bindings.len == 0) {
-        // As `zig fmt` writes an empty struct.
-        try w.writeAll("pub const handlers = struct {};\n");
-        return;
-    }
-    try w.writeAll("pub const handlers = struct {\n");
-    for (bindings) |binding| {
-        try w.print("    pub const {} = struct {{\n", .{std.zig.fmtId(binding.operation)});
-        try emit_handler_phase(w, "route", binding.route);
-        try emit_handler_phase(w, "prefetch", binding.prefetch);
-        if (binding.handle) |handle| {
-            try emit_handler_phase(w, "handle", handle);
-        } else {
-            // No function: the framework answers `ok` and writes
-            // nothing (`handler.handle_skipped`).
-            try w.writeAll("        pub const handle = null;\n");
-        }
-        try emit_handler_phase(w, "render", binding.render);
-        try w.writeAll("    };\n");
-    }
-    try w.writeAll("};\n");
-}
-
-pub fn emit_handler_phase(w: anytype, phase: []const u8, bound: BoundPhase) !void {
-    try w.print(
-        "        pub const {s} = @import(\"{s}\").{s};\n",
-        .{ phase, bound.import_path, bound.name },
-    );
-}
-
-/// Write the project file and the manifest, each with the digest of
-/// both (`build_digest`). The project file is everything about a project
-/// that is compiled into its server. It imports only `std` and the
-/// project's own native handlers, so it is the same text wherever the
-/// project lives; the framework supplies the types of its tables
-/// (`dte/project.zig`). The manifest is what the language adapters
-/// generate a sidecar's table from. One is never written without the
-/// other: a server and a sidecar's table are of one build, or say not.
-fn generated_write(
-    allocator: std.mem.Allocator,
-    project_zig_path: []const u8,
-    manifest_path: []const u8,
-    annotations: []const Annotation,
-    registry: []const OperationEntry,
-    targets: []const WorkerTarget,
-    statuses: []const []const u8,
-    op_statuses: []const OperationStatuses,
-    body_max: ?u32,
-    run_dir: ?[]const u8,
-    embedded: struct {
-        /// The project file's text for the files the server serves
-        /// (`annotation_files.project_text`); empty when there is none.
-        served: []const u8,
-        /// The same as `dev`'s server is compiled with
-        /// (`project_text_learned`): given in development.
-        served_learned: ?[]const u8,
-        /// Write the project file with that one.
-        learned: bool,
-        /// For the project's tables (`annotation_migrations.project_text`),
-        /// and what it packs.
-        rest: []const u8,
-    },
-) !struct {
-    /// Of the build: what its handlers state in READY.
-    build: u128,
-    /// Of the project file as `dev`'s server is compiled with it.
-    learned: ?u128,
-} {
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-
-    const arena = arena_state.allocator();
-    const out_dir = std.fs.path.dirname(project_zig_path) orelse ".";
-    const tables = try std.mem.concat(arena, u8, &.{
-        try project_zig_text(
-            arena,
-            annotations,
-            registry,
-            targets,
-            statuses,
-            body_max,
-            out_dir,
-        ),
-        try annotation_statuses.project_text(arena, op_statuses, registry),
-    });
-    const project_text = try std.mem.concat(arena, u8, &.{
-        tables, embedded.served, embedded.rest,
-    });
-    const manifest = try annotation_client.manifest_run_add(
-        arena,
-        try manifest_text(arena, annotations, targets, op_statuses, body_max),
-        run_dir,
-    );
-    const digest = build_digest(project_text, manifest);
-    const learned_text: ?[]const u8 = if (embedded.served_learned) |served|
-        try std.mem.concat(arena, u8, &.{ tables, served, embedded.rest })
-    else
-        null;
-    const learned = if (learned_text) |text| server_digest(text) else null;
-
-    const written_text = if (embedded.learned) learned_text.? else project_text;
-    var project_file = std.ArrayList(u8).init(arena);
-    try project_file.appendSlice(written_text);
-    try project_zig_digest_write(
-        project_file.writer(),
-        if (embedded.learned) learned.? else digest,
-    );
-    const manifest_file = try manifest_file_text(arena, manifest, digest);
-
-    // Pair assertions: each file is the text hashed and the digest, the
-    // project file's after its text, the manifest's on its second line.
-    assert(std.mem.startsWith(u8, project_file.items, written_text));
-    const digest_line_end = std.mem.indexOfScalarPos(u8, manifest_file, 2, '\n').? + 1;
-    assert(std.mem.eql(u8, manifest_file[0..2], manifest[0..2]));
-    assert(std.mem.eql(u8, manifest_file[digest_line_end..], manifest[2..]));
-
-    {
-        const file = try std.fs.cwd().createFile(project_zig_path, .{});
-        defer file.close();
-
-        try file.writeAll(project_file.items);
-    }
-    {
-        const file = try std.fs.cwd().createFile(manifest_path, .{});
-        defer file.close();
-
-        try file.writeAll(manifest_file);
-    }
-    return .{ .build = digest, .learned = learned };
-}
-
-const build_digest_domain = "framework build digest 1\n";
-
-/// The digest of a build: the first 16 bytes (big-endian) of SHA-256
-/// over the domain, then each text after its length (u64, little-
-/// endian), the project file's text and the manifest's, as hashed
-/// before the digest is written into either. A sidecar states in READY
-/// the digest of the build its table was generated in, and the server
-/// refuses another build's.
-pub fn build_digest(project_text: []const u8, manifest: []const u8) u128 {
-    assert(project_text.len > 0);
-    assert(std.mem.startsWith(u8, manifest, "{\n"));
-    var hasher = std.crypto.hash.sha2.Sha256.init(.{});
-    hasher.update(build_digest_domain);
-    for ([_][]const u8{ project_text, manifest }) |text| {
-        var length: [8]u8 = undefined;
-        std.mem.writeInt(u64, &length, @intCast(text.len), .little);
-        hasher.update(&length);
-        hasher.update(text);
-    }
-    var hash: [32]u8 = undefined;
-    hasher.final(&hash);
-    return std.mem.readInt(u128, hash[0..16], .big);
-}
-
-/// The digest of what `dev`'s server is compiled from: the project file's
-/// text alone. The server reads no manifest, so what only that says, a bound
-/// function's name or an action's file, compiles none.
-pub fn server_digest(project_text: []const u8) u128 {
-    return build_digest(project_text, "{\n}\n");
-}
-
-/// The end of the project file, after its text: the build's digest.
-/// As `zig fmt` would write it (the test of `project_zig_text`).
-pub fn project_zig_digest_write(w: anytype, digest: u128) !void {
-    try w.writeAll(
-        \\
-        \\/// The digest of this build: of this file's text above this comment
-        \\/// and of the manifest written with it, as the scanner computed it.
-        \\/// A sidecar states in READY the digest of the build its table was
-        \\/// generated in, and the server refuses a sidecar of another build.
-        \\
-    );
-    try w.print("pub const build_digest: u128 = 0x{x:0>32};\n", .{digest});
-}
-
-/// The manifest file: its text with the build's digest on the second
-/// line, first of the object's fields, where the adapter's codegen
-/// reads it.
-pub fn manifest_file_text(
-    arena: std.mem.Allocator,
-    manifest: []const u8,
-    digest: u128,
-) ![]const u8 {
-    assert(std.mem.startsWith(u8, manifest, "{\n"));
-    return std.fmt.allocPrint(arena, "{{\n  \"build_digest\": \"{x:0>32}\",\n{s}", .{
-        digest,
-        manifest[2..],
-    });
-}
-
-/// The project file's text, as `zig fmt` would write it: the file is
-/// committed, and `zig fmt --check` reads every file of a repository
-/// (a test renders it with `std.zig.Ast` and compares). `out_dir` is the
-/// directory it is written to, for the native handlers' imports.
-pub fn project_zig_text(
-    arena: std.mem.Allocator,
-    annotations: []const Annotation,
-    registry: []const OperationEntry,
-    targets: []const WorkerTarget,
-    statuses: []const []const u8,
-    body_max: ?u32,
-    out_dir: []const u8,
-) ![]const u8 {
-    if (body_max) |limit| {
-        assert(limit >= http.body_max_floor);
-        assert(limit <= http.body_max_ceiling);
-    }
-    var buf = std.ArrayList(u8).init(arena);
-    const w = buf.writer();
-
-    try w.writeAll(
-        \\// Auto-generated by annotation scanner — do not edit.
-        \\//
-        \\// This project as its server is compiled with it: operations,
-        \\// statuses, routes, the queries the server runs itself, the
-        \\// workers' timeouts, failure operations and the operations they
-        \\// name, the crons' intervals, the live operations, and the native
-        \\// handlers. The framework supplies the table types.
-        \\
-        \\const std = @import("std");
-        \\
-        \\
-    );
-    if (body_max) |limit| {
-        // One number for both: the body of a request to a sidecar
-        // handler is its message's on one trip (`src/app.zig`).
-        try w.print(
-            \\/// `body_max` in `.framework`: the most bytes of a request's body,
-            \\/// and of the data `route` returns, as JSON.
-            \\pub const request_body_max = {d};
-            \\pub const body_max = {d};
-            \\
-            \\
-        , .{ limit, limit });
-    }
-    try emit_operations_section(arena, w, registry, statuses);
-    try w.writeAll("\n");
-    try emit_routes_section(arena, w, annotations);
-    try w.writeAll("\n");
-    try emit_prefetch_section(w, annotations, registry);
-    try w.writeAll("\n");
-    try emit_worker_timeouts_section(w, annotations, registry);
-    try w.writeAll("\n");
-    try emit_worker_failures_section(w, annotations, registry);
-    try w.writeAll("\n");
-    try emit_worker_operations_section(w, registry, targets);
-    try w.writeAll("\n");
-    try emit_cron_intervals_section(w, annotations, registry);
-    try w.writeAll("\n");
-    try emit_live_section(w, annotations, registry);
-    try w.writeAll("\n");
-    try emit_prefetch_keys_section(w, annotations, registry);
-    try w.writeAll("\n");
-    try emit_handlers(
-        w,
-        try handler_bindings_collect(arena, annotations, registry, targets, out_dir),
-    );
-    return buf.items;
-}
-
-/// Each worker's timeout, in milliseconds: its directive's. One entry
-/// per operation value, as the prefetch table; null for an operation
-/// that is not a worker, or a value no operation has.
-pub fn emit_worker_timeouts_section(
-    w: anytype,
-    annotations: []const Annotation,
-    registry: []const OperationEntry,
-) !void {
-    assert(registry.len > 0);
-    const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
-
-    try w.writeAll(
-        \\/// Each worker's timeout in milliseconds: how long the server waits
-        \\/// for a run of it to answer. Its `// timeout` directive's. Indexed
-        \\/// by operation value. Null: not a worker.
-        \\
-    );
-    try w.print("pub const worker_timeouts_ms = [{d}]?u32{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    null, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        if (!entry.worker) {
-            // Not `null, // .name`, which is how the prefetch table
-            // marks an operation of two round trips.
-            try w.print("    null, // not a worker: .{s}\n", .{entry.name});
-            continue;
-        }
-        const worker = for (annotations) |ann| {
-            if (ann.phase == .worker and std.mem.eql(u8, ann.operation, entry.name)) break ann;
-        } else unreachable; // `registry_derive_mutations` found it.
-        try w.print("    {d}, // .{s}\n", .{ worker_timeout_ms(worker), entry.name });
-    }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
-}
-
-/// Each worker's failure operation: its `// failed` directive's, the
-/// operation the framework submits when a run of the worker fails. One
-/// entry per operation value, as the worker timeouts; null for an
-/// operation that is not a worker, or a value no operation has.
-pub fn emit_worker_failures_section(
-    w: anytype,
-    annotations: []const Annotation,
-    registry: []const OperationEntry,
-) !void {
-    assert(registry.len > 0);
-    const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
-
-    try w.writeAll(
-        \\/// Each worker's failure operation: its `// failed` directive's, the
-        \\/// operation the framework submits when a run of it fails. Indexed
-        \\/// by operation value. Null: not a worker.
-        \\
-    );
-    try w.print("pub const worker_failures = [{d}]?Operation{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    null, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        if (!entry.worker) {
-            try w.print("    null, // not a worker: .{s}\n", .{entry.name});
-            continue;
-        }
-        const worker = for (annotations) |ann| {
-            if (ann.phase == .worker and std.mem.eql(u8, ann.operation, entry.name)) break ann;
-        } else unreachable; // `registry_derive_mutations` found it.
-        const failure = worker.failed.?;
-        // An operation of the scan (`worker_targets_check`), so of the
-        // registry (`registry_assign`), and submitted.
-        const failure_entry = for (registry) |candidate| {
-            if (std.mem.eql(u8, candidate.name, failure)) break candidate;
-        } else unreachable;
-        assert(failure_entry.submitted);
-        assert(!failure_entry.worker);
-        try w.print("    .{}, // .{s}\n", .{ std.zig.fmtId(failure), entry.name });
-    }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
-}
-
-/// The operations each worker's body names (`action.<name>(`), in
-/// operation value order: the ones a run of it may submit. One entry
-/// per operation value, as the worker failures; empty for an operation
-/// that is not a worker, a worker that names none, or a value no
-/// operation has.
-pub fn emit_worker_operations_section(
-    w: anytype,
-    registry: []const OperationEntry,
-    targets: []const WorkerTarget,
-) !void {
-    assert(registry.len > 0);
-    const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
-
-    try w.writeAll(
-        \\/// The operations each worker's body names, `action.<name>(`, in
-        \\/// operation value order: the ones a run of it may submit. Indexed
-        \\/// by operation value. Empty: not a worker.
-        \\
-    );
-    try w.print("pub const worker_operations = [{d}][]const Operation{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    &.{{}}, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        if (!entry.worker) {
-            try w.print("    &.{{}}, // not a worker: .{s}\n", .{entry.name});
-            continue;
-        }
-        // Read once: the targets are of every worker, and looking through
-        // them for each action of the registry took seconds at the
-        // project's limits.
-        var names_buffer: [protocol.worker_operations_max][]const u8 = undefined;
-        const names = worker_operations_names(entry.name, targets, &names_buffer);
-        // As `zig fmt` writes it: no spaces inside the braces of none or
-        // one, a space inside those of several.
-        const padding = if (names.len > 1) " " else "";
-        try w.print("    &.{{{s}", .{padding});
-        // In value order: the registry's.
-        var written: u32 = 0;
-        for (registry) |named| {
-            if (!string_in(names, named.name)) continue;
-            assert(named.submitted);
-            assert(!named.worker);
-            const separator = if (written == 0) "" else ", ";
-            try w.print("{s}.{}", .{ separator, std.zig.fmtId(named.name) });
-            written += 1;
-        }
-        assert(written == names.len);
-        try w.print("{s}}}, // .{s}\n", .{ padding, entry.name });
-    }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
-}
-
-/// The operations `worker`'s body names, in `buffer`: `worker_targets`
-/// holds each once per worker, and at most as many as a worker may name
-/// (`annotation_size.workers_check`).
-fn worker_operations_names(
-    worker: []const u8,
-    targets: []const WorkerTarget,
-    buffer: *[protocol.worker_operations_max][]const u8,
-) []const []const u8 {
-    var count: u32 = 0;
-    for (targets) |target| {
-        if (target.failure) continue;
-        if (!std.mem.eql(u8, target.worker, worker)) continue;
-        buffer[count] = target.operation;
-        count += 1;
-    }
-    return buffer[0..count];
-}
-
-fn string_in(list: []const []const u8, string: []const u8) bool {
-    for (list) |item| {
-        if (std.mem.eql(u8, item, string)) return true;
-    }
-    return false;
-}
-
-/// Each cron's interval, in milliseconds: its `// every` directive's.
-/// One entry per operation value, as the worker timeouts; null for an
-/// operation that is not a cron, or a value no operation has. The table
-/// is the one statement of which operations are crons: the server's
-/// build derives its schedule from it (`src/app.zig`).
-pub fn emit_cron_intervals_section(
-    w: anytype,
-    annotations: []const Annotation,
-    registry: []const OperationEntry,
-) !void {
-    assert(registry.len > 0);
-    const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
-
-    try w.writeAll(
-        \\/// Each cron's interval in milliseconds: its `// every` directive's,
-        \\/// from the end of one run to the start of the next. Indexed by
-        \\/// operation value. Null: not a cron.
-        \\
-    );
-    try w.print("pub const cron_intervals_ms = [{d}]?u32{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    null, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        const cron: Annotation = for (annotations) |ann| {
-            if (ann.phase == .cron and std.mem.eql(u8, ann.operation, entry.name)) break ann;
-        } else {
-            try w.print("    null, // not a cron: .{s}\n", .{entry.name});
-            continue;
-        };
-        assert(!entry.worker); // `cron_check` refused a [worker] on a cron.
-        try w.print("    {d}, // .{s}\n", .{ cron.every_ms.?, entry.name });
-    }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
-}
-
-/// Written only where it is so: a project with no file of its own has a
-/// server with no store, and nothing to say about it (`src/app.zig`).
-const uses_pack_text =
-    \\
-    \\/// The project packs files, or shows them: its server has a store.
-    \\pub const uses_pack = true;
-    \\
-;
-
-/// Its start is then told how long a deleted file's bytes stay.
-const uses_pack_delete_text =
-    \\
-    \\/// A handle of the project deletes files (`packDelete`): its start is
-    \\/// told how long their bytes are kept (`--pack-delete-days`).
-    \\pub const uses_pack_delete = true;
-    \\
-;
-
-/// What the project file says about files.
-pub fn pack_text(uses_pack: bool, uses_pack_delete: bool) []const u8 {
-    if (uses_pack_delete) assert(uses_pack);
-    if (uses_pack_delete) return uses_pack_text ++ uses_pack_delete_text;
-    return if (uses_pack) uses_pack_text else "";
-}
-
-/// Whether each operation is live: its `[route]` has `// live`. One
-/// entry per operation value, as the crons' intervals; false for an
-/// operation that is not live, or a value no operation has. The table
-/// is the one statement of which operations are live: the server reads
-/// it (`src/app.zig`), and `live_check` refused every live route that
-/// is not a read's GET with a page.
-pub fn emit_live_section(
-    w: anytype,
-    annotations: []const Annotation,
-    registry: []const OperationEntry,
-) !void {
-    assert(registry.len > 0);
-    const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
-
-    try w.writeAll(
-        \\/// Whether each operation is live: its `[route]` has `// live`, and a
-        \\/// page of it that a browser holds open is sent again when a table
-        \\/// it read is written. Indexed by operation value.
-        \\
-    );
-    try w.print("pub const live_operations = [{d}]bool{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    false, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        const live = for (annotations) |ann| {
-            if (ann.phase == .translate and std.mem.eql(u8, ann.operation, entry.name)) {
-                break ann.live;
-            }
-        } else false;
-        // `live_check` refused a live worker or mutation.
-        if (live) assert(!entry.worker);
-        if (live) assert(!entry.mutation);
-        try w.print("    {}, // .{s}\n", .{ live, entry.name });
-    }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
-}
-
-/// The names each sidecar operation's prefetch returns its queries
-/// under, in the order it makes them: the names its handlers give the
-/// row sets of a handle_render CALL, one per row set, whoever ran the
-/// queries. The manifest's `keys` (the sidecar's `prefetchKeyMap`), from
-/// the same `prefetch_keys`, so the two cannot disagree. The server does
-/// not run a query by it; its CALL text names a CALL's rows by it
-/// (`src/call_text.zig`). One entry per operation value, as the live
-/// table; empty for an operation with no queries, a native handler's,
-/// or a value no operation has.
-pub fn emit_prefetch_keys_section(
-    w: anytype,
-    annotations: []const Annotation,
-    registry: []const OperationEntry,
-) !void {
-    assert(registry.len > 0);
-    const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
-
-    try w.writeAll(
-        \\/// The names each operation's prefetch returns its queries under, in
-        \\/// the order it makes them: the names its handlers give the row sets
-        \\/// of a CALL. Indexed by operation value.
-        \\
-    );
-    try w.print("pub const prefetch_keys = [{d}][]const []const u8{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    &.{{}}, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        const keys: []const PrefetchKey = for (annotations) |ann| {
-            if (ann.phase == .prefetch and std.mem.eql(u8, ann.operation, entry.name)) {
-                break ann.prefetch_keys;
-            }
-        } else &.{};
-        // As `zig fmt` writes it: no spaces inside the braces of none or
-        // one, a space inside those of several.
-        const padding = if (keys.len > 1) " " else "";
-        try w.print("    &.{{{s}", .{padding});
-        for (keys, 0..) |key, index| {
-            assert(key.key.len > 0);
-            try w.print("{s}\"{}\"", .{
-                if (index == 0) "" else ", ",
-                std.zig.fmtEscapes(key.key),
-            });
-        }
-        try w.print("{s}}}, // .{s}\n", .{ padding, entry.name });
-    }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
-}
-
-/// The queries the server runs itself before a sidecar handler, so that
-/// the request takes one round trip. One entry per operation value;
-/// null means two round trips (or a native handler, which prefetches
-/// for itself).
-fn emit_prefetch_section(
-    w: anytype,
-    annotations: []const Annotation,
-    registry: []const OperationEntry,
-) !void {
-    assert(registry.len > 0);
-
-    // Emit specs indexed by operation VALUE. Values may have gaps (a
-    // registry never reuses one), so the table is as long as the
-    // highest value and unused values are null. The registry is sorted
-    // by value.
-    const spec_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
-
-    try w.writeAll(
-        \\/// What the server may run itself before a sidecar handler, so that
-        \\/// the request takes one round trip: the SQL of the handler's
-        \\/// [prefetch], and where each parameter is found in the request.
-        \\/// Indexed by operation value. Null: two round trips, or a native
-        \\/// handler. `PrefetchSpec` is the framework's type.
-        \\
-    );
-    try w.print(
-        "pub fn prefetch_specs(comptime PrefetchSpec: type) [{d}]?PrefetchSpec {{\n",
-        .{spec_count},
-    );
-    try w.writeAll("    return .{\n");
-
-    var registry_next: usize = 0;
-    for (0..spec_count) |val| {
-        // The registry is sorted by value and no value is listed twice
-        // (`registry_parse`), so one pass finds each value's name.
-        var maybe_name: ?[]const u8 = null;
-        if (registry[registry_next].value == val) {
-            maybe_name = registry[registry_next].name;
-            registry_next += 1;
-        }
-        if (maybe_name == null) {
-            try w.print("        null, // unused value {d}\n", .{val});
-            continue;
-        }
-        if (std.mem.eql(u8, maybe_name.?, "root")) {
-            try w.print("        null, // .root\n", .{});
-            continue;
-        }
-
-        const name = maybe_name.?;
-        // A native handler prefetches for itself, in the server.
-        const native = for (annotations) |ann| {
-            if (ann.phase != .execute or ann.zig_in_process) continue;
-            if (!std.mem.eql(u8, ann.operation, name)) continue;
-            break std.mem.endsWith(u8, ann.file, ".zig");
-        } else false;
-        if (native) {
-            try w.print("        null, // .{s} — native\n", .{name});
-            continue;
-        }
-        const prefetch_ann: ?Annotation = for (annotations) |ann| {
-            if (ann.phase == .prefetch and std.mem.eql(u8, ann.operation, name)) break ann;
-        } else null;
-
-        if (prefetch_ann) |ann| {
-            if (ann.two_trips != null) {
-                // Extraction failed — use 2-RT.
-                try w.print("        null, // .{s} — 2-RT\n", .{name});
-                continue;
-            }
-            if (ann.prefetch_queries.len == 0) {
-                // No SQL queries — 1-RT with no prefetch (handle_render only).
-                try w.print("        .{{ .queries = &.{{}} }}, // .{s} — no SQL\n", .{name});
-                continue;
-            }
-
-            // Emit the spec.
-            try w.print("        .{{ .queries = &.{{\n", .{});
-            assert(ann.prefetch_server_queries.len == ann.prefetch_queries.len);
-            for (ann.prefetch_queries, ann.prefetch_server_queries) |q, server_params| {
-                try w.print("            .{{\n", .{});
-                // The SQL as the SDK sends it, written as Zig writes
-                // a string: a template's line breaks, a quote.
-                try w.print("                .sql = \"{}\",\n", .{std.zig.fmtEscapes(q.sql)});
-                try w.print("                .mode = .{s},\n", .{@tagName(q.mode)});
-
-                // Params, as the server takes them from the request. As
-                // `zig fmt` writes a list, as the routes' query params
-                // are: spaces inside the braces once there are two.
-                try w.writeAll("                .params = &.{");
-                if (server_params.len > 1) try w.writeAll(" ");
-                for (server_params, 0..) |p, pi| {
-                    if (pi > 0) try w.writeAll(", ");
-                    try emit_server_param(w, p);
-                }
-                if (server_params.len > 1) try w.writeAll(" ");
-                try w.writeAll("},\n");
-
-                try w.print("                .key = \"{s}\",\n", .{q.key});
-                try w.print("            }},\n", .{});
-            }
-            try w.print("        }} }}, // .{s}\n", .{name});
-        } else {
-            // No prefetch annotation — some operations have none (e.g., logout).
-            // Emit a spec with no queries (framework skips prefetch).
-            try w.print("        .{{ .queries = &.{{}} }}, // .{s} — no prefetch\n", .{name});
-        }
-    }
-
-    try w.writeAll("    };\n}\n");
 }

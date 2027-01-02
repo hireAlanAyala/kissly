@@ -52,6 +52,13 @@ An action needs a Zig package for 3 (it calls the scanner's functions), and a fi
 50 KB needs a way in. Both are gaps any application meets, and are mended as that (`todo.md`,
 "What the compiler's trial found").
 
+## Every invariant is asserted
+
+The owner, 2027-01-01: "When we do the rewrite make sure we assert all invariants." Each is
+written in words where it holds and asserted there, and again where other data can show the same.
+An assert that never fires stays: it says the rule. What a caller can cause is a status. A piece
+of the rewrite is not done while one of its invariants has no assert.
+
 ## When we stop
 
 - A limit has to change for the compiler alone.

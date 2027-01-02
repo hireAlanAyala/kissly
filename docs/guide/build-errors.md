@@ -3099,6 +3099,23 @@ error[sql_too_long]: SQL is longer than the server runs
 In a Zig file the help is: write a shorter statement: a list of values is given as one parameter, its JSON text, and read with `WHERE id IN (SELECT value FROM json_each(?1))`
 ```
 
+## `sql_not_utf8`
+
+SQL holds bytes that are not UTF-8 text.
+
+```
+error[sql_not_utf8]: SQL holds bytes that are not UTF-8 text
+ --> src/orders.zig:4:40
+  |
+3 |     return .{
+4 |         .mark = storage.query(MarkRow, "SELECT id FROM marks WHERE mark = '\xff'", .{}),
+  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an escape in it, such as `\xff`, makes them
+  |
+  = in: [prefetch] .get_mark
+  = why: SQL is text, and SQLite takes text as UTF-8: what it does with other bytes is not defined
+  = help: write the bytes in the SQL as `x'ff'`, or give them as a parameter, `t.Blob{ .bytes = "\xff" }`
+```
+
 ## `write_replace`
 
 a write replaces rows (REPLACE).

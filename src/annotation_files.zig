@@ -611,7 +611,7 @@ pub fn project_text_learned(
 }
 
 /// Whether each operation is a page of the engine, by operation value,
-/// as the live table is written (`scanner.emit_live_section`).
+/// as the live table is written (`annotation_emit.emit_live_section`).
 fn emit_pages(
     w: anytype,
     annotations: []const Annotation,

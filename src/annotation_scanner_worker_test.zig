@@ -13,6 +13,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const annotation_emit = @import("annotation_emit.zig");
 const scanner = @import("annotation_scanner.zig");
 const annotation_binding = @import("annotation_binding.zig");
 const body_checks = @import("annotation_body_checks.zig");
@@ -1481,9 +1482,9 @@ test "worker tables: each worker's failure action, and what it names in value or
     const arena = arena_state.allocator();
 
     var text = std.ArrayList(u8).init(arena);
-    try scanner.emit_worker_failures_section(text.writer(), &annotations, &registry);
+    try annotation_emit.emit_worker_failures_section(text.writer(), &annotations, &registry);
     try text.appendSlice("\n");
-    try scanner.emit_worker_operations_section(text.writer(), &registry, &targets);
+    try annotation_emit.emit_worker_operations_section(text.writer(), &registry, &targets);
     try std.testing.expectEqualStrings(
         \\/// Each worker's failure operation: its `// failed` directive's, the
         \\/// operation the framework submits when a run of it fails. Indexed
@@ -1523,7 +1524,7 @@ test "worker tables: each worker's failure action, and what it names in value or
 
     // And each worker's manifest entry: its body's order.
     var entry = std.ArrayList(u8).init(arena);
-    try scanner.emit_manifest_worker(entry.writer(), charge, &targets);
+    try annotation_emit.emit_manifest_worker(entry.writer(), charge, &targets);
     try std.testing.expectEqualStrings(", \"timeout_ms\": 30000, \"failed\": " ++
         "\"charge_failed\", \"operations\": [\"audited\", \"charged\"]", entry.items);
 }

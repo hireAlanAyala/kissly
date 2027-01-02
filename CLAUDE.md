@@ -294,7 +294,7 @@ Reference entries return once phase D lands `benchmark`.)
 
 **Benchmarking safety:** Always verify zero orphaned processes before
 AND after each benchmark run. `npx tsx` spawns process trees that
-survive `pkill` (a sidecar is started as `node --import tsx` itself). Use: `ps aux | grep -E "kissly|call_runtime" | grep -v grep | wc -l`
+survive `pkill` (a sidecar is `node` itself). Use: `ps aux | grep -E "kissly|call_runtime" | grep -v grep | wc -l`
 and kill by PID if non-zero. Orphaned processes inflate throughput
 measurements by up to 8×. The supervisor uses process groups
 (`pgid=0`) to kill entire trees on shutdown.
@@ -574,8 +574,8 @@ SHM operations short-circuit on `!sidecar_bus_wired`, so pure
   is refused at the start. The admin socket is still named by port in `/tmp`, its
   owner's alone as well.
 - `start` of a TypeScript project runs and supervises the sidecar
-  (`command_typescript`: `node --import tsx
-  framework/node/src/bin/framework-sidecar.ts`, in the project's folder; no
+  (`command_typescript`: `node --enable-source-maps
+  framework/node/js/bin/framework-sidecar.js`, in the project's folder; no
   command is given to it), which is given `SHM`, `SOCK`, `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS` (the id
   the supervisor started it with, which it says in READY: protocol 22)
   in its environment (it refuses to start without the role, and a
@@ -658,6 +658,10 @@ Three layers, each with a different trust model:
 
 ### Practices
 
+- **Assert every invariant** (owner, 2026-12-28 and 2027-01-01). Write it in words where it holds
+  and assert it there, and again where other data can show the same. An assert that never fires
+  stays: it says the rule. What a caller can cause is a refusal, never an assert. New code is not
+  done while one of its invariants has no assert
 - **2+ assertions per function** on average
 - **Split compound assertions** — `assert(a); assert(b);` not `assert(a and b);`
 - **Assert both positive and negative space** — what should hold AND what shouldn't

@@ -13,12 +13,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { projectPath, routeIdPlace, workerPlace } from "../src/place.ts";
 import { left_fails_variable, replay_fd_variable } from "../src/replay.ts";
 import {
   buildCallFrame, failure_text_max, operation_context_size, ResultFlag,
 } from "../src/protocol_generated.ts";
+import { projectCompile, sdkProgram } from "./compiled_project.ts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -69,9 +69,9 @@ function callFrame(requestId: bigint, operation: string): Buffer {
 }
 
 /** What the bin answers to a CALL of each of `operations`, and prints. */
-function answers(
+async function answers(
   operations: string[], environment: Record<string, string>,
-): { texts: string[]; flags: number[]; stderr: string } {
+): Promise<{ texts: string[]; flags: number[]; stderr: string }> {
   const project = mkdtempSync(join(tmpdir(), "framework-place-test-"));
   try {
     for (const directory of ["src", "framework/run/src"]) {
@@ -103,8 +103,8 @@ export const phases = each((name) => ({
       length.writeUInt32LE(frame.length);
       return [length, frame];
     }));
-    const bin = fileURLToPath(new URL("../src/bin/framework-replay.ts", import.meta.url));
-    const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), bin], {
+    await projectCompile(project);
+    const run = spawnSync(process.execPath, sdkProgram("bin/framework-replay.js"), {
       cwd: project, input, stdio: ["pipe", "pipe", "pipe", "pipe"],
       env: { ...process.env, [replay_fd_variable]: "3", ...environment },
     });
@@ -156,7 +156,7 @@ console.log("a handler that threw:");
     ["pushes", "a row added to the empty rows: the engine's words alone",
       "Cannot add property 0, object is not extensible (at src/a.ts:18:48)"],
   ];
-  const { texts, stderr } = answers(
+  const { texts, stderr } = await answers(
     [...throwing.map(([operation]) => operation), "long", "sdk", "returns"], {});
   throwing.forEach(([operation, name, words], index) => {
     check(name, texts[index] === `[handle] .${operation}: ${words}`, texts[index]);
@@ -177,11 +177,11 @@ console.log("a handler that threw:");
 
 console.log("a promise a handler left:");
 {
-  const failing = answers(["fine", "leaves", "fine"], { [left_fails_variable]: "1" });
+  const failing = await answers(["fine", "leaves", "fine"], { [left_fails_variable]: "1" });
   check("under `check` it fails the action that ran, and no other",
     failing.texts.join("|") === "|[action] .leaves: a promise failed that nobody waits for: late " +
       "(at src/a.ts:14:32)|", failing.texts.join("|"));
-  const live = answers(["leaves", "fine"], {});
+  const live = await answers(["leaves", "fine"], {});
   check("else the answer is the handler's, and the next CALL is answered",
     live.flags.length === 2 && live.flags.every((flag) => flag === ResultFlag.success),
     live.flags.join());

@@ -34,6 +34,9 @@
 // native addon, which carries CALLs and answers no handler; Node and
 // tsx themselves, when not in the lockfile.
 //
+// What runs is the JavaScript the build made of these files, and a process
+// loads none that is not of them (`handlersRead`, compiled.ts).
+//
 // Deterministic across machines: paths are relative to their root,
 // with `/`, the files are sorted by path, and only their bytes count
 // (no modification times). Each file is framed by its path's length,
@@ -45,8 +48,8 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-import { build_directory } from "./place.js";
+import { compiledCheck, type Sources } from "./compiled.js";
+import { build_directory, sdk_source_directory } from "./place.js";
 
 /** The most files hashed: the project's, its lockfiles and the SDK's.
  *  The example has 29 handlers and a registry, the SDK 27 files: 4,096
@@ -83,19 +86,28 @@ interface Hashed {
   bytes: Buffer;
 }
 
-/** The SDK's source directory: this file's. */
-export function sdkSourceDirectory(): string {
-  return dirname(fileURLToPath(import.meta.url));
+/** The handlers in `projectDirectory`, as the build left them: their
+ *  fingerprint, and the module to load. The bytes hashed are the ones
+ *  `compiledCheck` held against the build's list, and each file of code
+ *  the walk reaches is in that list: so what is loaded was made of what
+ *  the fingerprint is of. */
+export function handlersRead(projectDirectory: string): { fingerprint: bigint; module: string } {
+  const built = compiledCheck(resolve(projectDirectory, build_directory));
+  return {
+    fingerprint: handlersFingerprint(projectDirectory, sdk_source_directory, built.sources),
+    module: built.registry,
+  };
 }
 
 /** The fingerprint of the handlers in `projectDirectory`, with the SDK
  *  whose source is in `sdkDirectory`. Throws past the bounds above, or
  *  when the registry cannot be read. */
 export function handlersFingerprint(
-  projectDirectory: string, sdkDirectory: string = sdkSourceDirectory(),
+  projectDirectory: string, sdkDirectory: string = sdk_source_directory,
+  sources: Sources | null = null,
 ): bigint {
   const budget = { files: 0, bytes: 0 };
-  const project = projectSources(resolve(projectDirectory), budget);
+  const project = projectSources(resolve(projectDirectory), sources, budget);
   const lockfiles: Hashed[] = [];
   for (const name of fingerprint_lockfiles) {
     const bytes = fileRead(join(projectDirectory, name));
@@ -162,9 +174,24 @@ export const importPattern = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.\.?\/[^"'\
 
 /** The registry and every file of the project a relative import
  *  reaches from it, once each. */
-function projectSources(root: string, budget: { files: number; bytes: number }): Hashed[] {
+function projectSources(
+  root: string, sources: Sources | null, budget: { files: number; bytes: number },
+): Hashed[] {
   const rootFile = join(root, build_directory, registry_name);
-  const rootBytes = fileRead(rootFile);
+  const read = (path: string) => {
+    if (sources === null) return fileRead(path);
+    const bytes = sources.get(path);
+    if (bytes !== undefined) return bytes;
+    // An import in a comment leads anywhere; the build made JavaScript of
+    // all the code an import leads to.
+    if (path.startsWith(join(root, build_directory, "run") + sep) && /\.[cm]?[jt]s$/.test(path)) {
+      throw new Error("error[handlers_stale]: what was built here is not whole\n" +
+        `  --> ${path}\n  = cause: a handler imports it, and the build did not make it\n` +
+        "  = help: `kissly build` writes it again");
+    }
+    return fileRead(path);
+  };
+  const rootBytes = read(rootFile);
   if (rootBytes === null) {
     throw new Error(`the handlers' fingerprint: ${rootFile} cannot be read`);
   }
@@ -183,7 +210,7 @@ function projectSources(root: string, budget: { files: number; bytes: number }):
       if (target === null || seen.has(target)) continue;
       const inside = relative(root, target);
       if (inside.startsWith("..") || inside.split(sep).includes("node_modules")) continue;
-      const targetBytes = fileRead(target);
+      const targetBytes = read(target);
       if (targetBytes === null) continue;
       seen.add(target);
       pending.push([target, targetBytes]);

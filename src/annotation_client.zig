@@ -72,6 +72,7 @@ const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const annotation_code = @import("annotation_code.zig");
+const annotation_imports = @import("annotation_imports.zig");
 const annotation_rust = @import("annotation_rust.zig");
 const annotation_write_places = @import("annotation_write_places.zig");
 const scanner = @import("annotation_scanner.zig");
@@ -309,7 +310,7 @@ pub fn manifest_run_add(
 // Writing the copy
 // =====================================================================
 
-fn next_path_of(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
+pub fn next_path_of(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
     return std.fmt.allocPrint(arena, "{s}.next", .{path});
 }
 
@@ -410,7 +411,11 @@ fn copy_swap(arena: std.mem.Allocator, options: Options) !void {
         };
         return;
     }
-    try cwd.rename(table_next_path, options.table_path);
+    cwd.rename(table_next_path, options.table_path) catch |err| switch (err) {
+        // No handler: in the folder is only what the SDK made of none.
+        error.FileNotFound => try cwd.deleteTree(options.table_path),
+        else => return err,
+    };
     if (try exchange(arena, next_path, options.run_dir)) {
         // The old copy is where the new one was made.
         try cwd.deleteTree(next_path);
@@ -488,16 +493,23 @@ fn copy_write(
     result: Result,
 ) !void {
     var written: std.StringHashMapUnmanaged(void) = .{};
+    var imports: annotation_imports.Writer = .{ .arena = arena };
     for (result.members) |member| {
         const destination = member.project_path;
         assert(destination.len > 0);
         assert(!std.fs.path.isAbsolute(destination));
         assert(!std.mem.startsWith(u8, destination, "../"));
         if (std.fs.path.dirname(destination)) |directory| try next.makePath(directory);
-        const copy = copy_of(result, member.file) orelse files[member.file].content;
-        try next.writeFile(.{ .sub_path = destination, .data = copy });
+        const content = files[member.file].content;
+        const data = copy_of(result, member.file) orelse content;
+        try next.writeFile(.{ .sub_path = destination, .data = data });
+        try imports.add(&member, content, data, changes_of(result, member.file));
         // Each file once: the closure gave a path one member.
         try written.putNoClobber(arena, destination, {});
+    }
+
+    if (try imports.written()) |text| {
+        try next.writeFile(.{ .sub_path = annotation_imports.file_name, .data = text });
     }
 
     var source_dir = try std.fs.cwd().openDir(folders.actions, .{ .iterate = true });
@@ -587,6 +599,14 @@ pub fn copy_of(result: Result, file: u16) ?[]const u8 {
         if (index == file) return copy;
     }
     return null;
+}
+
+/// What that copy has otherwise than the file.
+fn changes_of(result: Result, file: u16) []const client_build.Change {
+    for (result.sources, result.output.changes) |index, changes| {
+        if (index == file) return changes;
+    }
+    return &.{};
 }
 
 fn path_join(arena: std.mem.Allocator, a: []const u8, b: []const u8) ![]const u8 {

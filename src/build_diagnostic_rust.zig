@@ -560,6 +560,7 @@ fn another_language(kind: Kind) bool {
         .client_placeholder_not_printed,
         .client_tsconfig_paths,
         // Zig's own, and a plugin's, which is written in Zig.
+        .sql_not_utf8,
         .worker_in_zig,
         .cron_in_zig,
         .worker_names_zig_action,
