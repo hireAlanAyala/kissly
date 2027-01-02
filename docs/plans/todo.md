@@ -1627,7 +1627,8 @@ nothing and skips nothing already.
   "Maybe the guide should be routine tasks and setup"; advised: "Routine and one-time tasks",
   as "setup" reads as installing). Every so often: a cron. Once, as a version starts: a
   migration, a new site's first rows too. Once, over everything there is: a migration's list
-  and a cron. When somebody asks: an action for staff. `crons.md` becomes a part of it.
+  and a cron. When somebody asks: an action for staff. `cron.md` becomes a part of it. Drafted, each example run:
+  [draft_routine-and-one-time-tasks.md](draft_routine-and-one-time-tasks.md).
 - [ ] Its part about work over everything there is (drafted):
   - the migration makes the list of what was there, as nobody else writes at that moment;
     a cron works it off, a few rows in one save, and says "cannot" of a row it cannot do;
