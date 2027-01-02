@@ -11,6 +11,7 @@ const protocol = @import("dte/protocol.zig");
 const compile = @import("compile");
 const diagnostic = @import("build_diagnostic.zig");
 const annotation_client = @import("annotation_client.zig");
+const TextsMaker = @import("compile_facts_scan.zig").TextsMaker;
 
 const emit = compile.emit;
 const scanner = @import("annotation_scanner.zig");
@@ -176,6 +177,7 @@ pub fn generated_write(
     run_dir: ?[]const u8,
     /// Both texts, when something else made them (`compile_facts_scan.TextsMaker`).
     made_already: ?emit.Texts,
+    texts_maker: ?TextsMaker,
     embedded: struct {
         /// The project file's text for the files the server serves
         /// (`annotation_files.project_text`); empty when there is none.
@@ -209,6 +211,7 @@ pub fn generated_write(
         .body_max = body_max,
         .folder = try folder_of(arena, out_dir),
     });
+    if (texts_maker) |maker| if (maker.made) |tell| tell(maker.context, &made);
     const tables = made.project;
     const project_text = try std.mem.concat(arena, u8, &.{
         tables, embedded.served, embedded.rest,

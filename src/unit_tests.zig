@@ -58,6 +58,7 @@ comptime {
     _ = @import("compile_read.zig");
     _ = @import("compile_record.zig");
     _ = @import("compile_record_place.zig");
+    _ = @import("compile_record_watch.zig");
     _ = @import("compile_read_test.zig");
     _ = @import("compile_emit_test.zig");
     _ = @import("compile_take_test.zig");

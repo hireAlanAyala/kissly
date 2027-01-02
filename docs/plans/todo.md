@@ -1095,7 +1095,9 @@ From the review of the application as the second way (2027-01-02), none of it ur
 
 **The record of builds** (2027-01-02, `src/compile_record.zig`). On where
 `./zig/zig build compiler-app -- --record` was run, and then for every project built with that
-cache; asked with `bash src/scripts/builds.sh`. What is not there yet:
+cache; asked with `bash src/scripts/builds.sh`. There, every build is also compared with what the
+application makes of it (`bash src/scripts/builds.sh <project> watch`), which is what has to hold for
+some days before the application is asked first. What is not there yet:
 
 - [ ] A build that is refused is not kept, and it is the one somebody will ask about. The
   application has a table for its errors, and no action that writes it. Then "why was it

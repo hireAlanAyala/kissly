@@ -27,11 +27,13 @@ const posix = std.posix;
 
 const build_lock = @import("build_lock.zig");
 const compile_way = @import("compile_way.zig");
+const emit = @import("compile").emit;
 const facts = @import("compile").facts;
 const orchestrator = @import("compile_orchestrator.zig");
 const place = @import("compile_record_place.zig");
 const record = @import("compile_record.zig");
 const toolchain = @import("toolchain.zig");
+const watch = @import("compile_record_watch.zig");
 
 const BuildLock = build_lock.BuildLock;
 
@@ -174,6 +176,7 @@ fn feed(gpa: std.mem.Allocator, steps: *Steps) !void {
 
     if ((try record.names_read(arena, spool)).len == 0) return;
     try data_bound(arena, folder);
+    try watch.log_bound();
 
     const app = try std.fs.path.join(arena, &.{ cache.path, place.app_prefix ++ id });
     for (app_links) |name| {
@@ -192,7 +195,7 @@ fn feed(gpa: std.mem.Allocator, steps: *Steps) !void {
         const names = try record.names_read(arena, spool);
         if (names.len == 0) return;
         alarm_set();
-        if (!try build_feed(gpa, folder, spool, names[0], server.port, steps)) return;
+        if (!try build_feed(gpa, &id, folder, spool, names[0], server.port, steps)) return;
         steps.next();
     }
 }
@@ -206,6 +209,7 @@ fn alarm_set() void {
 /// waits for the next process.
 fn build_feed(
     gpa: std.mem.Allocator,
+    app: *const place.Id,
     folder: std.fs.Dir,
     spool: std.fs.Dir,
     name: record.Name,
@@ -218,6 +222,7 @@ fn build_feed(
     const arena = arena_state.allocator();
     if (name.tries >= record.tries_max) {
         log("{d}: given up after {d} tries", .{ name.time_ms, name.tries });
+        try watch.say(name, app, .failed, "TriesSpent");
         try failed_keep(arena, folder, spool, name);
         return true;
     }
@@ -240,11 +245,13 @@ fn build_feed(
         error.OutOfMemory => return error.OutOfMemory,
         error.BuildOfOther => {
             log("{d}: not kept: it is of another version", .{name.time_ms});
+            try watch.say(name, app, .failed, @errorName(err));
             try spool.deleteFile(tried.text().const_slice());
             return true;
         },
         error.BuildDamaged => {
             log("{d}: not kept: its file is damaged", .{name.time_ms});
+            try watch.say(name, app, .failed, @errorName(err));
             try failed_keep(arena, folder, spool, tried);
             return true;
         },
@@ -257,16 +264,41 @@ fn build_feed(
             error.OutOfMemory => return error.OutOfMemory,
             // It may be there again for the next process.
             error.SendFailed, error.ThreadsExhausted => return false,
-            else => |cause| if (compile_way.taken_not(cause)) {
-                try spool.deleteFile(tried.text().const_slice());
-            } else {
-                try failed_keep(arena, folder, spool, tried);
+            else => |cause| {
+                const taken_not = compile_way.taken_not(cause);
+                try watch.say(name, app, if (taken_not) .refused else .failed, try std.mem.join(
+                    arena,
+                    " ",
+                    &.{ @errorName(err), refused },
+                ));
+                if (taken_not) {
+                    try spool.deleteFile(tried.text().const_slice());
+                } else {
+                    try failed_keep(arena, folder, spool, tried);
+                }
             },
         }
         return true;
     };
     defer if (sent) |*result| result.deinit(gpa);
 
+    steps.next();
+    const outcome: watch.Outcome = if (sent) |*result| outcome: {
+        const made: emit.Texts = .{ .project = result.project, .manifest = result.manifest };
+        if (watch.same(&build.made, &made)) break :outcome .same;
+        try watch.difference_keep(arena, &.{
+            .name = name,
+            .application = app,
+            .id = &result.build,
+            .number = try build_number(gpa, arena, &result.build, port, steps),
+            .input = bytes,
+            .scanner_made = &build.made,
+            .application_made = &made,
+        });
+        steps.next();
+        break :outcome .differs;
+    } else if (try watch.difference_kept(name)) .differs else .uncompared;
+    try watch.say(name, app, outcome, "");
     steps.next();
     try spool.deleteFile(tried.text().const_slice());
     if (sent) |*result| {
@@ -310,6 +342,34 @@ fn build_send(
     }, refused);
 }
 
+/// The number a sealed build has in the record, for who reads of it there. Its
+/// id is enough when the application says none.
+fn build_number(
+    gpa: std.mem.Allocator,
+    arena: std.mem.Allocator,
+    id: *const [32]u8,
+    port: u16,
+    steps: *Steps,
+) error{OutOfMemory}![]const u8 {
+    var http = orchestrator.Http.init(gpa, port);
+    defer http.deinit();
+
+    var counted: Counted = .{ .sender = http.sender(), .steps = steps };
+    const path = try std.fmt.allocPrint(arena, "/builds/{s}", .{id});
+    const page = Counted.send(&counted, arena, .GET, path, "") catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.SendFailed => return "unknown",
+    };
+    const start = (std.mem.indexOf(u8, page, build_heading) orelse return "unknown") +
+        build_heading.len;
+    const end = std.mem.indexOfScalarPos(u8, page, start, '<') orelse return "unknown";
+    _ = std.fmt.parseInt(u63, page[start..end], 10) catch return "unknown";
+    return page[start..end];
+}
+
+/// How the page of a build begins (`packages/compiler/src/show_build.zig`).
+const build_heading = "<h1>Build ";
+
 /// Whether the application has sealed a build of this id. A page that says
 /// neither yes nor no is an error: a guess would lose a build or keep it
 /// twice.
@@ -325,7 +385,7 @@ fn build_sealed(
         if (std.mem.indexOf(u8, page, mark) != null) return false;
     }
     // Only a sealed build is shown.
-    if (std.mem.indexOf(u8, page, "<h1>Build ") == null) return error.AnswerUnknown;
+    if (std.mem.indexOf(u8, page, build_heading) == null) return error.AnswerUnknown;
     return true;
 }
 
@@ -354,7 +414,7 @@ fn failed_keep(
 
     const text = name.text();
     try std.fs.rename(spool, text.const_slice(), failed, text.const_slice());
-    try record.names_trim(arena, failed, record.failed_files_max);
+    _ = try record.names_trim(arena, failed, record.failed_files_max);
 }
 
 /// Begin the record again when it takes too much of the disk. No server
