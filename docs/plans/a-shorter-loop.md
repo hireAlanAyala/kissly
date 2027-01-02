@@ -43,6 +43,9 @@ From GitHub's own records, 31 December to 2 January, for planning and not to be 
   (`cli-for-models.md`). So fewer turns, and less read at the start and carried to the end.
   - The guide and the templates say that `check` builds, so `build` is not run before it; and that who
     writes a column is found with `grep` in `audit.txt`, and not by opening every action.
+  - Proposed in `agent-reading.md`, which counted our own sessions (reading files gave 57% of what the
+    shell returned, Kissly's commands 2%): a list of parts with their sizes at the top of our longest
+    pages, made by a program and checked by `tidy`.
   - For us: `CLAUDE.md` is 57 KB and every agent reads it at every start.
     A page of rules, with a link for each subject (`AGENTS.md`, `our-own-practice.md`, "The agent
     file"). Judged by giving the same three tasks to agents with the long file and the short one,
