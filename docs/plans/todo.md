@@ -701,32 +701,29 @@ how often it is met, times how long it is.
   - `patrol`: the same, until it is stopped, on the newest code, and it tells when it finds one.
   - What TigerBeetle's reviewer and GPT said is in the design folder (`attack-the-app/`). Both:
     an `assert` is not enough, a few rules over all the rows are needed (`expect` exists).
-- [ ] **The command line's tools, as agreed with the owner** (2027-01-01: "make a to-do to fix
-  the CLI tools like we agreed"). Theirs: "the micro tools all take a file by name. Then the
-  macro tools can be configured in the settings." Of the names: "I like these."
+- [ ] **The command line's tools, as the owner agreed** (2027-01-01: "make a to-do to fix the
+  CLI tools like we agreed"; then "Yes to all" to this list, which two advisers had read).
 
-  | Takes a file | What it does | Today |
+  | A developer asks | Command | Today |
   |---|---|---|
-  | `play a.test` | plays the steps, shows each answer | `repl` |
-  | `attack a.test` | goes on from those steps at random | part of `check` |
-  | `shrink found.test` | leaves the steps that matter | inside `check` |
-  | `diff a.test` | the steps on the old code and the new | none |
+  | Is it right? | `test`, `play a.test` | `check`, `repl` |
+  | What can break it? | `attack`, `attack a.test`, `patrol` | part of `check`; none |
+  | What went wrong? | `failures`, `replay <reference>` | the same |
 
-  | Takes the project, and its settings | What it does | Today |
-  |---|---|---|
-  | `test` | everything before shipping | `check` |
-  | `attack` | attacks the whole app, once | part of `check` |
-  | `patrol` | attacks until it is stopped | none |
-  | `sabotage` | takes the rules out one at a time | none |
-  | `rehearse` | new code on a copy of the live data | `restore --as=trial`, by hand |
-
-  Two take neither: `capture <reference>` makes steps of a recorded request, and `audit` asks
-  the rules about the data there is.
-  - In this order: `attack` and `patrol`; then `check` is `test` and `repl` is `play`, and the
-    old names answer with the new ones; then the others, each when it is wanted.
-  - `steal`, `race` and `crash` are no commands: `attack` does them.
-  - Settings say how much and where to begin, never what is right: rules stay in the code.
-  - Help shows the few a beginner needs, and where the others are.
+  - In this order: `attack` and `patrol`; then `check` is `test` and `repl` is `play`.
+  - A small tool takes a file of steps by name, a big one the project. The help is grouped by
+    what one asks, not by that.
+  - How much `attack` and `patrol` do stands in the settings (the owner's), and a flag wins.
+    `test` has a fixed amount, so that nobody lowers it to pass.
+  - Every result prints the command that repeats it, and what it holds with: the seed, the
+    settings, the version of the code. 0 held, 1 something is wrong, 2 it could not be done.
+  - `attack` always leaves only the steps that matter, and does by itself what the wrong
+    person, two people and a stop halfway do. None of these is a command.
+  - Not made: `diff` (play before, play after, and the ordinary `diff`), and `capture` (a
+    recorded request holds the rows it read, not the steps that made them).
+  - Later, and listed in the help only once they are there: `sabotage` (rules taken out one
+    at a time, on a copy), `rehearse` (new code on a copy of live data), and the rules asked
+    of the data there is. Not by the name `audit`: `audit.txt` is another thing.
 - [ ] **Telemetry, only for who turns it on, tells us when a gap we reported was fixed**
   (owner, 2027-01-01: "opt in telemetry should tell us when we reported a gap and the user
   fixed it in their code"). It is the proof that an attack finds what matters. After `attack`.
