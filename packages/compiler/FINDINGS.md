@@ -68,7 +68,7 @@ Each finding says where the guide was no help, and what showed it
    Exposed by: nothing of Kissly's (its guide's rule, in `AGENTS.md:120`).
 11. **A reading depends on where Zig runs**, which no column said. `zig` is now
    in both tables and in every query for a reading.
-   Exposed by: a reviewer.
+   Exposed by: nothing of Kissly's (the builder, reading the scanner again).
 12. **The caller said which Kissly it was, and the app believed it.** The app
    knows that itself. It now says its own in its answer, and the caller
    compares. So no test holds a number that changes with each change of a
@@ -100,6 +100,14 @@ Counted also when small.
 20. `save_file` refused facts with a plan and let in a query or a parameter,
     which are not a file's own either.
     Exposed by: a reviewer (the list of invariants).
+21. `save_file` asserted that the facts' pieces are parts 0 to n-1, and had
+    only counted them. A piece says itself how many parts its text has, so
+    part 1 can be there alone: one piece, one part asked, and the assert ended
+    the program. It is `pieces_missing` now, and for the source's pieces too,
+    where nothing asserted it and the wrong text was taken.
+    (`pieces_from_first.test`)
+    Exposed by: a reviewer. `kissly check`'s random requests do not find it:
+    it needs two requests that agree on a hash.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes

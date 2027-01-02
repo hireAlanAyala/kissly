@@ -25,7 +25,8 @@ pub const Status = enum {
 
 const BuildRow = struct { made_by: i64, zig: u8, sealed: bool, version_highest: i64 };
 const PieceRow = struct { part: u32, part_bytes: t.Blob };
-const SourceRow = struct { parts: u32, bytes: u32 };
+/// `part_last` is -1 when there is no piece.
+const SourceRow = struct { parts: u32, part_last: i64, bytes: u32 };
 const ReadingRow = struct { version: i64 };
 
 pub const Prefetch = struct {
@@ -98,7 +99,8 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
         ),
         .source = storage.query(
             SourceRow,
-            "SELECT count(*) AS parts, coalesce(sum(length(part_bytes)), 0) AS bytes " ++
+            "SELECT count(*) AS parts, coalesce(max(part), -1) AS part_last, " ++
+                "coalesce(sum(length(part_bytes)), 0) AS bytes " ++
                 "FROM pieces WHERE text_hash = ?1",
             .{ctx.data.text_hash},
         ),
@@ -198,12 +200,22 @@ fn request_read(data: *const Data) enum { good, path_refused, malformed, too_lar
     return .good;
 }
 
-/// Whether every piece is there, of the source and of its facts' text.
+/// Whether every piece is there, of the source and of its facts' text: the
+/// first, the last, and each between them. Their number alone does not say
+/// it: what a text's last part is, each request claims for itself, so part 1
+/// can be there without part 0.
 fn pieces_there(given: *const Prefetch, data: *const Data) bool {
     const source = given.source.?;
     if (source.parts != data.parts) return false;
+    // No part is twice (the table's key), so as many as the last one's number
+    // and one more are all of them.
+    if (source.part_last != data.parts - 1) return false;
     if (source.bytes != data.bytes) return false;
-    return given.pieces.len == data.facts_parts;
+    if (given.pieces.len != data.facts_parts) return false;
+    for (given.pieces, 0..) |piece, part| {
+        if (piece.part != part) return false;
+    }
+    return true;
 }
 
 /// Whether the facts' text is the one it was said to be.
@@ -221,7 +233,7 @@ fn pieces_join(memory: std.mem.Allocator, pieces: []const PieceRow) []const u8 {
     var text = std.ArrayList(u8).initCapacity(memory, bytes_max) catch
         @panic("no memory for the text of one file's facts");
     for (pieces, 0..) |piece, part| {
-        // None is left out: `put_piece` saves no part past the last.
+        // None is left out: `pieces_there`.
         assert(piece.part == part);
         assert(piece.part_bytes.bytes.len <= limits.piece_bytes);
         text.appendSliceAssumeCapacity(piece.part_bytes.bytes);
