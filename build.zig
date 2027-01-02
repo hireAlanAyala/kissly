@@ -2131,6 +2131,15 @@ fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     });
 }
 
+/// The facts of a compile (`packages/compiler/src/compile_facts.zig`), a
+/// module of their own for the same reason. `compile_facts_source` is its
+/// text, which the test of `readers_digest` hashes.
+fn compile_facts_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
+    const path = b.path("packages/compiler/src/compile_facts.zig");
+    compile.root_module.addAnonymousImport("compile_facts", .{ .root_source_file = path });
+    compile.root_module.addAnonymousImport("compile_facts_source", .{ .root_source_file = path });
+}
+
 /// The guide's reference pages, written from the code (`main` of
 /// `src/reference.zig`: the command line from the argument structs and
 /// their help, the limits from the table beside the constants), and
@@ -2527,6 +2536,7 @@ fn unit_test_binary_add(
     unit_test_binary.linkLibC();
     tree_sitter_link(b, unit_test_binary);
     client_engine_add(b, unit_test_binary);
+    compile_facts_add(b, unit_test_binary);
     return unit_test_binary;
 }
 

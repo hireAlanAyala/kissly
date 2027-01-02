@@ -1,0 +1,1126 @@
+//! What the build knows of a project, as facts: each is one thing a
+//! language's reader saw in one source file, with its place. A fact never
+//! says whether the thing is allowed: a rule does, and the generated files
+//! are written from facts. One file's facts come from that file's bytes
+//! alone, so they can be kept under its path and its text's hash.
+//!
+//! Three forms hold the same facts, and no other function makes or reads
+//! any of them:
+//!
+//! - in memory, `File.facts`;
+//! - as JSON, `json_write` and `json_read`: a list of facts, each a list
+//!   in the order of the columns of the table `facts`, its place in the
+//!   file first;
+//! - as a hash, `File.hash`, to compare two readings of one text.
+//!
+//! What `how`, `flags`, `number`, `name` and `text` mean is another thing
+//! for each kind, so they are read and written through the kind's two
+//! functions (`query_of`, `query_fact`) and nowhere else. `zig build tidy`
+//! refuses `how` and `flags` read in any other file.
+//!
+//! Only `std` is imported, and no string here holds markup: the file is a
+//! helper of the compiler's own actions, which are given no more, and the
+//! scanner takes the same file as a module (`compile_facts_add` in
+//! build.zig).
+
+const std = @import("std");
+const assert = std.debug.assert;
+
+/// Raised when the layout or the meaning of a field changes: facts of
+/// another format are never read (`made_by`).
+pub const format: u16 = 1;
+
+/// The source of the readers, as `readers_digest_of` in
+/// `src/compile_facts_test.zig` hashes it. That test fails with the value
+/// to write here when one of the files changed: facts that an older reader
+/// made are then read again and not taken for this one's.
+pub const readers_digest: u64 = 0x9b503c9cc76ecc0d;
+
+/// Which Kissly read a file: kept with its facts, and facts of another are
+/// never used. 63 bits, because SQLite's whole numbers are signed.
+pub fn made_by() u64 {
+    var bytes: [10]u8 = undefined;
+    std.mem.writeInt(u16, bytes[0..2], format, .little);
+    std.mem.writeInt(u64, bytes[2..10], readers_digest, .little);
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(&bytes, &digest, .{});
+    const made = std.mem.readInt(u64, digest[0..8], .big) >> 1;
+    assert(made <= std.math.maxInt(i64));
+    return made;
+}
+
+/// The numbers of this enum, and of each kind's `how` below, are in the
+/// rows of a database and in the hashes of facts: one is never changed,
+/// and never given to another meaning. The test "numbers" holds them.
+pub const Kind = enum(u8) {
+    // What the code holds.
+    annotation = 1,
+    directive = 2,
+    function = 3,
+    call = 4,
+    query = 5,
+    parameter = 6,
+    status = 7,
+    key = 8,
+    import = 9,
+    use = 10,
+    declared = 11,
+    // Worked out from the facts above, of the same file.
+    plan = 32,
+    server_parameter = 33,
+    mutation = 34,
+    // Of schema.sql and migrations/.
+    table = 64,
+    column = 65,
+    constraint = 66,
+    index = 67,
+    migration = 68,
+};
+
+pub const Lifecycle = enum(u8) {
+    none = 0,
+    route = 1,
+    prefetch = 2,
+    handle = 3,
+    render = 4,
+    worker = 5,
+    cron = 6,
+};
+
+pub const Language = enum(u8) { typescript = 1, zig = 2, rust = 3, sql = 4 };
+
+/// `Fact.under` of a fact that is under no other.
+pub const none: u32 = std.math.maxInt(u32);
+
+pub const Fact = struct {
+    kind: Kind,
+    lifecycle: Lifecycle,
+    /// One small choice of the kind (`HowType`), or 0 for a kind with none.
+    how: u8,
+    /// Yes-or-no answers of the kind (`FlagsType`).
+    flags: u8,
+    /// The place in the file's list of the fact this one is under, which
+    /// is before it, or `none`.
+    under: u32,
+    /// Where it is in the file's bytes, and its line, from 1. A fact whose
+    /// own place its reader does not know has that of the one it is under.
+    start: u32,
+    end: u32,
+    line: u32,
+    number: i64,
+    /// The action's name, or empty: of a helper, an import, a table.
+    action: []const u8,
+    name: []const u8,
+    text: []const u8,
+};
+
+pub const File = struct {
+    path: []const u8,
+    language: Language,
+    bytes: u32,
+    /// SHA-256 of the text, its first 16 bytes.
+    text_hash: u128,
+    /// The Kissly that read it (`made_by`).
+    made_by: u64,
+    /// In the order read: what `Fact.under` counts in.
+    facts: []const Fact,
+
+    /// The hash of the facts, whoever made them: SHA-256, its first 16
+    /// bytes, over every field of every fact in order, each number in its
+    /// own width (little-endian) and each text after its length (u32).
+    pub fn hash(file: *const File) u128 {
+        var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+        for (file.facts) |*fact| {
+            inline for (@typeInfo(Fact).@"struct".fields) |field| {
+                const value = @field(fact, field.name);
+                switch (@typeInfo(field.type)) {
+                    .@"enum" => hash_number(&hasher, u8, @intFromEnum(value)),
+                    .int => hash_number(&hasher, field.type, value),
+                    .pointer => {
+                        hash_number(&hasher, u32, @intCast(value.len));
+                        hasher.update(value);
+                    },
+                    else => comptime unreachable,
+                }
+            }
+        }
+        var digest: [32]u8 = undefined;
+        hasher.final(&digest);
+        return std.mem.readInt(u128, digest[0..16], .big);
+    }
+};
+
+fn hash_number(hasher: *std.crypto.hash.sha2.Sha256, comptime T: type, value: T) void {
+    var bytes: [@sizeOf(T)]u8 = undefined;
+    std.mem.writeInt(T, &bytes, value, .little);
+    hasher.update(&bytes);
+}
+
+/// An action's number, from operations.json.
+pub const Numbered = struct { name: []const u8, value: u16 };
+
+/// What of the project is in no source file and decides an output.
+pub const Options = struct {
+    /// `body_max` of `.framework`, in bytes. Null: the framework's own.
+    body_max: ?u32,
+    /// Where the project's Zig actions run.
+    zig: enum { server, process },
+    /// A build for `kissly dev`.
+    development: bool,
+};
+
+/// The whole project, as rules and emitters are given it.
+pub const Project = struct {
+    /// Sorted by path, no path twice.
+    files: []const File,
+    registry: []const Numbered,
+    options: Options,
+};
+
+// =====================================================================
+// Each kind
+// =====================================================================
+
+/// What every fact has, whatever its kind.
+pub const Place = struct {
+    lifecycle: Lifecycle = .none,
+    under: u32 = none,
+    start: u32,
+    end: u32,
+    line: u32,
+    action: []const u8 = "",
+};
+
+/// `// [handle] .name`, at its text.
+pub const Annotation = struct {
+    binds: Binds,
+    /// A comment under it was refused.
+    comment_refused: bool,
+    /// The function's name; empty when it binds none.
+    function: []const u8,
+
+    pub const Binds = enum(u8) {
+        function = 1,
+        /// A cron's, which annotates no function of its own.
+        none = 2,
+        /// A handle with no function: nothing to write.
+        skipped = 3,
+        refused = 4,
+    };
+    const Flags = packed struct(u8) { comment_refused: bool, unused: u7 = 0 };
+};
+
+pub fn annotation_of(fact: *const Fact) Annotation {
+    const flags = flags_of(.annotation, fact);
+    return .{
+        .binds = how_of(.annotation, fact),
+        .comment_refused = flags.comment_refused,
+        .function = fact.name,
+    };
+}
+
+pub fn annotation_fact(place: Place, annotation: Annotation) Fact {
+    return fact_make(.annotation, place, annotation.binds, .{
+        .comment_refused = annotation.comment_refused,
+    }, .{ .name = annotation.function });
+}
+
+/// A comment under an annotation that says something of it: under the
+/// annotation's fact.
+pub const Directive = struct {
+    what: What,
+    /// `// match`: the method. `// query` and `// failed`: the name given.
+    /// A parameter's hint: the body's field.
+    name: []const u8 = "",
+    /// `// match`: the pattern. A parameter's hint: the field's own field.
+    text: []const u8 = "",
+    /// `// timeout` and `// every`.
+    duration_ms: u32 = 0,
+
+    pub const What = enum(u8) {
+        match = 1,
+        query = 2,
+        timeout = 3,
+        failed = 4,
+        every = 5,
+        live = 6,
+        parameter_hint = 7,
+    };
+};
+
+pub fn directive_of(fact: *const Fact) Directive {
+    return .{
+        .what = how_of(.directive, fact),
+        .name = fact.name,
+        .text = fact.text,
+        .duration_ms = @intCast(fact.number),
+    };
+}
+
+pub fn directive_fact(place: Place, directive: Directive) Fact {
+    return fact_make(.directive, place, directive.what, {}, .{
+        .name = directive.name,
+        .text = directive.text,
+        .number = directive.duration_ms,
+    });
+}
+
+/// A function, bound or a helper, from its header's first byte to its
+/// body's last.
+pub const Function = struct {
+    name: []const u8,
+    /// Where its body begins: past the `{` of a block.
+    body_start: u32,
+    exported: bool,
+    asynchronous: bool,
+    /// Its body is an arrow's expression, and no block: what is before
+    /// `body_start` is then all its header, with no `{` between.
+    expression: bool,
+
+    const Flags = packed struct(u8) {
+        exported: bool,
+        asynchronous: bool,
+        expression: bool,
+        unused: u5 = 0,
+    };
+};
+
+pub fn function_of(fact: *const Fact) Function {
+    const flags = flags_of(.function, fact);
+    return .{
+        .name = fact.name,
+        .body_start = @intCast(fact.number),
+        .exported = flags.exported,
+        .asynchronous = flags.asynchronous,
+        .expression = flags.expression,
+    };
+}
+
+pub fn function_fact(place: Place, function: Function) Fact {
+    return fact_make(.function, place, {}, .{
+        .exported = function.exported,
+        .asynchronous = function.asynchronous,
+        .expression = function.expression,
+    }, .{
+        .name = function.name,
+        .number = function.body_start,
+    });
+}
+
+/// A call of one of Kissly's names, at the name.
+pub const Call = struct {
+    what: What,
+    /// The worker or the action named, or empty.
+    name: []const u8 = "",
+
+    pub const What = enum(u8) {
+        worker = 1,
+        action = 2,
+        page = 3,
+        pack = 4,
+        unpack = 5,
+        assert = 6,
+        /// The storage given on to other code.
+        database_given = 7,
+    };
+};
+
+pub fn call_of(fact: *const Fact) Call {
+    return .{ .what = how_of(.call, fact), .name = fact.name };
+}
+
+pub fn call_fact(place: Place, call: Call) Fact {
+    return fact_make(.call, place, call.what, {}, .{ .name = call.name });
+}
+
+/// A call that runs SQL, at the argument that gives it, under its function.
+pub const Query = struct {
+    gives: Gives,
+    /// The SQL whole, when it is written out; else empty.
+    sql: []const u8,
+    /// The SQL's first word, lower case, or empty.
+    word: []const u8,
+    /// The argument is one string and nothing else.
+    plain: bool,
+    /// How many values are given for its parameters. Null: they are not
+    /// written out in the call.
+    values: ?u32,
+
+    pub const Gives = enum(u8) { row = 1, list = 2, write = 3 };
+    const Flags = packed struct(u8) { plain: bool, values_written: bool, unused: u6 = 0 };
+};
+
+pub fn query_of(fact: *const Fact) Query {
+    const flags = flags_of(.query, fact);
+    return .{
+        .gives = how_of(.query, fact),
+        .sql = fact.text,
+        .word = fact.name,
+        .plain = flags.plain,
+        .values = if (flags.values_written) @intCast(fact.number) else null,
+    };
+}
+
+pub fn query_fact(place: Place, query: Query) Fact {
+    return fact_make(.query, place, query.gives, .{
+        .plain = query.plain,
+        .values_written = query.values != null,
+    }, .{
+        .name = query.word,
+        .text = query.sql,
+        .number = query.values orelse 0,
+    });
+}
+
+/// One value given to a query, as the code names it: under the query, in
+/// the order given.
+pub const Parameter = struct {
+    source: Source,
+    /// Its place among the query's, from 0. Not kept of a literal, whose
+    /// number is the literal: it is where its fact stands among them.
+    order: ?u32,
+    literal: i64 = 0,
+    field: []const u8 = "",
+    /// A list's: the field of each of its items.
+    subfield: []const u8 = "",
+
+    pub const Source = enum(u8) {
+        id = 1,
+        body_field = 2,
+        literal = 3,
+        body_list = 4,
+        now = 5,
+        visitor = 6,
+        user = 7,
+        not_followed = 8,
+    };
+};
+
+pub fn parameter_of(fact: *const Fact) Parameter {
+    const source: Parameter.Source = how_of(.parameter, fact);
+    return .{
+        .source = source,
+        .order = if (source == .literal) null else @intCast(fact.number),
+        .literal = if (source == .literal) fact.number else 0,
+        .field = fact.name,
+        .subfield = fact.text,
+    };
+}
+
+pub fn parameter_fact(place: Place, parameter: Parameter) Fact {
+    assert((parameter.source == .literal) == (parameter.order == null));
+    if (parameter.source != .literal) assert(parameter.literal == 0);
+    return fact_make(.parameter, place, parameter.source, {}, .{
+        .name = parameter.field,
+        .text = parameter.subfield,
+        .number = parameter.order orelse parameter.literal,
+    });
+}
+
+/// A status a handle returns, or a render answers.
+pub const Status = struct {
+    name: []const u8,
+    /// A write may have run before the handle returns it.
+    write_before: bool,
+    /// It says no: the operation changes nothing.
+    refusal: bool,
+
+    const Flags = packed struct(u8) { write_before: bool, refusal: bool, unused: u6 = 0 };
+};
+
+pub fn status_of(fact: *const Fact) Status {
+    const flags = flags_of(.status, fact);
+    return .{
+        .name = fact.name,
+        .write_before = flags.write_before,
+        .refusal = flags.refusal,
+    };
+}
+
+pub fn status_fact(place: Place, status: Status) Fact {
+    return fact_make(.status, place, {}, .{
+        .write_before = status.write_before,
+        .refusal = status.refusal,
+    }, .{ .name = status.name });
+}
+
+/// The name a prefetch returns a query's rows under: under the query, or
+/// under its function when the build could not read which one.
+pub const Key = struct {
+    name: []const u8,
+    /// Its place among the names returned, from 0.
+    order: u32,
+    gives: Gives,
+
+    pub const Gives = enum(u8) { row = 1, list = 2 };
+};
+
+pub fn key_of(fact: *const Fact) Key {
+    return .{
+        .name = fact.name,
+        .order = @intCast(fact.number),
+        .gives = how_of(.key, fact),
+    };
+}
+
+pub fn key_fact(place: Place, key: Key) Fact {
+    return fact_make(.key, place, key.gives, {}, .{ .name = key.name, .number = key.order });
+}
+
+/// A module imported.
+pub const Import = struct {
+    from: From,
+    /// The name it has in the file.
+    name: []const u8,
+    module: []const u8,
+
+    pub const From = enum(u8) {
+        /// Kissly's own.
+        sdk = 1,
+        project = 2,
+        other = 3,
+    };
+};
+
+pub fn import_of(fact: *const Fact) Import {
+    return .{ .from = how_of(.import, fact), .name = fact.name, .module = fact.text };
+}
+
+pub fn import_fact(place: Place, import: Import) Fact {
+    return fact_make(.import, place, import.from, {}, .{
+        .name = import.name,
+        .text = import.module,
+    });
+}
+
+/// A watched name used in code: a clock, a random source, a primitive as
+/// a bare word.
+pub const Use = struct { name: []const u8 };
+
+pub fn use_of(fact: *const Fact) Use {
+    assert(fact.kind == .use);
+    return .{ .name = fact.name };
+}
+
+pub fn use_fact(place: Place, use: Use) Fact {
+    return fact_make(.use, place, {}, {}, .{ .name = use.name });
+}
+
+/// A type the build reads by its name.
+pub const Declared = struct {
+    what: What,
+    name: []const u8,
+
+    pub const What = enum(u8) {
+        /// Of a function's first parameter.
+        context_type = 1,
+        status_enum = 2,
+        prefetch_struct = 3,
+    };
+};
+
+pub fn declared_of(fact: *const Fact) Declared {
+    return .{ .what = how_of(.declared, fact), .name = fact.name };
+}
+
+pub fn declared_fact(place: Place, declared: Declared) Fact {
+    return fact_make(.declared, place, declared.what, {}, .{ .name = declared.name });
+}
+
+/// Whether the server runs an action's prefetch before the handler is
+/// asked anything, and if not, why.
+pub const Plan = enum(u8) {
+    one_trip = 1,
+    // Two trips, for what the build could not read:
+    loop = 2,
+    sql_built = 3,
+    sometimes = 4,
+    database_given = 5,
+    queries_many = 6,
+    parameter = 7,
+    returned_object = 8,
+    route = 9,
+    keys = 10,
+};
+
+pub fn plan_of(fact: *const Fact) Plan {
+    return how_of(.plan, fact);
+}
+
+pub fn plan_fact(place: Place, plan: Plan) Fact {
+    return fact_make(.plan, place, plan, {}, .{});
+}
+
+/// Where the server takes one value of a query from in the request: under
+/// the query, in the order given.
+pub const ServerParameter = struct {
+    source: Source,
+    /// As `Parameter.order`.
+    order: ?u32,
+    literal: i64 = 0,
+    name: []const u8 = "",
+    /// A list's: the field of each of its items. A query parameter's: what
+    /// stands for it when it is absent.
+    text: []const u8 = "",
+    absent: Absent = .null_value,
+
+    pub const Source = enum(u8) {
+        path_id = 1,
+        path_parameter = 2,
+        body_field = 3,
+        query_parameter = 4,
+        no_id = 5,
+        literal = 6,
+        body_list = 7,
+        now = 8,
+        visitor = 9,
+        user = 10,
+    };
+
+    /// What the query is given when the request has no such value.
+    pub const Absent = enum { null_value, empty, fallback, fallback_or_empty };
+
+    /// One at most: none is `null_value`.
+    const Flags = packed struct(u8) {
+        absent_empty: bool,
+        absent_fallback: bool,
+        absent_fallback_or_empty: bool,
+        unused: u5 = 0,
+    };
+};
+
+pub fn server_parameter_of(fact: *const Fact) ServerParameter {
+    const source: ServerParameter.Source = how_of(.server_parameter, fact);
+    const flags = flags_of(.server_parameter, fact);
+    return .{
+        .source = source,
+        .order = if (source == .literal) null else @intCast(fact.number),
+        .literal = if (source == .literal) fact.number else 0,
+        .name = fact.name,
+        .text = fact.text,
+        .absent = if (flags.absent_empty)
+            .empty
+        else if (flags.absent_fallback)
+            .fallback
+        else if (flags.absent_fallback_or_empty)
+            .fallback_or_empty
+        else
+            .null_value,
+    };
+}
+
+pub fn server_parameter_fact(place: Place, parameter: ServerParameter) Fact {
+    assert((parameter.source == .literal) == (parameter.order == null));
+    if (parameter.source != .literal) assert(parameter.literal == 0);
+    return fact_make(.server_parameter, place, parameter.source, .{
+        .absent_empty = parameter.absent == .empty,
+        .absent_fallback = parameter.absent == .fallback,
+        .absent_fallback_or_empty = parameter.absent == .fallback_or_empty,
+    }, .{
+        .name = parameter.name,
+        .text = parameter.text,
+        .number = parameter.order orelse parameter.literal,
+    });
+}
+
+/// Whether an action's handle may write or start a worker.
+pub const Mutation = enum(u8) { yes = 1, no = 2, unknown = 3 };
+
+pub fn mutation_of(fact: *const Fact) Mutation {
+    return how_of(.mutation, fact);
+}
+
+pub fn mutation_fact(place: Place, mutation: Mutation) Fact {
+    return fact_make(.mutation, place, mutation, {}, .{});
+}
+
+pub const Table = struct { name: []const u8 };
+
+pub fn table_of(fact: *const Fact) Table {
+    assert(fact.kind == .table);
+    return .{ .name = fact.name };
+}
+
+pub fn table_fact(place: Place, table: Table) Fact {
+    return fact_make(.table, place, {}, {}, .{ .name = table.name });
+}
+
+/// A table's column: under the table.
+pub const Column = struct {
+    name: []const u8,
+    /// Its type as it is declared, or empty.
+    declared_type: []const u8,
+    not_null: bool,
+    primary_key: bool,
+
+    const Flags = packed struct(u8) { not_null: bool, primary_key: bool, unused: u6 = 0 };
+};
+
+pub fn column_of(fact: *const Fact) Column {
+    const flags = flags_of(.column, fact);
+    return .{
+        .name = fact.name,
+        .declared_type = fact.text,
+        .not_null = flags.not_null,
+        .primary_key = flags.primary_key,
+    };
+}
+
+pub fn column_fact(place: Place, column: Column) Fact {
+    return fact_make(.column, place, {}, .{
+        .not_null = column.not_null,
+        .primary_key = column.primary_key,
+    }, .{
+        .name = column.name,
+        .text = column.declared_type,
+    });
+}
+
+/// A table's constraint, or an index on it, under the table: its name,
+/// which may be empty, and what it says.
+pub const Constraint = struct { name: []const u8, text: []const u8 };
+
+pub fn constraint_of(fact: *const Fact) Constraint {
+    assert(fact.kind == .constraint);
+    return .{ .name = fact.name, .text = fact.text };
+}
+
+pub fn constraint_fact(place: Place, constraint: Constraint) Fact {
+    return fact_make(.constraint, place, {}, {}, .{
+        .name = constraint.name,
+        .text = constraint.text,
+    });
+}
+
+pub const Index = struct { name: []const u8, text: []const u8 };
+
+pub fn index_of(fact: *const Fact) Index {
+    assert(fact.kind == .index);
+    return .{ .name = fact.name, .text = fact.text };
+}
+
+pub fn index_fact(place: Place, index: Index) Fact {
+    return fact_make(.index, place, {}, {}, .{ .name = index.name, .text = index.text });
+}
+
+/// A file of `migrations/`, the whole of it: its name and its number.
+pub const Migration = struct { name: []const u8, number: u32 };
+
+pub fn migration_of(fact: *const Fact) Migration {
+    assert(fact.kind == .migration);
+    return .{ .name = fact.name, .number = @intCast(fact.number) };
+}
+
+pub fn migration_fact(place: Place, migration: Migration) Fact {
+    return fact_make(.migration, place, {}, {}, .{
+        .name = migration.name,
+        .number = migration.number,
+    });
+}
+
+/// The choice `Fact.how` holds for a kind; void for a kind with none.
+pub fn HowType(comptime kind: Kind) type {
+    return switch (kind) {
+        .annotation => Annotation.Binds,
+        .directive => Directive.What,
+        .call => Call.What,
+        .query => Query.Gives,
+        .parameter => Parameter.Source,
+        .key => Key.Gives,
+        .import => Import.From,
+        .declared => Declared.What,
+        .plan => Plan,
+        .server_parameter => ServerParameter.Source,
+        .mutation => Mutation,
+        .function, .status, .use => void,
+        .table, .column, .constraint, .index, .migration => void,
+    };
+}
+
+/// The answers `Fact.flags` holds for a kind, a bit each; void for none.
+fn FlagsType(comptime kind: Kind) type {
+    return switch (kind) {
+        .annotation => Annotation.Flags,
+        .function => Function.Flags,
+        .query => Query.Flags,
+        .status => Status.Flags,
+        .server_parameter => ServerParameter.Flags,
+        .column => Column.Flags,
+        .directive, .call, .parameter, .key, .import, .use, .declared => void,
+        .plan, .mutation, .table, .constraint, .index, .migration => void,
+    };
+}
+
+comptime {
+    // The compiler refuses a number given twice in one enum. These hold
+    // what it does not: 0 is a kind with no choice (`fact_valid`), and a
+    // byte has a value left for none of them to be taken by mistake.
+    for (std.enums.values(Kind)) |kind| {
+        const How = HowType(kind);
+        if (How == void) continue;
+        assert(@typeInfo(How).@"enum".is_exhaustive);
+        for (std.enums.values(How)) |how| assert(@intFromEnum(how) > 0);
+        for (std.enums.values(How)) |how| assert(@intFromEnum(how) < std.math.maxInt(u8));
+    }
+    for (std.enums.values(Kind)) |kind| assert(@intFromEnum(kind) > 0);
+}
+
+fn how_of(comptime kind: Kind, fact: *const Fact) HowType(kind) {
+    assert(fact.kind == kind);
+    return std.meta.intToEnum(HowType(kind), fact.how) catch unreachable; // `fact_valid`.
+}
+
+fn flags_of(comptime kind: Kind, fact: *const Fact) FlagsType(kind) {
+    assert(fact.kind == kind);
+    const flags: FlagsType(kind) = @bitCast(fact.flags);
+    assert(flags.unused == 0);
+    return flags;
+}
+
+/// A fact of `kind`, from its place and what the kind gives each field.
+fn fact_make(
+    comptime kind: Kind,
+    place: Place,
+    how: HowType(kind),
+    flags: FlagsType(kind),
+    given: struct { number: i64 = 0, name: []const u8 = "", text: []const u8 = "" },
+) Fact {
+    const fact: Fact = .{
+        .kind = kind,
+        .lifecycle = place.lifecycle,
+        .how = if (HowType(kind) == void) 0 else @intFromEnum(how),
+        .flags = if (FlagsType(kind) == void) 0 else @bitCast(flags),
+        .under = place.under,
+        .start = place.start,
+        .end = place.end,
+        .line = place.line,
+        .number = given.number,
+        .action = place.action,
+        .name = given.name,
+        .text = given.text,
+    };
+    if (!fact_valid(&fact)) unreachable; // Its reader's mistake.
+    return fact;
+}
+
+/// Whether `fact` is one a reader could have made, which is what each
+/// kind's function counts on: held to where a fact is made, before it is
+/// written, and after it is read. Where it is in its file's list is held to
+/// there too (`under_valid`).
+fn fact_valid(fact: *const Fact) bool {
+    if (fact.start > fact.end) return false;
+    if (fact.line == 0) return false;
+    switch (fact.kind) {
+        inline else => |kind| {
+            const How = HowType(kind);
+            if (How == void) {
+                if (fact.how != 0) return false;
+            } else {
+                _ = std.meta.intToEnum(How, fact.how) catch return false;
+            }
+            const Flags = FlagsType(kind);
+            if (Flags == void) {
+                if (fact.flags != 0) return false;
+            } else {
+                const flags: Flags = @bitCast(fact.flags);
+                if (flags.unused != 0) return false;
+            }
+        },
+    }
+    if (!number_valid(fact)) return false;
+    const named = fact.name.len > 0;
+    const under = fact.under != none;
+    return switch (fact.kind) {
+        .annotation => fact.action.len > 0 and
+            named == (how_of(.annotation, fact) == .function),
+        .directive, .parameter, .constraint, .index => under,
+        // One way at most of saying what stands for an absent value.
+        .server_parameter => under and @popCount(fact.flags) <= 1,
+        .function => named and fact.start < fact.number and fact.number <= fact.end,
+        .call => switch (how_of(.call, fact)) {
+            .worker, .action => named,
+            .page, .pack, .unpack, .assert, .database_given => true,
+        },
+        .query => true,
+        .status, .key, .use, .declared, .table, .migration => named,
+        .import => fact.text.len > 0,
+        .plan, .mutation => fact.action.len > 0,
+        .column => under and named,
+    };
+}
+
+/// A literal is any whole number; every other number counts something.
+fn number_valid(fact: *const Fact) bool {
+    const literal = switch (fact.kind) {
+        .parameter => how_of(.parameter, fact) == .literal,
+        .server_parameter => how_of(.server_parameter, fact) == .literal,
+        else => false,
+    };
+    if (literal) return true;
+    return fact.number >= 0 and fact.number <= std.math.maxInt(u32);
+}
+
+/// Whether the fact at `seq` of a file is under one before it, or none.
+fn under_valid(fact: *const Fact, seq: u32) bool {
+    return fact.under == none or fact.under < seq;
+}
+
+// =====================================================================
+// As JSON
+// =====================================================================
+
+/// The text of a fact is not UTF-8. A source file that is not is refused
+/// before it is read, and JSON has no way to hold one.
+pub const WriteError = error{TextNotUtf8};
+
+/// Write the file's facts as one list. One fact has one way of being
+/// written, so equal facts are equal bytes.
+pub fn json_write(file: *const File, writer: anytype) !void {
+    assert(file.facts.len < none);
+    try writer.writeByte('[');
+    for (file.facts, 0..) |*fact, seq| {
+        if (seq > 0) try writer.writeByte(',');
+        try json_fact_write(fact, @intCast(seq), writer);
+    }
+    try writer.writeByte(']');
+}
+
+/// The file's facts as lists of at most `bytes_max` bytes each, cut
+/// between two facts: one value of a write holds no more
+/// (`cell_value_max` of the server). At least one list, which is empty for
+/// a file with no facts. `FactTooLong`: one fact alone passes it.
+pub fn json_lists(
+    arena: std.mem.Allocator,
+    file: *const File,
+    bytes_max: u32,
+) (WriteError || error{ OutOfMemory, FactTooLong })![]const []const u8 {
+    assert(file.facts.len < none);
+    assert(bytes_max >= 2);
+    var lists = std.ArrayList([]const u8).init(arena);
+    var list = std.ArrayList(u8).init(arena);
+    try list.append('[');
+    for (file.facts, 0..) |*fact, seq| {
+        const before = list.items.len;
+        if (before > 1) try list.append(',');
+        const fact_start = list.items.len;
+        try json_fact_write(fact, @intCast(seq), list.writer());
+        const fact_size = list.items.len - fact_start;
+        // With the brackets round it.
+        if (fact_size + 2 > bytes_max) return error.FactTooLong;
+        if (list.items.len + 1 <= bytes_max) continue;
+
+        assert(before > 1);
+        const next = try arena.dupe(u8, list.items[fact_start..]);
+        list.shrinkRetainingCapacity(before);
+        try list.append(']');
+        assert(list.items.len <= bytes_max);
+        try lists.append(try arena.dupe(u8, list.items));
+        list.clearRetainingCapacity();
+        try list.append('[');
+        try list.appendSlice(next);
+    }
+    try list.append(']');
+    assert(list.items.len <= bytes_max);
+    try lists.append(list.items);
+    return lists.items;
+}
+
+/// One fact: its place in the file and then the columns of the table
+/// `facts`, in their order.
+fn json_fact_write(fact: *const Fact, seq: u32, writer: anytype) !void {
+    if (!fact_valid(fact)) unreachable; // Its reader's mistake.
+    if (!under_valid(fact, seq)) unreachable;
+    try writer.print("[{d},{d},{d},{d},{d},", .{
+        seq,      @intFromEnum(fact.kind), @intFromEnum(fact.lifecycle),
+        fact.how, fact.flags,
+    });
+    if (fact.under == none) {
+        try writer.writeAll("null");
+    } else {
+        try writer.print("{d}", .{fact.under});
+    }
+    try writer.print(",{d},{d},{d},{d}", .{ fact.start, fact.end, fact.line, fact.number });
+    for ([_][]const u8{ fact.action, fact.name, fact.text }) |text| {
+        try writer.writeByte(',');
+        try json_text_write(text, writer);
+    }
+    try writer.writeByte(']');
+}
+
+fn json_text_write(text: []const u8, writer: anytype) !void {
+    if (!std.unicode.utf8ValidateSlice(text)) return error.TextNotUtf8;
+    try writer.writeByte('"');
+    for (text) |byte| switch (byte) {
+        '"' => try writer.writeAll("\\\""),
+        '\\' => try writer.writeAll("\\\\"),
+        '\n' => try writer.writeAll("\\n"),
+        '\r' => try writer.writeAll("\\r"),
+        '\t' => try writer.writeAll("\\t"),
+        0...8, 11, 12, 14...31 => try writer.print("\\u{x:0>4}", .{byte}),
+        else => try writer.writeByte(byte),
+    };
+    try writer.writeByte('"');
+}
+
+pub const ReadError = error{ OutOfMemory, FactsDamaged };
+
+/// The facts of one file, from the lists `json_lists` cut them in, or the
+/// one of `json_write`, in order. Only what those write is taken: a text
+/// read is a text that would be written again byte for byte. What is
+/// returned holds nothing of `lists`.
+pub fn json_read(arena: std.mem.Allocator, lists: []const []const u8) ReadError![]const Fact {
+    if (lists.len == 0) return error.FactsDamaged;
+    var facts = std.ArrayList(Fact).init(arena);
+    for (lists) |list| {
+        var reader: JsonReader = .{ .text = list, .at = 0 };
+        try reader.expect('[');
+        if (reader.take(']')) {
+            // Only a file with no facts has a list with none.
+            if (lists.len > 1) return error.FactsDamaged;
+        } else while (true) {
+            // Ends: each turn takes bytes of the list, or refuses it.
+            if (facts.items.len >= none) return error.FactsDamaged;
+            const seq: u32 = @intCast(facts.items.len);
+            try facts.append(try reader.fact_read(arena, seq));
+            if (reader.take(',')) continue;
+            try reader.expect(']');
+            break;
+        }
+        if (reader.at != list.len) return error.FactsDamaged;
+    }
+    return facts.items;
+}
+
+const JsonReader = struct {
+    text: []const u8,
+    at: usize,
+
+    fn fact_read(reader: *JsonReader, arena: std.mem.Allocator, seq: u32) ReadError!Fact {
+        try reader.expect('[');
+        if (try reader.number(u32) != seq) return error.FactsDamaged;
+        try reader.expect(',');
+        const kind = std.meta.intToEnum(Kind, try reader.number(u8)) catch
+            return error.FactsDamaged;
+        try reader.expect(',');
+        const lifecycle = std.meta.intToEnum(Lifecycle, try reader.number(u8)) catch
+            return error.FactsDamaged;
+        try reader.expect(',');
+        const how = try reader.number(u8);
+        try reader.expect(',');
+        const flags = try reader.number(u8);
+        try reader.expect(',');
+        const under = if (reader.null_take()) none else under: {
+            const under = try reader.number(u32);
+            if (under == none) return error.FactsDamaged;
+            break :under under;
+        };
+        try reader.expect(',');
+        const start = try reader.number(u32);
+        try reader.expect(',');
+        const end = try reader.number(u32);
+        try reader.expect(',');
+        const line = try reader.number(u32);
+        try reader.expect(',');
+        const number_given = try reader.number(i64);
+        try reader.expect(',');
+        const action = try reader.string(arena);
+        try reader.expect(',');
+        const name = try reader.string(arena);
+        try reader.expect(',');
+        const text = try reader.string(arena);
+        try reader.expect(']');
+        const fact: Fact = .{
+            .kind = kind,
+            .lifecycle = lifecycle,
+            .how = how,
+            .flags = flags,
+            .under = under,
+            .start = start,
+            .end = end,
+            .line = line,
+            .number = number_given,
+            .action = action,
+            .name = name,
+            .text = text,
+        };
+        if (!fact_valid(&fact)) return error.FactsDamaged;
+        if (!under_valid(&fact, seq)) return error.FactsDamaged;
+        return fact;
+    }
+
+    fn take(reader: *JsonReader, byte: u8) bool {
+        if (reader.at == reader.text.len) return false;
+        if (reader.text[reader.at] != byte) return false;
+        reader.at += 1;
+        return true;
+    }
+
+    fn expect(reader: *JsonReader, byte: u8) error{FactsDamaged}!void {
+        if (!reader.take(byte)) return error.FactsDamaged;
+    }
+
+    fn null_take(reader: *JsonReader) bool {
+        const word = "null";
+        if (!std.mem.startsWith(u8, reader.text[reader.at..], word)) return false;
+        reader.at += word.len;
+        return true;
+    }
+
+    /// A whole number in the one way it is written: no sign but a minus,
+    /// no zero before another digit, no minus before a zero.
+    fn number(reader: *JsonReader, comptime T: type) error{FactsDamaged}!T {
+        const start = reader.at;
+        const minus = reader.take('-');
+        const digits_start = reader.at;
+        while (reader.at < reader.text.len) : (reader.at += 1) {
+            if (!std.ascii.isDigit(reader.text[reader.at])) break;
+        }
+        const digits = reader.text[digits_start..reader.at];
+        if (digits.len == 0) return error.FactsDamaged;
+        if (digits[0] == '0' and (digits.len > 1 or minus)) return error.FactsDamaged;
+        return std.fmt.parseInt(T, reader.text[start..reader.at], 10) catch
+            return error.FactsDamaged;
+    }
+
+    fn string(reader: *JsonReader, arena: std.mem.Allocator) ReadError![]const u8 {
+        try reader.expect('"');
+        var text = std.ArrayList(u8).init(arena);
+        while (reader.at < reader.text.len) {
+            const byte = reader.text[reader.at];
+            reader.at += 1;
+            switch (byte) {
+                '"' => break,
+                '\\' => try text.append(try reader.escape()),
+                // Written with a `\`, or not at all.
+                0...31 => return error.FactsDamaged,
+                else => try text.append(byte),
+            }
+        } else return error.FactsDamaged;
+        if (!std.unicode.utf8ValidateSlice(text.items)) return error.FactsDamaged;
+        return text.items;
+    }
+
+    /// What follows a `\`, as `json_text_write` writes each.
+    fn escape(reader: *JsonReader) error{FactsDamaged}!u8 {
+        if (reader.take('"')) return '"';
+        if (reader.take('\\')) return '\\';
+        if (reader.take('n')) return '\n';
+        if (reader.take('r')) return '\r';
+        if (reader.take('t')) return '\t';
+        try reader.expect('u');
+        try reader.expect('0');
+        try reader.expect('0');
+        if (reader.at + 2 > reader.text.len) return error.FactsDamaged;
+        const digits = reader.text[reader.at..][0..2];
+        reader.at += digits.len;
+        for (digits) |digit| switch (digit) {
+            '0'...'9', 'a'...'f' => {},
+            else => return error.FactsDamaged,
+        };
+        const byte = std.fmt.parseInt(u8, digits, 16) catch unreachable;
+        return switch (byte) {
+            0...8, 11, 12, 14...31 => byte,
+            else => error.FactsDamaged,
+        };
+    }
+};

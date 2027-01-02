@@ -48,6 +48,7 @@ comptime {
     _ = @import("annotation_comment.zig");
     _ = @import("annotation_scanner.zig");
     _ = @import("annotation_scanner_test.zig");
+    _ = @import("compile_facts_test.zig");
     _ = @import("annotation_scanner_worker_test.zig");
     _ = @import("annotation_code.zig");
     _ = @import("annotation_code_test.zig");
