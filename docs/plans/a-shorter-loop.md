@@ -49,7 +49,17 @@ From GitHub's own records, 31 December to 2 January, for planning and not to be 
 - [ ] **5. ARM before the landing.** A branch that is ready runs the ARM parts while it waits for its
   turn, and the landing is not begun before they pass. Small. Should stop about half of today's
   failed landings; a fault by chance still comes through.
-- [ ] **6. Ask Snag what to build next.** 131 things that went wrong are recorded in 30 days and none
+- [ ] **6. The hunt for rare cases is not part of a landing.** Two landings on 2 January stopped at a
+  seed that a new random test met for the first time there; each time the test's own generator was
+  wrong, not the product. TigerBeetle runs each fuzzer before a merge for a short time with one fixed
+  seed (`main_smoke` in its `src/fuzz_tests.zig`: 123), and hunts with new seeds on other machines.
+  Its small random unit tests take a new seed each run, as ours do. So:
+  - a random test that makes many whole cases is a fuzzer (`fuzz_tests.zig`, `cfo.zig`): the fixed
+    seed in the landing, new ones in the nightly run, which says the seed and the commit;
+  - a seed that failed is kept beside its test and always tried again;
+  - a new random test is run with 200 seeds before it is committed (the rule since that day).
+  Small to medium.
+- [ ] **7. Ask Snag what to build next.** 131 things that went wrong are recorded in 30 days and none
   has been sorted by what would have prevented it. Sort them, and let the largest group name the next
   check. Medium; the reading waits for the owner's date, Wednesday 6 January, 1 PM.
 
