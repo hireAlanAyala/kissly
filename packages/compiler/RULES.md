@@ -20,6 +20,10 @@ What must hold in the record of builds, whoever asks. Each has a test in
 8. A build is sealed only when every file it said it has is named, and each
    was read by the Kissly the build is of. (`seal_refused.test`,
    `read_by_another.test`)
+9. A sealed build has both generated files, made of its own facts and of the
+   three texts it names, and a build that can have none is not sealed.
+   (`files_made.test`, `inputs_refused.test`, `not_emittable.test`,
+   `seal_large.test`)
 
 ## Assumptions
 
@@ -32,6 +36,9 @@ What must hold in the record of builds, whoever asks. Each has a test in
   (`facts_differ`), and so is every later one of that text: loud, and for
   good. Then throw the database away, which is a cache, and report it as a
   fault of Kissly's.
+- What follows from more than one file (which queries the server runs before
+  an action's program) is worked out outside and sent. Here it is held to its
+  form, and to being of a file the build named, and not worked out again.
 - A file need not be named by the build it is saved in: a reading belongs to
   the text, and not to the build.
 

@@ -21,6 +21,14 @@ const readers = [_]struct { path: []const u8, source: []const u8 }{
         .path = "packages/compiler/src/compile_facts.zig",
         .source = @embedFile("compile_facts_source"),
     },
+    .{
+        .path = "packages/compiler/src/compile_scan.zig",
+        .source = @embedFile("compile_scan_source"),
+    },
+    .{
+        .path = "packages/compiler/src/compile_take.zig",
+        .source = @embedFile("compile_take_source"),
+    },
     .{ .path = "src/annotation_binding.zig", .source = @embedFile("annotation_binding.zig") },
     .{
         .path = "src/annotation_body_checks.zig",
@@ -69,20 +77,19 @@ const others = [_][]const u8{
       "annotation_audit.zig",
     "annotation_client.zig",        "annotation_files.zig",
     "annotation_migrations.zig",    "annotation_rust_glue.zig",
-    "annotation_statuses.zig",      "audit_facts.zig",
+    "audit_facts.zig",
     // Which files are read, not what is in one.
-    "annotation_folders.zig",
+                 "annotation_folders.zig",
     // The client's, whose own build is beside the facts. Of it a reader asks
     // which grammar a file has (`client_closure.zig`).
-          "client_literals.zig",
-    "client_literals_zig.zig",
+    "client_literals.zig",          "client_literals_zig.zig",
     // The words of a refusal.
-         "build_diagnostic.zig",
-    "command_error.zig",            "product.zig",
+    "build_diagnostic.zig",         "command_error.zig",
+    "product.zig",
     // The server's, for its limits and its rule of which route is asked.
-    "dte/files.zig",                "dte/http.zig",
-    "dte/parse.zig",                "dte/protocol.zig",
-    "dte/route_table.zig",
+                     "dte/files.zig",
+    "dte/http.zig",                 "dte/parse.zig",
+    "dte/protocol.zig",             "dte/route_table.zig",
 };
 
 /// The digest of the readers' source: the first 8 bytes of SHA-256 over

@@ -2879,9 +2879,10 @@ test "prefetch_plan: two trips says why" {
     }
     // Every reason says something of its own.
     for (std.enums.values(TwoTrips), 0..) |a, index| {
-        try std.testing.expect(a.reason().len > 0);
+        try std.testing.expect(scanner.two_trips_reason(a).len > 0);
         for (std.enums.values(TwoTrips)[index + 1 ..]) |b| {
-            try std.testing.expect(!std.mem.eql(u8, a.reason(), b.reason()));
+            const other = scanner.two_trips_reason(b);
+            try std.testing.expect(!std.mem.eql(u8, scanner.two_trips_reason(a), other));
         }
     }
 }
@@ -2989,9 +2990,9 @@ test "two_trips_report: a line for each routed action of two trips, by name" {
     try std.testing.expectEqualStrings(
         "note: nothing to correct: the rows of these are read a little slower, after " ++
             "the handlers are asked which\n" ++
-            "  .create_order  " ++ comptime scanner.TwoTrips.sql_built.reason() ++
+            "  .create_order  " ++ comptime scanner.two_trips_reason(.sql_built) ++
             " (h/create_order.ts:47)\n" ++
-            "  .search        " ++ scanner.TwoTrips.parameter.reason() ++ " (h/search.ts:14)\n",
+            "  .search        " ++ scanner.two_trips_reason(.parameter) ++ " (h/search.ts:14)\n",
         report.items,
     );
 

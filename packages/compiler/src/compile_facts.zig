@@ -4,10 +4,11 @@
 //! are written from facts. One file's facts come from that file's bytes
 //! alone, so they can be kept under its path and its text's hash.
 //!
-//! Three forms hold the same facts, and no other function makes or reads
+//! Four forms hold the same facts, and no other function makes or reads
 //! any of them:
 //!
 //! - in memory, `File.facts`;
+//! - as the rows of the table `facts`, `facts_of_rows`;
 //! - as JSON, `json_write` and `json_read`: a list of facts, each a list
 //!   in the order of the columns of the table `facts`, its place in the
 //!   file first;
@@ -34,7 +35,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0x4b23e2c1613b2036;
+pub const readers_digest: u64 = 0x563cb6238fd4413d;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.
@@ -1034,6 +1035,57 @@ fn under_valid(facts: []const Fact) bool {
 }
 
 // =====================================================================
+// As rows
+// =====================================================================
+
+/// One fact as the table `facts` holds it, in the order of its columns.
+pub const Row = struct {
+    version: i64,
+    seq: u32,
+    kind: u8,
+    lifecycle: u8,
+    how: u8,
+    flags: u8,
+    under: ?u32,
+    start: u32,
+    end: u32,
+    line: u32,
+    number: i64,
+    action: []const u8,
+    name: []const u8,
+    text: []const u8,
+};
+
+/// The facts of one file, of all its rows in order. They were facts when
+/// they were written (`save_file`), and no row is ever changed.
+pub fn facts_of_rows(arena: std.mem.Allocator, rows: []const Row) error{OutOfMemory}![]const Fact {
+    assert(rows.len < none);
+    const facts = try arena.alloc(Fact, rows.len);
+    for (rows, facts, 0..) |*row, *fact, seq| {
+        // One file's, and none left out.
+        assert(row.version == rows[0].version);
+        assert(row.seq == seq);
+        fact.* = .{
+            .kind = @enumFromInt(row.kind),
+            .lifecycle = @enumFromInt(row.lifecycle),
+            .how = row.how,
+            .flags = row.flags,
+            .under = row.under orelse none,
+            .start = row.start,
+            .end = row.end,
+            .line = row.line,
+            .number = row.number,
+            .action = row.action,
+            .name = row.name,
+            .text = row.text,
+        };
+        assert(fact_valid(fact));
+        assert(under_valid(facts[0 .. seq + 1]));
+    }
+    return facts;
+}
+
+// =====================================================================
 // As JSON
 // =====================================================================
 
@@ -1044,10 +1096,17 @@ pub const WriteError = error{TextNotUtf8};
 /// Write the file's facts as one list. One fact has one way of being
 /// written, so equal facts are equal bytes.
 pub fn json_write(file: *const File, writer: anytype) !void {
+    try json_rest_write(file, 0, writer);
+}
+
+/// The same of the facts from `first` on, each with its place in the whole
+/// file: what follows a file's own facts is kept apart from them.
+pub fn json_rest_write(file: *const File, first: usize, writer: anytype) !void {
     assert(file.facts.len < none);
+    assert(first <= file.facts.len);
     try writer.writeByte('[');
-    for (0..file.facts.len) |seq| {
-        if (seq > 0) try writer.writeByte(',');
+    for (first..file.facts.len) |seq| {
+        if (seq > first) try writer.writeByte(',');
         try json_fact_write(file.facts[0 .. seq + 1], writer);
     }
     try writer.writeByte(']');
@@ -1144,24 +1203,46 @@ pub fn json_read(arena: std.mem.Allocator, lists: []const []const u8) ReadError!
     if (lists.len == 0) return error.FactsDamaged;
     var facts = std.ArrayList(Fact).init(arena);
     for (lists) |list| {
-        var reader: JsonReader = .{ .text = list, .at = 0 };
-        try reader.expect('[');
-        if (reader.take(']')) {
-            // Only a file with no facts has a list with none.
-            if (lists.len > 1) return error.FactsDamaged;
-        } else while (true) {
-            // Ends: each turn takes bytes of the list, or refuses it.
-            if (facts.items.len >= none) return error.FactsDamaged;
-            const seq: u32 = @intCast(facts.items.len);
-            try facts.append(try reader.fact_read(arena, seq));
-            if (!under_valid(facts.items)) return error.FactsDamaged;
-            if (reader.take(',')) continue;
-            try reader.expect(']');
-            break;
-        }
-        if (reader.at != list.len) return error.FactsDamaged;
+        const before = facts.items.len;
+        try json_list_read(arena, &facts, list);
+        // Only a file with no facts has a list with none.
+        if (facts.items.len == before and lists.len > 1) return error.FactsDamaged;
     }
     return facts.items;
+}
+
+/// `own` and after them the facts of `list`, which `json_rest_write` wrote
+/// from `own.len` on.
+pub fn json_rest_read(
+    arena: std.mem.Allocator,
+    own: []const Fact,
+    list: []const u8,
+) ReadError![]const Fact {
+    var facts = std.ArrayList(Fact).init(arena);
+    try facts.appendSlice(own);
+    try json_list_read(arena, &facts, list);
+    assert(facts.items.len >= own.len);
+    return facts.items;
+}
+
+fn json_list_read(
+    arena: std.mem.Allocator,
+    facts: *std.ArrayList(Fact),
+    list: []const u8,
+) ReadError!void {
+    var reader: JsonReader = .{ .text = list, .at = 0 };
+    try reader.expect('[');
+    if (!reader.take(']')) while (true) {
+        // Ends: each turn takes bytes of the list, or refuses it.
+        if (facts.items.len >= none) return error.FactsDamaged;
+        const seq: u32 = @intCast(facts.items.len);
+        try facts.append(try reader.fact_read(arena, seq));
+        if (!under_valid(facts.items)) return error.FactsDamaged;
+        if (reader.take(',')) continue;
+        try reader.expect(']');
+        break;
+    };
+    if (reader.at != list.len) return error.FactsDamaged;
 }
 
 const JsonReader = struct {

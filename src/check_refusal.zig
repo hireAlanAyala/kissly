@@ -377,7 +377,7 @@ fn text_of(kind: Kind) Text {
 /// One mistake, by its place in the file.
 pub const Refusal = struct {
     kind: Kind,
-    span: build_diagnostic.Span,
+    span: build_diagnostic.Underlined,
     label: []const u8,
     help: []const u8,
 };

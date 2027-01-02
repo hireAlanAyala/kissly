@@ -34,11 +34,23 @@ kissly POST /builds/$one/files {"path": "src/b.zig", "text_hash": "b79b14bd2584d
     -> save_file ok
 kissly POST /builds/$two/files {"path": "src/b.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file known
-kissly POST /builds/$one/seal
+kissly POST /builds/$one/pieces {"text_hash": "0ea4905f23961ee330a3cb0163240c8c", "part": 0, "parts": 1, "bytes": 10, "text": "eyJyb290IjowfQ=="}
+    -> put_piece ok
+kissly POST /builds/$one/texts {"text_hash": "0ea4905f23961ee330a3cb0163240c8c", "bytes": 10, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$one/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "part": 0, "parts": 1, "bytes": 38, "text": "eyJib2R5X21heCI6bnVsbCwiZm9sZGVyIjoiZnJhbWV3b3JrIn0="}
+    -> put_piece ok
+kissly POST /builds/$one/texts {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "bytes": 38, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$one/pieces {"text_hash": "e3b0c44298fc1c149afbf4c8996fb924", "part": 0, "parts": 1, "bytes": 0, "text": ""}
+    -> put_piece ok
+kissly POST /builds/$one/texts {"text_hash": "e3b0c44298fc1c149afbf4c8996fb924", "bytes": 0, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$one/seal {"operations": "0ea4905f23961ee330a3cb0163240c8c", "options": "d3e930dc9cf80a14cd731ebfad4bb45f", "project": "e3b0c44298fc1c149afbf4c8996fb924"}
     -> seal_build ok
 kissly GET /builds/$two
     -> show_build not_sealed
-kissly POST /builds/$two/seal
+kissly POST /builds/$two/seal {"operations": "0ea4905f23961ee330a3cb0163240c8c", "options": "d3e930dc9cf80a14cd731ebfad4bb45f", "project": "e3b0c44298fc1c149afbf4c8996fb924"}
     -> seal_build ok
 kissly GET /builds/$one
     -> show_build ok

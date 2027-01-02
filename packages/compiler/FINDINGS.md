@@ -122,11 +122,36 @@ Counted also when small.
     `check_text` and in `save_file`. (`one_cut.test`, `pieces_from_first.test`)
     Exposed by: writing the assert (every piece but the last is 12,000 bytes)
     and asking which request could reach it.
-23. `save_file` said `facts_differ` of two things: a piece of the facts' text
+23. `save_file` kept facts that no build could be made of: a query with no
+    name for its answer, or a handle that asks as a prefetch does. Each fact is
+    right alone and stands under one it may stand under, which is all that was
+    asked. What makes a build's files of them counts on more, and would have
+    ended the program at the seal, with the file long since saved. All it
+    counts on is one function now (`takeable` in `compile_take.zig`), asked
+    where the facts come in. (`list_unmade.test`)
+    Exposed by: the builder's reading, while moving the code the seal will run.
+    The good list of `asked_kept.test` was such a list itself: it was written
+    by hand, and passed for one a reader makes until the function refused it.
+24. `save_file` said `facts_differ` of two things: a piece of the facts' text
     that changed on the way, which the next build mends, and facts that are
     not the scanner's, which none does. Whoever sends stopped for both. The
     first is `text_differs` now, as it is of a source. (`facts_differ.test`)
     Exposed by: a reviewer.
+25. Facts that `save_file` takes, and lists that are made of them without a
+    fault, can still be of a project no file can be written from: a route whose
+    address does not begin with `/`, a worker that names 33 actions, an action
+    in the server's own language with no render. Whoever wrote the file's text
+    counted on the build's rules having refused those, and the seal runs none
+    of them. Every such condition is in one function now (`emittable` in
+    `compile_emit.zig`), and the seal says `not_emittable`.
+    (`not_emittable.test`; `src/compile_files_test.zig` has each by itself)
+    Exposed by: the builder's reading, when the code came to be run by an
+    action.
+26. Three actions can make a project file too long to keep. Its tables have a
+    line for every number up to the highest, used or not, so a project whose
+    newest action has the number 1,000 has 300,000 bytes of them. The seal says
+    `too_large`, and the build outside takes such a project. (`seal_large.test`)
+    Exposed by: working out a test for the limit of both files.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes

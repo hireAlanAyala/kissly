@@ -52,10 +52,13 @@ comptime {
     _ = @import("compile_facts_scan.zig");
     _ = @import("compile_facts_scan_test.zig");
     _ = @import("compiler_app.zig");
+    _ = @import("compile_files_test.zig");
     _ = @import("compile_orchestrator.zig");
     _ = @import("compile_orchestrator_test.zig");
     _ = @import("compile_read.zig");
     _ = @import("compile_read_test.zig");
+    _ = @import("compile_emit_test.zig");
+    _ = @import("compile_take_test.zig");
     _ = @import("annotation_scanner_worker_test.zig");
     _ = @import("annotation_code.zig");
     _ = @import("annotation_code_test.zig");
@@ -83,7 +86,6 @@ comptime {
     _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_mistakes.zig");
     _ = @import("annotation_row_as_list.zig");
-    _ = @import("annotation_statuses.zig");
     _ = @import("annotation_audit.zig");
     _ = @import("annotation_plans.zig");
     _ = @import("annotation_plans_test.zig");
