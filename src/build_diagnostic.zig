@@ -38,7 +38,9 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const client = @import("build_diagnostic_client.zig");
+const client_rust = @import("build_diagnostic_client_rust.zig");
 const client_zig = @import("build_diagnostic_client_zig.zig");
+const words_rust = @import("build_diagnostic_rust.zig");
 const words_zig = @import("build_diagnostic_zig.zig");
 const assets = @import("build_diagnostic_assets.zig");
 const schema = @import("build_diagnostic_schema.zig");
@@ -720,6 +722,20 @@ pub const Kind = enum(u16) {
     action_name_too_long,
     action_name_reserved,
     actions_too_many,
+    // Of a Rust file alone (`build_diagnostic_rust.zig`).
+    rust_beside_language,
+    rust_file_name,
+    rust_lifecycles_apart,
+    rust_context_unread,
+    rust_data_unread,
+    rust_cron_data,
+    rust_prefetched_other,
+    rust_status_unread,
+    rust_prefetch_body,
+    rust_row_unread,
+    rust_parameters_unread,
+    rust_struct_use_form,
+    rust_struct_use_unread,
     // A route's directives.
     match_without_route,
     match_malformed,
@@ -805,6 +821,7 @@ pub const Kind = enum(u16) {
     worker_names_handle_without_function,
     worker_names_zig_action,
     worker_calls_failure_action,
+    worker_names_no_action,
     // The SDK's names.
     sdk_imported_as_namespace,
     sdk_imported_by_default,
@@ -1076,11 +1093,22 @@ pub const Kind = enum(u16) {
 pub const Language = enum {
     typescript,
     zig,
+    rust,
 
     /// By the file's extension. What is no file of actions (`schema.sql`, a
     /// file of `assets/`) has kinds of its own, which show no handler.
     pub fn of_path(path: []const u8) Language {
-        return if (std.mem.endsWith(u8, path, ".zig")) .zig else .typescript;
+        if (std.mem.endsWith(u8, path, ".zig")) return .zig;
+        if (std.mem.endsWith(u8, path, ".rs")) return .rust;
+        return .typescript;
+    }
+
+    pub fn name(language: Language) []const u8 {
+        return switch (language) {
+            .typescript => "TypeScript",
+            .zig => "Zig",
+            .rust => "Rust",
+        };
     }
 
     /// Said after a help that shows a `{{ }}` as the page has it.
@@ -1088,6 +1116,7 @@ pub const Language = enum {
         return switch (language) {
             .typescript => "",
             .zig => client_zig.braces_in_print,
+            .rust => "",
         };
     }
 };
@@ -1097,10 +1126,12 @@ pub const Language = enum {
 fn words_of(comptime language: Language) switch (language) {
     .typescript => @TypeOf(.{}),
     .zig => @TypeOf(.{ client_zig.texts, words_zig.texts }),
+    .rust => @TypeOf(.{ client_rust.texts, words_rust.texts }),
 } {
     return switch (language) {
         .typescript => .{},
         .zig => .{ client_zig.texts, words_zig.texts },
+        .rust => .{ client_rust.texts, words_rust.texts },
     };
 }
 
@@ -1147,13 +1178,13 @@ const texts_in: [languages_count][kinds_count]Text = languages: {
 const texts: [kinds_count]Text = texts: {
     @setEvalBranchQuota(10_000_000);
     const groups = .{
-        texts_annotation,     texts_route,         texts_live,           texts_phases,
-        texts_worker,         texts_cron,          texts_status,         texts_names,
-        texts_sdk,            texts_worker_reads,  texts_phase_code,     texts_sql,
-        client.texts_place,   client.texts_pieces, client.texts_scripts, client.texts_code,
-        assets.texts,         schema.texts,        texts_queries,        mistakes.texts_annotation,
-        mistakes.texts_route, mistakes.texts_sdk,  mistakes.texts_sql,   mistakes.texts_client,
-        project_size.texts,
+        texts_annotation,     texts_route,          texts_live,           texts_phases,
+        texts_worker,         texts_cron,           texts_status,         texts_names,
+        texts_sdk,            texts_worker_reads,   texts_phase_code,     texts_sql,
+        client.texts_place,   client.texts_pieces,  client.texts_scripts, client.texts_code,
+        assets.texts,         schema.texts,         texts_queries,        mistakes.texts_annotation,
+        mistakes.texts_route, mistakes.texts_sdk,   mistakes.texts_sql,   mistakes.texts_client,
+        project_size.texts,   words_rust.texts_own,
     };
     var found: [kinds_count]?Text = .{null} ** kinds_count;
     for (groups) |group| {
@@ -1902,6 +1933,14 @@ const texts_status = .{
     ),
 };
 
+/// Why a worker names an action, and for which of its ends: the same in
+/// a Zig file's words (`build_diagnostic_client_zig.zig`).
+pub const worker_ends_why = "every run of a worker ends by naming one action, on every " ++
+    "path: the action tells the person how it went and writes down that it finished; a run " ++
+    "that returns without naming one has failed";
+pub const worker_ends_help = "each other way it can end, such as nothing to do; each is an " ++
+    "action of yours, with a `// [prefetch]` and a `// [handle]`";
+
 const texts_names = .{
     .worker_not_declared = related_text(
         "a [handle] dispatches a worker that does not exist",
@@ -1962,6 +2001,13 @@ const texts_names = .{
             "worker fails",
         "to fail, throw: the framework then submits the action this worker's " ++
             "`// failed` names",
+    ),
+    .worker_names_no_action = error_text(
+        "a worker names no action",
+        "a run of `.{name}` can only end without one",
+        worker_ends_why,
+        "name one where the work is done, `action.{name}_done(ctx.id, {});`, and one for " ++
+            worker_ends_help,
     ),
 };
 

@@ -43,8 +43,8 @@ time of the last idle moment.
    seconds, per operation. `StateMachine.now_us` (and `now_ms`) is the server's
    clock as of the last tick and nothing else; the one reader left is
    the entries the server writes on its own account about a dispatch
-   (`run_named_none`: `dispatch_end`; `run_ended`: `run_ended_append`;
-   `dead_dispatch` until 2026-12-23), stamped with the server's time.
+   (`run_ended`: `run_ended_append`; `dead_dispatch` until 2026-12-23 and
+   `run_named_none` until 2027-01-01), stamped with the server's time.
 4. **A mutation's only goes forward; a read's is the clock's.** A
    mutation's `now_us` is `max(the clock, the last one issued + 1)`: the
    times of mutations are strictly increasing, and they commit in that
@@ -83,8 +83,8 @@ million a second.
 **What a mutation is.** Whatever may write: a request whose path names
 an operation that writes, on the sidecar or with a Zig handle; the
 operation submitted for a worker's end, named or failure; a cron that
-writes. The entries the server writes on its own account
-(`run_named_none`, `run_ended`) are not one, and keep the server's clock.
+writes. The entry the server writes on its own account (`run_ended`) is
+not one, and keeps the server's clock.
 A request that is given a mutation's time and turns out to be a read
 keeps it: one operation, one time. It is the one read whose time can be
 ahead of the clock.

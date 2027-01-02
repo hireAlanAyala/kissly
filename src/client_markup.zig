@@ -185,7 +185,7 @@ pub fn hole_span(hole: literals_reader.Hole) Span {
     assert(hole.span.start < hole.expression.start);
     assert(hole.expression.start <= hole.expression.end);
     assert(hole.expression.end < hole.span.end);
-    return hole.span;
+    return hole.said orelse hole.span;
 }
 
 /// The first pass over a file's literals, which are in the order they

@@ -10,7 +10,7 @@ pub fn made() -> Action<NoData> {
 }
 
 pub fn run(call: &mut kissly::__sdk_glue::Call) {
-    kissly::worker::worker::<NoData>(call, todo_glue(), |_, _| Named::none());
+    kissly::worker::worker::<NoData>(call, todo_glue(), |_, _| unreachable!());
 }
 
 pub fn todo_glue() -> &'static kissly::worker::WorkerGlue<NoData> {

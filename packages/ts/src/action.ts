@@ -13,8 +13,9 @@
 // The call runs nothing. It records which action the server is to
 // run for this run, with what id and data, and the worker host sends
 // that in the run's RESULT once the function has returned
-// (worker_host.ts). A run names at most one action; one that names
-// none has done what it was for.
+// (worker_host.ts). Every run ends by naming one action, on every path:
+// one that returned without has failed, as if it threw (`runWorker`),
+// and its `// failed` action says so.
 //
 // `action` itself holds nothing, as `worker` holds nothing
 // (worker.ts): which run a call belongs to is the execution it is made
@@ -31,13 +32,14 @@
 // body does not name, an id or data that is not one, a call that lost
 // its run's scope) throws, and marks the run: the run fails with that
 // error whatever the function does with the throw. A worker that
-// catches it and goes on must not have its run taken as one that named
-// nothing.
+// catches it and goes on must fail with what was refused, and not with
+// having named nothing.
 
 import { limitError } from "./failure.js";
 import { argumentsRefusal } from "./arguments.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { pack_fields_max, worker_result_max } from "./protocol_generated.js";
+import { placeSet, workerPlace } from "./place.js";
 import { bodyJson, idBytes, idPattern } from "./worker.js";
 import { invariant as assert, type Actions } from "./types.js";
 
@@ -107,23 +109,29 @@ const scopes = (scopes_holder[scopes_key] ??= new AsyncLocalStorage<RunScope>())
 // the scope on the way (a library that runs a callback from a queue or
 // a pool it set up outside the run). Such a call is refused, and the
 // run is marked: a worker that swallows the throw in that callback must
-// not end as one that named nothing.
+// not fail as one that named nothing, which would not say why.
 const open_key = Symbol.for("sdk.operation.open");
 const open_holder = globalThis as { [open_key]?: { scope: RunScope | null } };
 const open = (open_holder[open_key] ??= { scope: null });
 
+/** Why a run that returned and named no action has failed: the server's
+ *  words too (`protocol.zig`, `worker_named_none_text`), and every
+ *  SDK's. */
+export const worker_named_none_text = "returned without naming an action";
+
 /**
- * Run the worker `fn` in `scope`, for the worker host. Resolves when
- * the run is over and named what `scope.call` holds (or nothing).
+ * Run the worker `fn` in `scope`, for the worker host. Resolves with
+ * what the run named, which `scope.call` holds.
  * Rejects with what `fn` threw; with the refusal of a call that broke a
  * rule or of a failed assertion, whatever `fn` did after it; or when
  * `fn` returned a value: a worker returns nothing, and a worker written
- * to return its result must fail, not do nothing. The scope is closed when `fn` settles, so
+ * to return its result must fail, not do nothing; or when `fn` named no
+ * action. The scope is closed when `fn` settles, so
  * a call that comes later (from a callback it left behind) is refused.
  */
 export async function runWorker<C, D>(
   scope: RunScope, fn: (ctx: C, db: D) => unknown, ctx: C, db: D,
-): Promise<void> {
+): Promise<OperationCall> {
   assert(scope.open && scope.call === null && scope.refused === null,
     "runWorker: a scope serves one run of one worker");
   assert(open.scope === null, "runWorker: a process runs one worker's run at a time");
@@ -150,7 +158,11 @@ export async function runWorker<C, D>(
   }
   // Set by the function's calls, which the checker cannot see.
   const named = scope.call as OperationCall | null;
-  assert(named === null || named.operation !== 0, "a call names an action");
+  if (named === null) {
+    throw placeSet(new Error(worker_named_none_text), workerPlace(scope.worker));
+  }
+  assert(named.operation !== 0, "a call names an action");
+  return named;
 }
 
 /**

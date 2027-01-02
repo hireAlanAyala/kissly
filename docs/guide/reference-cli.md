@@ -59,6 +59,7 @@ kissly new: make a project
 Usage:
   kissly new --ts <name>
   kissly new --zig <name>
+  kissly new --rust <name>
 
 Example:
   kissly new --ts my-app
@@ -66,6 +67,7 @@ Example:
 Always given:
   --ts                The language of its actions: TypeScript
   --zig               Or Zig: working, not official (framework/guide/zig.md)
+  --rust              Or Rust: working, not official (needs cargo)
   <name>              The folder to make, and the project's name
 
 The files are the project's own from then on: nothing writes them again.
@@ -78,6 +80,7 @@ Guide: framework/guide/start.md, in the project
 |---|---|---|
 | `--ts` | nothing | off |
 | `--zig` | nothing | off |
+| `--rust` | nothing | off |
 
 Arguments, in order: `<name>`.
 

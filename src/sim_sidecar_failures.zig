@@ -1572,6 +1572,42 @@ test "failures: a refusal with a write it does not keep: an application's failur
 // A failure's class (protocol 26), and piece 9.5's stop.
 // =====================================================================
 
+test "failures: an assertion's words are in the record, and not on a visitor's page" {
+    // An adapter whose language has its own assert (Rust's `assert_eq!`)
+    // sends the words it said, and they may hold what a person typed.
+    // They go where a thrown error's go, the record and the log line:
+    // never on the page of a server users reach.
+    const said = "[handle] .create_product: assertion `left == right` failed\n" ++
+        "  left: \"typed-by-a-person\"\n right: \"\"";
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(slot_count, false);
+    h.connect_sidecar();
+    h.connect_http();
+    assert(h.server.failure_development == null);
+    h.sidecar.handle_fails = true;
+    h.sidecar.fail_class = .assertion;
+    h.sidecar.fail_text = said;
+    h.inject_post();
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    try response.expect_failure(.failed);
+    try std.testing.expect(std.mem.indexOf(u8, response.body, "typed-by-a-person") == null);
+    try std.testing.expect(std.mem.indexOf(u8, response.body, "left") == null);
+    try std.testing.expect(std.mem.indexOf(u8, response.body, "assertion") == null);
+
+    const reference = try page_reference(response);
+    const found = h.failure_find(reference) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(
+        @intFromEnum(failure_record.Cause.sidecar_assertion),
+        found.header.cause,
+    );
+    try std.testing.expect(std.mem.indexOf(u8, found.header.text(), "typed-by-a-person") != null);
+    // Not a development server: it goes on.
+    try std.testing.expect(h.server.stop == null);
+}
+
 /// A request whose handle_render the sidecar answers with a failure of
 /// `class`, answered `failed`: its reference.
 fn request_failed_of_class(h: *TestHarness, class: protocol.FailureClass) !u128 {

@@ -115,6 +115,11 @@ pub const App = struct {
     /// `SOCK`, `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS`. Empty: not
     /// written yet, and the rules asked that way are NOT MET.
     serve: []const u8 = "",
+    /// The worker of the app's folder `worker`, run by itself as `kissly
+    /// check` runs one: a command a line in, an answer a line out.
+    /// Empty: the adapter runs no workers (`absent` says why), or
+    /// `says-worker` is NOT MET.
+    worker: []const u8 = "",
 };
 
 /// What the kit itself gives the scanner, the same for every language
@@ -197,9 +202,10 @@ pub const Refused = struct {
 
 /// The rules whose test a build or a compiler can make impossible to
 /// write: a lifecycle that says nothing by having no return or no call, a
-/// status of no characters, an error passed up.
+/// status of no characters, an error passed up, a worker that names none.
 pub const refusable = [_][]const u8{
-    "says-route", "says-handle", "says-status", "says-render", "says-error",
+    "says-route",  "says-handle", "says-status", "says-render", "says-error",
+    "says-worker",
 };
 
 /// A JSON file read into `T`, strictly: a field `T` does not have, a field

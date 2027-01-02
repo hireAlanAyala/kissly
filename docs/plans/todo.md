@@ -691,13 +691,46 @@ how often it is met, times how long it is.
   plays them, a loop runs it with new seeds and keeps those that failed. With what is there,
   and no new command. The app, its test and the script are on the branch `attack-the-app`.
   The page waits for the owner's word on its draft, and the branch lands with the page.
-- OWNER: the names of the attack commands, and whether the one that attacks until it is
-  stopped is built. They called "a small tool takes a file, a big one takes the project and
-  its settings" sensible (2027-01-01). Until they choose, `check` is not renamed.
-- [ ] **That command needs a place for a question about all the rows**, asked when a run ends.
-  Without it, and without an `assert`, no seed finds a refund that is paid twice: each row is
-  allowed, and only their sum is wrong. Checking the rules against a live site's data needs
-  the same place. Where the question is written is new syntax: design it, then the owner.
+- [ ] **`kissly attack` and `kissly patrol`, to be built** (owner, 2027-01-01). Designed first.
+  Their words: "Imagine we have way more requests than 6k. I feel like the test tells us more is
+  revealing a gap in the framework. We should know these details without a test implicitly. We
+  won't wait on the patrol but we will make sure it's useful." And: "Don't consider the apps
+  with a gate at the front."
+  - `attack`: a new seed each time, or `--seed`; no test needed to know what an action is sent,
+    for the framework has the routes, the pages and the tables. It says what it reached.
+  - `patrol`: the same, until it is stopped, on the newest code, and it tells when it finds one.
+  - What TigerBeetle's reviewer and GPT said is in the design folder (`attack-the-app/`). Both:
+    an `assert` is not enough, a few rules over all the rows are needed (`expect` exists).
+- [ ] **The command line's tools, as the owner agreed** (2027-01-01: "make a to-do to fix the
+  CLI tools like we agreed"; then "Yes to all" to this list, which two advisers had read).
+
+  | A developer asks | Command | Today |
+  |---|---|---|
+  | Is it right? | `test`, `play a.test` | `check`, `repl` |
+  | What can break it? | `attack`, `attack a.test`, `patrol` | part of `check`; none |
+  | What went wrong? | `failures`, `replay <reference>` | the same |
+
+  - In this order: `attack` and `patrol`; then `check` is `test` and `repl` is `play`.
+  - A small tool takes a file of steps by name, a big one the project. The help is grouped by
+    what one asks, not by that.
+  - How much `attack` and `patrol` do stands in the settings (the owner's), and a flag wins.
+    `test` has a fixed amount, so that nobody lowers it to pass.
+  - Every result prints the command that repeats it, and what it holds with: the seed, the
+    settings, the version of the code. 0 held, 1 something is wrong, 2 it could not be done.
+  - `attack` always leaves only the steps that matter, and does by itself what the wrong
+    person, two people and a stop halfway do. None of these is a command.
+  - Not made: `diff` (play before, play after, and the ordinary `diff`), and `capture` (a
+    recorded request holds the rows it read, not the steps that made them).
+  - Later, and listed in the help only once they are there: `sabotage` (rules taken out one
+    at a time, on a copy), `rehearse` (new code on a copy of live data), and the rules asked
+    of the data there is. Not by the name `audit`: `audit.txt` is another thing.
+- [ ] **Telemetry, only for who turns it on, tells us when a gap we reported was fixed**
+  (owner, 2027-01-01: "opt in telemetry should tell us when we reported a gap and the user
+  fixed it in their code"). It is the proof that an attack finds what matters. After `attack`.
+  - How it is known: the steps of the failure, kept as a test, failed and now pass, with the
+    code changed in between. That the test was deleted, or the rule taken out, is no fix.
+  - What is sent: the kind of gap and that it was fixed. Never code, names, steps or rows.
+  - OWNER, when it is designed: where it is sent and kept, and how a developer turns it on.
 - [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
   steps cannot end workers. Pass over such a step with a note.
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
@@ -1013,6 +1046,9 @@ Found when every feature was held against the owner's ruling (the same page):
 - [ ] **Two lines of our log print what a visitor sent**: the start of a body that is not
   JSON (`packages/ts/src/dispatch.ts`), and the address of a request no action takes, with
   its query (`server_failures.zig`). The storage's lines leave such data out already.
+  A third: the message of a thrown error is on the log line of its failure
+  (`error[...]`, `server_failures.zig`), on a server users reach too, and so are the
+  words of a Rust `assert_eq!`, which hold both values. Not changed now (2027-01-01).
 - [ ] What an action throws is kept in the failure record and printed, whatever
   `--failures` says: the guide tells to throw ids and not people.
 - [ ] A page cannot ask that the browser does not keep it (`no-store`).
@@ -1150,6 +1186,14 @@ that does not exist is found when the action runs:
   `worker_names_zig_action`, `action_in_two_languages`). Neutral names.
 - [ ] `annotation_audit.zig` says asserts are not listed for Zig only; Rust's are not
   either.
+- [ ] **In Rust and Zig, a render whose page is not named `page` loses its client
+  code.** With `render(ctx: .., p: &mut Page)`, the calls `p.run(..)` and `p.sig(..)`
+  are not read (`client_literals_rust.zig`, `method_read`; `client_literals_zig.zig`,
+  `call_read`), so the code is not compiled, the build says nothing, and the browser
+  refuses it. TypeScript refuses the name (`render_page_not_named`). Mend it by reading
+  the parameter by its place, not by its name, in every language: not by refusing the
+  name in two more. It waits for the same change to `db`, among the refusals that are
+  too wide. Asked 2027-01-01, from the review of the Rust adapter.
 - [ ] The page of build errors shows another language's "help" and not its "why".
 - [ ] **`sql_parameters_not_list` can show the wrong line to write.** For a list that
   comes from a function, `stock_values(a, b)`, it shows `[stock_values(a, b)]`, a

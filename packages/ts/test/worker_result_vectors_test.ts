@@ -1,7 +1,9 @@
 // worker_result_vectors.json: a worker's RESULT payload, from its flag
 // on, as the worker host writes it (worker_host.ts, workerResultEncode)
 // and the server reads it (protocol.zig, parse_worker_result). Every
-// row the server accepts is written here byte for byte; what it refuses
+// row the server accepts is written here byte for byte, but the one of a
+// run that named no action: the server reads it, as a failed run, and no
+// worker host writes it. What it refuses
 // and the encoder could be asked for (data of one byte, data or text
 // past worker_result_max) the encoder refuses to write.
 //
@@ -53,7 +55,7 @@ function resultOf(row: Row): WorkerResult {
   const result = row.result!;
   switch (result.kind) {
     case "none":
-      return { kind: "none" };
+      throw new Error("no run ends so");
     case "named":
       return {
         kind: "named", operation: result.operation!, id: idBytes(result.id!),
@@ -84,6 +86,7 @@ check("the vectors have rows of each kind, and refusals",
     accepted.some((row) => row.result?.class === name)) &&
   refused.length > 0, `${accepted.length} accepted, ${refused.length} refused`);
 for (const row of accepted) {
+  if (row.result!.kind === "none") continue;
   const hex = encoded(resultOf(row));
   check(`${row.name}: written byte for byte`, hex === row.hex,
     `${hex.slice(0, 80)} not ${row.hex.slice(0, 80)}`);

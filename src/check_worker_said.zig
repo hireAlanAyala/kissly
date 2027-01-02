@@ -1220,7 +1220,7 @@ fn ending_words(
         }),
         .lost => return std.fmt.allocPrint(arena, "its process ended: `{s}` runs, told " ++
             "\"no_answer\"", .{failure}),
-        .named, .none, .threw => {},
+        .named, .threw => {},
     }
     // A server takes nothing from a run whose time is up.
     if (tried.signalled) return std.fmt.allocPrint(arena, "stopped when its timeout passed: " ++
@@ -1229,7 +1229,6 @@ fn ending_words(
         .named => |named| std.fmt.allocPrint(arena, "{s} {s}", .{
             named.action, try data_varying(arena, sample.id, named.data, named.data),
         }),
-        .none => "ended, and named no action",
         .threw => |threw| threw: {
             var text = try cut_short(arena, try one_line(arena, threw.text), thrown_shown_max);
             if (other) |second| {
@@ -1966,9 +1965,10 @@ test "ending_of_tries: the same end with words that differ, and two ends that di
         "mail_sent {\"at\": \"<varies>\", \"to\": \"ann\"}",
         try ending_of_tries(arena, &test_sample, &.{ one, two }),
     );
-    const none: Try = .{ .requests = &.{}, .ending = .none };
+    const none = test_threw(&.{}, "returned without naming an action");
     try testing.expectEqualStrings(
-        "mail_sent {\"at\": 1, \"to\": \"ann\"}; the second try: ended, and named no action",
+        "mail_sent {\"at\": 1, \"to\": \"ann\"}; the second try: " ++
+            "threw \"returned without naming an action\": `job_failed` runs, told \"threw\"",
         try ending_of_tries(arena, &test_sample, &.{ one, none }),
     );
     // What two tries threw, with a time in it: one line, not two.

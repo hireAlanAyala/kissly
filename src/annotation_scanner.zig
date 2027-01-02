@@ -106,6 +106,7 @@ const annotation_audit = @import("annotation_audit.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
 const annotation_zig_plan = @import("annotation_zig_plan.zig");
 const annotation_rust = @import("annotation_rust.zig");
+const annotation_rust_reads = @import("annotation_rust_reads.zig");
 const annotation_rust_glue = @import("annotation_rust_glue.zig");
 const audit_facts = @import("audit_facts.zig");
 const render_checks = @import("annotation_render_checks.zig");
@@ -2013,25 +2014,21 @@ pub fn operations_check(
     // share: a phase of an operation.
     duplicate_check(diagnostics, annotations);
 
-    // Cross-handler runtime consistency: all phases of one operation must
-    // share a runtime. An operation's phases may be in several files
+    // All phases of one operation must share a language, and so a
+    // runtime. An operation's phases may be in several files
     // (each annotation binds the function under it, `file_scan`),
     // and nothing else keeps those files in one language, so this check
     // is what does: the dispatcher table relies on the invariant.
     for (annotations, 0..) |a, i| {
-        const a_adapter = find_adapter(a.file) orelse unreachable;
+        const a_language = diagnostic.Language.of_path(a.file);
         for (annotations[i + 1 ..]) |b| {
             if (!std.mem.eql(u8, a.operation, b.operation)) continue;
-            const b_adapter = find_adapter(b.file) orelse unreachable;
-            if (a_adapter.runtime != b_adapter.runtime) {
-                const language: []const u8 = switch (b_adapter.runtime) {
-                    .native => "Zig",
-                    .sidecar => "TypeScript",
-                };
+            const b_language = diagnostic.Language.of_path(b.file);
+            if (a_language != b_language) {
                 const kind: Kind = .action_in_two_languages;
                 diagnostics.add(diagnostic.make(kind, b.file_index, b.span, .{
                     .annotation = b.span,
-                    .name = language,
+                    .name = b_language.name(),
                     .related = .{ .file = a.file_index, .span = a.span },
                 }));
             }
@@ -2056,6 +2053,7 @@ pub fn operations_check(
     // cron's phases are written, and how many crons, is `cron_check`'s;
     // what a worker may name, `worker_targets_check`'s.
     annotation_binding.phases_check(diagnostics, annotations, targets);
+    annotation_binding.worker_names_check(diagnostics, annotations, targets);
     annotation_binding.worker_targets_check(diagnostics, annotations, targets);
     cron_check(diagnostics, annotations);
     annotation_size.workers_check(diagnostics, annotations, targets);
@@ -2660,6 +2658,14 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     }
     try annotation_zig_plan.plans_set(allocator, annotations.items, codes.items);
     try annotation_rust.plans_set(allocator, annotations.items, codes.items);
+    try annotation_rust_reads.check(
+        allocator,
+        &diagnostics,
+        annotations.items,
+        codes.items,
+        targets,
+        scan_dir,
+    );
     mistakes.check(&diagnostics, annotations.items, codes.items);
     try annotation_database_use.check(
         allocator,
@@ -2906,6 +2912,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             .scan_dir = scan_dir,
             .build_digest = digests.build,
             .body_max = opts.body_max,
+            .client = client,
         }, annotations.items, codes.items, files.items, registry.items, targets);
         if (says) try stdout.print("Project: {s}\nManifest: {s}\n", .{
             out_path, manifest_path.?,
@@ -5868,7 +5875,7 @@ pub fn emit_worker_operations_section(
     try w.writeAll(
         \\/// The operations each worker's body names, `action.<name>(`, in
         \\/// operation value order: the ones a run of it may submit. Indexed
-        \\/// by operation value. Empty: not a worker, or one that names none.
+        \\/// by operation value. Empty: not a worker.
         \\
     );
     try w.print("pub const worker_operations = [{d}][]const Operation{{\n", .{value_count});

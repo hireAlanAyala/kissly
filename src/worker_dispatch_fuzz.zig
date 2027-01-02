@@ -499,9 +499,11 @@ fn fuzz_answer(fuzz: *Fuzz) void {
     const entry = end_take(fuzz, slot);
     switch (result) {
         .none => {
-            assert(entry.result_kind == .none);
-            assert(entry.run_failure == .none);
-            assert(entry.result_len == 0);
+            // A worker names an action, or has failed.
+            assert(entry.result_kind == .failed);
+            assert(entry.run_failure == .failed);
+            assert(entry.result_class.? == .threw);
+            assert(std.mem.eql(u8, entry.result_data_slice(), protocol.worker_named_none_text));
             fuzz.counters.ends_none += 1;
         },
         .named => |named| {

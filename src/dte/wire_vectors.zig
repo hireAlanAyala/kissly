@@ -1152,7 +1152,6 @@ fn answers_build(arena: std.mem.Allocator, list: *std.ArrayList(Frame), buf: []u
 
     // A worker's RESULTs, by the writer the simulator answers with.
     const worker_results = [_]struct { name: []const u8, result: protocol.WorkerResult }{
-        .{ .name = "a worker's RESULT: it named no action", .result = .none },
         .{ .name = "a worker's RESULT: it named an action", .result = .{ .named = .{
             .operation = @intFromEnum(App.Operation.complete_order),
             .id = order_id,

@@ -14,7 +14,7 @@
   "commands": {
     "serve": "framework/bin/actions serve",
     "replay": "framework/bin/actions replay",
-    "worker": "",
+    "worker": "framework/bin/actions worker-run",
     "benchmark": ""
   },
   "app": {
@@ -24,12 +24,12 @@
     ],
     "build": "scan=\"$PWD/$KIT_BUILD\" && cd \"$KIT_ORIGIN/../..\" && ./zig/zig build rust-adapter-app -Drust-app=\"$scan\"",
     "replay": "exec \"$KIT_BUILD/bin/actions\" replay",
-    "serve": "exec \"$KIT_BUILD/bin/actions\" serve"
+    "serve": "exec \"$KIT_BUILD/bin/actions\" serve",
+    "worker": "exec \"$KIT_BUILD/bin/actions\" worker-run"
   },
   "absent": {
     "benchmark": "not written yet",
-    "leave_behind": "not run, because safe Rust gives a lifecycle nothing to write through: its context is borrowed unchanged, and a file's own variable that can be written needs `unsafe` or a lock, which is the state the rule is about",
-    "worker": "not written yet: the build reads a request's action in Rust, and no worker"
+    "leave_behind": "not run, because safe Rust gives a lifecycle nothing to write through: its context is borrowed unchanged, and a file's own variable that can be written needs `unsafe` or a lock, which is the state the rule is about"
   },
   "refused": {
     "says-route": {
@@ -49,6 +49,12 @@
       "find": "    Status::Ok\n}\n\n// [render] .say_nothing",
       "replace": "    Status::\n}\n\n// [render] .say_nothing",
       "message": "expected identifier"
+    },
+    "says-worker": {
+      "file": "worker/src/end_run.rs",
+      "find": "    Named::action(action::run_ended, ctx.id, Ended { text: ctx.data.text.clone() })\n",
+      "replace": "    if ctx.data.at != \"unsaid\" {\n        return Named::action(action::run_ended, ctx.id, Ended { text: ctx.data.text.clone() });\n    }\n",
+      "message": "`if` may be missing an `else` clause"
     }
   },
   "vectors": {

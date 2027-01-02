@@ -128,7 +128,6 @@ const frames_held = [_][]const u8{
     "handle_render's answer: a file, saved under a name",
     "handle_render's answer: a file, shown",
     "handle_render's answer: a write, and two packed files deleted",
-    "a worker's RESULT: it named no action",
     "a worker's RESULT: it named an action",
     "a worker's RESULT: it threw",
     "a worker's RESULT: an assertion failed",
@@ -1163,17 +1162,12 @@ test "frames.json: a worker's read, its rows, and a read that did not run" {
     try testing.expect(adapter.worker.reply_read(vector.bytes, vector.bytes) == .unreadable);
 }
 
-test "frames.json: a worker's RESULT, with an action, with none, and failed" {
+test "frames.json: a worker's RESULT, with an action, and failed" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
     var frame: Frame = .{ .buffer = &frame_buffer };
-    const none = try vector_find(arena, "a worker's RESULT: it named no action");
-    adapter.worker.result_write(&frame, none.int(u64, "request_id"), null);
-    try frame_expect(&none, &frame);
-
-    frame = .{ .buffer = &frame_buffer };
     const action = try vector_find(arena, "a worker's RESULT: it named an action");
     adapter.worker.result_write(&frame, action.int(u64, "request_id"), .{
         .operation = action.int(u16, "worker_result.operation"),
@@ -1230,7 +1224,9 @@ test "worker_result_vectors.json: every result a run can end with" {
             .none => {
                 try testing.expect(read.? == .none);
                 try testing.expectEqual(0, result.get("operation").?.integer);
-                adapter.worker.result_write(&frame, 1, null);
+                // Read by the server, as a failed run: no run of this
+                // adapter's ends so, and nothing writes it.
+                continue;
             },
             .named => {
                 const action = read.?.named;
@@ -1265,7 +1261,7 @@ test "worker_result_vectors.json: every result a run can end with" {
         try testing.expectEqualSlices(u8, payload, frame.buffer[1 + 8 .. frame.used]);
         written += 1;
     }
-    try testing.expect(written >= 8);
+    try testing.expect(written >= 7);
     try testing.expect(refused >= 20);
 }
 

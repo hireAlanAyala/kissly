@@ -1756,7 +1756,8 @@ test "rule H, worker region: a run with one query, step by step" {
     // 5. The server loads done g: copies, checks, completes; assignment = 0.
     server.poll(&storage);
     const entry = server.wd.take_completed().?;
-    try std.testing.expectEqual(TestWorkers.Entry.ResultKind.none, entry.result_kind);
+    // It named nothing, which is a failed run.
+    try std.testing.expectEqual(TestWorkers.Entry.ResultKind.failed, entry.result_kind);
     try std.testing.expectEqual(@as(u64, 0), slot.header.assignment);
     server.wd.release(entry);
     // assignment is 0: nothing to run.

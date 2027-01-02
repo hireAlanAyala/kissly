@@ -50,6 +50,11 @@
 //! a panic's stack name a file there. The developer's own has the path
 //! without `framework/run/`, and the same line.
 //!
+//! Rust (working, not official) always runs in a process of its own, and
+//! has its pages compiled the same way. Its program is compiled from a
+//! package the scan writes (`annotation_rust_glue.zig`), whose files are made
+//! from this copy's text (`copy_of`).
+//!
 //! The copy is written in two steps, around the SDK's
 //! codegen (`cli.zig`, which writes the module that imports the copies):
 //! `write` makes it whole beside the one that runs (`framework/run.next`),
@@ -67,6 +72,7 @@ const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const annotation_code = @import("annotation_code.zig");
+const annotation_rust = @import("annotation_rust.zig");
 const annotation_write_places = @import("annotation_write_places.zig");
 const scanner = @import("annotation_scanner.zig");
 const client_build = @import("client_build.zig");
@@ -209,11 +215,12 @@ const DiskTree = struct {
     }
 };
 
-/// A file whose literals the client reads: the sidecar's languages, and
-/// Zig that runs beside the server too.
+/// A file whose literals the client reads: the sidecar's languages, Rust,
+/// and Zig that runs beside the server too.
 fn source_is(path: []const u8, options: Options) bool {
     const adapter = scanner.find_adapter(path) orelse return false;
     if (std.mem.endsWith(u8, path, ".zig")) return options.zig;
+    if (annotation_rust.rust_file(path)) return true;
     return adapter.runtime == .sidecar;
 }
 
@@ -574,8 +581,8 @@ fn scan_dir_trimmed(scan_dir: []const u8) []const u8 {
     return scan_dir;
 }
 
-/// The copy of the scan's file `file`, if the client read it.
-fn copy_of(result: Result, file: u16) ?[]const u8 {
+/// The copy of the scan's file `file`, if a page's: else it is as it was.
+pub fn copy_of(result: Result, file: u16) ?[]const u8 {
     for (result.sources, result.output.copies) |index, copy| {
         if (index == file) return copy;
     }

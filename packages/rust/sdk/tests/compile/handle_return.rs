@@ -15,7 +15,7 @@ pub fn handle(_: &HandleCtx<NoData, ()>, _: &mut WriteDb) -> &'static str {
     "ok"
 }
 pub fn render(_: &RenderCtx<NoData, (), Status>, page: &mut Page) {
-    page.html(html!["<p>x</p>"], Place::default());
+    page.html(html!["<p>x</p>"], Place::Ids);
 }
 
 pub fn run(call: &mut Call, glue: &Glue<NoData, (), Status>) {

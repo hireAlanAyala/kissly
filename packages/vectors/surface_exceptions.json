@@ -12,7 +12,7 @@
     {
       "kind": "differs",
       "calls": ["place: ids, append, prepend, before, after"],
-      "reason": "The list's four, and `Ids`, the empty options of `page.html`: an enum names every one of its values, its default too, where TypeScript writes `{}`. A developer writes `Place::default()`."
+      "reason": "The list's four, and `Ids`, the empty options of `page.html`: an enum names every one of its values, its default too, where TypeScript writes `{}`. A developer writes `Place::Ids`."
     },
     {
       "kind": "missing",
@@ -51,8 +51,8 @@
     },
     {
       "kind": "extra",
-      "calls": ["named.none()", "named.action(action, id, data)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): `action.<name>(id, data)`: a worker returns the action it names, or that it names none."
+      "calls": ["named.action(action, id, data)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): `action.<name>(id, data)`: a worker returns the action it names."
     },
     {
       "kind": "missing",

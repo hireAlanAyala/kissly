@@ -503,10 +503,9 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// may have a row that names them. A site whose workers are
         /// given no files reads once.
         ///
-        /// It is also how an end that the database refused is made later
-        /// on a running server (`holds_end`): the look begins again, and
-        /// finds that dispatch as it finds one of a log set aside. It
-        /// waits while saves are refused, since its write would be too.
+        /// It waits while saves are refused, since its write would be
+        /// too, and begins again after one that the database refused
+        /// (`holds_end`).
         fn holds_sweep(server: *Server) void {
             const packs = server.packs.?;
             if (packs.holds_swept) {
@@ -531,8 +530,8 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             holds_end(server, id);
         }
 
-        /// The dispatch ended with no transaction of an operation's: what
-        /// it held is let go.
+        /// The dispatch is over with no transaction of an operation's:
+        /// what it held is let go.
         ///
         /// Not written (another program's lock, a full disk): the server
         /// runs on and the write is owed. Saves end for a lock or a full
@@ -543,7 +542,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// and need not be: each can be made again (`holds_unheld_sql`,
         /// `holds_end_sql`), and a file is erased only when no hold names
         /// it (`erase_next_sql`).
-        pub fn holds_end(server: *Server, id: DispatchId) void {
+        fn holds_end(server: *Server, id: DispatchId) void {
             if (comptime !App.uses_pack) return;
             const packs = server.packs.?;
             const storage = server.state_machine.storage;

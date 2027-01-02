@@ -86,23 +86,28 @@ fn bytes_encode(out: &mut Vec<u8>, tag: TypeTag, bytes: &[u8]) {
 }
 
 /// What a statement's parameter can be given from. Only the SDK
-/// implements it, on the types that become a parameter exactly: no
-/// conversion that can lose (`u64`, `usize`) is written for the
-/// developer. A `bool` is the integer 1 or 0, as in every language.
+/// implements it. A whole number of any integer type of at most 64 bits
+/// is taken, and checked when it is given: one past the greatest SQLite
+/// holds (a `u64`, a `usize`) fails the action there, as over a limit,
+/// and is never wrapped. So a length needs no `as i64`. A `bool` is the
+/// integer 1 or 0, as in every language.
 ///
 /// ```
 /// let title = String::from("a");
 /// let parameters = kissly::params![1i64, title, Some(2u8), None::<&str>, true];
 /// assert!(parameters.len() == 5);
+/// // A length, given where the statement is run.
+/// assert!(kissly::params![title, title.len()].len() == 2);
 /// ```
 ///
 /// ```compile_fail
-/// let parameters = kissly::params![1u64]; // Past `i64::MAX` it would wrap.
+/// let parameters = kissly::params![1u128]; // No column holds it.
 /// ```
 #[diagnostic::on_unimplemented(
     message = "a statement's parameter cannot be `{Self}`",
-    note = "a parameter is an i64 (or i32, i16, i8, u32, u16, u8), an f64, a bool, a str, a \
-            String, bytes ([u8], Vec<u8>), an Id, or an Option of one"
+    note = "a parameter is a whole number (i64, i32, i16, i8, isize, u64, u32, u16, u8, \
+            usize), an f64, a bool, a str, a String, bytes ([u8], Vec<u8>), an Id, or an \
+            Option of one"
 )]
 pub trait ToValue: sealed::Sealed {
     fn to_value(&self) -> Value<'_>;
@@ -125,6 +130,29 @@ macro_rules! integer_to_value {
 }
 
 integer_to_value!(i64, i32, i16, i8, u32, u16, u8, bool);
+
+/// The integer types an `i64` does not hold every value of, or not on
+/// every machine: checked when given, as Zig's adapter checks every
+/// integer (`packages/zig/src/statement.zig`).
+macro_rules! integer_checked_to_value {
+    ($($Integer:ty),*) => {$(
+        impl sealed::Sealed for $Integer {}
+
+        impl ToValue for $Integer {
+            #[track_caller]
+            fn to_value(&self) -> Value<'_> {
+                match i64::try_from(*self) {
+                    Ok(integer) => Value::Integer(integer),
+                    Err(_) => crate::db::refuse(Refusal::limit(format!(
+                        "{self}, past the greatest whole number SQLite holds"
+                    ))),
+                }
+            }
+        }
+    )*};
+}
+
+integer_checked_to_value!(u64, usize, isize);
 
 impl sealed::Sealed for f64 {}
 
@@ -317,6 +345,28 @@ mod tests {
         assert!(count == 4);
         assert!(value == Value::Float(2.5));
         assert!(crate::params![].is_empty());
+    }
+
+    /// An integer of a type an `i64` does not hold all of is taken when
+    /// its value fits, and refused as over a limit when it does not.
+    #[test]
+    fn integers_are_checked_when_given() {
+        let greatest = i64::MAX;
+        assert!(
+            crate::params![3usize, 4u64, -5isize]
+                == [Value::Integer(3), Value::Integer(4), Value::Integer(-5)]
+        );
+        assert!(u64::try_from(greatest).unwrap().to_value() == Value::Integer(greatest));
+        assert!("abc".len().to_value() == Value::Integer(3));
+        let past = u64::try_from(greatest).unwrap() + 1;
+        let refusal = crate::db::refused(|| _ = crate::params![1i64, past]);
+        assert!(refusal.class == crate::protocol_generated::FailureClass::Limit);
+        assert!(refusal.text == "9223372036854775808, past the greatest whole number SQLite holds");
+        let refusal = crate::db::refused(|| _ = usize::MAX.to_value());
+        assert!(refusal.class == crate::protocol_generated::FailureClass::Limit);
+        // An Option of one is checked as it is.
+        let refusal = crate::db::refused(|| _ = Some(u64::MAX).to_value());
+        assert!(refusal.text.starts_with("18446744073709551615, past"));
     }
 
     #[test]

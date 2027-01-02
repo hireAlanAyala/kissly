@@ -43,5 +43,5 @@ pub fn handle(_: &HandleCtx<Ending, Prefetched>, _: &mut WriteDb) -> Status {
 
 // [render] .end_process
 pub fn render(_: &RenderCtx<Ending, Prefetched, Status>, page: &mut Page) {
-    page.html(html!["<p>The process did not end.</p>"], Place::default());
+    page.html(html!["<p>The process did not end.</p>"], Place::Ids);
 }

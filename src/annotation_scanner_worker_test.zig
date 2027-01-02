@@ -1379,6 +1379,69 @@ test "worker_targets_check: what a worker may name, and why each other is refuse
     );
 }
 
+test "worker_names_check: a worker whose body names no action is refused" {
+    // .charge names one on one of its two paths: whether the other runs
+    // is the SDK's to say. .mail names none; its `// failed` is no end
+    // of its own. .purge's function was refused: its body was not read.
+    const content =
+        \\// [worker] .charge
+        \\// failed .charge_failed
+        \\export async function charge(ctx) {
+        \\  if (ctx.data.amount === 0) return;
+        \\  action.charged(ctx.id, {});
+        \\}
+        \\// [worker] .mail
+        \\// failed .mail_failed
+        \\export async function mail(ctx) {}
+        \\// [worker] .purge
+        \\
+    ;
+    const files = [_]File{.{ .path = "src/workers.ts", .content = content }};
+    var refused = test_phase(&files, 0, .worker, "purge", 10);
+    refused.binding = .none;
+    const annotations = [_]Annotation{
+        test_phase(&files, 0, .worker, "charge", 1),
+        test_phase(&files, 0, .worker, "mail", 7),
+        refused,
+    };
+    const targets = [_]WorkerTarget{
+        .{
+            .worker = "charge",
+            .operation = "charge_failed",
+            .failure = true,
+            .site = test_failed_site(content, "charge_failed"),
+        },
+        .{
+            .worker = "charge",
+            .operation = "charged",
+            .failure = false,
+            .site = test_call_site(content, "charged"),
+        },
+        .{
+            .worker = "mail",
+            .operation = "mail_failed",
+            .failure = true,
+            .site = test_failed_site(content, "mail_failed"),
+        },
+    };
+    var diagnostics: Diagnostics = .{};
+    annotation_binding.worker_names_check(&diagnostics, &annotations, &targets);
+    try build_diagnostic.expect_errors(&files, &diagnostics, &.{.{
+        .kind = .worker_names_no_action,
+        .path = "src/workers.ts",
+        .line = 7,
+        .column = 4,
+        .operation = "mail",
+    }});
+    // Each language is told the line to write in its own words.
+    const error_first = diagnostics.errors_slice()[0];
+    try std.testing.expect(std.mem.indexOf(
+        u8,
+        build_diagnostic.text_of(error_first.kind).help,
+        "`action.{name}_done(ctx.id, {});`",
+    ) != null);
+}
+
 // --- The project file's tables ---
 
 test "worker tables: each worker's failure action, and what it names in value order" {
@@ -1437,7 +1500,7 @@ test "worker tables: each worker's failure action, and what it names in value or
         \\
         \\/// The operations each worker's body names, `action.<name>(`, in
         \\/// operation value order: the ones a run of it may submit. Indexed
-        \\/// by operation value. Empty: not a worker, or one that names none.
+        \\/// by operation value. Empty: not a worker.
         \\pub const worker_operations = [7][]const Operation{
         \\    &.{}, // not a worker: .root
         \\    &.{ .charged, .audited }, // .charge

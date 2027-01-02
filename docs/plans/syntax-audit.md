@@ -482,7 +482,9 @@ What the chat recovered (substance, not verbatim): on 2026-04-15 the
 owner's constraint that a worker may be ephemeral or trigger another
 operation through the inbox, never affecting the pipeline that
 dispatched it except as a new, explicit input. It recovered nothing
-earlier that says the same of crons, and no settled syntax.
+earlier that says the same of crons, and no settled syntax. (Reversed on
+2027-01-01 as to "ephemeral": every run of a worker names an action,
+`../internal/decision-worker-api.md`, section 6.)
 
 What is built differs at the declaration: a worker owns a `[handle]`
 that is given `ctx.outcome`, and a cron owns a `[prefetch]` and a
@@ -673,7 +675,9 @@ export function handle(ctx, db) {
   2026-12-13: "I like this"); the alternatives weighed and left are in
   `../internal/decision-worker-api.md`.
 - A run that returns having named no operation runs nothing: a worker
-  may be ephemeral.
+  may be ephemeral. **Reversed by the owner on 2027-01-01**: such a run
+  has failed, and its failure operation runs. Why:
+  `../internal/decision-worker-api.md`, section 6.
 - A decline is the worker's own answer (`payment_declined`), not a
   failure: failure means the worker did not get to answer.
 - The failure operation is given the id and data that were dispatched,
@@ -1441,6 +1445,10 @@ as the verdict:
    `assert(promise)` are type errors.
 2. **An assertion has no message.** `assert(products.length <=
    items.length)`. Adopted from TigerBeetle, for the reasons below.
+   This is the `assert` our SDK gives. Where the language has its
+   own (Rust's `assert!`), the code inside a handler is the
+   developer's (`packages/kit/ADAPTER.md`): its words are kept, and go
+   where a thrown error's go, never on a visitor's page.
 3. **`unreachable` is removed from the SDK.** The hand-written throw
    that closes a render stays until the source rewriting removes it
    (piece 6, Owed); the build's check that a render covers its

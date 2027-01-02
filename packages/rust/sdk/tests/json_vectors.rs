@@ -157,6 +157,9 @@ fn canonical_strings_byte_for_byte() {
             writer.string(string);
             assert!(writer.finish() == written, "{}", row.get("name").str());
         }
+        // A signal's first value, which the build writes the call for.
+        let encoded = kissly::__sdk_glue::signal_value(string, "name").to_string();
+        assert!(encoded == written, "{}", row.get("name").str());
         let item = format!("{{\"a\":{written}}}");
         let document = read(item.as_bytes(), Place::Item(Shape::Signals)).expect("an item");
         assert!(document.root().text("a") == Some(string));

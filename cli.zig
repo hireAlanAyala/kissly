@@ -274,6 +274,19 @@ fn actions_program(gpa: std.mem.Allocator) bool {
     return actions_zig(gpa) or actions_rust(gpa);
 }
 
+/// A folder of plugins in a Rust project: one that holds an action was
+/// refused by the scan, and one that holds none is not read. Said once:
+/// `dev` builds at each save.
+fn plugins_unread_say() void {
+    const said = struct {
+        var once: bool = false;
+    };
+    if (said.once or !directory_exists(plugins_dir)) return;
+    said.once = true;
+    stdout_say("note: {s}/ is not read: only an application in Zig can have plugins so far. " ++
+        "What it is to do goes in {s}/\n", .{ plugins_dir, actions_dir }) catch {};
+}
+
 fn actions_of(gpa: std.mem.Allocator, folder: []const u8, ending: []const u8) bool {
     var dir = std.fs.cwd().openDir(folder, .{ .iterate = true }) catch return false;
     defer dir.close();
@@ -417,6 +430,7 @@ comptime {
     for (.{
         @embedFile("templates/ts/dot-framework"),
         @embedFile("templates/zig/dot-framework"),
+        @embedFile("templates/rust/dot-framework"),
     }) |settings| {
         assert(std.mem.indexOf(u8, settings, "\nversion = " ++ version ++ "\n") != null);
     }
@@ -807,9 +821,20 @@ const templates_zig = .{
     .{ "src/list_items.zig", @embedFile("templates/zig/src/list_items.zig") },
     .{ "src/create_item.zig", @embedFile("templates/zig/src/create_item.zig") },
 };
+const templates_rust = .{
+    .{ "AGENTS.md", @embedFile("templates/rust/AGENTS.md") },
+    .{ "schema.sql", @embedFile("templates/rust/schema.sql") },
+    .{ "migrations/0001_initial.sql", @embedFile("templates/rust/schema.sql") },
+    .{ ".framework", @embedFile("templates/rust/dot-framework") },
+    .{ ".gitignore", @embedFile("templates/rust/dot-gitignore") },
+    .{ "Dockerfile", @embedFile("templates/rust/Dockerfile") },
+    .{ ".dockerignore", @embedFile("templates/rust/dot-dockerignore") },
+    .{ "src/list_items.rs", @embedFile("templates/rust/src/list_items.rs") },
+    .{ "src/create_item.rs", @embedFile("templates/rust/src/create_item.rs") },
+};
 
 /// By the flag of each language (`NewArgs.languages`).
-const templates = .{ .ts = templates_ts, .zig = templates_zig };
+const templates = .{ .ts = templates_ts, .zig = templates_zig, .rust = templates_rust };
 
 fn cmd_new(args: NewArgs) !void {
     const name = args.name;
@@ -1000,6 +1025,8 @@ fn project_generate(
     const zig = actions_zig(gpa);
     const rust = actions_rust(gpa);
     if (!zig and !rust) try packages_ready(gpa);
+    // Asked first, as node is: cargo's own words come minutes later.
+    if (rust) if (try project_tools.rust_check(allocator)) |missing| return tools_refused(missing);
     if (options.audit_path) |audit_path| {
         try std.fs.cwd().makePath(std.fs.path.dirname(audit_path).?);
     }
@@ -1031,6 +1058,8 @@ fn project_generate(
         },
         else => return err,
     };
+
+    if (rust) plugins_unread_say();
 
     // Step 2: the module that binds the handlers. Zig's is the table the
     // scan wrote.
@@ -1401,6 +1430,8 @@ fn cmd_check(
     try project_there();
     const check_lock = try build_lock_take(build_lock.check_path, null);
     const zig = actions_zig(gpa);
+    // The actions are a program of their own: Zig's, or Rust's.
+    const program = actions_program(gpa);
     if (zig) try compiler_give(gpa);
     // A test that opens a page runs the page's own script: only then is
     // anything of it written, installed or started.
@@ -1429,7 +1460,7 @@ fn cmd_check(
             break :compiled true;
         }
         try server_compile(gpa, .check, .Debug, .baseline);
-        try check_build_copy(gpa, zig);
+        try check_build_copy(gpa, program);
         // The project's files as the command before left them: a server
         // `build` made is refused a client that is not its own.
         if (pages and !development) _ = try project_generate_quiet(gpa, null, false, lock);
@@ -1438,7 +1469,7 @@ fn cmd_check(
     if (nothing_written) {
         // The build's lock is let go: they may take minutes. Refused
         // however they end: no written test is a refusal already.
-        _ = check_units.run_say(gpa, true, if (zig) .zig else .typescript);
+        _ = check_units.run_say(gpa, true, units_language(gpa));
         return error.NothingChecked;
     }
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
@@ -1446,11 +1477,11 @@ fn cmd_check(
 
     try argv.appendSlice(gpa, &.{
         check_program_path,
-        check_handlers_flag(zig),
+        check_handlers_flag(program),
         "--runs=" ++ check_runs_path,
         "--facts=" ++ check_facts_path,
     });
-    try argv.append(gpa, if (zig)
+    try argv.append(gpa, if (program)
         "--workers=" ++ check_copy_export ++ check_workers_zig
     else
         "--workers=" ++ check_copy_export ++ check_workers_typescript);
@@ -1493,19 +1524,27 @@ fn compiler_give(gpa: std.mem.Allocator) !void {
     if (setenv("ZIG_LOCAL_CACHE_DIR", kept, 0) != 0) return error.OutOfMemory;
 }
 
+/// The language a project's unit tests are written in, for the example
+/// of their command.
+fn units_language(gpa: std.mem.Allocator) check_units.Language {
+    if (actions_zig(gpa)) return .zig;
+    if (actions_rust(gpa)) return .rust;
+    return .typescript;
+}
+
 /// The flag that gives the program of `check` and `repl` its handlers'
 /// command, run from the copy.
-fn check_handlers_flag(zig: bool) []const u8 {
-    return if (zig)
+fn check_handlers_flag(program: bool) []const u8 {
+    return if (program)
         "--handlers=" ++ check_copy_export ++ replay_handlers_zig
     else
         "--handlers=" ++ check_copy_export ++ check_handlers_typescript;
 }
 
 /// The copy of the build just made, which `check` and `repl` run.
-fn check_build_copy(gpa: std.mem.Allocator, zig: bool) !void {
+fn check_build_copy(gpa: std.mem.Allocator, program: bool) !void {
     const to = build_lock.check_copy_path;
-    if (zig) return build_lock.copy_actions(check_dir ++ "/bin", to);
+    if (program) return build_lock.copy_actions(check_dir ++ "/bin", to);
     if (!try build_lock.copy(gpa, to)) unreachable; // Just built.
 }
 
@@ -1883,7 +1922,7 @@ fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
     try repl_input_take();
     // The program and its folder are `check`'s: one of the two at a time.
     const check_lock = try build_lock_take(build_lock.check_path, null);
-    const zig = actions_zig(gpa);
+    const program = actions_program(gpa);
     {
         const development = client_development(gpa);
         const lock = project_generate_quiet(gpa, check_facts_path, development, null) catch |err| {
@@ -1899,12 +1938,12 @@ fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
             error.ServerBuildFailed => error.ReplRefused,
             else => err,
         };
-        try check_build_copy(gpa, zig);
+        try check_build_copy(gpa, program);
     }
     const argv = [_][]const u8{
         check_program_path,
         "repl",
-        check_handlers_flag(zig),
+        check_handlers_flag(program),
         "--data=" ++ repl_data_path,
         "--",
         start,
@@ -2083,7 +2122,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     }
 
     var watcher: FileWatcher = undefined;
-    var build: u128 = undefined;
+    var build: server_dev_files.Build = undefined;
     {
         const lock = try project_generate(gpa, .{
             .registry_check = false,
@@ -2223,10 +2262,10 @@ const DevProcesses = struct {
     address: std.net.Address,
     /// `--address` as given, for each server that is started.
     address_given: ?[]const u8,
-    /// Of what the server was compiled from (`dev_build`). Kept here,
-    /// not read from the files at a change: `check` may have written them
-    /// again since.
-    build: u128,
+    /// The build that runs (`dev_build`): its server, and its handlers.
+    /// Kept here, not read from the files at a change: `check` may have
+    /// written them again since.
+    build: server_dev_files.Build,
     server: ?ServerChild,
     /// The handlers are starting: their process has not told the server
     /// that it is ready. A server that was just started holds who asks for
@@ -2760,11 +2799,29 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
     }) catch {};
 }
 
-/// The digest of what `dev`'s server is compiled from, as the last scan
-/// left it.
-fn dev_build() ?u128 {
-    const build = server_dev_files.Build.read(assets_path) orelse return null;
-    return build.server;
+/// The build the last scan left for `dev`'s server.
+fn dev_build() ?server_dev_files.Build {
+    return server_dev_files.Build.read(assets_path);
+}
+
+/// A save whose compile failed: the handlers that run are of the build
+/// before it, and so is their program. The scan has left the new build for
+/// the server, which would take no other from a process that starts again.
+fn dev_build_restore(build: *const server_dev_files.Build) void {
+    const path = build_dir ++ "/" ++ server_dev_files.Build.file_name;
+    const cwd = std.fs.cwd();
+    const data = build.text();
+    const result = if (cwd.writeFile(.{ .sub_path = path ++ ".next", .data = &data }))
+        cwd.rename(path ++ ".next", path)
+    else |err|
+        err;
+    result catch |err| command_error.write(stderr, .restart_failed, "the handlers that run " ++
+        "cannot start again: {s} was not written\n" ++
+        "  = cause: {s}\n" ++
+        "  = why: it names the build of the save that failed, and the server takes no other\n" ++
+        "  = help: mend the save that failed: the next build writes it again\n", .{
+        path, @errorName(err),
+    }) catch {};
 }
 
 /// A source file changed. Rescan, and sort the change by what it did
@@ -2799,12 +2856,16 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
     }) catch return error.ScanFailed;
     defer lock.release();
 
+    // Under the lock: another command may be writing a build of its own.
+    errdefer dev_build_restore(&dev.build);
+
     const build = dev_build() orelse return error.BuildUnreadable;
 
-    if (dev.build == build and dev.server != null) {
-        // Zig's bodies are compiled too: their program, beside a server that
-        // stays as it is.
+    if (dev.build.server == build.server and dev.server != null) {
+        // Zig's and Rust's bodies are compiled too: their program, beside a
+        // server that stays as it is.
         if (actions_program(gpa)) try server_compile(gpa, .server, .Debug, .baseline);
+        dev.build = build;
         try dev.sidecars_restart();
         dev.starting = .{ .timer = try std.time.Timer.start(), .rebuilt = true };
         return;

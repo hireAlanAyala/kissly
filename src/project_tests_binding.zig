@@ -355,10 +355,25 @@ const refused_arrow_said: Said = .{
 
 /// A worker's failure operation, its [handle] with no function.
 const refused_skip_source =
+    \\import { action } from "kissly";
+    \\import type { WorkerContext } from "kissly";
+    \\
     \\// [worker] .refused_skip
     \\// timeout 1s
     \\// failed .refused_skip_failed
-    \\export async function refused_skip() {}
+    \\export async function refused_skip(ctx: WorkerContext) {
+    \\  action.refused_skip_done(ctx.id, {});
+    \\}
+    \\
+    \\// [prefetch] .refused_skip_done
+    \\export function done_prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .refused_skip_done
+    \\export function done_handle(): string {
+    \\  return "ok";
+    \\}
     \\
     \\// [prefetch] .refused_skip_failed
     \\export function prefetch() {
@@ -370,7 +385,7 @@ const refused_skip_source =
 ;
 const refused_skip_said: Said = .{
     .kind = "submitted_handle_without_function",
-    .place = "src/refused_skip.ts:11:4",
+    .place = "src/refused_skip.ts:26:4",
 };
 
 /// One phase of an operation in two files.

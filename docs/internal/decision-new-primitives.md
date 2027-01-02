@@ -28,7 +28,7 @@ It is then shown to the owner before it is built, as all syntax is.
 | A test makes a cron late, `runs 20s late` | Built. Nothing could put one cron behind another, and a mistake that needs it was in an application |
 | Tests open a page and click | Built. A page's script ran in no test; a price was sent in pence for pounds |
 | Delete a stored file | Passes the first: nothing can. To be proposed before files are kept for good |
-| `ends returned`, for a worker that names no action | Waits. It saves lines, and no mistake is known that it would show |
+| `ends returned`, for a worker that names no action | No longer needed: since 2027-01-01 every run names an action, and a test says that action's name (`decision-worker-api.md`, section 6) |
 | What a press sent, choosing a file, checkboxes, Enter, a stale page, in page tests | Wait, with their cases in `docs/plans/page-tests.md` |
 | Steps a developer defines in code | No. A step whose meaning is code can be wrong itself, and `check` cannot send, shorten or read what it does not know |
 | What touches what, on the command line (`kissly touches`) | No (owner, 2026-12-31). `grep` alone found all eight mistakes of its trial (`decision-rejected-checks.md`) |

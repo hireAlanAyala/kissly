@@ -34,7 +34,9 @@ typedef struct {
 /* The adapter's three. Each answer is written whole into out, which has
    SIDECAR_FRAME_MAX bytes, and its length returned. An action that fails
    has an answer as any other, a RESULT that says so: 0 is for no answer
-   at all, and the request then fails with no words of yours. */
+   at all, and the request then fails with no words of yours. A run's
+   answer names an action: a run that returned and named none has failed,
+   and its RESULT says so. */
 void adapter_load(sidecar_ready_options *ready);
 uint32_t adapter_answer(const sidecar_call *call, const uint8_t *frame, uint8_t *out);
 uint32_t adapter_run(const sidecar_call *call, const uint8_t *frame, serve_run *run, uint8_t *out);

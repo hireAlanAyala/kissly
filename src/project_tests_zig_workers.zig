@@ -52,6 +52,15 @@ test "zig project: a worker's run ends in the action it names, and a failed one 
         refused,
         "<p id=\"job\">failed 0 swept=0 reason=the worker returned error.TextRefused</p>",
     );
+
+    // And one that returns with no action named has failed the same way.
+    const unsaid = "/jobs/000000000000000000000000000000a3";
+    try (try dev.request(.POST, unsaid, "{\"text\":\"/say nothing\"}")).expect_ok();
+    try dev.wait_until_body(
+        .GET,
+        unsaid,
+        "<p id=\"job\">failed 0 swept=0 reason=returned without naming an action</p>",
+    );
 }
 
 // A read that failed is not "no row": the worker's code for no row does

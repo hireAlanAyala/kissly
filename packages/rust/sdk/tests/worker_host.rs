@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use json::vector;
-use kissly::__sdk_glue::{Ended, Stopped, Turns, WorkerProcess};
+use kissly::__sdk_glue::{Ended, Turns, Unserved, WorkerProcess};
 use kissly::Id;
 use kissly::protocol_generated::{FAILURE_TEXT_MAX, FailureClass, ResultFlag, WORKER_QUERIES_MAX};
 
@@ -35,7 +35,7 @@ fn vector_frame(name: &str) -> Vec<u8> {
 }
 
 /// What the server does with a QUERY: answers it, or stops the run.
-type Answer = Box<dyn FnMut(&[u8]) -> Result<Vec<u8>, Stopped>>;
+type Answer = Box<dyn FnMut(&[u8]) -> Result<Vec<u8>, Unserved>>;
 
 struct Server {
     answer: Answer,
@@ -59,7 +59,7 @@ impl Turns for Server {
         Box::new(move || cancelled.load(Ordering::SeqCst))
     }
 
-    fn query(&mut self, query: &[u8], reply: &mut Vec<u8>) -> Result<(), Stopped> {
+    fn query(&mut self, query: &[u8], reply: &mut Vec<u8>) -> Result<(), Unserved> {
         self.asked.push(query.to_vec());
         let answer = (self.answer)(query)?;
         reply.clear();
@@ -70,7 +70,7 @@ impl Turns for Server {
 
 /// The vectors' QUERY_RESULT for the query `query`: its row set, after
 /// that query's own request and query ids.
-fn stock(query: &[u8]) -> Result<Vec<u8>, Stopped> {
+fn stock(query: &[u8]) -> Result<Vec<u8>, Unserved> {
     Ok(answered(query, "QUERY_RESULT: a worker's query answered"))
 }
 
@@ -116,9 +116,6 @@ fn the_vectors_run_answered_as_the_vectors() {
     assert!(ended == Ended::Answered);
     assert!(server.asked == [query]);
     assert!(answer == vector_frame("a worker's RESULT: it named an action"));
-    let mut server = Server::new(Box::new(stock));
-    let (_, none) = run(&charge(6, 1), &mut server);
-    assert!(none == vector_frame("a worker's RESULT: it named no action"));
 }
 
 #[test]
@@ -144,6 +141,35 @@ fn a_run_makes_at_most_its_queries() {
         "{text}"
     );
     assert!(text.contains(project::FILE), "{text}");
+}
+
+/// The core counts a run's queries itself. One it will not hand over is
+/// the worker's mistake, a query in a loop: the run fails in words, and
+/// the process takes the next.
+#[test]
+fn a_query_the_core_counts_out_fails_its_run_alone() {
+    let fresh = run(&charge(2, 1), &mut Server::new(Box::new(stock))).1;
+    let mut process = WorkerProcess::new(&project::WORKERS).unwrap();
+    let mut left = 3;
+    let mut server = Server::new(Box::new(move |query: &[u8]| {
+        if left == 0 {
+            return Err(Unserved::Spent);
+        }
+        left -= 1;
+        stock(query)
+    }));
+    assert!(process.run(&charge(1, 64), &mut server) == Ended::Answered);
+    assert!(server.asked.len() == 4);
+    let (class, text) = failure(process.answer());
+    assert!(class == FailureClass::Limit, "{text}");
+    assert!(
+        text.starts_with("[worker] .charge_payment: a worker makes at most 64 queries a run")
+            && text.contains(project::FILE),
+        "{text}"
+    );
+    let mut server = Server::new(Box::new(stock));
+    assert!(process.run(&charge(2, 1), &mut server) == Ended::Answered);
+    assert!(process.answer() == fresh);
 }
 
 #[test]
@@ -222,11 +248,11 @@ fn the_servers_answers_to_a_query() {
 
 #[test]
 fn a_run_the_server_stops_ends_with_nothing() {
-    let mut server = Server::new(Box::new(|_: &[u8]| Err(Stopped)));
+    let mut server = Server::new(Box::new(|_: &[u8]| Err(Unserved::Stopped)));
     let cancelled = Arc::clone(&server.cancelled);
     server.answer = Box::new(move |_: &[u8]| {
         cancelled.store(true, Ordering::SeqCst);
-        Err(Stopped)
+        Err(Unserved::Stopped)
     });
     let (ended, answer) = run(&charge(4, 64), &mut server);
     // The first query stopped; the run returned at it, and nothing goes back.
@@ -244,11 +270,11 @@ fn a_run_the_server_stops_ends_with_nothing() {
 #[test]
 fn no_run_after_one_the_server_stopped() {
     let mut process = WorkerProcess::new(&project::WORKERS).unwrap();
-    let mut server = Server::new(Box::new(|_: &[u8]| Err(Stopped)));
+    let mut server = Server::new(Box::new(|_: &[u8]| Err(Unserved::Stopped)));
     let cancelled = Arc::clone(&server.cancelled);
     server.answer = Box::new(move |_: &[u8]| {
         cancelled.store(true, Ordering::SeqCst);
-        Err(Stopped)
+        Err(Unserved::Stopped)
     });
     assert!(process.run(&charge(4, 1), &mut server) == Ended::Stopped);
     let mut server = Server::new(Box::new(stock));
@@ -292,6 +318,10 @@ fn a_run_that_replaces_the_hook_ends_the_process() {
     assert!(ran.status.success(), "{:?}", ran.status);
     let (class, text) = failure(&ran.answers[0]);
     assert!(class == FailureClass::Assertion, "{text}");
+    assert!(
+        text.contains("assertion failed: quantity != case::ASSERTION (at "),
+        "{text}"
+    );
     assert!(ran.answers[1] == fresh);
 }
 
