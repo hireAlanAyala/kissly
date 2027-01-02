@@ -149,6 +149,8 @@ comptime {
     _ = @import("start_refusal.zig");
     _ = @import("pack_start.zig");
     _ = @import("start_command.zig");
+    _ = @import("terminal.zig");
+    _ = @import("terminal_paint.zig");
     _ = @import("working.zig");
     _ = @import("start_runs.zig");
     _ = @import("trace_file.zig");
@@ -553,6 +555,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_dev_end.zig",
     "src/project_tests_dev_repaint.zig",
     "src/project_tests_stop.zig",
+    "src/project_tests_terminal.zig",
     "src/project_tests_handoff.zig",
     "src/project_tests_reasons.zig",
     "src/project_tests_places.zig",

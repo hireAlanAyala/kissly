@@ -583,9 +583,9 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
         try argv.append(arena, try std.fmt.allocPrint(arena, "-Dactions-rust={s}", .{package}));
     }
     // What the compiler of the actions says goes through this process, so
-    // it sees no terminal.
+    // it sees no terminal: nor does this one, whose lines are drawn by another.
     const filtered = options.actions != null or options.actions_rust != null;
-    const coloured = filtered and std.io.getStdErr().isTty();
+    const coloured = filtered and working.coloured();
     if (coloured) try argv.appendSlice(arena, &.{ "--color", "on" });
     var child = std.process.Child.init(argv.items, arena);
     var environment: std.process.EnvMap = undefined;
