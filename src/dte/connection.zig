@@ -11,6 +11,7 @@ const connection_upload = @import("connection_upload.zig");
 const connection_files = @import("connection_files.zig");
 const connection_refusal = @import("connection_refusal.zig");
 const connection_bounds = @import("connection_bounds.zig");
+const route_table = @import("route_table.zig");
 const marks = @import("marks.zig");
 const log = marks.wrap_log(std.log.scoped(.connection));
 
@@ -268,6 +269,12 @@ pub fn ConnectionType(
         /// the next request's dispatch.
         identity: ?Identity,
 
+        /// The route the request is for, looked up once, when it is
+        /// admitted (`Server.Routes`): set after `identity`, cleared with
+        /// it, and meaningful only while it is set. Null then: no route's.
+        /// Its parameters are slices of the request's path, in `recv_buf`.
+        route: ?route_table.Found,
+
         /// The server's tick when the request was first dispatched, set
         /// with `identity` and meaningful only while it is set: the start
         /// of the request's deadline (`constants.request_deadline_ms`).
@@ -309,6 +316,7 @@ pub fn ConnectionType(
                 .request = null,
                 .ending_chunk_pending = false,
                 .identity = null,
+                .route = null,
                 .dispatched_tick = 0,
             };
         }
@@ -784,6 +792,7 @@ pub fn ConnectionType(
             conn.request_consumed = 0;
             conn.request = null;
             conn.identity = null;
+            conn.route = null;
             conn.state = .receiving;
             conn.bound.since_tick = conn.bounds.tick;
 
@@ -1169,6 +1178,7 @@ pub fn ConnectionType(
             conn.request = null;
             conn.ending_chunk_pending = false;
             conn.identity = null;
+            conn.route = null;
             conn.bound = .{};
             if (told == .callback) conn.on_close_fn(conn.context, conn);
         }
