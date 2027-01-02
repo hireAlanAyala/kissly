@@ -166,6 +166,8 @@ A `String` and a `Vec` are fine, made in the function that needs them.
   rule changes, change `RULES.md` first, if there is one, and say which
   tests changed with it.
 - Do not add a queue, a cache, a lock or a state library.
+- When it seems Kissly cannot do what the application needs, it can: read
+  `framework/guide/seems-impossible.md` before you build around it or say no.
 - A worker names an action on every path, "nothing to do" among them: that
   is where you tell the person and write down that it finished.
 - Nothing is retried for you. A worker that failed is asked for again by a

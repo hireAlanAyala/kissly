@@ -9,6 +9,7 @@ const testing = std.testing;
 const compiler_app = @import("compiler_app.zig");
 const orchestrator_test = @import("compile_orchestrator_test.zig");
 const project_tests = @import("project_tests.zig");
+const record_test = @import("compile_record_test.zig");
 const Shell = @import("shell.zig");
 
 const cli_exe: []const u8 = @import("test_options").cli_exe;
@@ -49,6 +50,7 @@ test "compiler app: built once, checked, and given the repository's projects" {
     defer server.stop();
 
     try orchestrator_test.application_check(server.port);
+    try record_test.record_check(shell, cli_exe, zig_exe, made.path);
 }
 
 /// The application's own tests, its random requests, and what it is audited

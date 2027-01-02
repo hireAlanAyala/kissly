@@ -11,6 +11,9 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const place = @import("compile_record_place.zig");
+const toolchain = @import("toolchain.zig");
+
 const folder_source = "packages/compiler";
 
 /// The program that serves it, in the folder that is made.
@@ -62,7 +65,7 @@ pub fn make(arena: std.mem.Allocator, root: std.fs.Dir, options: *const Options)
         const program = try std.fs.cwd().readFileAlloc(arena, options.cli, program_bytes_max);
         break :id id_of(program, files);
     };
-    const name = try std.fmt.allocPrint(arena, "compiler-{s}", .{&id});
+    const name = try std.fmt.allocPrint(arena, place.app_prefix ++ "{s}", .{&id});
     const path = try std.fs.path.join(arena, &.{ options.cache, name });
     try std.fs.cwd().makePath(options.cache);
     var cache = try std.fs.cwd().openDir(options.cache, .{});
@@ -186,23 +189,44 @@ fn build(arena: std.mem.Allocator, folder: []const u8, options: *const Options) 
     if (term != .Exited or term.Exited != 0) return error.CompilerNotBuilt;
 }
 
-/// `compiler_app <kissly> <zig> <cache when KISSLY_CACHE is not set>`, run in
-/// the repository's root. It says where the application is.
-pub fn main() !void {
+/// `compiler_app <kissly> <zig> <cache when KISSLY_CACHE is not set>
+/// [--record]`, run in the repository's root. It says where the application is.
+///
+/// With `--record` it goes into the cache that `kissly` itself uses, and from
+/// then on keeps the record of every project built with that cache by a
+/// `kissly` of this source (`compile_place.zig`).
+pub fn main() !u8 {
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
     const args = try std.process.argsAlloc(arena);
-    assert(args.len == 4); // build.zig gives them.
+    assert(args.len >= 4); // build.zig gives them.
+    const recording = args.len == 5 and std.mem.eql(u8, args[4], "--record");
+    if (args.len > 4 and !recording) {
+        std.debug.print("error[argument_unknown]: `{s}` is not an argument of compiler-app\n" ++
+            "  = help: the one it takes is --record\n", .{args[args.len - 1]});
+        return 1;
+    }
     const made = try make(arena, std.fs.cwd(), &.{
         .cli = args[1],
         .zig = args[2],
-        .cache = std.posix.getenv("KISSLY_CACHE") orelse args[3],
+        .cache = if (recording)
+            (try toolchain.cache_open(arena)).path
+        else
+            std.posix.getenv("KISSLY_CACHE") orelse args[3],
     });
+    if (recording) {
+        var cache = try toolchain.cache_open(arena);
+        defer cache.dir.close();
+
+        const name = std.fs.path.basename(made.path);
+        try place.pointer_write(cache.dir, name[place.app_prefix.len..][0..32].*);
+    }
     try std.io.getStdOut().writer().print("{s}{s}\n", .{
         made.path, if (made.built) "" else " (there already)",
     });
+    return 0;
 }
 
 test "compiler app: its id is of every part, and of nothing else" {

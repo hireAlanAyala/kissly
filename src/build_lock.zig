@@ -94,6 +94,16 @@ pub const BuildLock = struct {
         return .{ .file = file };
     }
 
+    /// Null: another process has it, and it is not waited for.
+    pub fn take_now(path: []const u8) !?BuildLock {
+        const file = try std.fs.cwd().createFile(path, .{ .truncate = false });
+        errdefer file.close();
+
+        if (try taken(file)) return .{ .file = file };
+        file.close();
+        return null;
+    }
+
     pub fn release(lock: BuildLock) void {
         lock.file.close();
     }

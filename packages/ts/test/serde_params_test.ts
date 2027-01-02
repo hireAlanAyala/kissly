@@ -309,6 +309,10 @@ check("parameters follow one another",
     check(`boolean vector: ${row.name}`,
       offset === bytes.length && result.rows[0].v === given(row.value)?.value,
       String(result.rows[0].v));
+    // A whole number and a float of no fraction are one value here, so the
+    // cell is written again: 0 that came as a float gives other bytes.
+    check(`boolean vector: ${row.name}: written again, the same bytes`,
+      written([result.rows[0].v]) === row.hex, written([result.rows[0].v]));
     rows += 1;
   }
   check("every vector row read", rows >= 38, String(rows));

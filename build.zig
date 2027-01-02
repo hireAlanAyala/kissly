@@ -2935,11 +2935,15 @@ fn build_compiler_app(
         .target = b.graph.host,
         .optimize = options.optimize,
     });
+    program.root_module.addImport("stdx", options.stdx_module);
+    program.linkLibC();
+    compile_add(b, program);
     const make = b.addRunArtifact(program);
     make.addArgs(&.{ cli_exe, b.graph.zig_exe });
     // When `KISSLY_CACHE` names no other. The gates empty it when it is
     // over its bound, with the rest of `.zig-cache`.
     make.addArg(b.pathFromRoot(".zig-cache/tmp/framework-cache"));
+    if (b.args) |args| make.addArgs(args);
     make.setCwd(b.path("."));
     // It looks itself whether there is anything to do.
     make.has_side_effects = true;
@@ -3044,6 +3048,7 @@ fn build_compile_compare(
     test_options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
     compare.root_module.addOptions("test_options", test_options);
     compare.linkLibC();
+    compile_add(b, compare);
 
     const run = b.addRunArtifact(compare);
     run.setCwd(b.path("."));

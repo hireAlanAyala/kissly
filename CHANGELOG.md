@@ -6,6 +6,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#292](https://github.com/hireAlanAyala/kissly/pull/292)
+
+  Inside the build, and nothing you see changes: in our own repository the builds of a project
+  can be kept, so that two of them can be compared afterwards. Off for everyone else. The
+  application that keeps them takes a source file of up to 1 MiB.
+
+- [#291](https://github.com/hireAlanAyala/kissly/pull/291)
+
+  Inside the build, and nothing you see changes: `zig build test-compile -- --second=app` also
+  changes each project a little and builds it again, many times in one folder, with what the
+  application remembers of the builds before. Some builds are killed, and so is the application's
+  server. A short form of it runs before each commit, and a long one each night.
+
 - [#290](https://github.com/hireAlanAyala/kissly/pull/290)
 
   Two wrong words in `audit.txt` about how a query finds its rows are right now. The next `check`
@@ -23,6 +36,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   (`packages/compiler`) makes the project file and the manifest. `zig build test-compile --
   --second=app` builds every project of the repository with it and with the scanner, and compares
   every file. What it does not take yet is a list of names.
+
+- [#290](https://github.com/hireAlanAyala/kissly/pull/290)
+
+  The guide has a page for the moment it seems that Kissly cannot do something
+  (`seems-impossible.md`): ten things people build, each said as what is remembered, what
+  changes it and who sees it. `start.md` and a new project's `AGENTS.md` name it.
 
 - [#289](https://github.com/hireAlanAyala/kissly/pull/289)
 
