@@ -247,6 +247,7 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 | Kissly tried on Windows (WSL 2) and on a Mac (a Linux machine inside it) | owner, 2026-12-25 | not done | `HANDOFF.md` |
 | A whole application on ARM, before we say that ARM works | owner, 2026-12-31 | part built: our tests run there | todo.md |
 | Our own tools written as Kissly applications | owner, 2026-12-31 | not begun | todo.md |
+| Agents spend fewer tokens on reading: long pages list their parts, our commands keep to a limit | owner asked for the report, 2027-01-02 | measured, nothing ruled | agent-reading.md |
 
 ### Experiments and trials
 

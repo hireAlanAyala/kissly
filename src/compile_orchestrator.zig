@@ -21,6 +21,8 @@
 //! - **Facts too long for one request's action go in parts** of whole trees,
 //!   one after the other. Only the last makes the file one that is known.
 //! - **A file is sent or is known**, and none is both.
+//! - **The generated files are made in parts** (`make_part`), asked one after
+//!   the other until the application says that every part is made.
 //! - **Every loop has a bound.** Each is a constant below, with its reason.
 //! - **An answer that is not known is an error**, and never taken for `ok`.
 
@@ -71,6 +73,10 @@ comptime {
     // A request names one file at the least.
     assert(limits.path_bytes_max + name_bytes_beside < names_bytes_max);
 }
+
+/// The parts that the lines of a build are made in, at most: each is of one
+/// action or more, `root` with them, or of one status or more.
+const parts_max = limits.operations_max + 1 + limits.statuses_max;
 
 /// A file of the project: its path from the project's folder, and its text,
 /// which nobody changes until the build has ended.
@@ -191,8 +197,9 @@ pub const Error = error{
     /// no generated file can be written from it: the scanner takes the
     /// project, or says what is wrong.
     ProjectRefused,
-    /// More facts or longer files than one action has room for.
-    ProjectTooLarge,
+    /// What the generated lines of one action follow from is more than one
+    /// request has room for. How many actions there are does not matter.
+    ActionTooLarge,
     /// `builds_max` builds were begun, and each missed a file, or had a
     /// wrong piece of one.
     FilesMissing,
@@ -273,10 +280,6 @@ pub fn build(
         .options = options,
         .readings = try readings_of(arena, options, texts, read),
         .file_refused = file_refused,
-        .options_text = Text.of(try json(arena, compile_files.Options{
-            .body_max = options.body_max,
-            .folder = options.folder,
-        })),
     };
     if (options.id) |*id| assert(limits.hash_valid(id));
     for (0..builds_max) |index| {
@@ -288,7 +291,7 @@ pub fn build(
 }
 
 /// The files, and after them what is of none: the plans of those that have
-/// any, and the numbers.
+/// any, the numbers, and how the project is built.
 fn readings_of(
     arena: std.mem.Allocator,
     options: *const Options,
@@ -325,7 +328,21 @@ fn readings_of(
     try readings.append(
         try reading_apart(arena, .operations, limits.operations_name, null, operations),
     );
-    assert(readings.items.len > options.files.len);
+    const options_text = try json(arena, compile_files.Options{
+        .body_max = options.body_max,
+        .folder = options.folder,
+    });
+    // A folder's path is never so long (`limits.path_valid`).
+    if (options_text.len > limits.options_bytes_max) return error.ProjectRefused;
+    try readings.append(.{
+        .of = .options,
+        .path = limits.options_name,
+        .file = limits.options_name,
+        .text = Text.of(options_text),
+        .facts = &.{}, // It is taken as its text.
+        .language = null,
+    });
+    assert(readings.items.len >= options.files.len + 2);
     return readings.items;
 }
 
@@ -374,8 +391,6 @@ const Run = struct {
     /// What a build names: every file, and then what is of none.
     readings: []Reading,
     file_refused: *[]const u8,
-    /// What a build is made of beside them.
-    options_text: Text,
 
     /// One build, sealed, or null when the application says at its end that
     /// it lacks a file, or a piece of one came in wrong. `id_given` is of a
@@ -397,13 +412,20 @@ const Run = struct {
             .named, .sent => unreachable, // `name` was told of each.
         };
         if (unread.items.len > 0) {
-            if (!try run.files_send(&id, unread.items)) return null;
+            // The options are the last, and sent alone: most builds have the
+            // ones of the build before.
+            const files_count = unread.items.len -
+                @intFromBool(unread.getLast().of == .options);
+            for (unread.items[0..files_count]) |file| assert(file.of != .options);
+            for ([_][]const *Reading{
+                unread.items[0..files_count], unread.items[files_count..],
+            }) |some| if (!try run.files_send(&id, some)) return null;
         }
 
-        const same = switch (try run.seal_whole(&id) orelse return null) {
+        if (!try run.parts_make(&id)) return null;
+        const same = switch (try run.seal(&id)) {
             .sealed => false,
             .sealed_held => true,
-            .options_missing => unreachable, // They were sent.
         };
         const held = run.options.held;
         const project = if (same)
@@ -439,18 +461,6 @@ const Run = struct {
         assert(result.sent + result.known == result.named);
         assert(result.sent <= unread.items.len);
         return result;
-    }
-
-    /// Send the text of the options. False: a piece came in wrong.
-    fn options_send(run: *Run, id: *const [32]u8) Error!bool {
-        var next = std.atomic.Value(u32).init(0);
-        const sender: FileSender = .{ .run = run, .id = id, .files = &.{}, .next = &next };
-        const whole = sender.text_ensure(run.arena, &run.options_text) catch |err| switch (err) {
-            error.PieceWrong => return false,
-            else => |cause| return cause,
-        };
-        if (!whole) return error.PiecesMissing;
-        return true;
     }
 
     /// A generated file, of `gpa`: page after page, each from where the last
@@ -494,52 +504,75 @@ const Run = struct {
         return text.toOwnedSlice();
     }
 
-    const Sealed = union(enum) {
+    /// Have the lines of every action made, part after part. False when a file
+    /// it named has no reading, or the text of the options is not there.
+    fn parts_make(run: *Run, id: *const [32]u8) Error!bool {
+        for (0..parts_max) |part| {
+            const path = try std.fmt.allocPrint(
+                run.arena,
+                "/builds/{s}/parts/{d}",
+                .{ id, part },
+            );
+            const answer = try Answer.read(
+                enum {
+                    ok,
+                    more,
+                    build_unknown,
+                    build_sealed,
+                    part_other,
+                    made_by_other,
+                    names_short,
+                    files_missing,
+                    inputs_missing,
+                    input_damaged,
+                    not_emittable,
+                    action_too_large,
+                },
+                try run.options.sender.send(run.arena, .POST, path, ""),
+            );
+            switch (answer.status) {
+                .ok => return true,
+                .more => {},
+                .files_missing, .inputs_missing => return false,
+                .made_by_other => return error.MadeByOther,
+                .input_damaged, .not_emittable => return error.ProjectRefused,
+                .action_too_large => return error.ActionTooLarge,
+                // Every file was named, or `name` had failed.
+                .build_unknown, .names_short => return error.AnswerUnknown,
+                // The id is ours alone, and each part was asked after the one
+                // before it was made.
+                .build_sealed, .part_other => return error.AnswerUnknown,
+            }
+        }
+        // It said there is more after the last part there can be.
+        return error.AnswerUnknown;
+    }
+
+    const Sealed = enum {
         sealed,
         /// And both generated files are the ones given in `Options.held`. The
         /// application says so, of what it made: nothing here concludes it.
         sealed_held,
-        /// The text of the options is not there yet.
-        options_missing,
     };
 
-    /// End the build. Of the options' text the application is asked nothing
-    /// first: most builds have the one of the build before. Null
-    /// when a file it named has no reading, or a piece came in wrong.
-    fn seal_whole(run: *Run, id: *const [32]u8) Error!?Sealed {
-        const first = try run.seal(id) orelse return null;
-        switch (first) {
-            .sealed, .sealed_held => return first,
-            .options_missing => if (!try run.options_send(id)) return null,
-        }
-        const second = try run.seal(id) orelse return null;
-        // It was hashed there, and no text is ever taken away.
-        if (second == .options_missing) return error.AnswerUnknown;
-        return second;
-    }
-
-    /// End the build, which is then shown and takes nothing more. Null when
-    /// a file it named has no reading.
-    fn seal(run: *Run, id: *const [32]u8) Error!?Sealed {
+    /// End the build, which is then shown and takes nothing more.
+    fn seal(run: *Run, id: *const [32]u8) Error!Sealed {
         const path = try std.fmt.allocPrint(run.arena, "/builds/{s}/seal", .{id});
         const answer = try Answer.read(
             enum {
                 ok,
                 ok_held,
                 exists,
-                inputs_differ,
                 build_unknown,
                 malformed,
                 made_by_other,
                 names_short,
                 files_missing,
-                inputs_missing,
+                parts_missing,
                 input_damaged,
                 not_emittable,
-                too_large,
             },
             try run.options.sender.send(run.arena, .POST, path, try json(run.arena, .{
-                .options = @as([]const u8, &run.options_text.hash),
                 .held = if (run.options.held) |*held| @as([]const u8, &held.build) else null,
             })),
         );
@@ -550,22 +583,20 @@ const Run = struct {
                 if (run.options.held == null) return error.AnswerUnknown;
                 return .sealed_held;
             },
-            .files_missing => return null,
-            .inputs_missing => return .options_missing,
             .made_by_other => return error.MadeByOther,
-            // Every file was named, or `name` had failed.
+            // It made every part, which it does of a build that has all.
             .build_unknown, .names_short => return error.AnswerUnknown,
+            .files_missing, .parts_missing => return error.AnswerUnknown,
             // The id is ours alone, and the hash is one.
-            .malformed, .inputs_differ => return error.AnswerUnknown,
+            .malformed => return error.AnswerUnknown,
             .input_damaged, .not_emittable => return error.ProjectRefused,
-            .too_large => return error.ProjectTooLarge,
         }
     }
 
     fn start(run: *Run, id: *const [32]u8, begun: bool) Error!void {
         var plans: u32 = 0;
         for (run.readings) |*reading| plans += @intFromBool(reading.of == .plan);
-        assert(run.readings.len == run.options.files.len + plans + 1);
+        assert(run.readings.len == run.options.files.len + plans + 2); // And what is in none.
         const body = try json(run.arena, .{
             .files = run.options.files.len,
             .plans = plans,
@@ -649,6 +680,8 @@ const Run = struct {
             const place = std.fmt.parseInt(u32, text, 10) catch return error.AnswerUnknown;
             if (place >= files.len) return error.AnswerUnknown;
             if (files[place].state == .unread) return error.AnswerUnknown;
+            // The options are their text: nobody reads facts of it.
+            if (files[place].of == .options and text_there) continue;
             files[place].state = .unread;
             files[place].text_there = text_there;
         }
@@ -656,6 +689,7 @@ const Run = struct {
 
     /// Send the files, `sending_max` at once. False: a piece came in wrong.
     fn files_send(run: *Run, id: *const [32]u8, files: []const *Reading) Error!bool {
+        if (files.len == 0) return true;
         var next = std.atomic.Value(u32).init(0);
         var senders: [sending_max]FileSender = undefined;
         for (&senders) |*sender| sender.* = .{
@@ -727,6 +761,10 @@ const FileSender = struct {
         arena: std.mem.Allocator,
         file: *const Reading,
     ) SendError!void {
+        if (file.of == .options) {
+            if (!try sender.text_ensure(arena, &file.text)) return error.PiecesMissing;
+            return;
+        }
         const parts = facts.parts_cut(arena, file.facts, limits.facts_part_bytes_max) catch |err| {
             return switch (err) {
                 error.TreeTooLong => error.FactsTooLarge,

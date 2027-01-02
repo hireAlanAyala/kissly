@@ -57,6 +57,9 @@ pub const pipeline_slots_default: u8 = 8;
 pub const response_large_buffers_default: u8 = 8;
 pub const release_default = "65535.0.0";
 pub const release_client_min_default = "0.0.0";
+/// The repository's own builds: every object of one is made from the one
+/// source there is (`source_id` in `src/dte/tables.zig`).
+pub const framework_source_id_default: [32]u8 = @splat('0');
 
 /// The largest root file of a project the build reads, for its digest
 /// (`project_name`): far over what the scanner writes, 16 KiB for a
@@ -103,6 +106,14 @@ pub const Options = struct {
     /// That program is written in Rust: the words that name a language's
     /// own tools say Rust's.
     actions_rust: bool = false,
+    /// Which source the framework is, 32 hex digits: what a program and the
+    /// tables it is linked with have to have alike (`src/dte/tables.zig`).
+    framework_source_id: [32]u8 = framework_source_id_default,
+    /// The compiler makes the start's checks of the project's tables too
+    /// (`src/tables_object.zig`).
+    tables_checked: bool = false,
+    /// The project's Zig handlers are compiled into the server (`Handlers`).
+    handlers_compiled: bool = false,
 };
 
 /// Construct a build_options bundle: one constructor, so every binary's
@@ -122,23 +133,83 @@ pub fn options_add(b: *std.Build, options: Options) *std.Build.Step.Options {
     o.addOption([]const u8, "release_client_min", options.release_client_min);
     o.addOption(bool, "actions_program", options.actions_program);
     o.addOption(bool, "actions_rust", options.actions_rust);
+    o.addOption([32]u8, "framework_source_id", options.framework_source_id);
+    o.addOption(bool, "tables_checked", options.tables_checked);
+    o.addOption(bool, "handlers_compiled", options.handlers_compiled);
     return o;
 }
 
-/// Give a binary its project: the module the framework's files import
-/// as `project`. The project's Zig files find the framework through
-/// `host`, the root file of the binary they are compiled into
-/// (docs/internal/decision-project-compile.md).
-pub fn project_add(
-    b: *std.Build,
-    compile: *std.Build.Step.Compile,
+/// A project, as the build is given it.
+pub const Project = struct {
+    /// Its root file: the one the scan wrote, or one of its own above that.
+    root: std.Build.LazyPath,
+    /// What the root imports by name, a file it cannot reach by path.
+    imports: []const struct { name: []const u8, root: std.Build.LazyPath } = &.{},
+    /// A second name for the project, which nothing imports
+    /// (`project_name`).
+    name: ?[]const u8 = null,
+
+    /// The project as a module of the program or object whose root is
+    /// `host`: a module of its own for each, since through `host` the
+    /// project's files find the framework they are compiled into.
+    fn module_add(
+        project: *const Project,
+        b: *std.Build,
+        host: *std.Build.Module,
+        stdx_module: *std.Build.Module,
+    ) void {
+        const module = b.createModule(.{ .root_source_file = project.root });
+        module.addImport("stdx", stdx_module);
+        module.addImport("host", host);
+        for (project.imports) |import| {
+            const imported = b.createModule(.{ .root_source_file = import.root });
+            imported.addImport("stdx", stdx_module);
+            imported.addImport("host", host);
+            module.addImport(import.name, imported);
+        }
+        host.addImport("project", module);
+        if (project.name) |name| host.addImport(name, module);
+    }
+};
+
+/// Give a binary that is compiled with its project both of what that is
+/// (docs/internal/decision-project-compile.md): the module the framework's
+/// files import as `project`, and the tables it is linked with. The project's
+/// Zig files find the framework through `host`, the root file of the binary
+/// they are compiled into. For a server with Zig handlers in it
+/// (`Handlers.compiled`), and for the tests, simulations, fuzzers and
+/// benchmarks, which are about one project.
+pub fn project_add(b: *std.Build, compile: *std.Build.Step.Compile, options: struct {
     stdx_module: *std.Build.Module,
-    project_root: std.Build.LazyPath,
-) void {
-    const project = b.createModule(.{ .root_source_file = project_root });
-    project.addImport("stdx", stdx_module);
-    project.addImport("host", compile.root_module);
-    compile.root_module.addImport("project", project);
+    build_options: *std.Build.Step.Options,
+    project: Project,
+}) void {
+    options.project.module_add(b, compile.root_module, options.stdx_module);
+    tables_link(b, compile, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project = options.project,
+    });
+}
+
+/// Compile a project's tables (`src/tables_object.zig`) into an object of
+/// their own, for the machine and in the mode of `compile`, and link it to
+/// that.
+pub fn tables_link(b: *std.Build, compile: *std.Build.Step.Compile, options: struct {
+    stdx_module: *std.Build.Module,
+    build_options: *std.Build.Step.Options,
+    project: Project,
+}) void {
+    const tables = b.addObject(.{
+        .name = "tables",
+        .root_source_file = b.path("src/tables_object.zig"),
+        .target = compile.root_module.resolved_target.?,
+        .optimize = compile.root_module.optimize.?,
+    });
+    tables.root_module.addImport("stdx", options.stdx_module);
+    tables.root_module.addOptions("build_options", options.build_options);
+    options.project.module_add(b, tables.root_module, options.stdx_module);
+    compile.root_module.addObject(tables);
 }
 
 /// The programs a project is compiled into.
@@ -158,28 +229,114 @@ pub const Program = enum {
     }
 };
 
-/// An executable of one project. Not installed: the caller decides what
-/// becomes of it.
+/// Whether Zig handlers of the project are compiled into its server.
+pub const Handlers = enum {
+    /// None are: the project is data, and its handlers run in a program of
+    /// their own, whatever their language. So is every project of a user.
+    /// The server is linked of two objects, the framework's, which no file
+    /// of the project is an input of, and the project's tables. The compiler
+    /// keeps the first across saves and across projects.
+    none,
+    /// Some are: code, typed by the project's own enums, that the framework
+    /// calls. The server is one compile, with its project in it, and is
+    /// compiled again when the project changes. By design, and only for the
+    /// reference shop and projects of this repository's tests: a handler
+    /// calls the storage in the server's own memory, by types, and a linked
+    /// object could be given neither.
+    compiled,
+};
+
+pub const Server = struct {
+    /// Not installed: the caller decides what becomes of it.
+    exe: *std.Build.Step.Compile,
+    /// What the framework's source is compiled in: an object of its own, or
+    /// the program itself (`Handlers`). For reading what the compiler made
+    /// of it.
+    framework: *std.Build.Step.Compile,
+};
+
+/// The server of one project, or its other program.
 pub fn server_add(b: *std.Build, options: struct {
     name: []const u8,
     program: Program = .server,
+    handlers: Handlers,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     stdx_module: *std.Build.Module,
     build_options: *std.Build.Step.Options,
-    project_root: std.Build.LazyPath,
-}) *std.Build.Step.Compile {
+    project: Project,
+}) Server {
     const exe = b.addExecutable(.{
         .name = options.name,
+        .root_source_file = switch (options.handlers) {
+            .none => null,
+            .compiled => b.path(options.program.root()),
+        },
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    const framework = switch (options.handlers) {
+        .none => framework_add(b, .{
+            .program = options.program,
+            .target = options.target,
+            .optimize = options.optimize,
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
+        }),
+        .compiled => exe,
+    };
+    switch (options.handlers) {
+        .none => {
+            exe.root_module.addObject(framework);
+            tables_link(b, exe, .{
+                .stdx_module = options.stdx_module,
+                .build_options = options.build_options,
+                .project = options.project,
+            });
+        },
+        .compiled => {
+            exe.root_module.addImport("stdx", options.stdx_module);
+            exe.root_module.addOptions("build_options", options.build_options);
+            project_add(b, exe, .{
+                .stdx_module = options.stdx_module,
+                .build_options = options.build_options,
+                .project = options.project,
+            });
+        },
+    }
+    sqlite_link(exe);
+    assert((framework == exe) == (options.handlers == .compiled));
+    return .{ .exe = exe, .framework = framework };
+}
+
+/// The framework as an object, compiled with no project: one for a machine,
+/// a mode, a program and the options, whatever the project. Nothing of a
+/// project may be given to it, its name neither: the compiler's record of
+/// the object would be another for each.
+fn framework_add(b: *std.Build, options: struct {
+    program: Program,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    stdx_module: *std.Build.Module,
+    build_options: *std.Build.Step.Options,
+}) *std.Build.Step.Compile {
+    const framework = b.addObject(.{
+        .name = switch (options.program) {
+            .server => "framework",
+            .check => "framework-check",
+        },
         .root_source_file = b.path(options.program.root()),
         .target = options.target,
         .optimize = options.optimize,
     });
-    exe.root_module.addImport("stdx", options.stdx_module);
-    project_add(b, exe, options.stdx_module, options.project_root);
-    exe.root_module.addOptions("build_options", options.build_options);
-    sqlite_link(exe);
-    return exe;
+    framework.root_module.addImport("stdx", options.stdx_module);
+    framework.root_module.addOptions("build_options", options.build_options);
+    const project_none: Project = .{ .root = b.path("src/project_none.zig") };
+    project_none.module_add(b, framework.root_module, options.stdx_module);
+    // SQLite's header. SQLite itself is compiled where the two are linked.
+    framework.addIncludePath(b.path("src/vendor/sqlite3"));
+    framework.linkLibC();
+    return framework;
 }
 
 /// How the core is always built: with its checks, and never Debug. It stops
@@ -442,6 +599,10 @@ pub fn build(b: *std.Build) void {
     const program = b.option(Program, "program", "server (default): the project's server. " ++
         "check: its server simulated, for `kissly check`") orelse .server;
 
+    // The CLI never says it: no project of a user has any.
+    const handlers = b.option(Handlers, "handlers", "compiled: the project file names Zig " ++
+        "handlers, to be compiled into the server (default: none)") orelse .none;
+
     const git_commit_str = b.option(
         []const u8,
         "git-commit",
@@ -480,34 +641,31 @@ pub fn build(b: *std.Build) void {
         .release_client_min = release_client_min_default,
         .actions_program = actions_folder != null or actions_rust != null,
         .actions_rust = actions_rust != null,
+        .framework_source_id = framework_source_id_option(b),
+        .tables_checked = b.option(
+            bool,
+            "tables-checked",
+            "Refuse here the tables the server would refuse as it starts (default: false)",
+        ) orelse false,
+        .handlers_compiled = handlers == .compiled,
     });
-    const exe = server_add(b, .{
+    const server = server_add(b, .{
         .name = switch (program) {
             .server => "server",
             .check => "server-check",
         },
         .program = program,
+        .handlers = handlers,
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
         .build_options = build_options,
-        .project_root = .{ .cwd_relative = project_path },
+        .project = .{
+            .root = .{ .cwd_relative = project_path },
+            .name = project_name(b, project_path),
+        },
     });
-    // The project once more, under a name made of what is in its file,
-    // which nothing imports. The compiler keeps one record, and one
-    // lock, for each set of arguments, and the arguments of every
-    // project's build are the same: it runs in the project's directory
-    // and names the file relative to it. So of two projects on one
-    // machine each build threw away the record of the other's and
-    // compiled its server whole again, and two builds at once ran one
-    // after the other, the second waiting on the lock (found
-    // 2026-12-27, in the tests that build a project). The name is one
-    // of the arguments: each project, as it is now, has its own.
-    exe.root_module.addImport(
-        project_name(b, project_path),
-        exe.root_module.import_table.get("project").?,
-    );
-    program_install(b, exe, optimize);
+    program_install(b, server.exe, optimize);
 
     if (actions_rust) |package| rust_program_install(b, package, .{
         .target = target,
@@ -532,6 +690,20 @@ pub fn build(b: *std.Build) void {
         .folder = "src",
     }, options);
     program_install(b, build_actions.program_add(b, &app, options), optimize);
+}
+
+fn framework_source_id_option(b: *std.Build) [32]u8 {
+    const given = b.option(
+        []const u8,
+        "framework-source-id",
+        "Which source the framework is, 32 hex digits in lower case (default: 32 zeros)",
+    ) orelse return framework_source_id_default;
+    if (given.len != 32) @panic("-Dframework-source-id must be 32 hex digits");
+    for (given) |digit| switch (digit) {
+        '0'...'9', 'a'...'f' => {},
+        else => @panic("-Dframework-source-id must be hex digits in lower case"),
+    };
+    return given[0..32].*;
 }
 
 /// The program of a project's Rust actions, beside the server: the Rust
@@ -578,8 +750,18 @@ fn program_install(
         &HandedOut.add(b, program, .bin).step);
 }
 
-/// "project_" and the digest of the file at `path`: the first 16 bytes
-/// of its SHA-256, in hex.
+/// A second name for the project whose root file is at `path`, made of what
+/// is in the file: "project_" and the first 16 bytes of its SHA-256, in hex.
+///
+/// The compiler keeps one record, and one lock, for each set of arguments,
+/// and the arguments of every project's build are the same: it runs in the
+/// project's directory and names the file relative to it. So of two projects
+/// on one machine each build threw away the record of the other's and
+/// compiled its server whole again, and two builds at once ran one after the
+/// other, the second waiting on the lock (found 2026-12-27, in the tests that
+/// build a project). The name is one of the arguments: each project, as it
+/// is now, has its own. Given to the tables' object, and never to the
+/// framework's, which is to be the same for every project.
 fn project_name(b: *std.Build, path: []const u8) []const u8 {
     assert(std.fs.path.isAbsolute(path));
     const text = std.fs.cwd().readFileAlloc(b.allocator, path, project_size_max) catch |err| {

@@ -80,7 +80,7 @@ const note_unnamed = "name it in a row to keep it (a row of its own for an old p
 /// The first that is wrong in `db`, the database of the run at rest: null
 /// when nothing is.
 pub fn look(runner: *Runner, db: [:0]const u8) !?Found {
-    if (comptime !App.uses_pack) return null;
+    if (!App.uses_pack()) return null;
     const key = &runner.sim.packs.packs.key;
     const wrong = try wrong_find(runner.arena, db, key) orelse return null;
     assert(runner.steps.items.len > 0); // A file is packed by a step.
@@ -193,8 +193,8 @@ fn saved_by(runner: *Runner, file: []const u8) !By {
         const step: u32 = for (runner.steps.items, 0..) |*done, index| {
             if (done.log_op_next > entry.header.op) break @intCast(index);
         } else unreachable; // The log is at rest at the last step's end.
-        const operation: App.Operation = @enumFromInt(entry.header.operation);
-        return .{ .step = step, .action = @tagName(operation) };
+        const operation = App.operation_from_value(entry.header.operation).?;
+        return .{ .step = step, .action = App.operation_name(operation) };
     }
     // Its SQL made the name of pieces: said at the end of the test.
     const last: u32 = @intCast(runner.steps.items.len - 1);

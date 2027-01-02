@@ -182,6 +182,30 @@ Counted also when small.
     Exposed by: `test-compile -- --second=app`, a build whose server is killed,
     in one run of many; the same seed did not show it again.
 
+31. Two actions of one file could not be made in one part, nor an action that a
+    worker names. Each ended the program, at an assert: the facts of the second
+    action were taken with the first's, as both are of one reading, and the
+    worker that stands for the one that is elsewhere had no name. All 43 tests
+    passed before: none had either. (`seal_together.test`)
+    Exposed by: the tests of what is refused only of all actions together,
+    which needed a project with both.
+32. A page of a build whose lines were made and that was not sealed ended the
+    program. Before the lines were made in parts such a build had none, and an
+    assert said so. (`parts_order.test`)
+    Exposed by: `kissly check`'s random requests, in the first run.
+33. The build refuses a write that is one. `"INSERT INTO t (a) " ++ "SELECT .."`
+    is `handle_sql_not_write`: each text between the `++` that begins with a
+    word of SQL's is taken for a statement. The `SELECT` stands at the end of
+    the line before it. A fault of Kissly's, not mended here.
+    Exposed by: writing `make_part.zig`.
+34. Every part read every fact of the project, three times: its SQL first added
+    up all actions and then took the next few. 1,000 actions took minutes, as
+    each of about 150 parts read 96,000 rows. A part now looks at the next 100
+    actions, and finds their facts by two indexes. The indexes alone did
+    nothing: with no statistics SQLite reads `facts` by its key, so the
+    queries name the index (`INDEXED BY`). (`parts_many.test`)
+    Exposed by: building the sample of 1,000 actions, in `test-compile`.
+
 Until the 29th, `kissly check`'s 6,400 random requests had found nothing.
 Running it by hand (a file of 35,200 bytes in three pieces, and one of 128,000
 with 198,186 bytes of facts) found nothing either.

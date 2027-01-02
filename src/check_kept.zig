@@ -42,7 +42,7 @@ const stdx = @import("stdx");
 const c = sqlite.c;
 
 /// A database of no project: its tables are the schema's that is given.
-const MemoryStorage = @import("dte/storage.zig").SqliteStorageType(null);
+const MemoryStorage = @import("dte/storage.zig").SqliteStorage;
 
 const Refusals = check_refusal.Refusals;
 const Schema = migrations.Schema;
@@ -261,7 +261,7 @@ fn rows_make(
             "`X'07'`, and a text that holds them as `CAST(X'07' AS TEXT)`");
         return null;
     }
-    var storage = try MemoryStorage.open(":memory:");
+    var storage = try MemoryStorage.open(":memory:", null);
     defer if (made.* == null) storage.deinit();
 
     if (migrations.settings_set(storage.db) != null) return error.DatabaseRefused;
@@ -897,7 +897,7 @@ test "kept rows: what is written of a database is read back as the same rows" {
     const empty_failed =
         try rows_make(arena, &test_schema, 1, empty_path, "", &refusals, &made_empty);
     try testing.expect(empty_failed == null);
-    var storage = try made_empty.?.storage(MemoryStorage);
+    var storage = try made_empty.?.storage(&test_schema);
     defer storage.deinit();
 
     // As the sqlite3 tool: the storage's own authorizer is a handler's.
@@ -956,7 +956,7 @@ test "kept rows: what is written of a database is read back as the same rows" {
     try testing.expect(failed == null);
     try testing.expectEqual(@as(u32, 0), refusals.total);
     try testing.expect(made_again.?.kept);
-    var again = try made_again.?.storage(MemoryStorage);
+    var again = try made_again.?.storage(&test_schema);
     defer again.deinit();
 
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_set_authorizer(again.db, null, null));

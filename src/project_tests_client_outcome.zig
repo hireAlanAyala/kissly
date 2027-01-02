@@ -179,7 +179,7 @@ const native_source =
     \\};
     \\
     \\const big = struct {
-    \\    const Message = dte.app.Message;
+    \\    const Message = dte.native.Message;
     \\
     \\    pub const Prefetch = struct {};
     \\
@@ -203,7 +203,7 @@ const native_source =
     \\        return .{};
     \\    }
     \\
-    \\    pub fn handle(ctx: Context, db: anytype) dte.state_machine.HandleResult {
+    \\    pub fn handle(ctx: Context, db: anytype) dte.native.HandleResult {
     \\        const id = ctx.fw.random.id("big");
     \\        const name: []const u8 = "big";
     \\        db.execute("INSERT INTO items (id, name) VALUES (?1, ?2);", .{ id, name });
@@ -253,6 +253,7 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
     try project_tests.handler_edit(shell, dir, generated, handlers_none, native_source);
     try shell.exec(
         "{zig} build --build-file build_project.zig {project} -Dprogram=server " ++
+            "-Dhandlers=compiled " ++
             "-Doptimize=Debug -Dcpu=baseline {commit} --cache-dir {cache} " ++
             "--global-cache-dir {global} --prefix {prefix}",
         .{

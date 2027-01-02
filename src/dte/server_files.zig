@@ -69,10 +69,6 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
     return struct {
         const Connection = @typeInfo(@FieldType(Server, "connections")).pointer.child;
 
-        comptime {
-            files.check(App.files, App.engine_build);
-        }
-
         /// Answer the ready request on `conn` if it is a file's or a
         /// HEAD. Null when it is neither: the request is the routes'.
         /// Else what became of the answer within this call
@@ -98,15 +94,15 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
                 }
             }
             if (request.method != .get) return null;
-            if (App.files.len > 0) {
-                if (files.find(App.files, request.path)) |file| {
+            if (App.files().len > 0) {
+                if (files.find(App.files(), request.path)) |file| {
                     const after = conn.after_decide(.keep);
                     const header_len = files.header_write(&conn.send_buf, file, after == .keep);
                     const body: []const u8 = if (request.head) &.{} else file.bytes;
                     return Connection.file.respond(conn, header_len, body, .binary, after);
                 }
             }
-            if (App.development_assets) |directory| {
+            if (App.development_assets()) |directory| {
                 if (dev_file_respond(conn, directory)) |responded| return responded;
             }
             if (std.mem.startsWith(u8, request.path, files.assets_prefix)) {

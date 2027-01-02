@@ -105,10 +105,11 @@ pub fn find_id_malformed_in(
 // the table (1,000 actions: 2027-01-01, the last route was served a third
 // slower than one in the middle, each route being tried in turn).
 //
-// Plain data, made from the table when the server is compiled: nothing
-// to build at a start, and nothing in it depends on a request. There is
-// no hash, and so none a visitor can aim at: a segment is found among
-// its siblings by halving.
+// Plain data, made from the table once: when the server starts
+// (`Index.init`, `tables_prepared.zig`), or by the compiler for a program
+// compiled with its table (`index_of`, an SDK's). Nothing in it depends on
+// a request. There is no hash, and so none a visitor can aim at: a segment
+// is found among its siblings by halving.
 // =====================================================================
 
 /// One place in the tree: the segments that lead to it, from its
@@ -140,9 +141,46 @@ pub const Index = struct {
     nodes: []const Node,
     /// By a route's place in the table.
     parameters: []const Parameters,
+
+    /// The index of a table that is read when the program runs. It is in
+    /// memory of `gpa`, which is never given back: an index is made once, at
+    /// the start, and lives as long as its table.
+    pub fn init(
+        gpa: std.mem.Allocator,
+        routes: anytype,
+    ) error{ OutOfMemory, RoutesShared }!Index {
+        assert(routes.len <= protocol.operations_max);
+        // What only the making needs.
+        var arena = std.heap.ArenaAllocator.init(gpa);
+        defer arena.deinit();
+
+        const nodes_max = nodes_count_max(routes);
+        const scratch = arena.allocator();
+        var builder: Builder = .{
+            .nodes = try scratch.alloc(Node, nodes_max),
+            .ranges = try scratch.alloc(Builder.Range, nodes_max),
+            .parameters = try scratch.alloc(Parameters, routes.len),
+            .order = try scratch.alloc(u16, routes.len),
+            .rests = try scratch.alloc([]const u8, routes.len),
+            .steps = try scratch.alloc(Step, routes.len),
+        };
+        try builder.build(routes);
+        const made = builder.index();
+        const nodes = try gpa.dupe(Node, made.nodes);
+        errdefer gpa.free(nodes);
+        return .{ .nodes = nodes, .parameters = try gpa.dupe(Parameters, made.parameters) };
+    }
 };
 
-const methods_count = std.enums.values(http.Method).len;
+/// The most nodes the index of `routes` has: a root for each method, and a
+/// node for each segment of each pattern.
+fn nodes_count_max(routes: anytype) usize {
+    var segments_count: usize = 0;
+    for (routes) |route| segments_count += std.mem.count(u8, route.pattern, "/");
+    return methods_count + segments_count;
+}
+
+pub const methods_count = std.enums.values(http.Method).len;
 
 /// The most segments of a pattern: each is a slash and a byte or more. An
 /// address of more is no route's, and is not read to its end.
@@ -303,9 +341,8 @@ fn IndexOfType(comptime routes: anytype) type {
             assert((protocol.operations_max + 1) * allowance <= std.math.maxInt(u32));
             @setEvalBranchQuota((routes.len + 1) * allowance);
 
-            var segments_count: usize = 0;
-            for (routes) |route| segments_count += std.mem.count(u8, route.pattern, "/");
-            var builder: BuilderType(routes.len, methods_count + segments_count) = undefined;
+            var memory: Builder.MemoryType(routes.len, nodes_count_max(routes)) = undefined;
+            var builder = memory.builder();
             builder.build(routes) catch |err| switch (err) {
                 // The build said so first, at the developer's line.
                 error.RoutesShared => @compileError("two routes take the same addresses: " ++
@@ -313,133 +350,152 @@ fn IndexOfType(comptime routes: anytype) type {
                     routes[builder.shared[1]].pattern),
             };
             const nodes = builder.nodes[0..builder.nodes_count].*;
-            const parameters = builder.parameters;
+            const parameters = builder.parameters[0..routes.len].*;
             break :made .{ .nodes = &nodes, .parameters = &parameters };
         };
     };
 }
 
-/// Makes an index: when a server is compiled, and when a test makes a
-/// table of its own. `nodes_max`: a root for each method, and a node for
-/// each segment of each pattern.
-pub fn BuilderType(comptime routes_max: usize, comptime nodes_max: usize) type {
-    return struct {
-        nodes: [nodes_max]Node,
-        nodes_count: u32,
-        parameters: [routes_max]Parameters,
-        /// The routes, those of a node together.
-        order: [routes_max]u16,
-        /// Each node's in `order`, and how many segments lead to it.
-        ranges: [nodes_max]Range,
-        /// Where each route's pattern goes on after the segments that lead
-        /// to its node: at a slash, or the pattern's end.
-        rests: [routes_max][]const u8,
-        /// Those of the node whose children are being added.
-        steps: [routes_max]Step,
-        /// Two that take the same addresses.
-        shared: [2]u16,
+/// Makes an index, in memory it is given: a list with a place for each
+/// route, or for each node (`nodes_count_max`).
+pub const Builder = struct {
+    nodes: []Node,
+    nodes_count: u32 = 0,
+    parameters: []Parameters,
+    /// The routes, those of a node together.
+    order: []u16,
+    /// Each node's in `order`, and how many segments lead to it.
+    ranges: []Range,
+    /// Where each route's pattern goes on after the segments that lead
+    /// to its node: at a slash, or the pattern's end.
+    rests: [][]const u8,
+    /// Those of the node whose children are being added.
+    steps: []Step,
+    /// Two that take the same addresses.
+    shared: [2]u16 = undefined,
 
-        const Builder = @This();
-        const Range = struct { start: u16, end: u16, depth: u8 };
+    const Range = struct { start: u16, end: u16, depth: u8 };
 
-        pub fn build(builder: *Builder, routes: anytype) error{RoutesShared}!void {
-            assert(routes.len <= routes_max);
-            builder.nodes_count = 0;
-            var ordered: u16 = 0;
-            for (std.enums.values(http.Method)) |method| {
-                const start = ordered;
-                for (routes, 0..) |route, at| {
-                    if (route.method != method) continue;
-                    builder.order[ordered] = @intCast(at);
-                    ordered += 1;
-                }
-                builder.node_add("", .{ .start = start, .end = ordered, .depth = 0 });
-            }
-            assert(ordered == routes.len);
-            for (routes, 0..) |route, at| {
-                assert(route.pattern.len <= protocol.route_pattern_max);
-                assert(route.pattern[0] == '/');
-                builder.parameters[at] = .{
-                    .count = 0,
-                    .names = .{&.{}} ** parse.max_route_params,
-                    .segments = .{0} ** parse.max_route_params,
+    /// A builder's memory where its size is known to the compiler.
+    pub fn MemoryType(comptime routes_max: usize, comptime nodes_max: usize) type {
+        return struct {
+            nodes: [nodes_max]Node,
+            parameters: [routes_max]Parameters,
+            order: [routes_max]u16,
+            ranges: [nodes_max]Range,
+            rests: [routes_max][]const u8,
+            steps: [routes_max]Step,
+
+            pub fn builder(memory: *@This()) Builder {
+                return .{
+                    .nodes = &memory.nodes,
+                    .parameters = &memory.parameters,
+                    .order = &memory.order,
+                    .ranges = &memory.ranges,
+                    .rests = &memory.rests,
+                    .steps = &memory.steps,
                 };
-                builder.rests[at] = if (route.pattern.len == 1) "" else route.pattern;
             }
-            // Level by level: a node's children are added together.
-            var node: u32 = 0;
-            while (node < builder.nodes_count) : (node += 1) try builder.children_add(node);
-        }
+        };
+    }
 
-        /// The index, for as long as the builder lives and builds no other.
-        pub fn index(builder: *const Builder) Index {
-            return .{
-                .nodes = builder.nodes[0..builder.nodes_count],
-                .parameters = &builder.parameters,
+    pub fn build(builder: *Builder, routes: anytype) error{RoutesShared}!void {
+        assert(routes.len <= builder.parameters.len);
+        builder.nodes_count = 0;
+        var ordered: u16 = 0;
+        for (std.enums.values(http.Method)) |method| {
+            const start = ordered;
+            for (routes, 0..) |route, at| {
+                if (route.method != method) continue;
+                builder.order[ordered] = @intCast(at);
+                ordered += 1;
+            }
+            builder.node_add("", .{ .start = start, .end = ordered, .depth = 0 });
+        }
+        assert(ordered == routes.len);
+        for (routes, 0..) |route, at| {
+            assert(route.pattern.len <= protocol.route_pattern_max);
+            assert(route.pattern[0] == '/');
+            builder.parameters[at] = .{
+                .count = 0,
+                .names = .{&.{}} ** parse.max_route_params,
+                .segments = .{0} ** parse.max_route_params,
             };
+            builder.rests[at] = if (route.pattern.len == 1) "" else route.pattern;
         }
+        // Level by level: a node's children are added together.
+        var node: u32 = 0;
+        while (node < builder.nodes_count) : (node += 1) try builder.children_add(node);
+    }
 
-        fn node_add(builder: *Builder, text: []const u8, range: Range) void {
-            builder.nodes[builder.nodes_count] = .{
-                .text = text,
-                .children = 0,
-                .fixed_count = 0,
-                .parameter = false,
-                .route = null,
-            };
-            builder.ranges[builder.nodes_count] = range;
-            builder.nodes_count += 1;
+    /// The index, for as long as the builder lives and builds no other.
+    pub fn index(builder: *const Builder) Index {
+        return .{
+            .nodes = builder.nodes[0..builder.nodes_count],
+            .parameters = builder.parameters,
+        };
+    }
+
+    fn node_add(builder: *Builder, text: []const u8, range: Range) void {
+        builder.nodes[builder.nodes_count] = .{
+            .text = text,
+            .children = 0,
+            .fixed_count = 0,
+            .parameter = false,
+            .route = null,
+        };
+        builder.ranges[builder.nodes_count] = range;
+        builder.nodes_count += 1;
+    }
+
+    /// A node's children, from the routes whose patterns go through it.
+    fn children_add(builder: *Builder, at: u32) error{RoutesShared}!void {
+        const range = builder.ranges[at];
+        const node = &builder.nodes[at];
+        node.children = builder.nodes_count;
+        const routes = builder.order[range.start..range.end];
+        const steps = builder.steps[0..routes.len];
+        for (steps, routes) |*step, route| {
+            const rest = builder.rests[route];
+            const segment = if (rest.len == 0) "" else segment_first(rest);
+            step.* = .{ .route = route, .segment = segment };
         }
+        std.mem.sort(Step, steps, {}, Step.before);
 
-        /// A node's children, from the routes whose patterns go through it.
-        fn children_add(builder: *Builder, at: u32) error{RoutesShared}!void {
-            const range = builder.ranges[at];
-            const node = &builder.nodes[at];
-            node.children = builder.nodes_count;
-            const routes = builder.order[range.start..range.end];
-            const steps = builder.steps[0..routes.len];
-            for (steps, routes) |*step, route| {
-                const rest = builder.rests[route];
-                const segment = if (rest.len == 0) "" else segment_first(rest);
-                step.* = .{ .route = route, .segment = segment };
+        for (steps, 0..) |step, step_at| {
+            const place: u16 = range.start + @as(u16, @intCast(step_at));
+            builder.order[place] = step.route;
+            const first = step_at == 0 or Step.order(&steps[step_at - 1], &step) != .eq;
+            if (step.segment.len == 0) {
+                if (!first) {
+                    builder.shared = .{ steps[step_at - 1].route, step.route };
+                    return error.RoutesShared;
+                }
+                node.route = step.route;
+                continue;
             }
-            std.mem.sort(Step, steps, {}, Step.before);
-
-            for (steps, 0..) |step, step_at| {
-                const place: u16 = range.start + @as(u16, @intCast(step_at));
-                builder.order[place] = step.route;
-                const first = step_at == 0 or Step.order(&steps[step_at - 1], &step) != .eq;
-                if (step.segment.len == 0) {
-                    if (!first) {
-                        builder.shared = .{ steps[step_at - 1].route, step.route };
-                        return error.RoutesShared;
-                    }
-                    node.route = step.route;
-                    continue;
-                }
-                const parameter = is_param(step.segment);
-                if (first) {
-                    // The parameters' child is the last, and the only one.
-                    assert(!node.parameter);
-                    if (parameter) node.parameter = true else node.fixed_count += 1;
-                    builder.node_add(
-                        if (parameter) "" else step.segment,
-                        .{ .start = place, .end = place, .depth = range.depth + 1 },
-                    );
-                }
-                builder.ranges[builder.nodes_count - 1].end += 1;
-                if (parameter) {
-                    const parameters = &builder.parameters[step.route];
-                    assert(parameters.count < parse.max_route_params);
-                    parameters.names[parameters.count] = step.segment[1..];
-                    parameters.segments[parameters.count] = range.depth;
-                    parameters.count += 1;
-                }
-                builder.rests[step.route] = builder.rests[step.route][1 + step.segment.len ..];
+            const parameter = is_param(step.segment);
+            if (first) {
+                // The parameters' child is the last, and the only one.
+                assert(!node.parameter);
+                if (parameter) node.parameter = true else node.fixed_count += 1;
+                builder.node_add(
+                    if (parameter) "" else step.segment,
+                    .{ .start = place, .end = place, .depth = range.depth + 1 },
+                );
             }
+            builder.ranges[builder.nodes_count - 1].end += 1;
+            if (parameter) {
+                const parameters = &builder.parameters[step.route];
+                assert(parameters.count < parse.max_route_params);
+                parameters.names[parameters.count] = step.segment[1..];
+                parameters.segments[parameters.count] = range.depth;
+                parameters.count += 1;
+            }
+            builder.rests[step.route] = builder.rests[step.route][1 + step.segment.len ..];
         }
-    };
-}
+    }
+};
 
 /// A route at a node of the tree, and the segment its pattern goes on by.
 const Step = struct {

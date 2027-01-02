@@ -21,8 +21,10 @@ const check_refusal = @import("check_refusal.zig");
 const check_shown = @import("check_shown.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("dte/http.zig");
+const project_shapes = @import("dte/project.zig");
 const migrations = @import("dte/migrations.zig");
-const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
+const route_table = @import("dte/route_table.zig");
+const SqliteStorage = @import("dte/storage.zig").SqliteStorage;
 
 const Kind = check_refusal.Kind;
 const Refusals = check_refusal.Refusals;
@@ -73,8 +75,21 @@ fn ShopType(comptime packs: bool) type {
             }
         };
         pub const Status = enum { ok, not_found, order_paid, code_expired };
+        const operations_named = project_shapes.EnumOperationsType(Operation);
+        pub const operations = operations_named.operations;
+        pub const operation_name = operations_named.operation_name;
+        pub const operation_from_name = operations_named.operation_from_name;
+        pub fn status_name(status: Status) []const u8 {
+            return @tagName(status);
+        }
         pub const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
-        pub const routes: []const Route = &.{
+        pub fn route_find(method: http.Method, path: []const u8) ?route_table.Found {
+            return route_table.find(routes_said, method, path);
+        }
+        pub fn routes() []const Route {
+            return routes_said;
+        }
+        const routes_said: []const Route = &.{
             .{ .operation = .list_products, .method = .get, .pattern = "/products" },
             .{ .operation = .get_order, .method = .get, .pattern = "/orders/:id" },
             .{ .operation = .create_order, .method = .post, .pattern = "/orders" },
@@ -82,7 +97,10 @@ fn ShopType(comptime packs: bool) type {
             .{ .operation = .request_login_code, .method = .post, .pattern = "/login/request" },
             .{ .operation = .verify_login_code, .method = .post, .pattern = "/login/verify" },
         };
-        pub const operation_statuses = [_][]const Status{
+        pub fn operation_statuses() []const []const Status {
+            return &operation_statuses_said;
+        }
+        const operation_statuses_said = [_][]const Status{
             &.{.ok},
             &.{ .ok, .not_found },
             &.{.ok},
@@ -94,17 +112,30 @@ fn ShopType(comptime packs: bool) type {
             &.{ .ok, .code_expired },
             &.{.ok},
         };
-        pub const worker_failures = [_]?Operation{
+        pub fn worker_failures() []const ?Operation {
+            return &worker_failures_said;
+        }
+        const worker_failures_said = [_]?Operation{
             null, null, null, null, .payment_failed, null, null, null, null, null,
         };
-        pub const worker_operations = [_][]const Operation{
+        pub fn worker_operations() []const []const Operation {
+            return &worker_operations_said;
+        }
+        const worker_operations_said = [_][]const Operation{
             &.{}, &.{}, &.{}, &.{}, &.{.payment_charged}, &.{}, &.{}, &.{}, &.{}, &.{},
         };
-        pub const cron_intervals_ms = [_]?u32{
+        pub fn cron_intervals_ms() []const ?u32 {
+            return &cron_intervals_ms_said;
+        }
+        const cron_intervals_ms_said = [_]?u32{
             null, null, null, null, null, null, null, null, null, 60_000,
         };
-        pub const request_body_max = 4096;
-        pub const uses_pack = packs;
+        pub fn request_body_max() u32 {
+            return 4096;
+        }
+        pub fn uses_pack() bool {
+            return packs;
+        }
     };
 }
 
@@ -351,7 +382,7 @@ fn example_of(kind: Kind) Example {
 /// tests'): the text first, and the project only for a text that reads.
 fn example_refusals(arena: std.mem.Allocator, kind: Kind) !Refusals {
     const example = example_of(kind);
-    var storage = try SqliteStorageType(null).init(":memory:");
+    var storage = try SqliteStorage.init(":memory:", null);
     defer storage.deinit();
 
     storage.script_execute(shop_tables);
@@ -530,7 +561,7 @@ test "check refusals: the shop's list, and a test that plays it, are refused not
     defer arena_instance.deinit();
 
     const arena = arena_instance.allocator();
-    var storage = try SqliteStorageType(null).init(":memory:");
+    var storage = try SqliteStorage.init(":memory:", null);
     defer storage.deinit();
 
     storage.script_execute(shop_tables);

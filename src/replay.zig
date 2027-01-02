@@ -19,19 +19,20 @@ const stdx = @import("stdx");
 const wal_mod = @import("dte/wal.zig");
 const cs = @import("dte/checksum.zig");
 const pd = @import("dte/pending_dispatch.zig");
-const message = @import("project").message;
+/// For the tests.
+const ops = @import("project_names.zig").ops;
 const protocol = @import("dte/protocol.zig");
 const revocations = @import("dte/revocations.zig");
 const pack_fields = @import("dte/pack_fields.zig");
 const pack_name = @import("dte/pack_name.zig");
 const storage_packs = @import("dte/storage_packs.zig");
-const Storage = @import("app.zig").Storage;
-const schema = @import("app.zig").schema;
+const App = @import("app.zig");
+const Storage = App.Storage;
 const migrations = @import("dte/migrations.zig");
 const wal_testing = @import("wal_testing.zig");
 
 const EntryHeader = wal_mod.EntryHeader;
-const Wal = wal_mod.WalType(message.Operation);
+const Wal = App.Wal;
 
 const log = std.log.scoped(.replay);
 
@@ -108,6 +109,9 @@ pub fn main() !void {
     stdx.panic_bounded.faults_install();
     var args = std.process.args();
     const cli = stdx.flags(&args, CliArgs);
+    // The tables of the project it is compiled with, as every start.
+    if (@import("tables_refusal.zig").linked_refused()) std.process.exit(1);
+    try @import("dte/tables_prepared.zig").make();
 
     switch (cli) {
         .verify => |v| verify(v.path),
@@ -335,11 +339,11 @@ fn inspect(args: InspectArgs) void {
 
     // Worker summary — rebuild pending index from the WAL and display.
     if (args.workers) {
-        const pending = Wal.PendingIndex.create(std.heap.page_allocator) catch |err| {
+        const pending = Wal.pending_index_create(std.heap.page_allocator) catch |err| {
             stdout.print("{s}: {s}\n", .{ args.path, @errorName(err) }) catch {};
             return;
         };
-        defer std.heap.page_allocator.destroy(pending);
+        defer pending.destroy(std.heap.page_allocator);
         // Read only: this tool has no database, so it cannot know
         // which entries committed, and it changes nothing. A server
         // starting on this log may hold fewer dispatches pending.
@@ -409,7 +413,7 @@ fn replay(args: ReplayArgs) void {
 /// with: the log's SQL is for the tables as they were then. A new one is
 /// given this tool's.
 fn database_open(path: [:0]const u8, number: *u16) Storage {
-    var storage = Storage.open(path) catch fatal("failed to open database");
+    var storage = Storage.open(path, App.schema()) catch fatal("failed to open database");
     number.* = migrations.number_read(storage.db) catch
         fatal("the database's record of its migrations cannot be read");
     if (number.* > 0) {
@@ -426,8 +430,8 @@ fn database_open(path: [:0]const u8, number: *u16) Storage {
         return storage;
     }
     storage.deinit();
-    storage = Storage.init(path) catch fatal("failed to open database");
-    number.* = @intCast(schema.migrations.len);
+    storage = Storage.init(path, App.schema()) catch fatal("failed to open database");
+    number.* = @intCast(App.schema().migrations.len);
     return storage;
 }
 
@@ -709,10 +713,7 @@ fn read_header(fd: std.posix.fd_t, offset: u64) ?EntryHeader {
 }
 
 fn op_name_or_unknown(operation: u16) []const u8 {
-    return if (std.meta.intToEnum(message.Operation, operation)) |op|
-        @tagName(op)
-    else |_|
-        "unknown";
+    return App.operation_name(App.operation_from_value(operation) orelse return "unknown");
 }
 
 fn print_writes(writer: anytype, data: []const u8, write_count: u8) void {
@@ -792,7 +793,7 @@ fn fatal_ret(msg: []const u8) noreturn {
 // =====================================================================
 
 test "execute_entry_writes round trip" {
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     storage.script_execute("CREATE TABLE t (id INTEGER, name TEXT);");
@@ -853,7 +854,7 @@ test "replay stops where the log's migration changes, and says why" {
         var scratch: [1024]u8 = undefined;
         for ([_]u32{ 1, 1, 2, 2, 2 }) |migration| {
             wal.migration = migration;
-            const operation: message.Operation = .create_product;
+            const operation = ops.create_product;
             wal_testing.append_writes(&wal, &marker, operation, 9000, &writes, 1, "", 0, &scratch);
         }
     }
@@ -871,7 +872,7 @@ test "replay stops where the log's migration changes, and says why" {
             "before migration 2 was applied\n" },
     }) |case| {
         const number, const rows, const stopped, const words = case;
-        var storage = try Storage.init(":memory:");
+        var storage = try Storage.init(":memory:", App.schema());
         defer storage.deinit();
 
         storage.script_execute("CREATE TABLE t (id INTEGER);");
@@ -915,7 +916,7 @@ test "replay passes over the empty entry of an old log" {
         var scratch: [1024]u8 = undefined;
         for ([_]u8{ 1, 0, 1 }) |count| {
             const data = if (count == 0) "" else &writes;
-            const operation: message.Operation = .create_product;
+            const operation = ops.create_product;
             const size_before = (try std.fs.cwd().statFile(path)).size;
             wal_testing.append_writes(&wal, &marker, operation, 9000, data, count, "", 0, &scratch);
             const size = (try std.fs.cwd().statFile(path)).size - size_before;
@@ -933,7 +934,7 @@ test "replay passes over the empty entry of an old log" {
     const fd = open_wal(path);
     defer std.posix.close(fd);
 
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     storage.script_execute("CREATE TABLE t (id INTEGER);");
@@ -967,7 +968,7 @@ test "replay deletes the packed files an entry names, or refuses the entry whole
         defer wal.deinit();
 
         // Writes and deletions, then deletions alone, of the same files.
-        const operation: message.Operation = .create_product;
+        const operation = ops.create_product;
         var scratch: [1024]u8 = undefined;
         wal.pack_deletes_set(section);
         wal_testing.append_writes(&wal, &marker, operation, 9000, &writes, 1, "", 0, &scratch);
@@ -978,7 +979,7 @@ test "replay deletes the packed files an entry names, or refuses the entry whole
     defer std.posix.close(fd);
 
     for ([_]bool{ true, false }) |packs| {
-        var storage = try Storage.init(":memory:");
+        var storage = try Storage.init(":memory:", App.schema());
         defer storage.deinit();
 
         storage.script_execute("CREATE TABLE t (id INTEGER);");

@@ -8,6 +8,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
+const operation_named = @import("project_names.zig").operation_named;
 const auth = @import("dte/auth.zig");
 const handler_random = @import("dte/handler_random.zig");
 const sim_io = @import("sim_io.zig");
@@ -125,7 +127,7 @@ test "random: a native handle and render draw from the operation's seed, the sam
     // saved, the page is not shown, and the failure page names the
     // operation's reference.
     native_script.render_len = sidecar_harness.Server.Answers.native_page_max + 1;
-    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
+    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build());
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try response.expect_failure_notice(.saved_not_shown);
     const reference = response.reference() orelse return error.TestUnexpectedResult;
@@ -271,5 +273,5 @@ fn two_slots_route_prefetch_pending(h: *TestHarness) bool {
 }
 
 comptime {
-    assert(App.Operation.update_product.is_mutation());
+    assert(operation_named(ops.update_product).is_mutation());
 }

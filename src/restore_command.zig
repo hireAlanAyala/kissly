@@ -327,8 +327,8 @@ fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd
             .site => .kept,
             .trial => .trial,
         },
-        App.uses_pack,
-        App.uses_pack_delete,
+        App.uses_pack(),
+        App.uses_pack_delete(),
     );
 }
 
@@ -354,7 +354,7 @@ fn before_said_write(out: std.io.AnyWriter, as: RestoredAs, made: *const Made) E
     else
         "The backup is a trial's: of a database that was put back with --as=trial. If you " ++
             "meant the site's backup, this is not it: put that one back.\n");
-    if (!App.uses_pack) return;
+    if (!App.uses_pack()) return;
     try out.print("What was deleted on it, of the files that were there before it was put " ++
         "back, stays deleted, and those files are never erased: the site it was a trial " ++
         "of showed them. {d} file(s).\n", .{put_back.never});
@@ -367,13 +367,13 @@ fn as_said_write(out: std.io.AnyWriter, as: RestoredAs, workers_unfinished: bool
     switch (as) {
         .site => {
             try out.writeAll("This database is the site from now on (--as=site).\n");
-            if (!App.uses_pack) return;
+            if (!App.uses_pack()) return;
             try out.writeAll("It erases the files that are deleted on the days of the " ++
                 "start, from its first start. If it is a copy to look at, and the site it " ++
                 "was made of runs on, do not start it: give the command again with " ++
                 "--as=trial.\n");
             if (!workers_unfinished) return;
-            try out.writeAll(if (App.uses_pack_delete)
+            try out.writeAll(if (App.uses_pack_delete())
                 "A file that only a worker which had not finished was given is erased the " ++
                     "days of --pack-delete-days after the first start; with 0 days, at that " ++
                     "start.\n"
@@ -382,13 +382,13 @@ fn as_said_write(out: std.io.AnyWriter, as: RestoredAs, workers_unfinished: bool
         },
         .trial => {
             try out.writeAll("This database is a trial (--as=trial): a copy to look at.\n");
-            if (App.uses_pack) try out.writeAll("It never erases a file that the backup " ++
+            if (App.uses_pack()) try out.writeAll("It never erases a file that the backup " ++
                 "names, nor one that was added before now: what the site had when the " ++
                 "backup was made is safe from it. Start it with a bucket of its own all the " ++
                 "same (--pack), never the site's: what the trial adds goes into the bucket " ++
                 "it is started with, and a file that the site adds after now is not safe " ++
                 "from a trial in its bucket.\n");
-            if (App.uses_pack_delete) try out.writeAll("A file of before that is deleted on " ++
+            if (App.uses_pack_delete()) try out.writeAll("A file of before that is deleted on " ++
                 "the trial is shown no more by it, and its bytes stay: the days of " ++
                 "--pack-delete-days do not hold for those.\n");
             try start_runs.restore_said_write(out);
@@ -467,7 +467,7 @@ fn copy_settle(
         return error.Refused;
     }
     const workers_said = try database_copy.workers_take(work.arena, target, failure);
-    var storage = App.Storage.open_existing(work.restoring) catch {
+    var storage = App.Storage.open_existing(work.restoring, App.schema()) catch {
         return failure.set(work.restoring, "could not be opened", "it was written a moment ago");
     };
     defer storage.deinit();
@@ -682,7 +682,7 @@ fn file_same(a: []const u8, b: []const u8) bool {
 /// `restore` with no `--as`: what each word means, and the command with
 /// each. Nothing chooses for the operator, who alone knows which it is.
 pub fn as_missing_write(w: std.io.AnyWriter, data: []const u8, file: []const u8) !void {
-    if (App.uses_pack) {
+    if (App.uses_pack()) {
         try command_error.write(w, .restore_as_missing, "`restore` needs `--as=site` or " ++
             "`--as=trial`: only you know which this database is\n" ++
             "  = saved: nothing was changed\n" ++
@@ -803,7 +803,7 @@ fn damaged_write(work: *const Restore, said: []const u8) !void {
 /// is left to the start.
 fn build_refused(work: *const Restore, refusal: *const migrations.Refusal) !bool {
     const w = work.errors;
-    const count = App.schema.migrations.len;
+    const count = App.schema().migrations.len;
     switch (refusal.reason) {
         .newer => |*row| try command_error.write(w, .database_newer, "{s} is newer than " ++
             "this build: it has migration {d} ({s}), and the build has {d}\n" ++
@@ -929,7 +929,7 @@ const Env = struct {
 
     fn lineage(env: *Env, path: [:0]const u8) !u128 {
         _ = env;
-        var storage = try App.Storage.open_existing(path);
+        var storage = try App.Storage.open_existing(path, App.schema());
         defer storage.deinit();
 
         return (try storage.log_identity_read()).?.lineage;
@@ -954,7 +954,7 @@ test "restore: the workers that had not finished are said by name, and the site 
     // A site of its own, whose tables are the project's and the server's.
     const db = try data_folder.database_path(env.arena(), env.data);
     try testing.expect(try env.lineage(db) != try env.lineage(env.file));
-    var storage = try App.Storage.open_existing(db);
+    var storage = try App.Storage.open_existing(db, App.schema());
     defer storage.deinit();
 
     try testing.expectEqual(null, storage.check());
@@ -1006,7 +1006,7 @@ test "restore: the database is what the command said, whatever the backup said i
     // What a trial does not run, by name.
     try env.expect_said("It runs no cron and no worker, so nothing it does reaches your " ++
         "payment or mail service:\n  crons (");
-    if (App.uses_pack) try env.expect_said("It never erases a file that the backup names");
+    if (App.uses_pack()) try env.expect_said("It never erases a file that the backup names");
     try testing.expect(std.mem.indexOf(u8, env.said.items, "the site from now on") == null);
     // Nor the site: its last line is no command for the site's port.
     try env.expect_said("\nTo look at the trial, in the project's folder, ");
@@ -1081,7 +1081,7 @@ test "restore: a restore by a build that did not ask leaves no word, whatever wa
 /// What a start reads of the database at `path`, and what it then runs
 /// with no `--run` (`start_runs.zig`).
 fn start_reads(path: [:0]const u8) !start_runs.Read {
-    var storage = try App.Storage.open_existing(path);
+    var storage = try App.Storage.open_existing(path, App.schema());
     defer storage.deinit();
 
     const restored = try storage_packs.restored_strict(&storage);
@@ -1119,7 +1119,8 @@ test "restore: what a start runs: all for a site, none for a trial or no word, o
     try restore(env.arena(), env.out(), env.out(), env.data, env.file, .trial);
     const trial = try start_reads(db);
     try testing.expect(trial.runs.trial);
-    for (std.enums.values(App.Operation)) |operation| {
+    var operations = App.operations();
+    while (operations.next()) |operation| {
         try testing.expect(!trial.runs.has(operation));
     }
 
@@ -1395,6 +1396,7 @@ test "restore: what fails after the copy has its name does not say that nothing 
 }
 
 test "restore: with no word, what each means is said, and the command with each" {
+    const project_names = @import("project_names.zig");
     var said: std.ArrayListUnmanaged(u8) = .empty;
     defer said.deinit(testing.allocator);
 
@@ -1402,7 +1404,7 @@ test "restore: with no word, what each means is said, and the command with each"
     try testing.expectEqualStrings("error[restore_as_missing]: `restore` needs `--as=site` or " ++
         "`--as=trial`: only you know which this database is\n" ++
         "  = saved: nothing was changed\n" ++
-        (if (App.uses_pack)
+        (if (project_names.compiled.uses_pack)
             "  = why: put back as the site, it runs its crons and workers, and erases the " ++
                 "files that are deleted. Put back as a trial, it runs no cron and no worker " ++
                 "but the ones a start names, so it charges no card and sends no mail, and it " ++

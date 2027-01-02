@@ -2,9 +2,9 @@
 //! (`packages/client/src/repaint.js` is the page's side).
 //!
 //! **In a build for `kissly dev` alone** (`App.development_assets`), and
-//! there only when the server was started with `--development`: in a
-//! shipped site's server nothing of this is compiled, and `question_path`
-//! is an address like any that no route has.
+//! there only when the server was started with `--development`: a shipped
+//! site's server does nothing of this, and `question_path` is an address
+//! like any that no route has.
 //!
 //! **A version** is what the server draws pages with, as a word that is
 //! only ever compared, a later one the greater: the server's own start, and
@@ -90,13 +90,13 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
     return struct {
         const Connection = @typeInfo(@FieldType(Server, "connections")).pointer.child;
 
-        /// The server's side of it: nothing in a shipped site's.
-        pub const State = if (built) struct {
+        /// The server's side of it: never changed in a shipped site's.
+        pub const State = struct {
             /// When this server started, in ms: zero until its first tick.
             start_ms: u64 = 0,
             /// The questions held, the oldest first.
             held: stdx.BoundedArrayType(Held, questions_max) = .{},
-        } else struct {};
+        };
 
         const Held = struct {
             conn: *Connection,
@@ -104,10 +104,12 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
             since_tick: u32,
         };
 
-        /// Whether any of this is in the binary, and whether it runs.
-        const built = App.development_assets != null;
+        /// Whether the project was built for any of this, and whether it runs.
+        fn built() bool {
+            return App.development_assets() != null;
+        }
         fn runs(server: *const Server) bool {
-            return built and server.failure_development != null;
+            return built() and server.failure_development != null;
         }
 
         /// Before a process of the handlers is paired, take the build they
@@ -120,7 +122,7 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
         /// be read, change nothing: its handlers are then of another build
         /// than the server takes, and are refused.
         pub fn build_learn(server: *Server) void {
-            if (comptime !App.build_learned) return;
+            if (!App.build_learned()) return;
             for (&server.processes.channels) |*channel| if (channel.ready) return;
             build_set(server, &(build_read() orelse return));
         }
@@ -128,18 +130,18 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
         /// What `build_learn` takes: the build beside the server, if this is
         /// a server for it.
         pub fn build_read() ?server_dev_files.Build {
-            comptime assert(App.build_learned);
+            assert(App.build_learned());
             return server_dev_files.Build.read_servable(
-                App.development_assets.?,
-                App.build_digest,
-                App.engine,
+                App.development_assets().?,
+                App.build_digest(),
+                App.engine(),
             );
         }
 
         pub fn build_set(server: *Server, build: *const server_dev_files.Build) void {
-            comptime assert(App.build_learned);
-            assert(build.server == App.build_digest);
-            assert((build.engine != 0) == App.engine);
+            assert(App.build_learned());
+            assert(build.server == App.build_digest());
+            assert((build.engine != 0) == App.engine());
             server.processes.build_digest = build.handlers;
             server.bounds.engine_build = build.engine;
         }
@@ -179,12 +181,12 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
         /// Once a tick: the questions a save, their time or the server's
         /// end answers.
         pub fn tick(server: *Server) void {
-            if (comptime !built) return;
+            if (!built()) return;
             const state = &server.changes;
             if (state.start_ms == 0) {
                 state.start_ms = @intCast(server.state_machine.now_ms);
                 assert(state.start_ms > 0);
-                if (runs(server) and !App.engine) {
+                if (runs(server) and !App.engine()) {
                     // `dev` shows warnings and no less (`--log=warn`).
                     log.warn("no page of this project has code of its own, so a page that " ++
                         "is open is not drawn again after a save: reload it", .{});
@@ -212,7 +214,7 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
         /// Null: it is not, and it is answered as any other request. Else
         /// as `Files.respond`.
         pub fn respond(server: *Server, conn: *Connection) ?Connection.Responded {
-            if (comptime !built) return null;
+            if (!built()) return null;
             if (!runs(server)) return null;
             assert(conn.state == .ready);
             assert(conn.identity == null);
@@ -287,7 +289,7 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
             document_size: usize,
             script_size: usize,
         ) usize {
-            if (comptime !built) return document_size;
+            if (!built()) return document_size;
             if (!runs(server)) return document_size;
             assert(script_size > 0);
             assert(script_size <= document_size);
@@ -315,10 +317,10 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
             buffer: []u8,
             len: u32,
         ) u32 {
-            if (comptime !built) return len;
+            if (!built()) return len;
             if (!runs(server)) return len;
             // A project with no page code has no engine to load.
-            if (!App.engine) return len;
+            if (!App.engine()) return len;
             var tail: [client_wire.element_size + word_size_max + script_empty_size]u8 = undefined;
             const build = server.bounds.engine_build;
             client_wire.element_write(tail[0..client_wire.element_size], build);

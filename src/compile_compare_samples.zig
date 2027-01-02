@@ -14,6 +14,7 @@ const diagnostic = @import("build_diagnostic.zig");
 const tree = @import("compile_compare_tree.zig");
 const mistakes_typescript = @import("project_tests_mistakes.zig");
 const mistakes_zig = @import("project_tests_zig_mistakes.zig");
+const protocol = @import("dte/protocol.zig");
 const size = @import("project_tests_size.zig");
 const size_zig = @import("project_tests_zig_size.zig");
 
@@ -44,6 +45,9 @@ pub const Step = union(enum) {
     /// Written by the code that writes it for its own test.
     actions_1000,
     actions_40_zig,
+    /// An action of as many queries as one may have, each given as many values
+    /// as one may be.
+    action_most_values,
 };
 
 pub const Sample = struct {
@@ -92,6 +96,9 @@ pub fn samples_make(arena: std.mem.Allocator) ![]const Sample {
     } });
     try samples.append(.{ .name = "generated/40-actions-zig", .steps = &.{
         version_file, .actions_40_zig,
+    } });
+    try samples.append(.{ .name = "generated/1-action-of-most-values", .steps = &.{
+        .{ .copy = .{ .from = "examples/first-app-zig" } }, version_file, .action_most_values,
     } });
     try examples_add(&samples);
     for (std.enums.values(Language)) |language| try samples.append(.{
@@ -382,7 +389,45 @@ fn step_take(arena: std.mem.Allocator, step: Step, bases: *const Bases, project:
         .folder => |path| try project.makeDir(path),
         .actions_1000 => try size.project_write(arena, project),
         .actions_40_zig => try size_zig.project_write(arena, project),
+        .action_most_values => try most_values_write(arena, project),
     }
+}
+
+/// An action that reads the same item in every query, and says its id as often
+/// as SQL can be given a value: near the most facts that one prefetch has. The
+/// application has room for it (`limits.part_bytes_max`).
+fn most_values_write(arena: std.mem.Allocator, project: std.fs.Dir) !void {
+    var text = std.ArrayList(u8).init(arena);
+    const writer = text.writer();
+    try writer.writeAll("const t = @import(\"kissly\");\n\n" ++
+        "pub const Status = enum { ok };\nconst Row = struct { name: []const u8 };\n" ++
+        "pub const Prefetch = struct {\n");
+    for (0..protocol.queries_max) |query| try writer.print("    rows_{d}: ?Row,\n", .{query});
+    try writer.writeAll("};\npub const Data = struct {};\n" ++
+        "pub const Request = t.RequestContext(Data);\n" ++
+        "pub const Context = t.HandlerContext(Prefetch, Data, Status);\n\n" ++
+        "// [route] .read_most\n// match GET /most/:id\n" ++
+        "pub fn route(params: t.RouteParams, _: []const u8) ?t.Message {\n" ++
+        "    return t.Message.init(.read_most, params.get(\"id\"), Data{});\n}\n\n" ++
+        "// [prefetch] .read_most\n" ++
+        "pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {\n" ++
+        "    return .{\n");
+    for (0..protocol.queries_max) |query| {
+        try writer.print("        .rows_{d} = storage.query(Row, \"" ++
+            "SELECT name FROM items WHERE id IN (", .{query});
+        for (1..protocol.parameters_max + 1) |value| {
+            try writer.print("{s}?{d}", .{ if (value == 1) "" else ", ", value });
+        }
+        try writer.writeAll(")\", .{ ctx.id");
+        for (1..protocol.parameters_max) |_| try writer.writeAll(", ctx.id");
+        try writer.writeAll(" }),\n");
+    }
+    try writer.writeAll("    };\n}\n\n" ++
+        "// [handle] .read_most\npub fn handle(_: Context, _: *t.Db) t.HandleResult {\n" ++
+        "    return .{ .status = .ok };\n}\n\n" ++
+        "// [render] .read_most\npub fn render(_: Context, page: *t.Page) void {\n" ++
+        "    page.html(\"<p>read</p>\", .{});\n}\n");
+    try project.writeFile(.{ .sub_path = "src/read_most.zig", .data = text.items });
 }
 
 fn file_read(arena: std.mem.Allocator, project: std.fs.Dir, path: []const u8) ![]const u8 {

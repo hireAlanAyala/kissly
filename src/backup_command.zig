@@ -118,7 +118,7 @@ fn copy_check(
             "  = help: {}\n", .{ db, said, migrations.Restore{ .folder = folder } });
         return error.Refused;
     }
-    var storage = App.Storage.open_existing(copy) catch {
+    var storage = App.Storage.open_existing(copy, App.schema()) catch {
         return failure.set(copy, "could not be opened", "it was written a moment ago");
     };
     defer storage.deinit();
@@ -148,7 +148,7 @@ pub fn workers_beside(
     // ever dispatched, and there may be no log yet.
     if (identity.marker_op == 0) return .{ .kinds = &.{} };
     const log_path = try std.mem.concatWithSentinel(arena, u8, &.{ db, wal_suffix }, 0);
-    const pending = try App.Wal.PendingIndex.create(arena);
+    const pending = try App.Wal.pending_index_create(arena);
     App.Wal.pending_read(log_path, pending, .{
         .lineage = identity.lineage,
         .marker_op = identity.marker_op,

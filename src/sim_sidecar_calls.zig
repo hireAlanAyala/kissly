@@ -12,6 +12,7 @@ const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const streams = @import("sim_sidecar_streams.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const project = @import("project");
 const marks = @import("dte/marks.zig");
 const failure_record = @import("dte/failure_record.zig");
@@ -145,7 +146,7 @@ test "calls: a request of one trip leaves one record, with what its writes went 
         .call_number = 1,
         .seen = seen_last(&h),
     });
-    try std.testing.expectEqual(@intFromEnum(App.Operation.create_product), header.operation);
+    try std.testing.expectEqual(@intFromEnum(ops.create_product), header.operation);
     // The log entry its writes went into.
     try std.testing.expectEqual(op, header.applied_op);
     try std.testing.expectEqual(op + 1, h.wal.?.op);
@@ -198,7 +199,7 @@ test "calls: a request of two trips leaves a record per CALL, under one referenc
         .seen = seen_last(&h),
     });
     for (records) |*record| {
-        try std.testing.expectEqual(@intFromEnum(App.Operation.create_order), record.operation);
+        try std.testing.expectEqual(@intFromEnum(ops.create_order), record.operation);
     }
     try std.testing.expect(records[0].sequence < records[1].sequence);
 }
@@ -231,7 +232,7 @@ test "calls: a request rerouted leaves its guessed CALL and the handle's" {
         .seen = seen_last(&h),
     });
     // The operation the sidecar's route accepted, not the guess.
-    try std.testing.expectEqual(@intFromEnum(App.Operation.list_products), records[1].operation);
+    try std.testing.expectEqual(@intFromEnum(ops.list_products), records[1].operation);
 }
 
 test "calls: an operation a run submitted is recorded, its run is not" {
@@ -320,7 +321,7 @@ test "calls: a cron's run is recorded" {
             .call_number = if (two_trips) trips_of_two else 1,
             .seen = @intCast(header.sequence),
         });
-        try std.testing.expect(App.is_cron(@enumFromInt(header.operation)));
+        try std.testing.expect(App.is_cron(App.operation_from_value(header.operation).?));
     }
     try std.testing.expectEqual(@as(u8, 2), trips_of_two);
 }

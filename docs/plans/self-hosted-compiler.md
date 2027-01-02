@@ -59,6 +59,23 @@ written in words where it holds and asserted there, and again where other data c
 An assert that never fires stays: it says the rule. What a caller can cause is a status. A piece
 of the rewrite is not done while one of its invariants has no assert.
 
+## Its memory has a limit (owner's question, 2027-01-02)
+
+For this application only, not a rule of the framework. Each action empties its memory when it ends,
+and nothing limits how much it takes until then. With the removal of the old builds, in this order:
+
+- [ ] `make_part` asserts that the rows it was given are within 220,000 bytes. A comment says it today.
+- [ ] `Writes.add` counts before it makes an action's rows, not after (read by a reviewer, not tried).
+- [ ] One fixed block for each call, set aside when the process starts, asserted empty at each call.
+  Its size is worked out at compile time from the limits of what comes in and goes out. Input past
+  its limit stays the status it is. Input within its limits that fills the block is our own fault:
+  it stops, and names the limit.
+- [ ] A test at the limits records the most it took, and fails above half the block. The block is made
+  too small once, to see the test fail.
+
+And `seal_build` answers `not_emittable` where it asserts that no worker names another: that rests on
+each part having refused it, by another query.
+
 ## It is benchmarked, and with our own tools
 
 The owner, 2027-01-02: "We need to make sure the new compiler is being benchmarked. Use as

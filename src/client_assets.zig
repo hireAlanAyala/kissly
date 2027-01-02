@@ -222,7 +222,8 @@ const Builder = struct {
 
     /// The files' bytes together, as they are served: a stylesheet's
     /// with its addresses, which are longer than the paths it wrote.
-    /// The server's own check (`files.check`) counts the same bytes.
+    /// The server's own check (`check_files` in
+    /// `dte/tables_check.zig`) counts the same bytes.
     fn total_check(builder: *Builder) !void {
         var all: u64 = 0;
         for (builder.assets, builder.built) |asset, entry| {

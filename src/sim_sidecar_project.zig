@@ -60,7 +60,7 @@ pub const worker_failures = failures: {
 /// its route (`POST /products`, the harness's own request), for the
 /// test of one operation in both roles: requested, it renders for its
 /// visitor; submitted, it has none and does not render. In value
-/// order, each once (`worker_operations_check`).
+/// order, each once (`tables_check.zig`).
 pub const worker_named_routed: Operation = .create_product;
 pub const worker_operations = operations: {
     var operations = generated.worker_operations;
@@ -208,7 +208,10 @@ pub fn files(comptime File: type) []const File {
             .bytes = file_small_bytes,
         },
         .{
-            .path = std.fmt.comptimePrint("/engine-{x:0>32}.js", .{engine_build}),
+            // `engine_build`, as a build writes it (`tables_check.zig` holds
+            // the two to each other). `comptimePrint` of it would compile the
+            // functions that print, which the tables' object may not hold.
+            .path = "/engine-0123456789abcdef0011223344556677.js",
             .content_type = "text/javascript; charset=utf-8",
             .digest = engine_build,
             .bytes = file_pattern(file_engine_size, 1),
@@ -280,10 +283,12 @@ comptime {
     assert(native_worker_operation.is_worker());
 }
 
-/// The server runs no queries ahead of a native handler.
+/// The server runs no queries ahead of a native handler. The type is written
+/// out: `@TypeOf` of the call would compile the function it calls, which the
+/// tables' object may not hold (`src/tables_object.zig`).
 pub fn prefetch_specs(
     comptime PrefetchSpec: type,
-) @TypeOf(generated.prefetch_specs(PrefetchSpec)) {
+) [generated.live_operations.len]?PrefetchSpec {
     var specs = generated.prefetch_specs(PrefetchSpec);
     specs[@intFromEnum(native_operation)] = null;
     assert(specs[@intFromEnum(live_operation)] != null);
@@ -441,8 +446,8 @@ pub const native_dispatch_id: u128 = 0x0f0e0d0c0b0a09080706050403020100;
 pub const native_amount: u32 = 1299;
 
 const native_handler = struct {
-    const Message = dte.app.Message;
-    const worker = dte.app.worker;
+    const Message = dte.native.Message;
+    const worker = dte.native.worker;
 
     /// Empty but in the read-modify-write mode.
     pub const Prefetch = struct {
@@ -490,7 +495,7 @@ const native_handler = struct {
 
     /// The version read, plus one, and the request's tag as who wrote
     /// it: the new value is a function of the value read.
-    fn handle_read_modify_write(ctx: Context, db: anytype) dte.state_machine.HandleResult {
+    fn handle_read_modify_write(ctx: Context, db: anytype) dte.native.HandleResult {
         assert(native_script.dispatch_count == 0);
         const rmw = ctx.prefetched.rmw.?;
         const row = rmw.row orelse return .{};
@@ -524,7 +529,7 @@ const native_handler = struct {
         return page;
     }
 
-    pub fn cancel_commit(ctx: Context, db: anytype) dte.state_machine.HandleResult {
+    pub fn cancel_commit(ctx: Context, db: anytype) dte.native.HandleResult {
         if (native_script.read_modify_write) return handle_read_modify_write(ctx, db);
         // One row per run: the write the dispatches are committed with.
         native_run += 1;
@@ -585,7 +590,7 @@ const native_handler = struct {
     /// A decoy: named as the phase, and bound to nothing (`handlers`
     /// binds `cancel_commit`). The framework calls the function the
     /// table binds, never one by its name.
-    pub fn handle(ctx: Context, db: anytype) dte.state_machine.HandleResult {
+    pub fn handle(ctx: Context, db: anytype) dte.native.HandleResult {
         _ = ctx;
         _ = db;
         @panic("native_handler.handle is bound to no phase, and was called");

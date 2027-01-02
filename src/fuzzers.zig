@@ -44,6 +44,7 @@ pub const names = [_][]const u8{
     "check_random",
     "pack_name",
     "pack_store",
+    "tables_check",
 };
 
 /// Run by `fuzz-sidecar`, compiled with the sidecar simulation's

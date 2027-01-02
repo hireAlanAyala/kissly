@@ -947,7 +947,7 @@ pub fn pipeline_answer(env: *Env, call: Call) void {
     const pipeline = &env.pipeline;
     assert(call.kind == .handle_render);
     const seen = HandleRenderSeen.parse(call.args);
-    const operation: App.Operation = @enumFromInt(seen.operation);
+    const operation = App.operation_from_value(seen.operation).?;
     assert(answer_form_of(.page, operation, false) == .page);
     const index = for (pipeline.entries[0..pipeline.count], 0..) |*entry, index| {
         if (entry.request.expect == .pending) break index;

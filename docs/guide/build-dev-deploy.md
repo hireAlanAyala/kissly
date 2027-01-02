@@ -6,8 +6,10 @@ Kissly is one program, `kissly`. Everything on this page is a command of
 it; typed alone, it lists them.
 
 Every project has its own server. `kissly` does not contain a
-server: it compiles one for your project, from your handlers. That is
-why a mistake in a handler (a status no `render` covers, a route that
+server: it makes one for your project. Kissly's own part is compiled once on
+a machine, for each version of Kissly. What is made of your handlers (the
+actions, routes, statuses and queries) is compiled by itself and linked to it.
+That is why a mistake in a handler (a status no `render` covers, a route that
 names no action, a write in a read) is a build error and not
 something a request finds later.
 
@@ -147,10 +149,10 @@ What a saved file causes depends on what changed:
 | The page's own code: `on…`, `{{ }}`, a `<script type="kissly">` | As the body of a handler: the server keeps running and nothing is compiled | about a second |
 | The name of an action's file, or of a function under an annotation | As the body of a handler: the server keeps running and nothing is compiled | about a second |
 | A file of `assets/` | As the body of a handler: the server keeps running and nothing is compiled | about a second |
-| An action, a route, a status, or the SQL of a `prefetch` | The server is compiled again; server and sidecar are restarted on the same port | about fifteen seconds, in a small project too |
+| An action, a route, a status, or the SQL of a `prefetch` | Your project's part of the server is compiled again and linked. The new server is asked whether it would start, and then server and sidecar are restarted on the same port | longer than a handler's body, as something is compiled |
 | Something that does not scan or compile | The error is printed. What was running keeps running | |
 | A handler file that does not load (a package that is not installed, code outside its functions that throws, a syntax error the scan does not see) | The error is printed once, with your file and line ("When the sidecar cannot load your handlers", below), and `dev` says that your handlers did not start. The server starts the sidecar again, waiting a little longer each time, up to 5 seconds; saving the fix starts it at once | |
-| `schema.sql` or a file of `migrations/`, and the two agree | The server is compiled again and restarted, and applies the new migration as it starts | about fifteen seconds, in a small project too |
+| `schema.sql` or a file of `migrations/`, and the two agree | Your project's part of the server is compiled again and linked; the server is restarted, and applies the new migration as it starts | longer than a handler's body, as something is compiled |
 | One of them only | The error says what the other lacks. What was running keeps running, and the database is not touched | |
 | A migration that was applied already | The server refuses to start and says why. `dev` waits for the next save: put the file back, or reset the database | |
 
@@ -227,9 +229,10 @@ everything: 1 to 7 minutes, and it says so before it begins. The compiler
 comes from a mirror, or from ziglang.org when the mirror
 cannot be reached; the hash is the same either way. After that nothing
 needs the network. A build with nothing changed takes a second. When an
-action or the tables changed, `dev` takes some seconds and `build` one or
-two minutes, on a small rented machine: `build` compiles the whole server
-again, to make it fast. Each of `dev`, `build` and `check` has a first time.
+action or the tables changed, only what is made of your project is compiled
+and linked: Kissly's own part is kept for the next build, and for your other
+projects. Each of `dev`, `build` and `check` has a first time, and a new
+version of Kissly has one again.
 
 **Compiling needs about 1.2 GB of memory**, free or as swap. The build
 looks before it starts. With less it warns and goes on; with so little that

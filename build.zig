@@ -915,6 +915,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
+        .build_options = main_options,
     });
     build_core(b, .{
         .install = steps.install,
@@ -1140,12 +1141,15 @@ pub fn build(b: *std.Build) void {
 
 /// Give a binary its project (`build_project.project_add`), the one
 /// `-Dproject` names.
-fn project_add(
-    b: *std.Build,
-    compile: *std.Build.Step.Compile,
+fn project_add(b: *std.Build, compile: *std.Build.Step.Compile, options: struct {
     stdx_module: *std.Build.Module,
-) void {
-    build_project.project_add(b, compile, stdx_module, b.path(project_root(b)));
+    build_options: *std.Build.Step.Options,
+}) void {
+    build_project.project_add(b, compile, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project = .{ .root = b.path(project_root(b)) },
+    });
 }
 
 /// The simulations, fuzzers, benchmarks, unit tests and the replay tool
@@ -1156,6 +1160,12 @@ fn project_is_reference(b: *std.Build) bool {
 }
 
 const project_reference = "examples/ecommerce-zig/project.zig";
+
+/// How the server of `-Dproject` is built: the shop's handlers are in it,
+/// and another's are its sidecar's, as a user's are.
+fn project_handlers(b: *std.Build) build_project.Handlers {
+    return if (project_is_reference(b)) .compiled else .none;
+}
 
 /// The TypeScript example's project file, as `kissly build` wrote it.
 const project_example = "examples/ecommerce-ts/framework/project.generated.zig";
@@ -1190,18 +1200,20 @@ fn build_framework(
         emit_llvm_ir: bool,
     },
 ) *std.Build.Step.Compile {
-    const exe = build_project.server_add(b, .{
+    const server = build_project.server_add(b, .{
         .name = "server",
+        .handlers = project_handlers(b),
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
-        .project_root = b.path(project_root(b)),
+        .project = .{ .root = b.path(project_root(b)) },
     });
+    const exe = server.exe;
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
     if (options.emit_llvm_ir) {
         steps.install.dependOn(&b.addInstallBinFile(
-            exe.getEmittedLlvmIr(),
+            server.framework.getEmittedLlvmIr(),
             "server.ll",
         ).step);
     }
@@ -1227,27 +1239,29 @@ fn build_check(
         build_options: *std.Build.Step.Options,
     },
 ) void {
-    const check_exe = build_project.server_add(b, .{
+    const checked = build_project.server_add(b, .{
         .name = "server-check",
+        .handlers = project_handlers(b),
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
-        .project_root = b.path(project_root(b)),
+        .project = .{ .root = b.path(project_root(b)) },
     });
-    steps.check.dependOn(&check_exe.step);
+    steps.check.dependOn(&checked.exe.step);
 
     // The other program a project is compiled into.
-    const simulated_exe = build_project.server_add(b, .{
+    const simulated = build_project.server_add(b, .{
         .name = "server-simulated",
         .program = .check,
+        .handlers = project_handlers(b),
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
-        .project_root = b.path(project_root(b)),
+        .project = .{ .root = b.path(project_root(b)) },
     });
-    steps.check.dependOn(&simulated_exe.step);
+    steps.check.dependOn(&simulated.exe.step);
 }
 
 /// `benchmark`: the shop's load, for our own measurements
@@ -1269,7 +1283,11 @@ fn build_benchmark(
         .optimize = options.optimize,
     });
     exe.root_module.addImport("stdx", options.stdx_module);
-    build_project.project_add(b, exe, options.stdx_module, b.path(project_reference));
+    build_project.project_add(b, exe, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project = .{ .root = b.path(project_reference) },
+    });
     exe.root_module.addOptions("build_options", options.build_options);
     link_sqlite(exe);
     if (project_is_reference(b)) {
@@ -1298,7 +1316,10 @@ fn build_replay(
         .optimize = options.optimize,
     });
     replay_exe.root_module.addImport("stdx", options.stdx_module);
-    project_add(b, replay_exe, options.stdx_module);
+    project_add(b, replay_exe, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+    });
     replay_exe.root_module.addOptions("build_options", options.build_options);
     link_sqlite(replay_exe);
     steps.install.dependOn(&b.addInstallArtifact(replay_exe, .{}).step);
@@ -1332,7 +1353,10 @@ fn build_sim(
         .filters = if (options.test_filter) |*name| name[0..1] else &.{},
     });
     sim_tests.root_module.addImport("stdx", options.stdx_module);
-    project_add(b, sim_tests, options.stdx_module);
+    project_add(b, sim_tests, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+    });
     sim_tests.root_module.addOptions("build_options", options.build_options);
     link_sqlite(sim_tests);
     steps.seeds_build.dependOn(&b.addInstallArtifact(sim_tests, .{}).step);
@@ -1374,7 +1398,10 @@ fn build_sidecar_sim(
         .optimize = options.optimize,
         .filters = if (options.test_filter) |*name| name[0..1] else &.{},
     });
-    sidecar_sim_project_add(b, sidecar_sim, options.stdx_module);
+    sidecar_sim_project_add(b, sidecar_sim, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+    });
     sidecar_sim.root_module.addOptions("build_options", options.build_options);
     link_sqlite(sidecar_sim);
     steps.seeds_build.dependOn(&b.addInstallArtifact(sidecar_sim, .{}).step);
@@ -1392,7 +1419,10 @@ fn build_sidecar_sim(
         // Not the tests of the files it reaches: `unit-test` runs those.
         .filters = &.{"mutation slot"},
     });
-    sidecar_sim_project_add(b, slots_sim, options.stdx_module);
+    sidecar_sim_project_add(b, slots_sim, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.slots_build_options,
+    });
     slots_sim.root_module.addOptions("build_options", options.slots_build_options);
     link_sqlite(slots_sim);
     steps.test_sidecar.dependOn(&test_run(b, slots_sim, "test-sidecar").step);
@@ -1403,7 +1433,8 @@ fn build_sidecar_sim(
 /// server a project gets: the example's project and production's options,
 /// where the simulation has a project, options and IO of its own. The
 /// filter leaves out the tests of the files it reaches, which are run by
-/// `unit-test`.
+/// `unit-test`, but for those of the linked tables: this is the one test
+/// binary whose project is the example's own file, in production's mode.
 fn build_memory_snapshot(
     b: *std.Build,
     steps: struct { test_sidecar: *std.Build.Step },
@@ -1419,11 +1450,15 @@ fn build_memory_snapshot(
         .target = options.target,
         // Production's: a safety check may be part of a type's size.
         .optimize = .ReleaseSafe,
-        .filters = &.{"memory snapshot"},
+        .filters = &.{ "memory snapshot", "linked tables" },
     });
     snapshot.root_module.addImport("stdx", options.stdx_module);
     snapshot.root_module.addOptions("build_options", options.build_options);
-    build_project.project_add(b, snapshot, options.stdx_module, b.path(project_example));
+    build_project.project_add(b, snapshot, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project = .{ .root = b.path(project_example) },
+    });
     link_sqlite(snapshot);
     const snapshot_run = test_run(b, snapshot, "test-sidecar");
     // `SNAP_UPDATE=1` writes the source file (stdx's Snap).
@@ -1435,23 +1470,24 @@ fn build_memory_snapshot(
 /// (`src/sim_sidecar_project.zig`, the TypeScript example's). For the
 /// sidecar simulation and for the fuzz binary whose fuzzers drive a
 /// server that sends its requests to a sidecar.
-fn sidecar_sim_project_add(
-    b: *std.Build,
-    compile: *std.Build.Step.Compile,
+fn sidecar_sim_project_add(b: *std.Build, compile: *std.Build.Step.Compile, options: struct {
     stdx_module: *std.Build.Module,
-) void {
-    compile.root_module.addImport("stdx", stdx_module);
-    // The example's generated file is a named import of the project's
-    // root, which is in `src/` and cannot reach it by path.
-    const project = b.createModule(.{
-        .root_source_file = b.path("src/sim_sidecar_project.zig"),
+    build_options: *std.Build.Step.Options,
+}) void {
+    compile.root_module.addImport("stdx", options.stdx_module);
+    build_project.project_add(b, compile, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project = .{
+            .root = b.path("src/sim_sidecar_project.zig"),
+            // The example's generated file is a named import of the project's
+            // root, which is in `src/` and cannot reach it by path.
+            .imports = &.{.{
+                .name = "project_generated",
+                .root = b.path("examples/ecommerce-ts/framework/project.generated.zig"),
+            }},
+        },
     });
-    project.addImport("stdx", stdx_module);
-    project.addImport("host", compile.root_module);
-    project.addAnonymousImport("project_generated", .{
-        .root_source_file = b.path("examples/ecommerce-ts/framework/project.generated.zig"),
-    });
-    compile.root_module.addImport("project", project);
 }
 
 /// The fuzz binaries + populates `fuzz`, `fuzz:build` and
@@ -1495,7 +1531,10 @@ fn build_fuzz(
         .optimize = options.optimize,
     });
     fuzz_exe.root_module.addImport("stdx", options.stdx_module);
-    project_add(b, fuzz_exe, options.stdx_module);
+    project_add(b, fuzz_exe, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+    });
     fuzz_exe.root_module.addOptions("build_options", options.build_options);
     fuzz_exe.root_module.addOptions("fuzz_options", fuzz_options_for(b, false));
     link_sqlite(fuzz_exe);
@@ -1512,7 +1551,10 @@ fn build_fuzz(
         .target = options.target,
         .optimize = options.optimize,
     });
-    sidecar_sim_project_add(b, fuzz_sidecar_exe, options.stdx_module);
+    sidecar_sim_project_add(b, fuzz_sidecar_exe, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.sidecar_build_options,
+    });
     fuzz_sidecar_exe.root_module.addOptions("build_options", options.sidecar_build_options);
     fuzz_sidecar_exe.root_module.addOptions("fuzz_options", fuzz_options_for(b, true));
     link_sqlite(fuzz_sidecar_exe);
@@ -1674,7 +1716,11 @@ fn build_project_tests(
     production.root_module.addImport("stdx", options.stdx_module);
     production.root_module.addOptions("test_options", project_tests_options);
     production.root_module.addOptions("build_options", options.build_options);
-    build_project.project_add(b, production, options.stdx_module, b.path(project_example));
+    build_project.project_add(b, production, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project = .{ .root = b.path(project_example) },
+    });
     link_sqlite(production);
     const run_production = test_run(b, production, "test-production");
     run_production.has_side_effects = true;
@@ -1777,8 +1823,7 @@ fn build_cli(
 
 /// `zig-sidecar` benchmark tool — pure-Zig sidecar speaking SHM
 /// CALL/RESULT protocol. Used to measure pure IPC overhead in
-/// isolation from JS runtime cost. No `build_options` needed (uses
-/// only stdx + protocol primitives).
+/// isolation from JS runtime cost.
 fn build_zig_sidecar(
     b: *std.Build,
     steps: struct { install: *std.Build.Step },
@@ -1786,6 +1831,7 @@ fn build_zig_sidecar(
         target: std.Build.ResolvedTarget,
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
     },
 ) void {
     if (!project_is_reference(b)) return;
@@ -1798,7 +1844,11 @@ fn build_zig_sidecar(
     });
     // Allow imports from the root (protocol.zig, message.zig).
     exe.root_module.addImport("stdx", options.stdx_module);
-    project_add(b, exe, options.stdx_module);
+    project_add(b, exe, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+    });
+    exe.root_module.addOptions("build_options", options.build_options);
     link_sqlite(exe);
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
 }
@@ -2171,16 +2221,24 @@ fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
 /// What the build takes from the compiler's application
 /// (`packages/compiler/src/compile.zig`), a module of its own for the same
 /// reason. `compile_facts_source` and the like are the text of its files
-/// that decide what a fact says, which the test of `readers_digest` hashes.
+/// that decide what a fact says, which the test of `readers_digest` hashes, and
+/// of those whose SQL the test of lines runs.
 fn compile_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     compile.root_module.addAnonymousImport("compile", .{
         .root_source_file = b.path("packages/compiler/src/compile.zig"),
     });
-    for ([_][]const u8{ "compile_facts", "compile_scan", "compile_take" }) |name| {
+    for ([_][]const u8{
+        "compile_facts", "compile_scan",  "compile_take", "compile_emit",
+        "compile_files", "compile_lines", "limits",       "make_part",
+        "get_output",
+    }) |name| {
         compile.root_module.addAnonymousImport(b.fmt("{s}_source", .{name}), .{
             .root_source_file = b.path(b.fmt("packages/compiler/src/{s}.zig", .{name})),
         });
     }
+    compile.root_module.addAnonymousImport("compiler_schema", .{
+        .root_source_file = b.path("packages/compiler/schema.sql"),
+    });
 }
 
 /// The guide's reference pages, written from the code (`main` of
@@ -2469,6 +2527,12 @@ fn build_shop_tests(
     host.addIncludePath(b.path("src/vendor/sqlite3"));
     shop_tests.root_module.addImport("stdx", options.stdx_module);
     shop_tests.root_module.addImport("host", host);
+    // The project is the root here, so `project_add` cannot give it.
+    build_project.tables_link(b, shop_tests, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .project = .{ .root = b.path(project_reference) },
+    });
     link_sqlite(shop_tests);
     steps.unit_test.dependOn(&test_run(b, shop_tests, "unit-test").step);
 }
@@ -2552,7 +2616,10 @@ fn unit_test_binary_add(
         .filters = filters,
     });
     unit_test_binary.root_module.addImport("stdx", options.stdx_module);
-    project_add(b, unit_test_binary, options.stdx_module);
+    project_add(b, unit_test_binary, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+    });
     unit_test_binary.root_module.addOptions("build_options", options.build_options);
     // `test_options` matches TB's `tigerbeetle/build.zig:885-893,915`
     // pattern: a build-time module that exposes a `benchmark: bool`
@@ -2649,15 +2716,20 @@ fn build_integration_tests(
     integration_tests_options.addOptionPath("server_packs_exe", packs_exe.getEmittedBin());
     // The TypeScript example's: a server that starts processes for its
     // handlers, which the shop's, all in Zig, does not.
-    const handlers_exe = build_project.server_add(b, .{
+    const handlers_server = build_project.server_add(b, .{
         .name = "framework-handlers",
+        // As a user's server is built.
+        .handlers = .none,
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
-        .project_root = b.path("examples/ecommerce-ts/framework/project.generated.zig"),
+        .project = .{ .root = b.path("examples/ecommerce-ts/framework/project.generated.zig") },
     });
-    integration_tests_options.addOptionPath("server_handlers_exe", handlers_exe.getEmittedBin());
+    integration_tests_options.addOptionPath(
+        "server_handlers_exe",
+        handlers_server.exe.getEmittedBin(),
+    );
 
     const integration_tests = test_add(b, .{
         .name = "test-integration",
@@ -2685,20 +2757,19 @@ fn integration_packs_exe(b: *std.Build, options: struct {
     stdx_module: *std.Build.Module,
     build_options: *std.Build.Step.Options,
 }) *std.Build.Step.Compile {
-    const exe = build_project.server_add(b, .{
+    return build_project.server_add(b, .{
         .name = "framework-packs",
+        .handlers = .compiled,
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
-        .project_root = b.path("src/integration_packs_project.zig"),
-    });
-    // The shop's files are its own, beside its root: a named import.
-    const shop = b.createModule(.{ .root_source_file = b.path(project_reference) });
-    shop.addImport("stdx", options.stdx_module);
-    shop.addImport("host", exe.root_module);
-    exe.root_module.import_table.get("project").?.addImport("shop", shop);
-    return exe;
+        .project = .{
+            .root = b.path("src/integration_packs_project.zig"),
+            // The shop's files are its own, beside its root: a named import.
+            .imports = &.{.{ .name = "shop", .root = b.path(project_reference) }},
+        },
+    }).exe;
 }
 
 /// The adapter whose actions are compiled into its program
@@ -3701,12 +3772,13 @@ fn build_ledger(
 ) void {
     const server = build_project.server_add(b, .{
         .name = "server",
+        .handlers = .none,
         .target = build_project.resolve_target(b, "x86_64-linux", .baseline) catch
             @panic("unsupported target: see the error above"),
         .optimize = .ReleaseSafe,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
-        .project_root = b.path(project_example),
+        .project = .{ .root = b.path(project_example) },
     });
     const copyhound = b.addExecutable(.{
         .name = "copyhound",
@@ -3718,7 +3790,7 @@ fn build_ledger(
     const copyhound_run = b.addRunArtifact(copyhound);
     // Under a page is not worth a reason (`src/write_ledger.zig`).
     copyhound_run.addArgs(&.{ "writes", "--bytes=4096" });
-    copyhound_run.setStdIn(.{ .lazy_path = server.getEmittedLlvmIr() });
+    copyhound_run.setStdIn(.{ .lazy_path = server.framework.getEmittedLlvmIr() });
 
     const ledger = b.addExecutable(.{
         .name = "write-ledger",
@@ -4098,7 +4170,10 @@ fn build_bench(
             .optimize = options.optimize,
         });
         bench_smoke.root_module.addImport("stdx", options.stdx_module);
-        project_add(b, bench_smoke, options.stdx_module);
+        project_add(b, bench_smoke, .{
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
+        });
         bench_smoke.root_module.addOptions("build_options", options.build_options);
         bench_smoke.root_module.addOptions("test_options", bench_smoke_options);
         link_sqlite(bench_smoke);
@@ -4114,7 +4189,10 @@ fn build_bench(
             .optimize = options.optimize,
         });
         bench_real.root_module.addImport("stdx", options.stdx_module);
-        project_add(b, bench_real, options.stdx_module);
+        project_add(b, bench_real, .{
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
+        });
         bench_real.root_module.addOptions("build_options", options.build_options);
         bench_real.root_module.addOptions("test_options", bench_real_options);
         link_sqlite(bench_real);
@@ -4136,7 +4214,10 @@ fn build_bench(
             .optimize = options.optimize,
         });
         count.root_module.addImport("stdx", options.stdx_module);
-        project_add(b, count, options.stdx_module);
+        project_add(b, count, .{
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
+        });
         count.root_module.addOptions("build_options", options.build_options);
         count.root_module.addOptions("test_options", bench_real_options);
         link_sqlite(count);

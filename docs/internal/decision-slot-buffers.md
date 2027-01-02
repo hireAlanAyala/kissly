@@ -14,9 +14,10 @@ three weeks after it arrived, because nothing refused it.
 
 ## The rules
 
-1. **A slot is small.** What of it is large is its `PipelineSlot.Memory`:
-   the message, the declarations and the handle answer. One for each
-   slot, allocated once at start, the slot's own for the server's life.
+1. **A slot is small.** What of it is large is its message, whose size is
+   the project's (`App.Message.size`), and its `PipelineSlot.Memory`: the
+   declarations and the handle answer. One of each for each slot,
+   allocated once at start, the slot's own for the server's life.
    It is never lent and never moved. The slot holds pointers into it.
 2. **A slot is reset by being initialised again**, with one struct
    literal (`PipelineSlot.init`). A field with no default does not

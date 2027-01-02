@@ -26,6 +26,7 @@ const assert = std.debug.assert;
 const paths = @import("dte/testing/paths.zig");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
+const ProjectServer = project_tests.ProjectServer;
 
 const package = "framework/node";
 const script = package ++ "/js/bin/framework-sidecar.js";
@@ -211,6 +212,8 @@ const handler_slow =
     \\if (slow === "never") await new Promise((done) => setTimeout(done, 3_600_000));
     \\if (slow === "throws") throw new Error("no key for the payments");
     \\if (slow === "later" && !existsSync("later.txt")) throw new Error("not there yet");
+    \\if (slow === "later" && existsSync("hang.txt")) await new Promise((done) =>
+    \\  setTimeout(done, 3_600_000));
     \\
 ;
 
@@ -244,7 +247,8 @@ const Slow = struct {
 };
 
 /// Handlers that are not ready soon, three servers at once: each has the
-/// same time, and two of them take all of it.
+/// same time, and two of them take all of it; and then, on the third,
+/// which serves, the process started in place of one that ended.
 fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []const u8) !void {
     const arena = shell.arena.allocator();
     var dir = try std.fs.openDirAbsolute(project, .{});
@@ -265,6 +269,7 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
         try shell.exec("{cli} build", .{ .cli = project_tests.cli_exe });
     }
     defer dir.deleteFile("later.txt") catch {};
+    defer dir.deleteFile("hang.txt") catch {};
 
     var servers: [3]Slow = undefined;
     var servers_count: u32 = 0;
@@ -332,6 +337,13 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
     try std.testing.expect(std.mem.indexOf(u8, page, "No items yet") != null);
     try std.testing.expect(std.mem.indexOf(u8, try later.log(arena), "listening on 127.") != null);
 
+    // Its process ends, and the one started in its place hangs as it
+    // loads: looked at once the other two have taken their time.
+    try dir.writeFile(.{ .sub_path = "hang.txt", .data = "" });
+    const served = try ProjectServer.processes_of_role(shell, later.child.id, "requests");
+    try std.testing.expectEqual(@as(usize, 1), served.len);
+    try std.posix.kill(served[0], std.posix.SIG.KILL);
+
     // Two that never do: the server ends by itself, at its limit, and the
     // last it says is why.
     const first = "error[handlers_late]: the server stopped, because your handlers were not " ++
@@ -358,6 +370,45 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
         try std.testing.expect(std.mem.indexOf(u8, last, "error[handlers_threw]: a handler file " ++
             "threw as it loaded: Error: no key for the payments --> src/list_items.ts:") != null);
     }
+    try hung_replaced(shell, dir, later, served[0], &timer);
+}
+
+/// The process that hangs, started by a server that serves, holds its
+/// place for 30 s and no longer: it is killed, and the next, which
+/// starts, serves. It hung for as long as the server ran.
+fn hung_replaced(
+    shell: *Shell,
+    dir: std.fs.Dir,
+    server: *Slow,
+    served: std.posix.pid_t,
+    timer: *std.time.Timer,
+) !void {
+    const arena = shell.arena.allocator();
+    const hung = try ProjectServer.processes_of_role(shell, server.child.id, "requests");
+    try std.testing.expectEqual(@as(usize, 1), hung.len);
+    try std.testing.expect(hung[0] != served);
+    try dir.deleteFile("hang.txt");
+
+    const killed = "error[handlers_late]: sidecar (role=requests): not ready 30 s after its " ++
+        "start: it runs and has not failed. Killed, and started again";
+    while (std.mem.indexOf(u8, try server.log(arena), killed) == null) {
+        if (timer.read() > 90 * std.time.ns_per_s) return error.TheHungProcessWasKept;
+        std.time.sleep(10 * std.time.ns_per_ms);
+    }
+    while (true) {
+        const caller = try std.net.tcpConnectToHost(arena, "127.0.0.1", server.port);
+        defer caller.close();
+
+        try caller.writeAll("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        const page = try caller.reader().readAllAlloc(arena, 1 << 20);
+        if (std.mem.indexOf(u8, page, "No items yet") != null) break;
+        if (timer.read() > 120 * std.time.ns_per_s) return error.TheNextNeverServed;
+        std.time.sleep(100 * std.time.ns_per_ms);
+    }
+    std.posix.kill(hung[0], 0) catch |err| {
+        return std.testing.expectEqual(error.ProcessNotFound, err);
+    };
+    return error.TheHungProcessRuns;
 }
 
 /// The server's end, within a minute of `timer`, and no sooner than its

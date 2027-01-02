@@ -134,7 +134,7 @@ pub fn ServerPacksExpiryType(comptime App: type, comptime Server: type) type {
 
         /// Once a tick, after the store's own (`Server.Packing.tick`).
         pub fn tick(server: *Server) void {
-            if (comptime !App.uses_pack) return;
+            if (!App.uses_pack()) return;
             const expiry = &server.packs.?.expiry;
             if (expiry.asked) {
                 if (expiry.call.answer == null) return;

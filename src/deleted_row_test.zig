@@ -43,7 +43,7 @@ const Site = struct {
         try create_command.create(site.arena(), nowhere, nowhere, site.data);
         site.db = try data_folder.database_path(site.arena(), site.data);
         // As a start does.
-        site.storage = try App.Storage.open_existing(site.db);
+        site.storage = try App.Storage.open_existing(site.db, App.schema());
         errdefer site.storage.deinit();
         try testing.expectEqual(null, site.storage.check());
         try testing.expectEqual(null, site.storage.settings_begin());

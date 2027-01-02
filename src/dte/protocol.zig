@@ -63,8 +63,8 @@ pub const writes_max = 21;
 /// - a worker's query: the server answers it as a failed query when it
 ///   reads the QUERY (`handle_query` in `worker_dispatch.zig`);
 /// - a native handler's write and a one-trip prefetch's query: the
-///   build (`sql_checked` in `storage.zig`, `prefetch_specs_check` in
-///   `project.zig`);
+///   build (`sql_checked` in `storage.zig`) and the start
+///   (`check_prefetch_specs` in `tables_check.zig`);
 /// - the SDK is to refuse it at the call.
 /// `Storage.prepare_raw` asserts it: every caller is behind one of these.
 pub const sql_max = 4096;
@@ -85,8 +85,8 @@ pub const table_name_reserved_prefix = "framework_";
 /// database refused (a failed prefetch, a failed write that rolls the
 /// request back, a failed worker query), never a number cut to a byte;
 /// from a native handler, a compile error. Who checks: the SDK at the
-/// call; the build for native handlers (`sql_checked` in `storage.zig`)
-/// and one-trip prefetches (`prefetch_specs_check` in `project.zig`);
+/// call; the build for native handlers (`sql_checked` in `storage.zig`);
+/// the start for one-trip prefetches (`tables_check.zig`);
 /// the server on every statement a sidecar sends, after SQLite has
 /// counted its placeholders and before the count is narrowed to a
 /// byte (`bind_raw_params` in `storage.zig`).
@@ -274,8 +274,8 @@ pub const worker_stop_grace_ms: u32 = sidecar_response_timeout_ms;
 /// `[worker]` annotation: a whole number of seconds (`s`) or minutes
 /// (`m`). The build refuses a worker with none, any other form, or one
 /// outside the range below, and writes every worker's timeout into the
-/// project file (`worker_timeouts_ms`), which the server's build checks
-/// again (`worker_timeouts_check` in `project.zig`). A worker runs at
+/// project file (`worker_timeouts_ms`), which the server checks again as
+/// it starts (`check_worker_timeouts` in `tables_check.zig`). A worker runs at
 /// most once per dispatch: a run that is cut short is not run again.
 ///
 /// The least: 1 second, the smallest the directive can say.
@@ -335,7 +335,7 @@ comptime {
 /// of seconds (`s`), minutes (`m`) or hours (`h`). The build refuses any
 /// other, or one outside the range below, and writes every cron's
 /// interval into the project file (`cron_intervals_ms`), which the
-/// server's build checks again (`cron_intervals_check` in `project.zig`).
+/// server checks again as it starts (`check_crons` in `tables_check.zig`).
 ///
 /// The least: 1 second, the smallest the directive can say. A cron
 /// that must run more often is a sign the work belongs elsewhere: a
@@ -364,7 +364,7 @@ pub const cron_interval_max_ms = 86_400_000;
 /// can serve several kinds of work), and few enough that the wait stays
 /// within a minute or so. A project with more gets a build error from
 /// the scanner (`crons_max` in `annotation_scanner.zig`), and the
-/// server's build checks the table again (`cron_intervals_check`).
+/// server checks the table again as it starts (`tables_check.zig`).
 pub const crons_max = 16;
 
 /// The longest wait after a cron's run failed, unless its interval is
@@ -584,7 +584,7 @@ pub const cell_value_max = std.math.maxInt(u16);
 /// 256KB handles all current handlers with margin. If a handler exceeds
 /// this, the prefetch declared too many queries or the rows are too wide:
 /// the query whose rows do not fit fails, and the request with it
-/// (`rows_max` of `sidecar_dispatch.HandleRenderType`).
+/// (`rows_max` of `sidecar_dispatch.HandleRender`).
 pub const frame_max = 256 * 1024;
 
 comptime {
@@ -984,7 +984,13 @@ pub const RegistryEntry = struct {
     value: OperationValue,
 };
 
-fn registry_checksum_update(crc: *std.hash.Crc32, name: []const u8, value: OperationValue) void {
+/// Add one operation: the caller gives each once, in ascending value order,
+/// with a name of 1 to 255 bytes.
+pub fn registry_checksum_update(
+    crc: *std.hash.Crc32,
+    name: []const u8,
+    value: OperationValue,
+) void {
     assert(name.len > 0);
     assert(name.len <= std.math.maxInt(u8));
     var value_bytes: [2]u8 = undefined;
@@ -998,6 +1004,8 @@ fn registry_checksum_update(crc: *std.hash.Crc32, name: []const u8, value: Opera
 pub fn registry_checksum(comptime Operation: type) u32 {
     comptime {
         assert(@typeInfo(Operation).@"enum".tag_type == OperationValue);
+        // The project's own enum, which names them: a number has no names.
+        assert(@typeInfo(Operation).@"enum".is_exhaustive);
         const fields = @typeInfo(Operation).@"enum".fields;
         assert(fields.len > 0);
         @setEvalBranchQuota(fields.len * 256 * 16 + fields.len * 64 * 32 + 100_000);

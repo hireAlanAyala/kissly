@@ -14,6 +14,9 @@ const failure_record = @import("dte/failure_record.zig");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_number = project_names.operation_number;
 const project = @import("project");
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
@@ -24,21 +27,21 @@ const run_server_ticks = sidecar_harness.run_server_ticks;
 const fill_pending_index = sidecar_harness.fill_pending_index;
 const CallFor = sidecar_harness.SimSidecar.CallFor;
 
-const purge: App.Operation = .purge_login_codes;
-const second: App.Operation = project.cron_second;
+const purge: App.Operation = ops.purge_login_codes;
+const second: App.Operation = operation_number(project.cron_second);
 
 comptime {
     // The two, in the table's order: the second's value is the lower.
-    assert(App.crons.len == 2);
-    assert(App.crons[0] == second);
-    assert(App.crons[1] == purge);
-    assert(App.cron_intervals_ticks[0] == 2 * App.cron_intervals_ticks[1]);
+    assert(project_names.crons.len == 2);
+    assert(project_names.crons[0] == second);
+    assert(project_names.crons[1] == purge);
+    assert(project_names.cron_intervals_ticks[0] == 2 * project_names.cron_intervals_ticks[1]);
 }
 
 const purge_index = 1;
 const second_index = 0;
-const purge_interval_ticks = App.cron_intervals_ticks[purge_index];
-const second_interval_ticks = App.cron_intervals_ticks[second_index];
+const purge_interval_ticks = project_names.cron_intervals_ticks[purge_index];
+const second_interval_ticks = project_names.cron_intervals_ticks[second_index];
 
 /// Ticks enough for any wait of a cron here, its interval doubled
 /// once, and a response timeout besides.
@@ -421,8 +424,8 @@ test "cron: a prefetch the server cannot run takes the sidecar's trip, then the 
     try h.init_options(.{ .wal = true });
     defer h.deinit();
 
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(second)] == null);
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(purge)] != null);
+    try std.testing.expect(App.prefetch_specs()[@intFromEnum(second)] == null);
+    try std.testing.expect(App.prefetch_specs()[@intFromEnum(purge)] != null);
     // The query leaves out the row its parameter names.
     try std.testing.expect(h.storage.execute(
         "INSERT INTO collections (id, name) VALUES ('kept', 'A'), ('computed', 'B');",

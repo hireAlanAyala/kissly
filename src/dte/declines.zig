@@ -20,7 +20,6 @@ const marks = @import("marks.zig");
 const constants = @import("constants.zig");
 const failure_record = @import("failure_record.zig");
 const failure_page = @import("failure_page.zig");
-const project_shapes = @import("project.zig");
 const protocol = @import("protocol.zig");
 const Declined = failure_page.Declined;
 // The server's scope: these lines are the server's, wherever they are.
@@ -51,27 +50,19 @@ pub fn visitors(decline: protocol.RouteDecline) bool {
     return cause.of_visitor();
 }
 
-/// One more than the highest value of an action.
-fn operation_values(comptime Operation: type) comptime_int {
-    comptime {
-        @setEvalBranchQuota(project_shapes.branches_max);
-        var highest = 0;
-        for (@typeInfo(Operation).@"enum".fields) |field| highest = @max(highest, field.value);
-        assert(highest <= protocol.operations_max);
-        return highest + 1;
-    }
-}
-
-pub fn DeclinesType(comptime Operation: type) type {
+/// `App` gives `Operation` and `operation_name`.
+pub fn DeclinesType(comptime App: type) type {
     return struct {
+        const Operation = App.Operation;
         const Declines = @This();
         const Counts = std.EnumArray(Declined, u32);
 
         /// The tick the window began in, or null: nothing is counted.
         window_start: ?u32 = null,
         /// The requests turned away in the window, by the action's value,
-        /// as the project's tables are.
-        counts: [operation_values(Operation)]Counts = @splat(.initFill(0)),
+        /// as the project's tables are: a place for each that any project
+        /// may have, 20 KiB.
+        counts: [protocol.operations_max + 1]Counts = @splat(.initFill(0)),
 
         /// A request was turned away: whether it has a line of its own.
         pub fn line_wanted(
@@ -112,7 +103,7 @@ pub fn DeclinesType(comptime Operation: type) type {
             if (operation == .root) {
                 log.mark.warn("turned away {d} more in a minute: {s}", .{ more, words });
             } else log.mark.warn(".{s}: turned away {d} more in a minute: {s}", .{
-                @tagName(operation), more, words,
+                App.operation_name(operation), more, words,
             });
         }
     };
@@ -124,11 +115,12 @@ pub fn DeclinesType(comptime Operation: type) type {
 
 const testing = std.testing;
 const TestOperation = enum(u16) { root = 0, keep_item = 7, get_item = 9 };
+const TestOperations = @import("project.zig").EnumOperationsType(TestOperation);
 
 test "declines: the first of each action and way has a line, the rest are counted" {
     // Near the counter's wrap, which a window goes over.
     const start: u32 = std.math.maxInt(u32) - 10;
-    var declines: DeclinesType(TestOperation) = .{};
+    var declines: DeclinesType(TestOperations) = .{};
     declines.tick(start);
     try testing.expect(declines.line_wanted(.keep_item, .returned_null, start));
     try testing.expect(!declines.line_wanted(.keep_item, .returned_null, start));

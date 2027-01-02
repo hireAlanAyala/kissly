@@ -189,7 +189,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
     const events_max = args.events_max orelse 50_000;
     var prng = PRNG.from_seed(seed);
 
-    var buf: [http.recv_buf_size(app.request_body_max) + 64]u8 = undefined;
+    var buf: [http.recv_buf_size(http.body_max_ceiling) + 64]u8 = undefined;
     var iterations: u64 = 0;
     var completes: u64 = 0;
     var invalids: u64 = 0;
@@ -225,7 +225,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         };
         const input = buf[0..len];
 
-        const result = http.parse_request(input, app.request_body_max);
+        const result = http.parse_request(input, app.request_body_max());
         if (mode == .ruled) {
             ruled_check(input, &ruled, result);
             ruled_counts[if (ruled.broken) |rule| @intFromEnum(rule) + 1 else 0] += 1;
@@ -253,7 +253,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
                     assert(byte != 0x7f);
                 }
                 assert(c.path.len <= input.len);
-                assert(c.body.len <= app.request_body_max);
+                assert(c.body.len <= app.request_body_max());
                 assert(c.body.len <= input.len);
                 // The headers, blank line included, are at most
                 // `max_header_size` bytes however the bytes arrived.
@@ -317,7 +317,7 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
 fn over_check(input: []const u8, too_large: http.TooLarge) void {
     switch (too_large.limit) {
         .body => {
-            assert(too_large.body_len > app.request_body_max);
+            assert(too_large.body_len > app.request_body_max());
             assert(!too_large.head);
             assert(too_large.engine != null);
         },
@@ -421,8 +421,8 @@ fn over_generate(prng: *PRNG, out: []u8, over: *?http.TooLarge) usize {
 fn over_content_length_write(prng: *PRNG, writer: anytype) u32 {
     const u32_max: u64 = std.math.maxInt(u32);
     const length: u64 = switch (prng.int_inclusive(u8, 4)) {
-        0 => app.request_body_max + 1,
-        1 => prng.range_inclusive(u64, app.request_body_max + 1, u32_max),
+        0 => app.request_body_max() + 1,
+        1 => prng.range_inclusive(u64, app.request_body_max() + 1, u32_max),
         // Round the most a u32 holds.
         2 => prng.range_inclusive(u64, u32_max - 2, u32_max + 9),
         // Past ten digits; one past a u64, below.
@@ -815,7 +815,7 @@ fn generate_headers_near_limit(prng: *PRNG, out: []u8) usize {
 /// A POST whose body is a few bytes either side of the project's request
 /// body limit, whole in the buffer (cut to the buffer when it is over).
 fn generate_body_near_limit(prng: *PRNG, out: []u8) usize {
-    const body_len = app.request_body_max - 2 + prng.range_inclusive(u32, 0, 4);
+    const body_len = app.request_body_max() - 2 + prng.range_inclusive(u32, 0, 4);
     const head = std.fmt.bufPrint(
         out,
         "POST /products HTTP/1.1\r\nContent-Length: {d}\r\n\r\n",

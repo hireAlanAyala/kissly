@@ -1334,7 +1334,7 @@ test "failures command: a reference is found by its prefix, and only when it nam
 }
 
 test "failures command: a CALL is decoded, and one cut short is said" {
-    const sd = @import("dte/sidecar_dispatch.zig").HandleRenderType(1024);
+    const sd = @import("dte/sidecar_dispatch.zig").HandleRender.of(1024);
     var frame: [protocol.frame_max]u8 = undefined;
     const body = "{\"name\":\"a thing\"}";
     const len = sd.build_frame(&frame, 9, &.{
@@ -1375,7 +1375,7 @@ fn test_keys_of(operation: u16) []const []const u8 {
 }
 
 test "failures command: the rows a handler was given are shown, under their query's name" {
-    const sd = @import("dte/sidecar_dispatch.zig").HandleRenderType(1024);
+    const sd = @import("dte/sidecar_dispatch.zig").HandleRender.of(1024);
     var rows: [512]u8 = undefined;
     var pos: usize = 0;
     // `item` found nothing; `votes` found four rows.

@@ -50,8 +50,9 @@ const stdx = @import("stdx");
 const wal_mod = @import("dte/wal.zig");
 const wt = @import("wal_testing.zig");
 const pack_fields = @import("dte/pack_fields.zig");
+const project_shapes = @import("dte/project.zig");
 const pd = @import("dte/pending_dispatch.zig");
-const Storage = @import("dte/storage.zig").SqliteStorageType(null);
+const Storage = @import("dte/storage.zig").SqliteStorage;
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = stdx.PRNG;
 
@@ -63,10 +64,6 @@ const Operation = enum(u16) {
     fuzz_worker = 2,
     fuzz_worker_second = 3,
 
-    pub fn from_string(name: []const u8) ?Operation {
-        return std.meta.stringToEnum(Operation, name);
-    }
-
     pub fn is_mutation(operation: Operation) bool {
         return operation != .root;
     }
@@ -75,12 +72,13 @@ const Operation = enum(u16) {
         return operation == .fuzz_worker or operation == .fuzz_worker_second;
     }
 };
+const Operations = project_shapes.EnumOperationsType(Operation);
 
-const Wal = wal_mod.WalType(Operation);
+const Wal = wal_mod.WalType(Operations);
 
 const lineage: u128 = 0x6c696e65616765;
 const lineage_foreign: u128 = 0x666f726569676e;
-const pending_max = pd.entries_max(Operation);
+const pending_max = pd.entries_max(Operations);
 const snapshots_max = 3;
 
 /// One thing the schedule did that could be in the log.
@@ -216,7 +214,8 @@ const Env = struct {
     wal_path: [:0]const u8 = undefined,
     storage: Storage = undefined,
     wal: Wal = undefined,
-    recovered: Wal.PendingIndex = .{},
+    recovered_entries: [pending_max]pd.PendingDispatch = undefined,
+    recovered: Wal.PendingIndex = undefined,
     /// The dispatches the running server holds pending, by op, and the
     /// end each has (from an entry 5), beside it.
     pending: [pending_max]u64 = undefined,
@@ -349,7 +348,7 @@ fn log_before_database(env: *Env) void {
         }) catch unreachable;
         wal.deinit();
     }
-    var storage = Storage.init(env.db) catch unreachable;
+    var storage = Storage.init(env.db, null) catch unreachable;
     defer storage.deinit();
 
     if (Wal.open(env.wal_path, null, &storage, lineage)) |_| {
@@ -706,7 +705,7 @@ fn log_foreign(env: *Env) !void {
     }
     const size_foreign = env.log_size();
 
-    env.storage = try Storage.init(env.db);
+    env.storage = try Storage.init(env.db, null);
     if (Wal.open(env.wal_path, null, &env.storage, lineage)) |_| {
         @panic("the log of another database was accepted");
     } else |err| switch (err) {
@@ -756,7 +755,7 @@ fn log_kind_unknown(env: *Env) !void {
     try wt.log_rewrite(env.wal_path, &marker, .{ .kind = .{ .op = last, .flags = flags } });
     const size_unknown = env.log_size();
 
-    env.storage = try Storage.init(env.db);
+    env.storage = try Storage.init(env.db, null);
     const identity = env.storage.log_identity_read() catch unreachable;
     if (Wal.open(env.wal_path, null, &env.storage, lineage)) |_| {
         @panic("an entry of a kind its version does not have was read");
@@ -782,12 +781,12 @@ fn stop(env: *Env) void {
 
 /// A server starts on the database and the log as they are.
 fn start(env: *Env) !void {
-    env.storage = try Storage.init(env.db);
+    env.storage = try Storage.init(env.db, null);
     env.storage.script_execute("CREATE TABLE IF NOT EXISTS effects (txid INTEGER PRIMARY KEY);");
 
     recovery_interrupt(env);
 
-    env.recovered = .{};
+    env.recovered = .{ .entries = &env.recovered_entries };
     env.log_broken = false;
     env.wal = Wal.open(env.wal_path, &env.recovered, &env.storage, lineage) catch |err| {
         std.debug.panic("files of one history were refused: {}", .{err});

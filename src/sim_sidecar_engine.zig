@@ -24,6 +24,9 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const App = @import("app.zig");
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_number = project_names.operation_number;
 const constants = @import("dte/constants.zig");
 const failure_page = @import("dte/failure_page.zig");
 const failure_record = @import("dte/failure_record.zig");
@@ -61,12 +64,15 @@ const collection_path = "/collections/aabbccdd11223344aabbccdd11220002";
 const login_path = "/login";
 const row_insert = "INSERT INTO login_codes (email, code, expires_at) VALUES ('e', 'k', 1);";
 
+const live_two_trips = operation_number(project.live_operation_two_trips);
+const engine_page = operation_number(project.engine_page);
+
 comptime {
-    assert(App.engine_build != 0);
-    assert(App.engine_page(project.engine_page));
-    assert(App.engine_page(project.live_operation_two_trips));
-    assert(App.is_live(project.live_operation_two_trips));
-    assert(!App.engine_page(.create_product));
+    assert(project_names.compiled.engine_build != 0);
+    assert(project_names.engine_page(engine_page));
+    assert(project_names.engine_page(live_two_trips));
+    assert(project_names.is_live(live_two_trips));
+    assert(!project_names.engine_page(ops.create_product));
 }
 
 /// A list of items, encoded as a sidecar encodes it.
@@ -96,7 +102,7 @@ const items_ordered = [_]client_wire.Item{
 };
 
 fn stamp_of(items: []const client_wire.Item) client_wire.Stamp {
-    return .{ .build = App.engine_build, .sum = client_wire.sum(items) };
+    return .{ .build = App.engine_build(), .sum = client_wire.sum(items) };
 }
 
 fn event_of(buf: []u8, items: []const client_wire.Item) []const u8 {
@@ -246,7 +252,7 @@ test "engine: a live page's document is stamped live" {
     h.connect_sidecar();
     h.connect_http();
     // The simulated sidecar routes the collection's address as told.
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.io.inject_get(TestHarness.http_slot, collection_path);
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try response.expect_ok();
@@ -375,7 +381,7 @@ test "engine: a page at the SDK's limit fits each form; one byte over broke the 
     // failure, the sidecar kept.
     comptime assert(http.response_large_max - http_response.header_reserve ==
         http_response.answer_page_max + 240);
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.io.inject_get(TestHarness.http_slot, collection_path);
     const live = h.wait_response() orelse return error.TestUnexpectedResult;
     try live.expect_failure(.failed);
@@ -635,7 +641,7 @@ test "engine: a call over a limit is told so in the engine's notice, nothing app
     const cases = [_]struct { path: []const u8, body: []const u8, heading: []const u8 }{
         .{
             .path = "/products",
-            .body = "b" ** (App.request_body_max + 1),
+            .body = "b" ** (project_names.compiled.request_body_max + 1),
             .heading = "What was sent is too large",
         },
         // The call's header is past the limit the address passed.
@@ -687,7 +693,7 @@ fn stream_settled(h: *TestHarness, client: usize) bool {
 
 fn engine_stream_open(h: *TestHarness, client: usize, comptime page: []const u8) !void {
     try client_connect(h, client);
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.sidecar.route_query_sql = "SELECT id, name FROM collections";
     h.io.inject_get_with_headers(client, collection_path, stream_headers(page));
     for (0..ticks_max) |_| {
@@ -823,7 +829,7 @@ test "engine stream: the refusal for room carries its retry and the terminating 
     inline for (pages, 0..) |page, index| try engine_stream_open(&h, client_first + index, page);
     const refused = client_first + pages.len;
     try client_connect(&h, refused);
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.io.inject_get_with_headers(refused, collection_path, stream_headers(page_hex));
     try wait_closed(&h, refused);
     var buf: [1024]u8 = undefined;
@@ -917,7 +923,7 @@ test "engine stream: a request of its key refused for its paused operation leave
     streams_tests.table_write(&h, "DELETE FROM collections");
     try streams_tests.run_until_killed(&h, 1);
     h.sidecar_replace_closed();
-    try std.testing.expect(streams_tests.pause_ticks_of(&h, project.live_operation_two_trips) > 0);
+    try std.testing.expect(streams_tests.pause_ticks_of(&h, live_two_trips) > 0);
     try client_connect(&h, client_first + 2);
     try expect_kept(&h, client_first, client_first + 2, "its action is paused");
 }
@@ -999,7 +1005,7 @@ fn expect_old_drawing(h: *TestHarness, client: usize) !void {
 /// A request of the key of the stream on `client_first`, from `client`.
 fn replacement_send(h: *TestHarness, client: usize) !void {
     try client_connect(h, client);
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.io.inject_get_with_headers(client, collection_path, stream_headers(page_hex));
 }
 
@@ -1056,7 +1062,7 @@ test "engine stream: a replacement whose first render passes its time limit leav
     try wait_closed(&h, client_first + 1);
     try std.testing.expectEqual(@as(u32, 1), h.server.live.open_count());
     // The time limit paused the operation: the old one draws after it.
-    const pause = streams_tests.pause_ticks_of(&h, project.live_operation_two_trips);
+    const pause = streams_tests.pause_ticks_of(&h, live_two_trips);
     try std.testing.expect(pause > 0);
     for (0..pause + 1) |_| h.tick_all();
     try expect_old_drawing(&h, client_first);
@@ -1183,7 +1189,7 @@ fn live_call_headers(comptime page: []const u8) []const u8 {
 
 fn live_call_send(h: *TestHarness, client: usize) !void {
     try client_connect(h, client);
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.sidecar.route_query_sql = "SELECT id, name FROM collections";
     h.io.inject_get_with_headers(client, collection_path, live_call_headers(page_hex));
 }
@@ -1245,7 +1251,7 @@ test "engine live call: the page's own stream that fails is still told to ask ag
     h.connect_http();
     h.sidecar.handle_fails = true;
     try client_connect(&h, client_first);
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.io.inject_get_with_headers(client_first, collection_path, stream_headers(page_hex));
     try wait_closed(&h, client_first);
     var buf: [1024]u8 = undefined;
@@ -1484,7 +1490,11 @@ test "engine native: a Zig handler's page over the engine's limit: saved, not sh
     const expected = try std.fmt.bufPrint(
         &expected_buf,
         "the page of .{s} is {d} bytes, the limit is {d} for the engine's call",
-        .{ @tagName(sidecar_harness.native_operation), native_page_max + 1, native_page_max },
+        .{
+            App.operation_name(sidecar_harness.native_operation),
+            native_page_max + 1,
+            native_page_max,
+        },
     );
     const message = mark.message();
     if (std.mem.indexOf(u8, message, expected) == null) {
@@ -1594,7 +1604,7 @@ test "request deadline: a stream's request holding its place while it waits is t
     // Two pages' streams: each takes its place before the dispatch, and
     // waits for a slot holding it.
     try client_connect_server(&h, client_first);
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.io.inject_get_with_headers(client_first, collection_path, stream_headers(page_hex));
     const conn_first = try suspended_wait(&h, client_first, 1);
     try client_connect_server(&h, client_first + 1);
@@ -1695,7 +1705,7 @@ test "engine HTTP/1.0: a stream's request takes no place; its one answer says wh
 
     h.connect_sidecar();
     h.connect_http();
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.sidecar.route_query_sql = "SELECT id, name FROM collections";
     h.io.inject_bytes(TestHarness.http_slot, stream_request_1_0);
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
@@ -1724,7 +1734,7 @@ test "engine HTTP/1.0: a stream's request that fails is told when to ask again t
 
         if (case != .no_sidecar) h.connect_sidecar();
         h.connect_http();
-        h.sidecar.route_operation = project.live_operation_two_trips;
+        h.sidecar.route_operation = live_two_trips;
         h.sidecar.route_query_sql = "SELECT id, name FROM collections";
         h.sidecar.handle_fails = case == .throws;
         const request = if (case == .cross_site)
@@ -1887,7 +1897,7 @@ test "engine stream: bytes after its request end it before anything is sent" {
     // Read together: the server reads a request and what follows it.
     h.io.recv_whole = true;
     try client_connect(&h, client_first);
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.sidecar.route_query_sql = "SELECT id, name FROM collections";
     h.io.inject_get_with_headers(client_first, collection_path, stream_headers(page_hex));
     h.io.inject_bytes(client_first, "G");

@@ -1405,6 +1405,7 @@ fn server_compile_into(
     try toolchain.server_build(arena, .{
         .zig_exe = zig_exe,
         .source_path = source_path,
+        .source_id = framework_source_id,
         .cache_dir_path = cache.path,
         .project_file = try std.fs.cwd().realpathAlloc(arena, project_file),
         .actions = actions,
@@ -2993,6 +2994,16 @@ fn dev_build_restore(build: *const server_dev_files.Build) void {
     }) catch {};
 }
 
+/// Whether the server just built would start on its tables, asked of it
+/// before the one that serves is ended. It has said why not, and the other
+/// goes on, as after a build that failed.
+fn server_dev_check(gpa: std.mem.Allocator) !void {
+    var child = std.process.Child.init(&.{ server_dev_path, server_arguments.tables_check }, gpa);
+    child.stdin_behavior = .Ignore;
+    const term = try child.spawnAndWait();
+    if (term != .Exited or term.Exited != 0) return error.ServerBuildFailed;
+}
+
 /// A source file changed. Rescan, and sort the change by what it did
 /// to the digest of what the server is compiled from, the project file
 /// (`dev_build`):
@@ -3007,8 +3018,9 @@ fn dev_build_restore(build: *const server_dev_files.Build) void {
 ///   restart both.
 ///
 /// The scanner is deterministic, so "the same digest" is the whole test.
-/// If the scan or the compile fails, nothing is restarted: the server
-/// and the sidecar that are running still agree with each other.
+/// If the scan or the compile fails, or the new server would refuse its
+/// tables (`server_dev_check`), nothing is restarted: the server and the
+/// sidecar that are running still agree with each other.
 ///
 /// `schema.sql` and the migrations are in the project file by their
 /// digests, so a change to one is the second kind: the new server applies
@@ -3041,6 +3053,7 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
     }
 
     try server_compile(gpa, .server, .Debug, .baseline);
+    try server_dev_check(gpa);
     dev.stop();
     dev.build = build;
     try dev.start_or_wait(true);

@@ -74,13 +74,25 @@ pub const worker_operations_max = 32;
 pub const body_max_floor = 1024;
 pub const body_max_ceiling = 65_535;
 
-/// What `seal_build` is given at once: every fact of a build and its other
-/// inputs, as the rows that hold them. One action's rows have room for
-/// 235,544 bytes at our `body_max`; the rest is for the lines of the build its
-/// caller holds (1,001 rows of 50 bytes) and what the sums leave out.
-/// The scanner takes a project with more.
-pub const seal_bytes_max = 150_000;
-
+/// The rows that `make_part` is given of actions: all that the lines of those
+/// it makes follow from, and a row of each whose lines are there. An action's
+/// rows have room for 235,544 bytes at our `body_max`; the statuses and the
+/// options are beside these. What of one action alone is more is the
+/// scanner's: 16 queries of 255 parameters are.
+pub const part_bytes_max = 150_000;
+/// The statuses it is given beside them: of 255 bytes each, 52,800.
+pub const part_statuses_max = 200;
+/// How many actions one part looks at, of which some or all are made. Of each
+/// its facts are added up, also when its lines are there: were there no end to
+/// it, every part of a large project would read all of the project. What an
+/// excess gets is another part.
+pub const part_actions_max = 100;
+/// What an action's lines were made of (`compile_lines.MadeOf`): a file of its
+/// takes 358 bytes of its room or more, and 41 of this; what it names 108, and
+/// 6 of this.
+pub const made_of_bytes_max = 30_000;
+/// The text of `:options`: how long a body may be, and a folder's path.
+pub const options_bytes_max = 4_096;
 /// The lines of a generated file that one page gives, as base64
 /// (`output_text_bytes`): one value of a row holds 65,535 bytes.
 pub const output_part_bytes = 60_000;
@@ -106,8 +118,13 @@ comptime {
     // Any row of lines is in one page, and with its numbers in one list.
     assert(line_bytes_max <= output_part_bytes);
     assert(6 * line_bytes_max + 2 * path_bytes_max + 200 <= written_list_bytes);
-    // Beside them a seal writes two rows.
+    // Beside them a part writes one row, and the seal two.
     assert(written_lists_max + 2 <= 21);
+    assert(part_bytes_max / 358 * 41 < made_of_bytes_max);
+    assert(part_bytes_max / 108 * 6 < made_of_bytes_max);
+    assert(2 * made_of_bytes_max + 1000 < written_list_bytes);
+    // Two numbers and a name, as a row: a name is at most 255 bytes.
+    assert(part_bytes_max + part_statuses_max * (255 + 9) + options_bytes_max < 220_000);
     assert(output_text_bytes == 80_000);
     assert(piece_text_bytes == 16_000);
     assert(save_text_bytes_max <= piece_text_bytes);
@@ -171,17 +188,19 @@ pub fn data_fits(data: anytype) bool {
     return counting.bytes_written <= body_bytes_max;
 }
 
-/// What a build names and reads. Its files, and two readings that are of no
-/// file: which number each action has, and of each file that has any, what
-/// follows from more than it (`facts.plan_apart`).
-pub const Reading = enum { file, operations, plan };
+/// What a build names. Its files, and what is of none: which number each action
+/// has, and of each file that has any, what follows from more than it
+/// (`facts.plan_apart`). These are read; the options are a text, and no fact.
+pub const Reading = enum { file, operations, plan, options };
 
 pub const operations_name = ":operations";
+pub const options_name = ":options";
 pub const plan_prefix = ":plan/";
 
 /// Null for a name that none has.
 pub fn reading_of(name: []const u8) ?Reading {
     if (std.mem.eql(u8, name, operations_name)) return .operations;
+    if (std.mem.eql(u8, name, options_name)) return .options;
     if (std.mem.startsWith(u8, name, plan_prefix)) {
         return if (path_valid(name[plan_prefix.len..])) .plan else null;
     }
@@ -211,7 +230,7 @@ pub fn reading_text(
 pub fn reading_text_valid(reading: Reading, text: []const u8, facts_hash: []const u8) bool {
     var buffer: [reading_text_max]u8 = undefined;
     const source_hash: ?[]const u8 = switch (reading) {
-        .file => unreachable,
+        .file, .options => unreachable,
         .operations => null,
         .plan => source: {
             if (text.len != reading_text_max) return false;
@@ -280,10 +299,11 @@ test "reading: its name says what it is of, and its text which" {
     const b = "fedcba9876543210" ** 2;
     var buffer: [reading_text_max]u8 = undefined;
     try std.testing.expectEqual(.operations, reading_of(":operations"));
+    try std.testing.expectEqual(.options, reading_of(":options"));
     try std.testing.expectEqual(.plan, reading_of(":plan/src/a.zig"));
     try std.testing.expectEqual(.file, reading_of("plan/src/a.zig"));
     for ([_][]const u8{
-        "",       ":",        ":options",          ":operation",
+        "",       ":",        ":option",           ":operation",
         ":plan/", ":plan//a", ":plan/:operations", ":plan/../a",
     }) |name| try std.testing.expectEqual(null, reading_of(name));
     try std.testing.expectEqualStrings(b, reading_text(&buffer, null, b));

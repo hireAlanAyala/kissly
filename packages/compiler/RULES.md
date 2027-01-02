@@ -27,22 +27,32 @@ What must hold in the record of builds, whoever asks. Each has a test in
    `piece_wrong.test`, `read_by_text.test`, `saved_at_once.test`,
    `sent_wrong.test`, `sent_before.test`,
    `sent_before_wrong.test`, `piece_beside.test`)
-8. A build is sealed only when every file it said it has is named, with the
-   numbers of its actions (`:operations`) and as many plans (`:plan/PATH`) as
-   it said, and each of these was read by the Kissly the build is of.
-   (`seal_refused.test`, `names_apart.test`, `read_by_another.test`)
+8. Nothing of a build is made before every file it said it has is named, with
+   the numbers of its actions (`:operations`), how it is built (`:options`) and
+   as many plans (`:plan/PATH`) as it said, and each of these is here, read by
+   the Kissly the build is of. (`seal_refused.test`, `names_apart.test`,
+   `read_by_another.test`)
 9. A sealed build has the lines of both generated files, made of its own facts
    and of the options it names, and a build that can have none is not sealed.
-   The numbers and the plans are facts too, kept as what they are and as nothing
-   else; a plan says which source of its file it is of, and is of no other.
+   What is wrong with an action by itself is found when its lines are made, and
+   what is wrong of them together when the build is sealed. The numbers and the
+   plans are facts too, kept as what they are and as nothing else; a plan says
+   which source of its file it is of, and is of no other.
    (`files_made.test`, `inputs_refused.test`, `apart_saved.test`,
-   `not_emittable.test`, `seal_large.test`)
+   `not_emittable.test`, `seal_together.test`, `options_long.test`)
 10. What is made of the same has the same lines. The lines of an action, and
     those of the whole build, are kept once, under their own hash, and written
     whole in one action: those that are there are whole, whoever wrote them.
     What an action's lines follow from is kept with their hash, and the same
     with the hash of others is refused: something was left out of it, and the
     next build would get the lines of an older one. (`lines_kept.test`)
+11. The lines of a build are made in parts, each of whole actions in the order
+    of their numbers and after the part before it, and the statuses after them.
+    A build is sealed with all of them or not at all. However many actions a
+    project has, it is taken; only one action can be too large, with facts of
+    more than 150,000 bytes. A part looks at 100 actions at most and reads no
+    fact of another: it takes as long in a large project as in a small one.
+    (`parts_order.test`, `part_large.test`, `parts_many.test`)
 
 ## Assumptions
 

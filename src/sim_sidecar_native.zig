@@ -803,7 +803,7 @@ test "native page: a page over the limit of the engine's call says the writes we
     // At the limit: the page, whole, in one event.
     native_script.render_len = page_max;
     const op_at = h.wal.?.op;
-    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
+    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build());
     const resp_at = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp_at.expect_ok();
     const page_at = try std.testing.allocator.alloc(u8, page_max);
@@ -819,7 +819,7 @@ test "native page: a page over the limit of the engine's call says the writes we
     const op_before = h.wal.?.op;
     const mark = marks.check("render: the page of .{s} is {d} bytes, the limit is {d}");
     const failures_before = failures_counted(&h);
-    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
+    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build());
     const resp_over = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();
     try resp_over.expect_failure_notice(.saved_not_shown);
@@ -853,7 +853,7 @@ test "native page: a page of many lines to the engine's call arrives with every 
 
     const page = "<div id=\"cancelled\">\n  <p>one</p>\r\n  <p>two</p>\r\ndata: x\n\n</div>\n";
     native_script.render_page = page;
-    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
+    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build());
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp.expect_ok();
     try sidecar_harness.expect_call_page(resp.body, page);
@@ -863,7 +863,7 @@ test "native page: a page of many lines to the engine's call arrives with every 
     var breaks: [8_132]u8 = undefined;
     @memset(&breaks, '\n');
     native_script.render_page = breaks[0..8_131];
-    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
+    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build());
     const resp_at = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp_at.expect_ok();
     try sidecar_harness.expect_call_page(resp_at.body, breaks[0..8_131]);
@@ -872,7 +872,7 @@ test "native page: a page of many lines to the engine's call arrives with every 
     native_script.render_page = &breaks;
     const op_before = h.wal.?.op;
     const mark = marks.check("render: the page of .{s} is {d} bytes, the limit is {d}");
-    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
+    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build());
     const resp_over = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();
     try resp_over.expect_failure_notice(.saved_not_shown);
@@ -899,7 +899,7 @@ test "native page: a mutation that changed nothing, its page over the limit, has
     native_script.render_len = page_max + 1;
     const mark = marks.check("render: the page of .{s} is {d} bytes, the limit is {d}");
     const failures_before = failures_counted(&h);
-    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
+    h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build());
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();
     try resp.expect_failure_notice(.failed);

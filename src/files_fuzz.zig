@@ -58,6 +58,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const App = @import("app.zig");
+const project_names = @import("project_names.zig");
 const constants = @import("dte/constants.zig");
 const failure_page = @import("dte/failure_page.zig");
 const files = @import("dte/files.zig");
@@ -95,7 +96,7 @@ const unmapped_head_response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
 comptime {
     assert(client_first + clients_count <= SimIO.clients_large);
     assert(client_first > TestHarness.http_slot_b);
-    assert(App.files.len > 0);
+    assert(project_names.compiled.files.len > 0);
     assert(sidecar_silent_ticks_max < constants.sidecar_response_timeout_ticks);
     assert(sidecar_silent_ticks_max > 2 * constants.connection_idle_min_ticks);
 }
@@ -506,12 +507,12 @@ fn crowd_begin(io: *SimIO, io_index: usize, way: Hostile.Way) void {
         .body => io.inject_bytes(io_index, "POST / HTTP/1.1\r\nContent-Length: 900\r\n\r\n"),
         .answered => {
             io.inject_bytes(io_index, "HEAD ");
-            io.inject_bytes(io_index, App.files[0].path);
+            io.inject_bytes(io_index, App.files()[0].path);
             io.inject_bytes(io_index, " HTTP/1.1\r\n\r\n");
         },
         // More than its side holds: a send always waits for it.
         .slow => {
-            const file = for (App.files) |*file| {
+            const file = for (App.files()) |*file| {
                 if (file.bytes.len == files.file_size_max) break file;
             } else unreachable;
             io.inject_bytes(io_index, "GET ");
@@ -690,9 +691,9 @@ fn request_send(env: *Env, client: *Client, io_index: usize, kind: Kind) void {
     assert(client.expected_count < expected_max);
     const io = &env.h.io;
     // The largest file seldom: it is most of a run's bytes.
-    var file = &App.files[env.prng.index(App.files)];
+    var file = &App.files()[env.prng.index(App.files())];
     if (file.bytes.len == files.file_size_max and !env.prng.chance(PRNG.ratio(1, 8))) {
-        file = &App.files[0];
+        file = &App.files()[0];
     }
     const piece_max = @import("dte/connection_files.zig").piece_max;
     comptime assert(@import("project").file_piece_size == piece_max);
@@ -819,7 +820,7 @@ fn too_large_send(env: *Env, io_index: usize) Expected {
             io.inject_bytes(io_index, "POST " ++ page_path ++ " HTTP/1.1\r\n");
             if (engine) io.inject_bytes(io_index, engine_line);
             io.inject_bytes(io_index, std.fmt.bufPrint(&length, "Content-Length: {d}\r\n", .{
-                env.prng.range_inclusive(u32, App.request_body_max + 1, 1 << 20),
+                env.prng.range_inclusive(u32, App.request_body_max() + 1, 1 << 20),
             }) catch unreachable);
         },
         .address => {
@@ -937,13 +938,13 @@ fn take(env: *Env, client: *Client, bytes: []const u8) usize {
             return taken;
         },
         .too_large => |owed| {
-            const Page = failure_page.TooLargeType(App.request_body_max, App.engine);
             var buffer: [http.send_buf_max]u8 = undefined;
-            const len = Page.write(
+            const len = failure_page.too_large_write(
                 &buffer,
                 owed.limit,
                 if (owed.engine) .engine else .navigation,
-                App.engine_build,
+                App.request_body_max(),
+                App.engine_build(),
             );
             const want = buffer[0..len];
             const taken = @min(bytes.len, want.len - client.expected_pos);

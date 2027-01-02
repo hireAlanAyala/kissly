@@ -61,7 +61,7 @@ pub fn ServerPacksWorkersType(comptime App: type, comptime Server: type) type {
         /// has nothing to answer with.
         pub fn wire(server: *Server) void {
             assert(server.worker_dispatch.files == null);
-            if (comptime !App.uses_pack) return;
+            if (!App.uses_pack()) return;
             server.worker_dispatch.files = .{ .context = @ptrCast(server), .answer = answer };
         }
 

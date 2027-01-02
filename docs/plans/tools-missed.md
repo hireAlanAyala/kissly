@@ -14,7 +14,7 @@ the ones more than one agent met first.
   writes the fields a request left out into its data, and the data then passes the 16,384 bytes.
   The compiler counts them in its route and declines. Another application does not know to. The
   limit is to hold what Kissly adds too, or to be answered as a request that is too large.
-- [ ] `kissly replay --all` says "skipped 0" when the server had dropped most of the calls (it
+- [x] (#296) `kissly replay --all` says "skipped 0" when the server had dropped most of the calls (it
   keeps 8 a tick): a busy minute looks whole and is not.
 - [ ] `assert`s of a Zig project are in no line of `audit.txt`.
 

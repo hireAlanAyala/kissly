@@ -29,7 +29,6 @@ const check_made = @import("check_made.zig");
 const check_notes = @import("check_notes.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
-const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const sim_records = @import("sim_records.zig");
 const sqlite = @import("dte/sqlite.zig");
@@ -92,14 +91,14 @@ pub const Audit = struct {
         const asserts = try arena.alloc(Tests, facts.asserts.len);
         @memset(asserts, .{});
         var named: std.ArrayListUnmanaged(check_audit_list.Named) = .empty;
-        for (App.worker_failures, App.worker_operations, 0..) |failure_maybe, actions, value| {
+        for (App.worker_failures(), App.worker_operations(), 0..) |failure_maybe, actions, value| {
             // Only a worker has a failure action.
             const failure = failure_maybe orelse continue;
             const worker: App.Operation = @enumFromInt(value);
             for (actions) |action| try named.append(arena, .{
-                .worker = @tagName(worker),
-                .action = @tagName(action),
-                .failure = @tagName(failure),
+                .worker = App.operation_name(worker),
+                .action = App.operation_name(action),
+                .failure = App.operation_name(failure),
             });
         }
         return .{
@@ -262,7 +261,7 @@ pub const Audit = struct {
         const queries = try queries_of(scratch, audit.facts, own.?);
 
         // Begun as the test's own was: with its kept rows, when it has any.
-        var storage = try audit.made.storage(App.Storage);
+        var storage = try audit.made.storage(App.schema());
         defer storage.deinit();
 
         const tables = try tables_open(scratch, queries, storage.db);
@@ -565,10 +564,7 @@ fn assert_at(facts: *const Facts, file: []const u8, line: u32, column: u32) ?usi
 }
 
 fn action_name(value: protocol.OperationValue) ?[]const u8 {
-    // A project may have hundreds, each looked at.
-    @setEvalBranchQuota(project_shapes.branches_max);
-    const operation = std.meta.intToEnum(App.Operation, value) catch return null;
-    return @tagName(operation);
+    return App.operation_name(App.operation_from_value(value) orelse return null);
 }
 
 fn value_keep(arena: std.mem.Allocator, value: Value) !Value {
@@ -851,7 +847,7 @@ test "audit: the steps between two commits, by the row's key" {
         \\UPDATE pairs SET s = 'a' WHERE other = 1;
         \\UPDATE loose SET s = 'b' WHERE rowid = 2;
     );
-    var made = try check_made.Made.init(App.Storage);
+    var made = try check_made.Made.init(App.schema());
     defer made.deinit();
 
     var audit = try Audit.init(arena, &facts, &made);
@@ -897,7 +893,7 @@ test "audit: the asserts that ran, from the files of a test's own processes" {
         };
     }
     const facts: Facts = .{ .asserts = &asserts };
-    var made = try check_made.Made.init(App.Storage);
+    var made = try check_made.Made.init(App.schema());
     defer made.deinit();
 
     var audit = try Audit.init(arena, &facts, &made);
@@ -967,7 +963,7 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     try testing.expectEqual(@as(usize, 1), keys.len);
     try testing.expectEqualStrings("refunds", keys[0].table);
 
-    var made = try check_made.Made.init(App.Storage);
+    var made = try check_made.Made.init(App.schema());
     defer made.deinit();
 
     var audit = try Audit.init(arena, &facts, &made);

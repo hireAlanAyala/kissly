@@ -90,8 +90,11 @@ const Line = struct {
 
 /// A list longer than this is no use to the person who gives each line
 /// a reason: raise `--bytes` in build.zig, and say so in the ledger's
-/// head, before raising this.
-const lines_max = 128;
+/// head, before raising this. It was 128 while a server was compiled
+/// without what its project did not use. Since 2027-01-02 every server
+/// holds the client of a bucket, over 40 lines that no request runs, and
+/// a higher `--bytes` would have hidden the smallest writes of a request.
+const lines_max = 160;
 
 const reason_separator = "  # ";
 

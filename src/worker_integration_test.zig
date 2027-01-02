@@ -17,10 +17,11 @@ const pd = @import("dte/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
 const wd_mod = @import("dte/worker_dispatch.zig");
 const constants = @import("dte/constants.zig");
+const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const shm_process = @import("dte/shm_process.zig");
 
-const Wal = wal_mod.WalType(Operation);
+const Wal = wal_mod.WalType(Operations);
 
 /// The log and the pending index are the framework's and take any
 /// project's operations. These are this file's own: two that dispatch,
@@ -31,10 +32,6 @@ const Operation = enum(u16) {
     create_order = 2,
     charge_payment = 3,
     slow_worker = 4,
-
-    pub fn from_string(name: []const u8) ?Operation {
-        return std.meta.stringToEnum(Operation, name);
-    }
 
     /// Everything here writes: a handler that dispatches, and an
     /// operation a run submits.
@@ -49,8 +46,11 @@ const Operation = enum(u16) {
         };
     }
 };
+const Operations = project_shapes.EnumOperationsType(Operation);
+
+/// As many dispatches as an index of these workers has room for.
+const pending_max = pd.entries_max(Operations);
 const WorkerDispatch = wd_mod.WorkerDispatchType(constants.worker_processes_max);
-const PendingIndex = Wal.PendingIndex;
 
 const DummyStorage = @import("fuzz_lib.zig").DummyStorage;
 
@@ -108,7 +108,8 @@ test "worker lifecycle: dispatch → CALL → RESULT naming an operation → WAL
     defer cleanup_wal();
 
     // --- Phase 1: Record a dispatch in the WAL ---
-    var pending = PendingIndex{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     var wal = try Wal.init(test_wal_path(), &pending, marker.identity());
     defer wal.deinit();
 
@@ -131,7 +132,7 @@ test "worker lifecycle: dispatch → CALL → RESULT naming an operation → WAL
 
     // Add to the pending index, the way the server does.
     const d = pd.PendingDispatch.init(
-        Operation,
+        Operations,
         dispatch_id,
         .{ .name = "charge_payment", .args = test_args },
         1000,
@@ -230,7 +231,8 @@ test "worker lifecycle: dispatch → CALL → RESULT naming an operation → WAL
 
     // --- Phase 6: Verify WAL recovery rebuilds correctly ---
     {
-        var recovered_pending = PendingIndex{};
+        var recovered_pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var recovered_pending: pd.PendingIndex = .{ .entries = &recovered_pending_entries };
         var wal2 = try Wal.init(test_wal_path(), &recovered_pending, marker.identity());
         defer wal2.deinit();
 
@@ -243,7 +245,8 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
     cleanup_wal();
     defer cleanup_wal();
 
-    var pending = PendingIndex{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     var wal = try Wal.init(test_wal_path(), &pending, marker.identity());
     defer wal.deinit();
 
@@ -264,7 +267,7 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
 
     // Add to the pending index, the way the server does.
     const d = pd.PendingDispatch.init(
-        Operation,
+        Operations,
         dispatch_id,
         .{ .name = "slow_worker", .args = test_args },
         2000,
@@ -346,7 +349,8 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
 
     // Verify recovery.
     {
-        var recovered = PendingIndex{};
+        var recovered_entries: [pending_max]pd.PendingDispatch = undefined;
+        var recovered: pd.PendingIndex = .{ .entries = &recovered_entries };
         var wal2 = try Wal.init(test_wal_path(), &recovered, marker.identity());
         defer wal2.deinit();
 

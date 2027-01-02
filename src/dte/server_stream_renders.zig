@@ -604,7 +604,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             const pause_ticks = server.live.streams.render_time_limit(stream, server.tick_count);
             assert(pause_ticks >= constants.live_pause_min_ticks);
             log.mark.warn("stream: .{s} passed the time limit, its streams paused for {d} ms", .{
-                @tagName(operation),
+                App.operation_name(operation),
                 pause_ticks * constants.tick_ms,
             });
             server.tracer.count(.stream_pauses, 1);

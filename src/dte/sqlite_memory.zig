@@ -66,7 +66,7 @@ fn set(trim_threshold: c_int, mmap_threshold: c_int) bool {
 }
 
 const testing = std.testing;
-const Storage = @import("storage.zig").SqliteStorageType(null);
+const Storage = @import("storage.zig").SqliteStorage;
 
 /// The statement runs in a transaction, as a request's does. Its row is
 /// deleted, so the database does not grow.
@@ -116,7 +116,7 @@ test "sqlite memory: a statement with three temporary tables fetches none again"
     defer keep_freed();
 
     // `open` sets them.
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", null);
     defer storage.deinit();
 
     storage.script_execute(

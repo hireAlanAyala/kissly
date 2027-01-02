@@ -11,20 +11,17 @@ const stdx = @import("stdx");
 const testing = std.testing;
 const assert = std.debug.assert;
 const wal_mod = @import("dte/wal.zig");
+const project_shapes = @import("dte/project.zig");
 const pd = @import("dte/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
 const marks = @import("dte/marks.zig");
 const storage_mod = @import("dte/storage.zig");
-const Storage = storage_mod.SqliteStorageType(null);
+const Storage = storage_mod.SqliteStorage;
 
 const Operation = enum(u16) {
     root = 0,
     create_order = 1,
     charge_payment = 2,
-
-    pub fn from_string(name: []const u8) ?Operation {
-        return std.meta.stringToEnum(Operation, name);
-    }
 
     pub fn is_mutation(operation: Operation) bool {
         return operation != .root;
@@ -34,8 +31,12 @@ const Operation = enum(u16) {
         return operation == .charge_payment;
     }
 };
+const Operations = project_shapes.EnumOperationsType(Operation);
 
-const Wal = wal_mod.WalType(Operation);
+/// As many dispatches as an index of these workers has room for.
+const pending_max = pd.entries_max(Operations);
+
+const Wal = wal_mod.WalType(Operations);
 
 /// A log in a directory of its own, and the marker its database would
 /// hold.
@@ -46,15 +47,22 @@ const Fixture = struct {
     db_buf: [std.fs.max_path_bytes]u8 = undefined,
     db: [:0]const u8 = undefined,
     marker: wt.Marker = .{},
-    pending: Wal.PendingIndex = .{},
+    pending_entries: [pending_max]pd.PendingDispatch = undefined,
+    pending: Wal.PendingIndex = undefined,
     scratch: [4096]u8 = undefined,
 
     fn init(f: *Fixture) !void {
         f.* = .{ .tmp = std.testing.tmpDir(.{ .iterate = true }) };
+        f.pending_empty();
         var dir_buf: [std.fs.max_path_bytes]u8 = undefined;
         const dir = try f.tmp.dir.realpath(".", &dir_buf);
         f.path = try std.fmt.bufPrintZ(&f.path_buf, "{s}/app.db.wal", .{dir});
         f.db = try std.fmt.bufPrintZ(&f.db_buf, "{s}/app.db", .{dir});
+    }
+
+    /// A start of a process begins with no dispatch.
+    fn pending_empty(f: *Fixture) void {
+        f.pending = .{ .entries = &f.pending_entries };
     }
 
     fn deinit(f: *Fixture) void {
@@ -63,7 +71,7 @@ const Fixture = struct {
 
     /// A start: recovery against the marker as it stands.
     fn start(f: *Fixture) Wal.InitError!Wal {
-        f.pending = .{};
+        f.pending_empty();
         return Wal.init(f.path, &f.pending, f.marker.identity());
     }
 
@@ -334,7 +342,8 @@ test "pending read: the workers unresolved at the marker, and the log as it was"
     f.dispatch_uncommitted(&wal);
     const size = try f.size();
 
-    var pending: Wal.PendingIndex = .{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     try Wal.pending_read(f.path, &pending, copied);
     try testing.expectEqual(@as(u8, 1), pending.len);
     try testing.expectEqualStrings("charge_payment", pending.entries[0].name_slice());
@@ -343,13 +352,13 @@ test "pending read: the workers unresolved at the marker, and the log as it was"
     // Not that database's log, one that lost its end, and none.
     var other = copied;
     other.lineage += 1;
-    pending = .{};
+    pending = .{ .entries = &pending_entries };
     try testing.expectError(error.LogUnreadable, Wal.pending_read(f.path, &pending, other));
     other = copied;
     other.marker_op += 100;
-    pending = .{};
+    pending = .{ .entries = &pending_entries };
     try testing.expectError(error.LogUnreadable, Wal.pending_read(f.path, &pending, other));
-    pending = .{};
+    pending = .{ .entries = &pending_entries };
     try std.fs.cwd().deleteFile(f.path);
     try testing.expectError(error.LogUnreadable, Wal.pending_read(f.path, &pending, copied));
 }
@@ -557,10 +566,6 @@ const OperationWithout = enum(u16) {
     root = 0,
     create_order = 1,
 
-    pub fn from_string(name: []const u8) ?OperationWithout {
-        return std.meta.stringToEnum(OperationWithout, name);
-    }
-
     pub fn is_mutation(operation: OperationWithout) bool {
         return operation != .root;
     }
@@ -571,7 +576,7 @@ const OperationWithout = enum(u16) {
 };
 
 test "recovery: of a worker that was taken out, only the work that never ended is said" {
-    const WalWithout = wal_mod.WalType(OperationWithout);
+    const WalWithout = wal_mod.WalType(project_shapes.EnumOperationsType(OperationWithout));
     const said = "Skipped: it can never complete";
     var f: Fixture = undefined;
     try f.init();
@@ -584,7 +589,8 @@ test "recovery: of a worker that was taken out, only the work that never ended i
         f.complete(&wal, f.dispatch(&wal));
         f.resolve(&wal, f.dispatch(&wal), .run_named_none);
     }
-    var pending: WalWithout.PendingIndex = .{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     {
         // All of it ended, and the start has nothing to say.
         const mark = marks.check(said);
@@ -1165,7 +1171,8 @@ test "set aside: the file is not a log, and no start takes workers from it" {
     }
     const size_before = (try std.fs.cwd().statFile(aside_path.?)).size;
 
-    var pending = Wal.PendingIndex{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     try testing.expectError(error.NotALog, Wal.init(aside_path.?, &pending, f.marker.identity()));
     try testing.expectEqual(@as(u8, 0), pending.len);
     try testing.expectError(error.NotALog, Wal.inspect(aside_path.?, &pending));
@@ -1203,7 +1210,7 @@ test "open: a database and its log begin together, with one lineage" {
     defer f.deinit();
 
     {
-        var storage = try Storage.init(f.db);
+        var storage = try Storage.init(f.db, null);
         defer storage.deinit();
 
         var wal = try Wal.open(f.path, &f.pending, &storage, lineage_a);
@@ -1215,10 +1222,10 @@ test "open: a database and its log begin together, with one lineage" {
     {
         // The next start: the lineage offered is not taken, the
         // database has its own. The dispatch committed and is pending.
-        var storage = try Storage.init(f.db);
+        var storage = try Storage.init(f.db, null);
         defer storage.deinit();
 
-        f.pending = .{};
+        f.pending_empty();
         var wal = try Wal.open(f.path, &f.pending, &storage, lineage_b);
         defer wal.deinit();
 
@@ -1245,7 +1252,7 @@ test "open: a log beside a database that never had one is refused, and neither i
     }
     const size_before = try f.size();
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     const mark = marks.check("the database has never had one");
@@ -1266,7 +1273,7 @@ test "open: the log of another database is refused" {
     try f.init();
     defer f.deinit();
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     {
@@ -1292,7 +1299,7 @@ test "open: a file that is not a log is refused before the database is touched" 
     defer f.deinit();
 
     try std.fs.cwd().writeFile(.{ .sub_path = f.path, .data = "not a log " ** 20 });
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     try testing.expectError(error.NotALog, Wal.open(f.path, null, &storage, lineage_a));
@@ -1326,7 +1333,7 @@ test "open: a log in another format version is refused as that, and kept" {
     const before = try std.fs.cwd().readFileAlloc(testing.allocator, f.path, 4096);
     defer testing.allocator.free(before);
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     // Before the database is given anything, by a start.
@@ -1341,7 +1348,8 @@ test "open: a log in another format version is refused as that, and kept" {
         try storage.log_identity_read(),
     );
     // With a database that has a log of its own, and by the tool.
-    var pending = Wal.PendingIndex{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     try testing.expectError(
         error.LogVersionUnsupported,
         Wal.init(f.path, &pending, f.marker.identity()),
@@ -1367,7 +1375,7 @@ test "open: a database whose row was changed from outside is refused" {
     try f.init();
     defer f.deinit();
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     {
@@ -1387,7 +1395,7 @@ test "transaction: the process dies at COMMIT; the dispatch is in the log and no
     defer f.deinit();
 
     {
-        var storage = try Storage.init(f.db);
+        var storage = try Storage.init(f.db, null);
         defer storage.deinit();
 
         var wal = try Wal.open(f.path, &f.pending, &storage, lineage_a);
@@ -1398,11 +1406,11 @@ test "transaction: the process dies at COMMIT; the dispatch is in the log and no
         try testing.expect(storage.test_died);
     }
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     try testing.expectEqual(@as(u64, 1), (try storage.log_identity_read()).?.marker_op);
-    f.pending = .{};
+    f.pending_empty();
     var wal = try Wal.open(f.path, &f.pending, &storage, lineage_a);
     defer wal.deinit();
 
@@ -1417,7 +1425,7 @@ test "transaction: a marker that cannot be written fails it before anything is l
     try f.init();
     defer f.deinit();
 
-    var storage = try Storage.init(f.db);
+    var storage = try Storage.init(f.db, null);
     defer storage.deinit();
 
     var wal = try Wal.open(f.path, &f.pending, &storage, lineage_a);

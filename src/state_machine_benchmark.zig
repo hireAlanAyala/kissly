@@ -25,8 +25,8 @@ const stdx = @import("stdx");
 const Duration = stdx.Duration;
 const Bench = @import("dte/bench.zig");
 const message = @import("project").message;
-const state_machine = @import("state_machine.zig");
 const App = @import("app.zig");
+const native = @import("native.zig");
 const framework_worker = @import("dte/worker.zig");
 const auth = @import("dte/auth.zig");
 const StateMachine = App.SM;
@@ -47,8 +47,9 @@ const bench_test_key: *const auth.Key = &auth.Key.init("framework-test-key-01234
 /// Test pipeline helper — runs the full prefetch + commit pipeline for native handlers.
 fn pipeline_execute(sm: *StateMachine, msg: message.Message) message.Status {
     var handler: App.HandlersType(App.Storage) = .{};
+    const numbered = native.message_numbered(&msg);
     const identity = sm.resolve_identity(null);
-    const cache = handler.handler_prefetch(sm.storage, &msg) orelse unreachable;
+    const cache = handler.handler_prefetch(sm.storage, numbered) orelse unreachable;
     sm.begin_batch();
     var write_view = App.Storage.WriteView.init(sm.storage);
     const fw = App.HandlersType(App.Storage).FwCtx{
@@ -62,12 +63,12 @@ fn pipeline_execute(sm: *StateMachine, msg: message.Message) message.Status {
     // path does not go through.
     var dispatches_buf: [framework_worker.section_max]u8 = undefined;
     var dispatches = framework_worker.DispatchScope.init(&dispatches_buf);
-    const result = handler.handler_execute(cache, msg, fw, &write_view, &dispatches);
+    const result = handler.handler_execute(cache, numbered, fw, &write_view, &dispatches);
     // The shop's handlers keep to the write limits; the server's
     // refusal of a handler that does not is tested in `sim_sidecar_native.zig`.
     assert(write_view.refused == null);
     sm.commit_batch();
-    return result.status;
+    return native.status_typed(result.status);
 }
 
 const repetitions = 32;
@@ -81,7 +82,7 @@ test "benchmark: state machine" {
 
     var prng = PRNG.from_seed(bench.seed);
 
-    var storage = try App.Storage.init(":memory:");
+    var storage = try App.Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     var sm = StateMachine.init(&storage, 0, bench_test_key);
@@ -96,7 +97,7 @@ test "benchmark: state machine" {
         if (product_count >= entity_count) break;
         const p = fuzz.gen_product(&prng);
         const msg = message.Message.init(.create_product, 0, p);
-        if (!state_machine.input_valid(msg)) continue;
+        if (!native.input_valid(msg)) continue;
         const status = pipeline_execute(&sm, msg);
         if (status == .ok) {
             product_ids_buf[product_count] = p.id;

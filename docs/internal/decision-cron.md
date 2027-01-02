@@ -148,7 +148,7 @@ The project file has `cron_intervals_ms`, one entry per operation
 value, null for what is not a cron, as `worker_timeouts_ms` is. It is
 the one statement of which operations are crons: `App.crons`,
 `App.cron_intervals_ticks` and `App.is_cron` derive from it, and
-`project.cron_intervals_check` asserts at comptime that only crons have
+the start checks (`check_crons` in `src/dte/tables_check.zig`) that only crons have
 one, each in range and whole ticks, at most 16, none routed, and each
 with a prefetch: queries the server runs, their parameters `now` or a
 number, or none here when the sidecar names them. The

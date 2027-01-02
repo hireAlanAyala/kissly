@@ -476,9 +476,19 @@ calls `wire_sidecar` (gated on user-passed `--sidecar`). Tick-side
 SHM operations short-circuit on `!sidecar_bus_wired`, so pure
 `kissly start` runs without ever opening a SHM region.
 
-**Every project compiles its own server**
+**Every project has its own server, linked of two objects**
 (`docs/internal/decision-project-compile.md`; for users,
-`docs/guide/build-dev-deploy.md`). What a running server keeps:
+`docs/guide/build-dev-deploy.md`). The framework is compiled once, with no
+project (`framework_add`, `build_project.zig`; `src/project_none.zig` is in a
+project's place). A project's tables are an object of data
+(`src/tables_object.zig`), found by one symbol whose name has the framework's
+source id. `src/app.zig`, the binding, imports no project: it reads the tables
+when it runs (`src/dte/tables.zig`), after every command held them to the rules
+(`src/dte/tables_check.zig`, `src/tables_refusal.zig`); `kissly build` has the
+compiler hold them too. Operations and statuses are numbers; a test names them
+by `src/project_names.zig`. Zig handlers compiled into a server are met in
+`src/native.zig` alone, and such a server (the shop's, the tests') is one
+compile with its project (`Handlers`). What a running server keeps:
 
 - Its data is one folder, `--data=<folder>`, and the names in it are the
   framework's (`src/data_folder.zig`): the database `site.db`

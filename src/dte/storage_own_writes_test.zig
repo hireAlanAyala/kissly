@@ -16,7 +16,7 @@ const storage_file = @import("storage.zig");
 const storage_packs = @import("storage_packs.zig");
 const c = @import("sqlite.zig").c;
 
-const Storage = storage_file.SqliteStorageType(null);
+const Storage = storage_file.SqliteStorage;
 
 /// Longer than a row that fills a table (`Env.fill`): it does not fit in
 /// what the last of those left free.
@@ -68,7 +68,7 @@ const Env = struct {
         var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
         const folder = try env.tmp.dir.realpath(".", &folder_buffer);
         env.path = try std.fmt.bufPrintZ(&env.path_buffer, "{s}/app.db", .{folder});
-        env.storage = try Storage.init(env.path);
+        env.storage = try Storage.init(env.path, null);
         errdefer env.storage.deinit();
         const storage = &env.storage;
         const key: [32]u8 = @splat(1);

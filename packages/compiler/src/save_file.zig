@@ -427,6 +427,8 @@ fn source_of(rows: *const Prefetch, data: *const Data, sent: ?[]const u8) Source
 /// What is wrong with what was sent, before any row is looked at.
 fn request_read(data: *const Data) enum { good, path_refused, malformed, too_large } {
     const reading = limits.reading_of(data.path) orelse return .path_refused;
+    // A text, and no fact: it is checked (`check_text`), and not read.
+    if (reading == .options) return .path_refused;
     if (!limits.hash_valid(data.text_hash)) return .malformed;
     if (!limits.hash_valid(data.facts_text_hash)) return .malformed;
     if (!limits.hash_valid(data.facts_hash)) return .malformed;
@@ -553,6 +555,7 @@ fn part_read(
         .file => file_valid(all, data.bytes),
         .operations => operations_valid(all),
         .plan => plan_valid(all),
+        .options => unreachable, // `decide` refused it.
     };
     if (!good) return error.FactsDamaged;
     // Nor one under a tree that another came after: such a file could not be

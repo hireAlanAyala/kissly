@@ -53,6 +53,7 @@ comptime {
     _ = @import("compile_facts_scan_test.zig");
     _ = @import("compiler_app.zig");
     _ = @import("compile_files_test.zig");
+    _ = @import("compile_lines_sql_test.zig");
     _ = @import("compile_orchestrator.zig");
     _ = @import("compile_orchestrator_test.zig");
     _ = @import("compile_read.zig");
@@ -202,6 +203,11 @@ comptime {
     _ = @import("reset_power_test.zig");
     _ = @import("replay.zig");
     _ = @import("state_machine_test.zig");
+    _ = @import("native.zig");
+    _ = @import("project_names.zig");
+    _ = @import("tables_check_test.zig");
+    _ = @import("tables_linked_test.zig");
+    _ = @import("tables_refusal.zig");
 
     // Framework tests.
     _ = @import("dte/bench.zig");
@@ -223,6 +229,7 @@ comptime {
     _ = @import("dte/multiversion.zig");
     _ = @import("dte/parse.zig");
     _ = @import("dte/route_table.zig");
+    _ = @import("dte/tables_prepared.zig");
     _ = @import("dte/route_table_test.zig");
     _ = @import("dte/pending_dispatch.zig");
     _ = @import("dte/processor.zig");
@@ -356,6 +363,7 @@ comptime {
     _ = @import("scripts/bridge_compare.zig");
     _ = @import("scripts/compare.zig");
     _ = @import("scripts/guarantees.zig");
+    _ = @import("scripts/loop_metrics.zig");
     _ = @import("scripts/release.zig");
 
     // What the CLI builds a user's server with.
@@ -551,6 +559,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_migrations.zig",
     "src/project_tests_dev_refusal.zig",
     "src/project_tests_dev_end.zig",
+    "src/project_tests_tables.zig",
     "src/project_tests_dev_repaint.zig",
     "src/project_tests_stop.zig",
     "src/project_tests_handoff.zig",

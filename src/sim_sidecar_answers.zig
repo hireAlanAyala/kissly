@@ -12,6 +12,7 @@ const PRNG = @import("stdx").PRNG;
 const marks = @import("dte/marks.zig");
 const failure_record = @import("dte/failure_record.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const http = @import("dte/http.zig");
 const http_response = @import("dte/http_response.zig");
 const pack_fields = @import("dte/pack_fields.zig");
@@ -1265,7 +1266,7 @@ fn random_client_step(h: *TestHarness, prng: *PRNG, client: usize, answers: []co
         var body_buf: [128]u8 = undefined;
         const body = h.post_body(&body_buf);
         if (prng.boolean()) {
-            h.io.inject_post_call(client, "/products", body, App.engine_build);
+            h.io.inject_post_call(client, "/products", body, App.engine_build());
         } else {
             h.io.inject_post(client, "/products", body);
         }
@@ -1505,13 +1506,13 @@ test "sidecar: a cron's run that answers a page is refused as a failure of the r
     defer h.deinit();
 
     h.connect_sidecar_unsettled();
-    h.sidecar.cron_operation = .purge_login_codes;
+    h.sidecar.cron_operation = ops.purge_login_codes;
     h.sidecar.cron_page = "<p>";
     const mark = marks.check("items, and has no browser");
     h.run_until(TestHarness.sidecar_disconnected);
     try mark.expect_hit();
-    const purge_index = for (App.crons, 0..) |operation, index| {
-        if (operation == .purge_login_codes) break index;
+    const purge_index = for (App.crons(), 0..) |operation, index| {
+        if (operation == ops.purge_login_codes) break index;
     } else unreachable;
     try std.testing.expectEqual(@as(u32, 1), h.server.cron_schedule.entries[purge_index].failures);
 }
@@ -1868,6 +1869,9 @@ fn expect_slots_empty(h: *TestHarness) !void {
     const bytes = std.mem.sliceAsBytes(h.server.pipeline_slot_memory);
     assert(bytes.len > Server.handle_answer_max * h.server.pipeline_slots.len);
     try std.testing.expect(std.mem.allEqual(u8, bytes, pattern_byte));
+    const messages = h.server.pipeline_slot_messages;
+    try std.testing.expectEqual(App.Message.size() * h.server.pipeline_slots.len, messages.len);
+    try std.testing.expect(std.mem.allEqual(u8, messages, pattern_byte));
 }
 
 test "slot buffers: a slot let go holds nothing of its request" {
@@ -1936,7 +1940,7 @@ fn expect_call_frame(
     route: ?sidecar_dispatch.Route,
     rows_data: []const u8,
 ) !void {
-    const HandleRender = sidecar_dispatch.HandleRenderType(App.body_max);
+    const handle_render = &h.server.handle_render;
     const slot = &h.server.shm_bus.region.?.slots[0];
     const frame = slot.request[0..slot.header.request_len];
     const args_at = sidecar_dispatch.call_header_size("handle_render");
@@ -1946,7 +1950,7 @@ fn expect_call_frame(
     const expected = try std.testing.allocator.alloc(u8, protocol.frame_max);
     defer std.testing.allocator.free(expected);
 
-    const len = HandleRender.build_frame(expected, request_id, &.{
+    const len = handle_render.build_frame(expected, request_id, &.{
         .context = context,
         .operation = @intFromEnum(operation),
         .id = if (route == null) 0 else product_id,
@@ -1974,7 +1978,7 @@ test "slot buffers: a CALL's rows are its own" {
 
     const id = "aabbccdd11223344aabbccdd11223344";
     const param = [_]u8{ @intFromEnum(protocol.TypeTag.text), 0, id.len } ++ id.*;
-    const sql_one_trip = App.prefetch_specs[@intFromEnum(App.Operation.get_product)].?
+    const sql_one_trip = App.prefetch_specs()[@intFromEnum(ops.get_product)].?
         .queries[0].sql;
     const sql_two_trips = "SELECT name, description FROM products WHERE id = ?1";
     const path = "/products/" ++ id;
@@ -2011,9 +2015,9 @@ test "slot buffers: a CALL's rows are its own" {
             const rows = h.storage.query_raw(sql, &param, 1, .query, &rows_buf).?;
             try std.testing.expectEqual(row, rows.len > 3000);
             if (two_trips) {
-                try expect_call_frame(&h, .create_order, null, rows);
+                try expect_call_frame(&h, ops.create_order, null, rows);
             } else {
-                try expect_call_frame(&h, .get_product, route, rows);
+                try expect_call_frame(&h, ops.get_product, route, rows);
             }
             h.prepare_next_request();
         }

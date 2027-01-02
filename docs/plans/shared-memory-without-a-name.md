@@ -1,7 +1,8 @@
 # Shared memory with no name left behind
 
 Status: designed 2027-01-02, not built. It waits until the linked tables
-have landed: it changes `src/dte/`.
+have landed: it changes `src/dte/`. Reviewed the same day from
+TigerBeetle's side; its four changes are in the text.
 
 ## What is wrong
 
@@ -26,11 +27,14 @@ on the same port, somebody removes them, or the machine restarts.
 **The name is removed as soon as the region is open, and the server hands
 its handlers the open region instead of a name.**
 
-1. The server makes the region under a name of its own (its process id
-   and the region's role; refused if it exists), opens it once more for
-   reading only, and removes the name. Only then does it give it a size.
-   A server killed between the first of these and the third leaves an
-   empty file, which takes no memory.
+1. The server makes the region under a name of random bytes, opens it
+   once more for reading only, and removes the name. Only then does it
+   give it a size. A server killed between the first of these and the
+   third leaves an empty file, which takes no memory. When a name is
+   there already it takes another, a fixed number of times, and never
+   removes one it did not make. Not the process id: in a container it is
+   often the same at every start, and one name left would then refuse
+   them all.
 2. It keeps both descriptors, close-on-exec, as long as it runs.
 3. When it starts a handler process (`command_run` in `supervisor.zig`),
    it puts the two at 5 and 6, beside the link (3) and the start pipe (4),
@@ -38,9 +42,21 @@ its handlers the open region instead of a name.**
    of its own role only.
 4. `SHM` says `fd:5:6` in place of `framework-3000`. Only the core reads
    it (`RegionMap.open`): it maps the two as it maps today's two opens.
-   It marks both close-on-exec and keeps them open, so that a second open
-   in the same process finds the region, and not another file that took
-   the number.
+   First it checks that the second is open for reading only (`F_GETFL`):
+   were it the writable one, the request area would be unprotected and
+   nothing would say so. Once both are mapped it closes them, as it
+   closes today's. A second open of `fd:5:6` in the same process is
+   refused in words: the core remembers that it took them, and another
+   file may have the numbers by then.
+
+**Why closed, and not kept for a second open.** Nothing that is shipped
+opens twice. A process has one core for each region it is a process of,
+and is a process of one (`cores_max` in `sidecar_core.zig`): the Zig and
+Rust adapters open once at their start, the TypeScript one once by
+`sidecar_open_region`. Only the transfer test opens again after a close,
+and it makes its region by name. Kept open, 5 would let any code of the
+handlers shorten the region, and the server would die at its next touch of
+it.
 
 The kernel frees the region when the last process that holds it ends. No
 cleanup is left to forget, for any kind of death.
@@ -64,6 +80,12 @@ debugger or an adapter being written. That program is no child of the
 server and can inherit nothing. There the region keeps its name by port,
 as now, and stays until the port's next server. The core reads both forms.
 
+## Beside it
+
+A full `/dev/shm` kills the server as it writes its zeros, today as well:
+giving the file a size reserves nothing. On Linux the room is to be
+reserved first, and a start without it refused in words.
+
 ## What breaks
 
 - **A program between the server and the handlers must pass the
@@ -81,7 +103,7 @@ as now, and stays until the port's next server. The core reads both forms.
 | The server removes its regions in `stop_now` | Right for a stop in order, and nothing for a kill. A few lines outside `src/dte/`, if the design has to wait long |
 | The guard process removes the name when the server dies | The next server on the port may have made its own by then, and the guard can die too |
 | The name is removed once all handlers have opened it | A handler that starts later cannot open it, and a removed file cannot be given its name again |
-| `memfd_create`, with no name at any time | Linux alone, so a second way for macOS. It gives two things more: the region's size can be sealed, and a container's 64 MB limit on `/dev/shm` does not count it. Neither is a fault we have met. It can replace step 1 later and change nothing else |
+| `memfd_create`, with no name at any time | Linux alone, so a second way for macOS, and its read-only descriptor needs `/proc`. It gives two things more: the region's size can be sealed, which matters less once the handlers hold no descriptor, and a container's 64 MB limit on `/dev/shm` does not count it. Looked at again if one process ever needs two opens |
 | `/proc/<server>/fd/N` as the name | The kernel refuses it when the server has a privilege its handlers have not, such as the right to port 80 (reasoned, not tried) |
 | The descriptors sent over the control socket | Would serve `--sidecar` too, but each adapter must receive them, which JavaScript cannot without native code |
 
@@ -90,8 +112,13 @@ as now, and stays until the port's next server. The core reads both forms.
 - `src/dte/shm_bus.zig`, `src/dte/worker_dispatch.zig`: `create`. Both
   hold the same lines; one function for the two.
 - `src/dte/server.zig`: `wire_sidecar` is told whether to keep names.
-- `src/dte/supervisor.zig`: two more places in `command_run`. The watcher
-  holds neither.
+- `src/dte/supervisor.zig`: two more places in `command_run`. `fd_place`
+  takes two descriptors below 5 today; its limits move to four below 7,
+  and everything from 7 up is closed. The watcher is a fork of the server
+  and holds its map, as now: harmless, since it ends with it.
+- `src/kit_serve.zig`: the kit starts adapters with descriptors, as the
+  server does, so that the form that ships is the one every adapter is
+  tested with. It starts them by name today.
 - `src/dte/shm_process.zig`, `src/sidecar_core.zig`: the second form, and
   its refusals. The TypeScript worker adds `-workers` to the name itself;
   that moves to the core.
@@ -109,8 +136,9 @@ as now, and stays until the port's next server. The core reads both forms.
   closed after the first start.
 - Two servers on one port in two networks, both answering.
 - A handler process cannot write the request area.
-- `SHM` naming descriptors that are not there, or are another file: the
-  core's words.
+- `SHM` naming descriptors that are not there, are another file, or are
+  both writable, and a second open: the core's words for each.
+- A name that is there already: another is taken, and that one stays.
 - Tests that read a server's region by name (`sim_production_real.zig`)
   or count the files (`project_tests.zig`, `integration_tests.zig`)
   change: the first reads `/proc/<server>/fd`, the others expect none.
@@ -118,24 +146,23 @@ as now, and stays until the port's next server. The core reads both forms.
 ## What a test run leaves today
 
 Measured 2027-01-02, each run with a `/dev/shm` of its own, one after the
-other. A pair is the two regions of one server.
+other. A pair is the two regions of one server. Before, and after the
+tests that leave the most remove what their servers made:
 
-| Run | Pairs left | Memory |
+| Run | Pairs left before | After |
 |---|---|---|
-| `test-compiler-app` | 58 and 59, two runs | 800 MB |
-| `test-project` | 25 | 341 MB |
-| `test-compile -- --second=app --quick` | 16 | 218 MB |
-| `test-integration` | 0 (and 12 small files of `faketime`) | 1 MB |
+| `test-compiler-app` | 59, 804 MB | 6, 82 MB |
+| `test-project` | 25, 341 MB | 11, 150 MB |
+| `test-compile -- --second=app --quick` | 16, 218 MB | 0 |
+| `test-integration` | 0 (12 small files of `faketime`) | the same |
 | `test-kit`, `test-rust`, `test-zig-adapter`, `test-client`, `test-production`, `test-transfer`, `test-adapter`, `unit-test` | 0 | 0 |
 
-So a full run of the gates leaves about 100 pairs, 1.4 GB. The whole of
-`test-compile -- --second=app` leaves more than its quick form; it was not
-counted.
+So these runs left 1.4 GB, and leave about 230 MB. The 6 are
+servers killed right after their start, before their port is in the log
+the test reads it from. Which tests leave the 11 was not looked for.
 
 **Should the tests clear what they make?** Not each by its own code. That
 is today's way, and every new way to start a server has to remember it:
 the three above did not. With the design there is nothing to clear, and
 the removals go. One check in `gates.sh` takes their place: a run leaves
-no `framework-*` file in `/dev/shm` that no process holds. Until then, a
-removal in `test-compiler-app` and `test-compile` would take away three
-quarters of it.
+no `framework-*` file in `/dev/shm` that no process holds.

@@ -24,9 +24,8 @@ const assert = std.debug.assert;
 const App = @import("app.zig");
 const start_error = @import("dte/start_error.zig");
 const storage_packs = @import("dte/storage_packs.zig");
-const project_shapes = @import("dte/project.zig");
 
-pub const Runs = @import("dte/runs.zig").RunsType(App.Operation);
+pub const Runs = @import("dte/runs.zig").RunsType(App);
 
 /// What the database says it is, to a start.
 pub const Word = enum {
@@ -109,7 +108,7 @@ pub fn read(text: ?[]const u8, word: Word) Read {
 
 /// The cron or worker of that name.
 fn runnable(name: []const u8) ?App.Operation {
-    const operation = project_shapes.operation_from_name(App.Operation, name) orelse return null;
+    const operation = App.operation_from_name(name) orelse return null;
     if (operation.is_worker() or App.is_cron(operation)) return operation;
     return null;
 }
@@ -127,7 +126,8 @@ fn is_kind(operation: App.Operation, kind: Kind) bool {
 /// them its start runs (`named`) or does not.
 fn count(kind: Kind, runs: ?*const Runs, named: bool) u32 {
     var total: u32 = 0;
-    for (Runs.operations) |operation| {
+    var operations = Runs.operations();
+    while (operations.next()) |operation| {
         if (!is_kind(operation, kind)) continue;
         if (runs) |given| {
             if (given.has(operation) != named) continue;
@@ -140,46 +140,47 @@ fn count(kind: Kind, runs: ?*const Runs, named: bool) u32 {
 /// Their names, in the operations' order, with commas; `none` for none.
 fn list_write(writer: anytype, kind: Kind, runs: ?*const Runs, named: bool) !void {
     var written: u32 = 0;
-    for (Runs.operations) |operation| {
+    var operations = Runs.operations();
+    while (operations.next()) |operation| {
         if (!is_kind(operation, kind)) continue;
         if (runs) |given| {
             if (given.has(operation) != named) continue;
         }
         if (written > 0) try writer.writeAll(", ");
-        try writer.writeAll(@tagName(operation));
+        try writer.writeAll(App.operation_name(operation));
         written += 1;
     }
     if (written == 0) try writer.writeAll("none");
 }
 
 /// The project's crons, and its workers, by name: what a refusal offers.
-const names_all = names: {
-    @setEvalBranchQuota(200_000);
-    var text: []const u8 = "its crons: ";
-    for ([_]Kind{ .cron, .worker }) |kind| {
-        if (kind == .worker) text = text ++ ". Its workers: ";
-        var written = false;
-        for (Runs.operations) |operation| {
-            if (!is_kind(operation, kind)) continue;
-            text = text ++ (if (written) ", " else "") ++ @tagName(operation);
-            written = true;
-        }
-        if (!written) text = text ++ "none";
+const names_all: NamesAll = .{};
+
+const NamesAll = struct {
+    pub fn format(
+        _: NamesAll,
+        comptime _: []const u8,
+        _: std.fmt.FormatOptions,
+        writer: anytype,
+    ) !void {
+        try writer.writeAll("its crons: ");
+        try list_write(writer, .cron, null, false);
+        try writer.writeAll(". Its workers: ");
+        try list_write(writer, .worker, null, false);
     }
-    break :names text;
 };
 
 /// A worker to name in an example: the project's first, or a cron, or a
 /// word.
-const example: []const u8 = example: {
-    @setEvalBranchQuota(200_000);
+fn example() []const u8 {
     for ([_]Kind{ .worker, .cron }) |kind| {
-        for (Runs.operations) |operation| {
-            if (is_kind(operation, kind)) break :example @tagName(operation);
+        var operations = Runs.operations();
+        while (operations.next()) |operation| {
+            if (is_kind(operation, kind)) return App.operation_name(operation);
         }
     }
-    break :example "<name>";
-};
+    return "<name>";
+}
 
 pub const Context = struct {
     /// The folder of the data, and the database in it.
@@ -193,13 +194,14 @@ pub fn refusal_write(writer: anytype, refusal: Refusal, context: *const Context)
         .unknown => |name| try start_error.write(writer, .run_unknown, "--run names " ++
             "`{s}`, which is no cron and no worker of this project\n" ++
             "  = saved: nothing was changed, and nothing ran\n" ++
-            "  = help: {s}" ++ names_all ++ "\n", .{
+            "  = help: {s}{}\n", .{
             name,
             if (std.mem.eql(u8, name, "all") or std.mem.eql(u8, name, "*"))
                 "there is no word for all of them: name each one that you have given a " ++
                     "test key. Of this project, "
             else
                 "",
+            names_all,
         }),
         .twice => |name| try start_error.write(writer, .run_twice, "--run names `{s}` " ++
             "twice\n" ++
@@ -209,7 +211,7 @@ pub fn refusal_write(writer: anytype, refusal: Refusal, context: *const Context)
             "name before or after it\n" ++
             "  = saved: nothing was changed, and nothing ran\n" ++
             "  = help: write the names with one comma between two, and nothing else: " ++
-            "--run=" ++ example ++ ". Of this project, " ++ names_all ++ "\n", .{}),
+            "--run={s}. Of this project, {}\n", .{ example(), names_all }),
         .on_site => if (context.development) {
             try start_error.write(writer, .run_on_site, "--run was given, and this " ++
                 "database is not a trial: it runs every cron and worker\n" ++
@@ -256,7 +258,7 @@ fn every_write(writer: anytype, interval_ms: u32) !void {
     if (interval_ms % std.time.ms_per_min == 0) {
         return writer.print("{d} min", .{interval_ms / std.time.ms_per_min});
     }
-    // Whole ticks, of 10 ms (`project.cron_intervals_check`).
+    // Whole ticks, of 10 ms (`tables_check.zig`).
     if (interval_ms % std.time.ms_per_s == 0) {
         return writer.print("{d} s", .{interval_ms / std.time.ms_per_s});
     }
@@ -315,12 +317,13 @@ pub fn said_write(writer: anytype, runs: *const Runs, word: Word, context: *cons
     try writer.writeAll("; workers ");
     try list_write(writer, .worker, runs, false);
     try writer.writeAll("\n");
-    for (Runs.operations) |operation| {
+    var operations = Runs.operations();
+    while (operations.next()) |operation| {
         if (!App.is_cron(operation) or !runs.has(operation)) continue;
         try writer.print("this start runs the cron {s}: now, and every ", .{
-            @tagName(operation),
+            App.operation_name(operation),
         });
-        try every_write(writer, App.cron_intervals_ms[@intFromEnum(operation)].?);
+        try every_write(writer, App.cron_intervals_ms()[@intFromEnum(operation)].?);
         try writer.writeAll(". It reads rows as old as the backup: what was due then is " ++
             "due now, though the site may have done it since\n");
     }
@@ -342,9 +345,9 @@ pub fn restore_said_write(out: anytype) !void {
     if (workers > 0) try out.writeAll("An action that asks for a worker is saved. The worker " ++
         "is not run, and its failure action is told so at once (\"no_answer\").\n");
     if (crons + workers == 0) return;
-    try out.writeAll("To run one, name it at the start, for that start only: --run=" ++
-        example ++ ". A worker that is named runs with the keys the start is given: name " ++
-        "none that has your payment or mail service's real key.\n");
+    try out.print("To run one, name it at the start, for that start only: --run={s}" ++
+        ". A worker that is named runs with the keys the start is given: name " ++
+        "none that has your payment or mail service's real key.\n", .{example()});
 }
 
 const testing = std.testing;
@@ -352,7 +355,8 @@ const testing = std.testing;
 /// A cron and a worker of the project the tests are compiled with, when
 /// it has them.
 fn first(kind: Kind) ?App.Operation {
-    for (Runs.operations) |operation| {
+    var operations = Runs.operations();
+    while (operations.next()) |operation| {
         if (is_kind(operation, kind)) return operation;
     }
     return null;
@@ -363,7 +367,8 @@ test "start runs: a database never put back, or put back as the site, runs every
         try testing.expect(!word.holds());
         const found = read(null, word);
         try testing.expect(!found.runs.trial);
-        for (Runs.operations) |operation| {
+        var operations = Runs.operations();
+        while (operations.next()) |operation| {
             try testing.expect(found.runs.has(operation));
         }
         // And refuses names: a flag that did nothing would look like a wall.
@@ -376,12 +381,14 @@ test "start runs: a trial, and a database with no word, run nothing but what is 
         try testing.expect(word.holds());
         const found = read(null, word);
         try testing.expect(found.runs.trial);
-        for (Runs.operations) |operation| {
+        var operations = Runs.operations();
+        while (operations.next()) |operation| {
             try testing.expect(!found.runs.has(operation));
         }
         const worker = first(.worker) orelse continue;
         const named = read(@tagName(worker), word);
-        for (Runs.operations) |operation| {
+        operations = Runs.operations();
+        while (operations.next()) |operation| {
             try testing.expectEqual(operation == worker, named.runs.has(operation));
         }
     }

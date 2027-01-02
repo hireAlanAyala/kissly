@@ -19,7 +19,6 @@ const assert = std.debug.assert;
 
 const admin = @import("dte/admin.zig");
 const command_error = @import("command_error.zig");
-const project = @import("project");
 
 /// Closed-loop HTTP load test. Drives N persistent TCP connections
 /// against a running server, issues `--requests` total operations
@@ -66,13 +65,15 @@ pub const BenchmarkArgs = struct {
     ops: []const u8,
 };
 
-pub fn run(gpa: std.mem.Allocator, cli: BenchmarkArgs) !void {
+/// `load`: the project's own, which sends its requests (the shop's
+/// `benchmark_load.zig`; `benchmark_main.zig` gives it).
+pub fn run(comptime load: type, gpa: std.mem.Allocator, cli: BenchmarkArgs) !void {
     assert(cli.port > 0);
     assert(cli.connections > 0);
     assert(cli.requests > 0);
 
     if (!data_thrown_away(cli.port)) return error.Refused;
-    try project.benchmark_load.run(gpa, cli);
+    try load.run(gpa, cli);
 }
 
 /// Whether the server on `port` said that its data is there to be thrown

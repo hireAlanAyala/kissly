@@ -64,7 +64,7 @@ const Harness = struct {
         const h = try allocator.create(Harness);
         errdefer allocator.destroy(h);
         h.io.init_in_place(seed.int(u64));
-        h.storage = try App.Storage.init(":memory:");
+        h.storage = try App.Storage.init(":memory:", App.schema());
         errdefer h.storage.deinit();
         h.sm = App.SM.init(&h.storage, 0, test_key);
         h.time = time_mod.init_time(.{});

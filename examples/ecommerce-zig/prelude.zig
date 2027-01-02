@@ -7,8 +7,8 @@
 //! each app defines its own prelude based on its domain types.
 
 const std = @import("std");
+const assert = std.debug.assert;
 const dte = @import("host").dte;
-const sm = dte.state_machine;
 const fw_parse = dte.parse;
 const fw_handler = dte.handler;
 
@@ -51,6 +51,39 @@ pub const order_items_max = message.order_items_max;
 pub const payment_ref_max = message.payment_ref_max;
 pub const OrderStatus = message.OrderStatus;
 
+// What holds of the shop's sizes in the framework's binding. Here and not in
+// `message.zig`: that file is also read where the shop's tables are compiled,
+// which the binding is no part of (`src/tables_object.zig`).
+
+comptime {
+    assert(@sizeOf(Message) == 704);
+}
+
+/// Maximum rendered HTML size per row type. HTML escaping expands
+/// special characters up to 6x (" → &quot;). These are worst-case
+/// upper bounds used to prove list responses fit in send_buf_max.
+const html_escape_factor = dte.html.escaped_growth_max;
+/// product card: tags(~200) + escaped_name + escaped_desc + uuid(32) + numbers(40)
+const product_card_rendered_max = 200 +
+    product_name_max * html_escape_factor +
+    product_description_max * html_escape_factor + 32 + 40;
+/// collection card: tags(~80) + escaped_name + uuid(32)
+const collection_card_rendered_max = 80 + collection_name_max * html_escape_factor + 32;
+/// order row: tags(~120) + uuid(32) + numbers(60) + status(20)
+const order_row_rendered_max = 232;
+
+comptime {
+    // A native handler renders into the connection's own buffer: it never
+    // borrows a large one.
+    const response_body_max = dte.app.response_body_max(.connection);
+
+    // Worst case: list_products with list_max product cards.
+    // If this assertion fails, either reduce list_max or increase send_buf_max.
+    assert(list_max * product_card_rendered_max <= response_body_max);
+    assert(list_max * collection_card_rendered_max <= response_body_max);
+    assert(list_max * order_row_rendered_max <= response_body_max);
+}
+
 // --- Storage ---
 pub const Storage = dte.app.Storage;
 
@@ -58,7 +91,7 @@ pub const Storage = dte.app.Storage;
 //
 // `const worker = t.worker;` in a handler file, then
 // `worker.<name>(id, .{ ... })` in its handle.
-pub const worker = dte.app.worker;
+pub const worker = dte.native.worker;
 pub const BoundedListType = stdx.BoundedListType;
 
 // --- Query row types ---
@@ -205,7 +238,7 @@ pub fn collectionFromRow(row: CollectionRow) ProductCollection {
 }
 
 // --- State machine types (for handle phase) ---
-pub const HandleResult = sm.HandleResult;
+pub const HandleResult = dte.native.HandleResult;
 
 // --- SQL ---
 pub const sql = @import("sql.zig");

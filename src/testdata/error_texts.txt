@@ -1664,7 +1664,7 @@ error[port_denied]: this user may not listen on port {d}
 
 error[run_unknown]: --run names `{s}`, which is no cron and no worker of this project
   = saved: nothing was changed, and nothing ran
-  = help: {s}<names_all>
+  = help: {s}{}
 
 error[run_twice]: --run names `{s}` twice
   = saved: nothing was changed, and nothing ran
@@ -1672,7 +1672,7 @@ error[run_twice]: --run names `{s}` twice
 
 error[run_empty]: --run has a comma with no name before or after it
   = saved: nothing was changed, and nothing ran
-  = help: write the names with one comma between two, and nothing else: --run=<example>. Of this project, <names_all>
+  = help: write the names with one comma between two, and nothing else: --run={s}. Of this project, {}
 
 error[run_on_site]: --run was given, and this database is not a trial: it runs every cron and worker
   --> {s}
@@ -1689,6 +1689,23 @@ error[trial_unread]: {s}: whether this database is a trial could not be read
   = cause: {s}
   = why: a trial runs no cron and no worker, and a server that did not know would run them all
   = help: if the disk is sound, the database is damaged: put your last backup in its place, `kissly restore --as=<site|trial> --data=<folder> <your backup>`
+
+# src/tables_refusal.zig
+
+error[tables_other]: the project's tables were compiled from another framework source
+  = saved: nothing was changed
+  = why: the tables are what the build made of the project's actions, and are linked to this program: what another source wrote in them cannot be read here
+  = help: build the project again, `kissly build`
+
+error[tables_refused]: the project's tables are refused: {s}
+  = saved: nothing was changed
+  = why: the tables are what the build made of the project's actions, and no command runs on tables that break a rule
+  = help: build the project again, `kissly build`. If that changes nothing, it is a fault of Kissly, not of your project: report it, with these lines
+
+error[handlers_other]: {s} {s}
+  = saved: nothing was changed
+  = why: a Zig handler is compiled into the server and called by its action's number, which is in the project's tables. The two are not of one project
+  = help: build the server again with the project it is for, so that its handlers and its tables are made together
 
 # src/toolchain.zig
 

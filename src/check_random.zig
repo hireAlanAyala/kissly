@@ -70,14 +70,14 @@ const StepRun = check_failure.StepRun;
 const run_requests = 200;
 
 /// The project's crons, as a run makes them late by their names.
-const crons: [App.crons.len]check_random_steps.Cron = crons: {
-    var list: [App.crons.len]check_random_steps.Cron = undefined;
-    for (App.crons, &list) |operation, *cron| cron.* = .{
-        .name = @tagName(operation),
-        .interval_ms = App.cron_intervals_ms[@intFromEnum(operation)].?,
+fn crons_make(arena: std.mem.Allocator) ![]const check_random_steps.Cron {
+    const crons = try arena.alloc(check_random_steps.Cron, App.crons().len);
+    for (App.crons(), crons) |operation, *cron| cron.* = .{
+        .name = App.operation_name(operation),
+        .interval_ms = App.cron_intervals_ms()[@intFromEnum(operation)].?,
     };
-    break :crons list;
-};
+    return crons;
+}
 
 /// The most steps of a run's quiet end: an end for each worker that may
 /// run at once, the crons' time, and as many again for what those ask
@@ -303,8 +303,8 @@ pub const Random = struct {
     /// and for a button that says nothing but its id. The actions that
     /// need more are the ones named in the report (`report_write`).
     fn routes_add(random: *Random) !void {
-        for (App.routes) |*route| {
-            const name = @tagName(route.operation);
+        for (App.routes()) |*route| {
+            const name = App.operation_name(route.operation);
             if (random.inputs.actions.getPtr(name)) |action| {
                 if (action.templates.items.len > 0) continue;
             }
@@ -318,14 +318,14 @@ pub const Random = struct {
         const arena = random.arena;
         assert(random.endings.workers.len == 0);
         var built: std.ArrayListUnmanaged(check_random_endings.Built) = .empty;
-        for (App.worker_failures, App.worker_operations, 0..) |failure_maybe, named, index| {
+        for (App.worker_failures(), App.worker_operations(), 0..) |failure_maybe, named, index| {
             const failure = failure_maybe orelse continue;
             const worker: App.Operation = @enumFromInt(index);
             const names = try arena.alloc([]const u8, named.len);
-            for (names, named) |*name, action| name.* = @tagName(action);
+            for (names, named) |*name, action| name.* = App.operation_name(action);
             try built.append(arena, .{
-                .name = @tagName(worker),
-                .failure = @tagName(failure),
+                .name = App.operation_name(worker),
+                .failure = App.operation_name(failure),
                 .named = names,
             });
         }
@@ -569,8 +569,8 @@ pub const Random = struct {
             .prng = PRNG.from_seed(random.seed +% number),
             .inputs = random.inputs,
             .tables = &tables,
-            .request_body_max = App.request_body_max,
-            .crons = &crons,
+            .request_body_max = App.request_body_max(),
+            .crons = try crons_make(arena),
             .endings = &random.endings,
             .run = number,
             .runs_count = runs_count,
@@ -930,7 +930,7 @@ pub const Random = struct {
         path: []const u8,
     ) !?check_notes.File {
         const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
-        var storage = try random.made.storage(App.Storage);
+        var storage = try random.made.storage(App.schema());
         defer storage.deinit();
 
         var refusals: check_refusal.Refusals = .{};
@@ -1096,7 +1096,7 @@ pub const Random = struct {
     /// mended or deleted.
     fn found_refused(random: *Random, arena: std.mem.Allocator, path: []const u8) !void {
         const content = try std.fs.cwd().readFileAlloc(arena, path, check_steps.file_size_max);
-        var storage = try random.made.storage(App.Storage);
+        var storage = try random.made.storage(App.schema());
         defer storage.deinit();
 
         var refusals: check_refusal.Refusals = .{};
@@ -1404,7 +1404,7 @@ const Run = struct {
             };
             if (good) try run.mistakes.append(run.arena, .{ .step = @intCast(index), .mistake = .{
                 .action = if (runner.sim.call_operation) |operation|
-                    @tagName(operation)
+                    App.operation_name(operation)
                 else
                     check_run.Runner.step_at(step).text,
                 .kind = .stopped,

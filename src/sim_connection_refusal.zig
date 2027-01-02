@@ -17,7 +17,6 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
-const App = @import("app.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const ConnectionType = @import("dte/connection.zig").ConnectionType;
 const connection_bounds = @import("dte/connection_bounds.zig");
@@ -29,9 +28,8 @@ const marks = @import("dte/marks.zig");
 
 /// The browser engine's build the server under test is of.
 const build: u128 = 0xb11d;
-const body_max = App.request_body_max;
-const Connection = ConnectionType(SimIO, body_max, true);
-const Page = failure_page.TooLargeType(body_max, true);
+const body_max = @import("project_names.zig").compiled.request_body_max;
+const Connection = ConnectionType(SimIO);
 const client = 0;
 const listen_fd: SimIO.fd_t = 1;
 
@@ -44,6 +42,7 @@ const Harness = struct {
     io: SimIO,
     pool: ResponsePool,
     bounds: connection_bounds.Bounds,
+    recv_memory: [http.recv_buf_size(body_max)]u8,
     conns: [1]Connection,
     prng: PRNG,
     fd: SimIO.fd_t,
@@ -58,7 +57,7 @@ const Harness = struct {
         // No server: the test is the loop, and runs the IO itself.
         h.io.submit_required = false;
         h.pool = try ResponsePool.init(std.testing.allocator);
-        h.bounds = .{ .engine_build = build };
+        h.bounds = .{ .request_body_max = body_max, .engine = true, .engine_build = build };
         h.conns[0] = Connection.init(
             &h.io,
             @ptrCast(h),
@@ -67,6 +66,7 @@ const Harness = struct {
             on_stream_sent,
             &h.pool,
             &h.bounds,
+            &h.recv_memory,
         );
         h.prng = PRNG.from_seed(seed);
         return h;
@@ -175,11 +175,11 @@ const Harness = struct {
     }
 };
 
-const Who = @typeInfo(@TypeOf(Page.write)).@"fn".params[2].type.?;
+const Who = failure_page.TooLargeClient;
 
 fn expect_answer(bytes: []const u8, limit: http.TooLarge.Limit, who: Who) !void {
     var buffer: [http.send_buf_max]u8 = undefined;
-    const len = Page.write(&buffer, limit, who, build);
+    const len = failure_page.too_large_write(&buffer, limit, who, body_max, build);
     try std.testing.expectEqualStrings(buffer[0..len], bytes);
 }
 

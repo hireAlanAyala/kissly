@@ -327,11 +327,11 @@ pub const Shown = struct {
     ) !void {
         // What the worker was told, beside the end that is typed for it.
         if (run.given) |given| try shown.lines.print(.copy, "    given {s}", .{given.text});
-        const worker = App.Operation.from_string(end.worker.text).?;
+        const worker = App.operation_from_name(end.worker.text).?;
         const action: []const u8 = switch (end.ending) {
             .named => |named| named.action.text,
-            .threw, .timed_out, .no_answer => @tagName(
-                App.worker_failures[@intFromEnum(worker)].?,
+            .threw, .timed_out, .no_answer => App.operation_name(
+                App.worker_failures()[@intFromEnum(worker)].?,
             ),
         };
         // The action of the run that ended, by the run and not by its
@@ -416,11 +416,11 @@ pub const Shown = struct {
         var entries: sim_records.Entries = .{ .bytes = shown.log };
         var from: usize = 0;
         while (entries.next()) |entry| {
-            const action: App.Operation = @enumFromInt(entry.header.operation);
+            const action = App.operation_from_value(entry.header.operation).?;
             const completes = entry.header.completes_op;
             const owner: ?usize = for (operations, 0..) |*operation, place| {
                 if (operation.answer != .status) continue;
-                if (!std.mem.eql(u8, operation.action, @tagName(action))) continue;
+                if (!std.mem.eql(u8, operation.action, App.operation_name(action))) continue;
                 if (operation.dispatch.op != completes) continue;
                 if (completes == 0) {
                     if (place >= from) break place;
@@ -469,7 +469,7 @@ pub const Shown = struct {
             // An operation whose route sent it on to another action has
             // a CALL for each: the one its `handle` answered is shown.
             const operation = call.operation orelse continue;
-            if (std.mem.eql(u8, @tagName(operation), answer.action)) sets = call.rows;
+            if (std.mem.eql(u8, App.operation_name(operation), answer.action)) sets = call.rows;
         }
         var label: []const u8 = "prefetch";
         var empty: std.ArrayListUnmanaged(u8) = .empty;
@@ -542,10 +542,10 @@ pub const Shown = struct {
         while (entries.next()) |entry| : (number += 1) {
             const owned = own != null and owners[number] != null and owners[number].? == own.?;
             if (owned != (part == .own)) continue;
-            const action: App.Operation = @enumFromInt(entry.header.operation);
+            const action = App.operation_from_value(entry.header.operation).?;
             var prefix: std.ArrayListUnmanaged(u8) = .empty;
             if (part == .others) {
-                try prefix.writer(shown.arena).print("{s}: ", .{@tagName(action)});
+                try prefix.writer(shown.arena).print("{s}: ", .{App.operation_name(action)});
             }
             var found_writes = sim_records.Writes.of(&entry);
             while (found_writes.next()) |found| : (writes += 1) {

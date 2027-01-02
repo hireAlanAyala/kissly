@@ -4,10 +4,11 @@ const stdx = @import("stdx");
 const testing = std.testing;
 const assert = std.debug.assert;
 const wal_mod = @import("dte/wal.zig");
-const Wal = wal_mod.WalType(Operation);
+const Wal = wal_mod.WalType(Operations);
 const pd = @import("dte/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
 const checksum = @import("dte/checksum.zig").checksum;
+const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const marks = @import("dte/marks.zig");
 const pack_fields = @import("dte/pack_fields.zig");
@@ -27,10 +28,6 @@ const Operation = enum(u16) {
     /// Past one byte: an operation's number is two.
     worker_b = 300,
 
-    pub fn from_string(name: []const u8) ?Operation {
-        return std.meta.stringToEnum(Operation, name);
-    }
-
     /// Everything here writes: a handler that dispatches, and a
     /// worker's completion.
     pub fn is_mutation(operation: Operation) bool {
@@ -44,6 +41,10 @@ const Operation = enum(u16) {
         };
     }
 };
+const Operations = project_shapes.EnumOperationsType(Operation);
+
+/// As many dispatches as an index of these workers has room for.
+const pending_max = pd.entries_max(Operations);
 
 fn test_path() [:0]const u8 {
     // The process's id in the name: two test binaries, or the gates of
@@ -588,7 +589,8 @@ test "WAL dispatch recovery builds pending index" {
 
     // Recover with pending index — should find the dispatch.
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -696,7 +698,8 @@ test "WAL: an entry of the largest body round-trips, and is over the old 256 KiB
 
     // The next start reads both whole: neither is taken for a cut tail.
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -751,7 +754,8 @@ test "WAL dispatch recovery skips a dispatch that names no worker" {
     }
 
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -805,7 +809,8 @@ test "WAL completion resolves dispatch in pending index" {
 
     // Recover — dispatch should be resolved, pending index empty.
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -846,7 +851,8 @@ test "WAL dead-dispatch resolves dispatch in pending index" {
 
     // Recover — dispatch should be resolved dead, pending index empty.
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -911,7 +917,8 @@ test "WAL mixed entries: dispatch + complete + dispatch stays pending" {
 
     // Recover — only the second dispatch should be pending.
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -964,7 +971,8 @@ test "WAL: the dispatches of one entry are recovered and resolved one by one" {
         );
     }
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -992,7 +1000,8 @@ test "WAL: the dispatches of one entry are recovered and resolved one by one" {
         );
     }
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -1008,7 +1017,8 @@ test "WAL: the dispatches of one entry are recovered and resolved one by one" {
         });
     }
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -1057,7 +1067,8 @@ test "WAL: a dispatch made by a completion is recovered" {
         );
     }
     {
-        var pending = Wal.PendingIndex{};
+        var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending: pd.PendingIndex = .{ .entries = &pending_entries };
         var wal = try Wal.init(test_path(), &pending, marker.identity());
         defer wal.deinit();
 
@@ -1118,8 +1129,8 @@ test "WAL: a chain is recovered in the place of the worker first asked for" {
         renamed = append_chain_link(&wal, "process_image", gone);
     }
 
-    const pending = try Wal.PendingIndex.create(testing.allocator);
-    defer testing.allocator.destroy(pending);
+    const pending = try Wal.pending_index_create(testing.allocator);
+    defer pending.destroy(testing.allocator);
 
     var wal = try Wal.init(test_path(), pending, marker.identity());
     defer wal.deinit();
@@ -1147,8 +1158,8 @@ test "WAL: a log written when all workers shared their places is recovered whole
         for (0..old_most) |_| _ = append_chain_link(&wal, "worker_b", null);
     }
 
-    const pending = try Wal.PendingIndex.create(testing.allocator);
-    defer testing.allocator.destroy(pending);
+    const pending = try Wal.pending_index_create(testing.allocator);
+    defer pending.destroy(testing.allocator);
 
     var wal = try Wal.init(test_path(), pending, marker.identity());
     defer wal.deinit();
@@ -1157,7 +1168,7 @@ test "WAL: a log written when all workers shared their places is recovered whole
     const placed = pending.placed(@intFromEnum(Operation.worker_b));
     try testing.expectEqual(old_most, placed.counted());
     // Fewer places than that of one worker, and never fewer in all.
-    comptime assert(pd.entries_max(Operation) >= old_most);
+    comptime assert(pending_max >= old_most);
 }
 
 test "WAL: more than this project's workers may hold: what has no room is dropped, and said" {
@@ -1167,7 +1178,7 @@ test "WAL: more than this project's workers may hold: what has no room is droppe
     cleanup();
     defer cleanup();
 
-    const room = comptime pd.entries_max(Operation);
+    const room = pending_max;
     {
         var wal = try Wal.init(test_path(), null, marker.identity());
         defer wal.deinit();
@@ -1178,8 +1189,8 @@ test "WAL: more than this project's workers may hold: what has no room is droppe
         }
     }
 
-    const pending = try Wal.PendingIndex.create(testing.allocator);
-    defer testing.allocator.destroy(pending);
+    const pending = try Wal.pending_index_create(testing.allocator);
+    defer pending.destroy(testing.allocator);
 
     const dropped = marks.check("there is no room for it");
     var wal = try Wal.init(test_path(), pending, marker.identity());
@@ -1457,8 +1468,8 @@ test "WAL: an entry names the packed files its handle deleted" {
     }
 
     // A start reads them all, and the dispatches before the names.
-    const pending = try Wal.PendingIndex.create(testing.allocator);
-    defer testing.allocator.destroy(pending);
+    const pending = try Wal.pending_index_create(testing.allocator);
+    defer pending.destroy(testing.allocator);
 
     var wal = try Wal.init(test_path(), pending, marker.identity());
     defer wal.deinit();

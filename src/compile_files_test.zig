@@ -10,6 +10,7 @@ const PRNG = @import("stdx").PRNG;
 const annotation_emit = @import("annotation_emit.zig");
 const compile = @import("compile");
 const compile_facts_scan = @import("compile_facts_scan.zig");
+const parts = @import("compile_parts_testing.zig");
 const scan_test = @import("compile_facts_scan_test.zig");
 const take_test = @import("compile_take_test.zig");
 
@@ -24,9 +25,9 @@ const OperationEntry = scan.OperationEntry;
 
 /// A project of the repository, by its folder of actions, and where its Zig
 /// runs.
-const Sample = struct { path: []const u8, zig: @FieldType(facts.Options, "zig") };
+pub const Sample = struct { path: []const u8, zig: @FieldType(facts.Options, "zig") };
 
-const samples = [_]Sample{
+pub const samples = [_]Sample{
     .{ .path = "examples/ecommerce-zig/handlers", .zig = .server },
     .{ .path = "examples/first-app/src", .zig = .process },
     .{ .path = "examples/first-app-zig/src", .zig = .process },
@@ -35,7 +36,7 @@ const samples = [_]Sample{
 };
 
 /// A sample as a build is given it.
-const Whole = struct {
+pub const Whole = struct {
     sample: Sample,
     scan: compile_facts_scan.Scan,
     /// Sorted by path, with the plans after each file's own facts.
@@ -45,7 +46,7 @@ const Whole = struct {
     /// Whether the facts of a file are not as they were read.
     damaged: bool = false,
 
-    fn of(arena: std.mem.Allocator, sample: Sample) !Whole {
+    pub fn of(arena: std.mem.Allocator, sample: Sample) !Whole {
         var reading = scan_test.Reading.init(arena);
         try reading.folder_add(sample.path);
         const held = try reading.scan(switch (sample.zig) {
@@ -80,34 +81,41 @@ const Whole = struct {
         return list;
     }
 
-    fn given(whole: *const Whole, arena: std.mem.Allocator) !files.Given {
-        const own = try arena.dupe(facts.File, whole.read);
-        for (own) |*file| file.facts = facts.facts_own(file.facts);
-        const versions = try arena.alloc(i64, own.len);
-        var plans = std.ArrayList(files.Plan).init(arena);
-        for (whole.read, own, versions) |*file, *alone, *version| {
-            version.* = version_of(alone);
-            const apart = try facts.plan_apart(arena, file.facts);
-            if (apart.len == 0) continue;
-            // Of this source, as its text says: other facts, or of another.
-            var plan = file.*;
-            plan.facts = apart;
-            try plans.append(.{
-                .path = file.path,
-                .facts = apart,
-                .version = version_of(&plan),
-            });
-        }
-        return .{
-            .files = own,
-            .versions = versions,
-            .zig = whole.sample.zig,
-            .operations = try whole.operations(arena),
-            .options = "{\"body_max\":8192,\"folder\":\"examples/out/framework\"}",
-            .plans = plans.items,
-        };
+    pub fn given(whole: *const Whole, arena: std.mem.Allocator) !parts.Given {
+        return given_of(arena, whole.read, try whole.operations(arena), whole.sample.zig);
     }
 };
+
+/// What a build is given of files read whole: of each its own facts, and its
+/// plan apart.
+fn given_of(
+    arena: std.mem.Allocator,
+    read: []const facts.File,
+    operations: []const facts.Fact,
+    zig: @FieldType(facts.Options, "zig"),
+) !parts.Given {
+    const own = try arena.dupe(facts.File, read);
+    for (own) |*file| file.facts = facts.facts_own(file.facts);
+    const versions = try arena.alloc(i64, own.len);
+    var plans = std.ArrayList(parts.Plan).init(arena);
+    for (read, own, versions) |*file, *alone, *version| {
+        version.* = version_of(alone);
+        const apart = try facts.plan_apart(arena, file.facts);
+        if (apart.len == 0) continue;
+        // Of this source, as its text says: other facts, or of another.
+        var plan = file.*;
+        plan.facts = apart;
+        try plans.append(.{ .path = file.path, .facts = apart, .version = version_of(&plan) });
+    }
+    return .{
+        .files = own,
+        .versions = versions,
+        .zig = zig,
+        .operations = operations,
+        .options = "{\"body_max\":8192,\"folder\":\"examples/out/framework\"}",
+        .plans = plans.items,
+    };
+}
 
 /// A number for a reading that no other has: in the application each row of
 /// `files` has its own.
@@ -127,9 +135,19 @@ test "compile files: they are the scan's, byte for byte" {
 
         const arena = arena_state.allocator();
         const whole = try Whole.of(arena, sample);
-        const made = try files.files_make(arena, &try whole.given(arena));
+        var build = try whole.given(arena);
+        const made = try parts.whole_make(arena, &build);
         try testing.expect(made == .made);
-        const texts = try lines.texts_join(arena, &made.made);
+        const texts = try lines.texts_join(arena, made.made.all);
+        // However many statuses are in a part, and with them all in one.
+        for ([_]u32{ 1, 3 }) |each| {
+            build.statuses_each = each;
+            const apart = (try parts.whole_make(arena, &build)).made;
+            try testing.expect(apart.all.len >= made.made.all.len);
+            const again = try lines.texts_join(arena, apart.all);
+            try testing.expectEqualStrings(texts.project, again.project);
+            try testing.expectEqualStrings(texts.manifest, again.manifest);
+        }
 
         const registry = try arena.alloc(OperationEntry, whole.registry.len);
         for (whole.registry, registry) |*from, *entry| {
@@ -169,6 +187,8 @@ test "compile files: they are the scan's, byte for byte" {
 
 // What `save_file` lets in is any list that is takeable, whoever made it. A
 // few facts of one file are damaged, and the rest of the project is as it was.
+// Action by action, and with what is asked of them together, it is refused when
+// the whole is, and else has the whole's lines.
 test "compile files: a project that is let in is refused or written" {
     var prng = PRNG.from_seed_testing();
     var bases_state = std.heap.ArenaAllocator.init(testing.allocator);
@@ -179,6 +199,7 @@ test "compile files: a project that is let in is refused or written" {
 
     var refused = std.EnumArray(emit.Unemittable, u32).initFill(0);
     var written: u32 = 0;
+    var written_apart: u32 = 0;
     for (0..1500) |_| {
         var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
         defer arena_state.deinit();
@@ -196,24 +217,36 @@ test "compile files: a project that is let in is refused or written" {
         errdefer std.debug.print("{s}: {s}\n", .{ file.path, text });
         const paths = try arena.alloc([]const u8, changed.len);
         for (changed, paths) |*one, *path| path.* = one.path;
+        const zig = if (prng.boolean()) base.sample.zig else .server;
         const lists = try take.scan_of_project(arena, &.{
             .files = changed,
             .registry = base.registry,
-            .options = .{
-                .body_max = null,
-                .zig = if (prng.boolean()) base.sample.zig else .server,
-                .development = false,
-            },
+            .options = .{ .body_max = null, .zig = zig, .development = false },
         }, paths);
+        var given = try given_of(arena, changed, try base.operations(arena), zig);
+        given.options = "{\"body_max\":null,\"folder\":\"framework\"}";
+        const apart = try parts.whole_make(arena, &given);
         const folder: emit.Folder = .{ .path = "framework", .root = "/" };
         switch (try emit.input_of_scan(arena, &lists, folder)) {
-            .refused => |why| refused.getPtr(why).* += 1,
+            .refused => |why| {
+                errdefer std.debug.print("{s}\n", .{@tagName(why)});
+                try testing.expectEqual(.not_emittable, std.meta.activeTag(apart));
+                refused.getPtr(why).* += 1;
+            },
             .input => |input| {
-                try lines_check(arena, &input, changed);
                 written += 1;
+                if (apart == .action_too_large) continue;
+                try testing.expectEqual(.made, std.meta.activeTag(apart));
+                const joined = try lines.texts_join(arena, apart.made.all);
+                const texts = try emit.texts_of(arena, &input);
+                try testing.expectEqualStrings(texts.project, joined.project);
+                try testing.expectEqualStrings(texts.manifest, joined.manifest);
+                written_apart += 1;
             },
         }
     }
+    // An action is too large only with many times the facts these have.
+    try testing.expectEqual(written, written_apart);
     // Both ends are ones that lists reach.
     try testing.expect(written > 0);
     var sum: u32 = 0;
@@ -228,15 +261,7 @@ test "compile files: with no action of a kind, its arm has no end" {
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
-    const read = [_]facts.File{.{
-        .path = "src/a.zig",
-        .language = .zig,
-        .bytes = 0,
-        .text_hash = 0,
-        .made_by = facts.made_by(),
-        .facts = &.{},
-    }};
-    try lines_check(arena, &input_good, &read);
+    try lines_check(arena, &input_good);
     for ([_]bool{ false, true }) |writes| {
         var input = input_good;
         input.annotations = input.annotations[0..1];
@@ -245,27 +270,73 @@ test "compile files: with no action of a kind, its arm has no end" {
             .{ .name = "get_order", .value = 1, .mutation = writes },
         };
         input.targets = &.{};
-        try lines_check(arena, &input, &read);
+        try lines_check(arena, &input);
     }
+}
+
+// Whoever scans refuses two actions of one method and pattern
+// (`route_shared`). A caller's facts may have them, and the files say both, in
+// the order of their numbers, whether they are made at once or by action.
+test "compile files: two actions of one pattern are both written" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var input = input_good;
+    var annotations: [3]Annotation = undefined;
+    // The one with the last number is the first that is read.
+    for (&annotations, [_][]const u8{ "get_a", "get_b", "get_order" }) |*ann, name| {
+        ann.* = annotation(.translate, name);
+        ann.file = try std.fmt.allocPrint(arena, "src/{s}.zig", .{name});
+        ann.route_match = .{
+            .method = .get,
+            .pattern = "/orders/:id",
+            .span = .{ .start = 0, .end = 1 },
+        };
+    }
+    input.annotations = &annotations;
+    input.registry = &.{
+        registry_good[0],
+        registry_good[1],
+        .{ .name = "get_b", .value = 2, .mutation = false },
+        .{ .name = "get_a", .value = 3, .mutation = false },
+    };
+    input.targets = &.{};
+    try testing.expectEqual(null, try emit.emittable(arena, &input));
+    const texts = try emit.texts_of(arena, &input);
+    const routes = std.mem.count(u8, texts.manifest, "\"/orders/:id\"");
+    try testing.expectEqual(3, routes);
+    try lines_check(arena, &input);
 }
 
 /// The lines, joined, are what is written at once, whatever the project: also
 /// of lists that no scanner gives.
-fn lines_check(
-    arena: std.mem.Allocator,
-    input: *const emit.Input,
-    read: []const facts.File,
-) !void {
-    const readings = try arena.alloc(lines.Reading, read.len);
-    for (read, readings) |*file, *reading| {
-        reading.* = .{ .path = file.path, .version = 1, .plan = null };
+fn lines_check(arena: std.mem.Allocator, input: *const emit.Input) !void {
+    var all = std.ArrayList(lines.Lines).init(arena);
+    const first = lines.annotation_first(input.annotations);
+    for (input.registry, 0..) |*entry, index| {
+        const is_first = first != null and std.mem.eql(u8, first.?.operation, entry.name);
+        try all.append(try lines.lines_of_action(arena, &.{
+            .input = input,
+            .index = index,
+            .number_before = if (index == 0) null else input.registry[index - 1].value,
+            .first = if (is_first) first else null,
+        }));
     }
-    const joined = try lines.texts_join(arena, &try lines.whole_of(arena, &.{
-        .input = input,
-        .zig = .server,
-        .options = &compile.limits.hash_of("options"),
-        .readings = readings,
+    const ahead = emit.statuses_framework.len;
+    if (input.statuses.len > ahead) {
+        try all.append(try lines.lines_of_statuses(arena, ahead, input.statuses[ahead..]));
+    }
+    try all.append(try lines.lines_of_build(arena, &.{
+        .body_max = input.body_max,
+        .number_last = input.registry[input.registry.len - 1].value,
+        .writes = parts.count_of(all.items, .mutation_true) > 0,
+        .works = parts.count_of(all.items, .worker_true) > 0,
+        .routes = parts.count_of(all.items, .routes),
+        .handlers = parts.count_of(all.items, .handlers),
+        .checksum = emit.registry_checksum(input.registry),
     }));
+    const joined = try lines.texts_join(arena, all.items);
     const texts = try emit.texts_of(arena, input);
     try testing.expectEqualStrings(texts.project, joined.project);
     try testing.expectEqualStrings(texts.manifest, joined.manifest);
@@ -283,8 +354,11 @@ test "compile files: what is made of the same has the same lines" {
     var bases: [samples.len]Whole = undefined;
     for (samples, &bases) |sample, *base| base.* = try Whole.of(bases_arena, sample);
 
-    var made = std.AutoHashMap([32]u8, [32]u8).init(testing.allocator);
-    defer made.deinit();
+    var kept_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer kept_state.deinit();
+
+    const kept = kept_state.allocator();
+    var made = std.StringHashMap([32]u8).init(kept);
 
     var again: u32 = 0;
     var damaged: u32 = 0;
@@ -298,9 +372,9 @@ test "compile files: what is made of the same has the same lines" {
         var given = try whole.given(arena);
         if (prng.boolean()) given.zig = .process;
         if (prng.boolean()) given.options = "{\"body_max\":null,\"folder\":\"framework\"}";
-        const all = switch (try files.files_make(arena, &given)) {
+        const all = switch (try parts.whole_make(arena, &given)) {
             .made => |all| all,
-            .input_damaged, .not_emittable => continue,
+            .input_damaged, .not_emittable, .action_too_large => continue,
         };
         damaged += @intFromBool(whole.damaged);
         for (all.actions) |*action| {
@@ -309,7 +383,10 @@ test "compile files: what is made of the same has the same lines" {
                 again += 1;
                 errdefer std.debug.print("action {d}\n", .{action.number});
                 try testing.expectEqualStrings(there.value_ptr, &action.lines.hash);
-            } else there.value_ptr.* = action.lines.hash;
+            } else {
+                there.key_ptr.* = try kept.dupe(u8, action.made_of);
+                there.value_ptr.* = action.lines.hash;
+            }
         }
     }
     // Most of a project is as it was, and is found.
@@ -429,12 +506,12 @@ test "compile files: damaged numbers, options and plans are refused or written" 
     defer bases_state.deinit();
 
     const bases_arena = bases_state.allocator();
-    var bases: [samples.len]files.Given = undefined;
+    var bases: [samples.len]parts.Given = undefined;
     for (samples, &bases) |sample, *base| {
         const whole = try Whole.of(bases_arena, sample);
         base.* = try whole.given(bases_arena);
     }
-    var ends = std.EnumArray(std.meta.Tag(files.Made), u32).initFill(0);
+    var ends = std.EnumArray(std.meta.Tag(parts.Made), u32).initFill(0);
     for (0..900) |_| {
         var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
         defer arena_state.deinit();
@@ -452,7 +529,7 @@ test "compile files: damaged numbers, options and plans are refused or written" 
             1 => given.options = try text_damaged(arena, &prng, given.options),
             2, 3 => |which| {
                 if (given.plans.len == 0) continue;
-                const plans = try arena.dupe(files.Plan, given.plans);
+                const plans = try arena.dupe(parts.Plan, given.plans);
                 given.plans = plans;
                 const plan = &plans[prng.index(plans)];
                 if (which == 2) {
@@ -464,11 +541,26 @@ test "compile files: damaged numbers, options and plans are refused or written" 
             },
             else => unreachable,
         }
-        ends.getPtr(try files.files_make(arena, &given)).* += 1;
+        ends.getPtr(try parts.whole_make(arena, &given)).* += 1;
     }
     try testing.expect(ends.get(.made) > 0);
     try testing.expect(ends.get(.input_damaged) > 0);
     try testing.expect(ends.get(.not_emittable) > 0);
+}
+
+// The checksum of a registry is carried from part to part, an action at a time.
+test "compile files: a checksum gone on with is the one of all at once" {
+    var checksum: u32 = 0;
+    var crc = std.hash.Crc32.init();
+    for (&registry_good) |*entry| {
+        checksum = emit.registry_checksum_add(checksum, entry.value, entry.name);
+        crc.update(&std.mem.toBytes(std.mem.nativeToBig(u16, entry.value)));
+        crc.update(&.{@intCast(entry.name.len)});
+        crc.update(entry.name);
+        var until = crc;
+        try testing.expectEqual(until.final(), checksum);
+    }
+    try testing.expectEqual(emit.registry_checksum(&registry_good), checksum);
 }
 
 test "compile files: a plan is put back where it was, and nowhere else" {

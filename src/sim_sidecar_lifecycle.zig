@@ -9,6 +9,10 @@ const Crc32 = std.hash.crc.Crc32;
 const protocol = @import("dte/protocol.zig");
 const failure_record = @import("dte/failure_record.zig");
 const App = @import("app.zig");
+const native = @import("native.zig");
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_named = @import("project_names.zig").operation_named;
 const SimIO = @import("sim_io.zig").SimIO;
 const build_wire_frame_into = @import("sim_io.zig").build_wire_frame_into;
 const marks = @import("dte/marks.zig");
@@ -37,23 +41,22 @@ test "project: the server under test is a TypeScript project's" {
     // the tests below would go on passing while some of them stopped
     // touching the sidecar. The one is the simulation's own
     // (`sim_sidecar_project.zig`), for the "native worker" tests.
-    const dispatch = App.handler_dispatch;
+    const dispatch = native.dispatch;
     try std.testing.expect(dispatch.has_sidecar_handlers);
-    try std.testing.expect(App.routes.len > 0);
-    try std.testing.expect(!dispatch.is_sidecar_operation(native_operation));
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(native_operation)] == null);
-    inline for (@typeInfo(App.Operation).@"enum".fields) |field| {
-        const operation: App.Operation = @enumFromInt(field.value);
+    try std.testing.expect(App.routes().len > 0);
+    try std.testing.expect(!App.operation_is_sidecar(native_operation));
+    try std.testing.expect(App.prefetch_specs()[@intFromEnum(native_operation)] == null);
+    inline for (project_names.operations_all) |operation| {
         if (operation == native_operation) continue;
-        try std.testing.expect(comptime dispatch.is_sidecar_operation(operation));
-        try std.testing.expect(dispatch.HandlerType(operation) == void);
+        try std.testing.expect(App.operation_is_sidecar(operation));
+        try std.testing.expect(dispatch.HandlerType(operation_named(operation)) == void);
         // Its workers are known, and have no route.
         if (operation.is_worker()) {
-            for (App.routes) |route| try std.testing.expect(route.operation != operation);
+            for (App.routes()) |route| try std.testing.expect(route.operation != operation);
         }
     }
     try std.testing.expect(worker_operation.is_worker());
-    try std.testing.expect(!App.Operation.get_product.is_worker());
+    try std.testing.expect(!ops.get_product.is_worker());
     try std.testing.expectEqual(@as(usize, 0), @sizeOf(std.meta.FieldType(
         dispatch.PrefetchCache,
         .get_product,
@@ -62,26 +65,27 @@ test "project: the server under test is a TypeScript project's" {
     // One query table entry per operation value; the server runs
     // queries ahead of the handler where the scan found them.
     var value_max: usize = 0;
-    inline for (@typeInfo(App.Operation).@"enum".fields) |field| {
-        value_max = @max(value_max, field.value);
+    for (project_names.operations_all) |operation| {
+        value_max = @max(value_max, @intFromEnum(operation));
     }
-    try std.testing.expectEqual(value_max + 1, App.prefetch_specs.len);
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(App.Operation.root)] == null);
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(App.Operation.get_product)] != null);
+    try std.testing.expectEqual(value_max + 1, App.prefetch_specs().len);
+    try std.testing.expect(App.prefetch_specs()[@intFromEnum(App.Operation.root)] == null);
+    try std.testing.expect(App.prefetch_specs()[@intFromEnum(ops.get_product)] != null);
 
     // Its tables are compiled in, as every project's.
-    try std.testing.expect(App.schema.migrations.len > 0);
+    try std.testing.expect(App.schema().migrations.len > 0);
 }
 
 test "project: an address may write when a route of it is a mutation's, its id or not" {
     const parse = @import("dte/parse.zig");
     var writes: u32 = 0;
     for (std.enums.values(@import("dte/http.zig").Method)) |method| {
-        for (App.routes) |address| {
+        for (App.routes()) |address| {
             // A pattern is an address of its own, whose `:id` is no id.
             var expected = false;
-            inline for (App.routes) |route| {
-                if (route.method == method and route.operation.is_mutation() and
+            inline for (project_names.compiled.routes) |route| {
+                if (route.method == method and
+                    operation_named(route.operation).is_mutation() and
                     parse.match_route(address.pattern, route.pattern) != null) expected = true;
             }
             try std.testing.expectEqual(
@@ -545,6 +549,65 @@ test "sidecar: multiple requests during disconnect → all nothing applied" {
     try resp2.expect_failure(.nothing_applied);
 }
 
+test "sidecar: a process that ends soon after its READY is started again at longer waits" {
+    // Whichever is seen first: its exit, by the supervisor, or its close,
+    // by the server, which then asks its kill. That kill excuses nothing.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    const place = &h.supervision.supervisor.processes[h.sidecar.place];
+    for ([_]u64{ 1, 2, 4, 8 }, 1..) |wait_ticks, ends| {
+        h.connect_sidecar();
+        const process = h.sidecar.process;
+        h.os.exit(h.os.running(h.sidecar.os_serial).?.pid);
+        h.actors_follow();
+        const close_first = ends % 2 == 0;
+        if (close_first) {
+            h.io.run_for_ns(10 * std.time.ns_per_ms);
+            h.kills_take();
+            try std.testing.expectEqual(.closed, place.killed.?);
+        }
+        h.tick_server();
+        try std.testing.expectEqual(.exited, place.state);
+        try std.testing.expectEqual(process, place.id);
+        if (!close_first) try std.testing.expectEqual(null, place.killed);
+        try std.testing.expectEqual(@as(u32, @intCast(ends)), place.restart_count);
+        try std.testing.expectEqual(h.supervisor_ticks + wait_ticks, place.restart_at);
+        h.run_server_until(TestHarness.all_bus_connections_closed);
+        for (0..wait_ticks + 2) |_| h.tick_server();
+        try std.testing.expect(h.sidecar.process != process);
+    }
+}
+
+test "sidecar: an empty frame where the READY belongs ends that connection only" {
+    // Its checksum is right, so it is no broken byte: it is a program
+    // that does not speak the protocol, or an adapter with a fault. The
+    // server asserted that no frame is empty, and ended with the first.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.sidecar.connect();
+    h.run_until(TestHarness.sidecar_accepted);
+    h.sidecar.empty_frame_send();
+    h.run_server_until(TestHarness.all_bus_connections_closed);
+    try std.testing.expect(!h.server.sidecar_any_ready());
+
+    // The server serves: it answers that it has no process, and the
+    // one that connects next is paired and answers.
+    h.connect_http();
+    h.inject_post();
+    const refused = h.wait_response() orelse return error.TestUnexpectedResult;
+    try refused.expect_failure(.nothing_applied);
+    h.sidecar.disconnect();
+    h.connect_sidecar();
+    h.prepare_next_request();
+    h.inject_post();
+    const served = h.wait_response() orelse return error.TestUnexpectedResult;
+    try served.expect_ok();
+}
+
 test "sidecar: connect then disconnect before READY → nothing applied" {
     var h: TestHarness = undefined;
     try h.init();
@@ -682,7 +745,7 @@ test "sidecar: a read operation that returns a write is refused" {
     // .logout, asked for by a POST, is a read: the server took no write
     // lock, opened no transaction and will append no WAL entry for it.
     // (A GET's is refused for being one: `get_writes`.)
-    assert(!App.Operation.logout.is_mutation());
+    assert(!ops.logout.is_mutation());
     const row_insert = "INSERT INTO login_codes (email, code, expires_at) VALUES ('a', 'b', 1);";
     try std.testing.expect(h.storage.execute(row_insert, .{}));
     h.sidecar.write_sql = "DELETE FROM login_codes";
@@ -1452,7 +1515,7 @@ test "request: an answer stored before its process ended is taken, once" {
             h.connect_sidecar();
             h.connect_http();
             h.sidecar.enabled = false;
-            h.sidecar.dispatch_worker_name = @tagName(worker_operation);
+            h.sidecar.dispatch_worker_name = App.operation_name(worker_operation);
             h.inject_post();
             h.run_server_until(TestHarness.handler_pending);
             const op = h.wal.?.op;

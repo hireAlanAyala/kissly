@@ -796,7 +796,7 @@ is `docs/guide/failures.md`, "Editing a request and running it").
 - **One encoder, in Zig.** The text is read by the server binary, which
   knows the project's operations, its body limits and its prefetch
   keys, and encodes the frame with the builders it sends CALLs with:
-  `HandleRenderType.build_frame`, `build_route_prefetch_args`, taken
+  `HandleRender.build_frame`, `build_route_prefetch_args`, taken
   out of `server.zig` for it, and `build_submitted_prefetch_args`
   (`build_worker_completion_frame` until 2026-12-17). The
   frame then goes through the replay path that exists
@@ -806,8 +806,9 @@ is `docs/guide/failures.md`, "Editing a request and running it").
 - **The rows' keys.** A handle_render's row sets are positional on the
   wire; the SDK names them by the scanner's prefetch keys. The server
   had no such table, so the scanner now emits one
-  (`prefetch_keys` in `project.generated.zig`), checked at compile time
-  against `prefetch_specs` where both exist (`prefetch_keys_check`).
+  (`prefetch_keys` in `project.generated.zig`), checked at every start
+  against `prefetch_specs` where both exist (`check_prefetch_keys` in
+  `src/dte/tables_check.zig`).
   The text names each row set by its key, and refuses a frame or a text
   whose row sets are not its operation's keys in order.
 - **The round trip.** `export_text` encodes its own text again and

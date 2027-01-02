@@ -674,7 +674,10 @@ fn pack_deletes_whole(section: []const u8) bool {
     return names.whole and count <= pack_fields.deletes_max;
 }
 
-pub fn WalType(comptime Operation: type) type {
+/// `App` gives `Operation` (with `is_worker`), and answers what the log
+/// asks of a name it read: `operation_from_name` and `operations`.
+pub fn WalType(comptime App: type) type {
+    const Operation = App.Operation;
     comptime {
         // An entry stores the operation's number in a field of this
         // width; a narrower enum would be stored as if it were this.
@@ -828,7 +831,15 @@ pub fn WalType(comptime Operation: type) type {
             return root;
         }
 
-        pub const PendingIndex = pd.PendingIndexType(pd.entries_max(Operation));
+        pub const PendingIndex = pd.PendingIndex;
+
+        /// An empty index, with room for what this project's workers may
+        /// have unresolved.
+        pub fn pending_index_create(
+            allocator: std.mem.Allocator,
+        ) error{OutOfMemory}!*PendingIndex {
+            return PendingIndex.create(allocator, pd.entries_max(App));
+        }
 
         /// The format this log writes, and the oldest it reads, for
         /// whoever reports `error.LogVersionUnsupported`.
@@ -1851,7 +1862,7 @@ pub fn WalType(comptime Operation: type) type {
                 // another project's, or from before a worker was
                 // removed.
                 const dispatch = pd.PendingDispatch.init(
-                    Operation,
+                    App,
                     id,
                     parsed,
                     hdr.timestamp,

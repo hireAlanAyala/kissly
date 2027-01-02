@@ -10,6 +10,10 @@ const builtin = @import("builtin");
 const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const App = @import("app.zig");
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_named = project_names.operation_named;
+const operations_all = project_names.operations_all;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const failure_record = @import("dte/failure_record.zig");
@@ -47,7 +51,7 @@ const answer_named: WorkerAnswer = .{ .named = .{
 /// Why, as the failure operation of a run that named `worker_named` is
 /// told it, when that did not commit.
 const reason_not_committed = "it named an action that did not commit: ." ++
-    @tagName(worker_named);
+    @tagName(operation_named(worker_named));
 /// The same, of a run the server's start found unfinished; of one past
 /// its `// timeout`; and of one whose process ended.
 const reason_restarted = "the server stopped before the worker's run ended: whether it ran " ++
@@ -97,7 +101,7 @@ fn failure_body_named_expected(
     if (ended != .operation_failed) {
         return std.fmt.bufPrint(buf, "{{\"worker\":\"{s}\",\"ended\":\"{s}\"," ++
             "\"reason\":\"{s}\",\"data\":{s}}}", .{
-            @tagName(worker),
+            App.operation_name(worker),
             @tagName(ended),
             reason,
             worker_dispatch_body,
@@ -106,10 +110,10 @@ fn failure_body_named_expected(
     return std.fmt.bufPrint(buf, "{{\"worker\":\"{s}\",\"ended\":\"operation_failed\"," ++
         "\"reason\":\"{s}\",\"data\":{s},\"named\":{{\"operation\":\"{s}\"," ++
         "\"id\":\"{x:0>32}\",\"data\":{s}}}}}", .{
-        @tagName(worker),
+        App.operation_name(worker),
         reason,
         worker_dispatch_body,
-        @tagName(named.operation),
+        App.operation_name(named.operation),
         named.id,
         named.data,
     }) catch unreachable;
@@ -209,7 +213,7 @@ test "worker: a dispatch that names no worker is refused with the whole request"
     h.connect_sidecar();
     h.connect_http();
 
-    comptime assert(!App.Operation.create_product.is_worker());
+    assert(!ops.create_product.is_worker());
     for ([_][]const u8{ "create_product", "no_such_worker" }) |name| {
         const row = "INSERT INTO login_codes (email, code, expires_at) VALUES ('w', 'x', 1);";
         h.sidecar.write_sql = row;
@@ -1718,7 +1722,8 @@ test "worker: an operation with a route renders for a request, and not when a ru
         &buf,
         worker_operation,
         .operation_failed,
-        "it named an action that did not commit: ." ++ @tagName(worker_named_routed),
+        "it named an action that did not commit: ." ++
+            @tagName(comptime operation_named(worker_named_routed)),
         .{ .operation = worker_named_routed, .id = 0x99, .data = data },
     ), seen_failure.body());
     const entry = try h.wal_entry_last();
@@ -2017,7 +2022,7 @@ fn run_answer(h: *TestHarness, answer: RunAnswer) void {
         const worker: App.Operation = @enumFromInt(pending.operation);
         h.worker_answer(switch (answer) {
             .named => .{ .named = .{
-                .operation = App.worker_operations[@intFromEnum(worker)][0],
+                .operation = App.worker_operations()[@intFromEnum(worker)][0],
                 .id = worker_dispatch_id,
                 .data = named_data,
             } },
@@ -2096,8 +2101,8 @@ test "worker: with no worker process idle a dispatch waits; its deadline counts 
     // One run per process (I7). The two processes run two, of a worker
     // each; a dispatch of a third worker stays pending, and its timeout
     // starts when it is sent.
-    const third: App.Operation = comptime for (std.enums.values(App.Operation)) |operation| {
-        if (!operation.is_worker()) continue;
+    const third: App.Operation = comptime for (operations_all) |operation| {
+        if (!operation_named(operation).is_worker()) continue;
         if (operation == worker_operation) continue;
         if (operation != sidecar_harness.worker_operation_second) break operation;
     } else unreachable;
@@ -2112,7 +2117,7 @@ test "worker: with no worker process idle a dispatch waits; its deadline counts 
     h.inject_post();
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp.expect_ok();
-    h.sidecar.dispatch_worker_name = @tagName(third);
+    h.sidecar.dispatch_worker_name = App.operation_name(third);
     h.sidecar.dispatch_worker_name_second = null;
     h.prepare_next_request();
     // Not `dispatch_worker`: it expects its dispatch to be the only
@@ -2201,8 +2206,8 @@ test "worker: after a failed run a process that leaves is given no run; one that
     // takes the failure gives it nothing, and the run that waited goes
     // to the process started in its place, and completes. A process that
     // stays (TypeScript's) is given the waiting run in that same look.
-    const third: App.Operation = comptime for (std.enums.values(App.Operation)) |operation| {
-        if (!operation.is_worker()) continue;
+    const third: App.Operation = comptime for (operations_all) |operation| {
+        if (!operation_named(operation).is_worker()) continue;
         if (operation == worker_operation) continue;
         if (operation != sidecar_harness.worker_operation_second) break operation;
     } else unreachable;
@@ -2219,7 +2224,7 @@ test "worker: after a failed run a process that leaves is given no run; one that
         h.inject_post();
         const resp = h.wait_response() orelse return error.TestUnexpectedResult;
         try resp.expect_ok();
-        h.sidecar.dispatch_worker_name = @tagName(third);
+        h.sidecar.dispatch_worker_name = App.operation_name(third);
         h.sidecar.dispatch_worker_name_second = null;
         h.prepare_next_request();
         h.inject_post();
@@ -2556,12 +2561,13 @@ test "worker: a slot is assigned to the worker process its run is for, and only 
 
 /// The worker whose project gives it a longer timeout (the example's
 /// `// timeout 2m`).
-const worker_operation_timed: App.Operation = .process_image;
+const worker_operation_timed: App.Operation = ops.process_image;
 
 comptime {
-    assert(worker_operation_timed.is_worker());
-    assert(App.worker_timeouts_ms[@intFromEnum(worker_operation)].? == 30_000);
-    assert(App.worker_timeouts_ms[@intFromEnum(worker_operation_timed)].? == 120_000);
+    assert(operation_named(worker_operation_timed).is_worker());
+    const timeouts_ms = project_names.compiled.worker_timeouts_ms;
+    assert(timeouts_ms[@intFromEnum(worker_operation)].? == 30_000);
+    assert(timeouts_ms[@intFromEnum(worker_operation_timed)].? == 120_000);
 }
 
 /// The request whose handler dispatches `operation`, up to its CALL
@@ -2569,7 +2575,7 @@ comptime {
 fn dispatch_worker_operation(h: *TestHarness, operation: App.Operation) !u8 {
     // Those killed since are started again (`TestHarness.actors_follow`).
     h.connect_workers();
-    h.sidecar.dispatch_worker_name = @tagName(operation);
+    h.sidecar.dispatch_worker_name = App.operation_name(operation);
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try response.expect_ok();
@@ -2708,7 +2714,7 @@ test "worker: a frame on a worker process's socket after its READY ends its conn
 
 test "worker: a close the bus makes on its own asks its process's kill, then frees its run" {
     // What the bus cannot read (a frame with a wrong checksum, one past
-    // the longest) closes the connection with no word of the server's.
+    // the longest, one of no bytes) closes the connection with no word of the server's.
     // The process that wrote it runs on, maybe still in its run's
     // function: the close frees the run's entry only with the process's
     // kill asked first, once (I7, I8). The run ends as one whose process
@@ -2746,7 +2752,9 @@ fn worker_socket_broken(how: TestHarness.SocketBreak) !void {
         try std.testing.expect(!h.server.sidecar_kill_waits());
     } else return error.TestUnexpectedResult;
     try asked.expect_hit();
-    try std.testing.expectEqual(@as(?u64, killed_id), h.server.processes.kills[channel]);
+    const kill = h.server.processes.kills[channel].?;
+    try std.testing.expectEqual(killed_id, kill.process);
+    try std.testing.expectEqual(.closed, kill.cause);
     try std.testing.expect(h.worker_channel_index(process) == null);
     try std.testing.expectEqual(process, entry.owner);
     if (h.server.worker_dispatch.acquire_slot()) |free| try std.testing.expect(free != index);

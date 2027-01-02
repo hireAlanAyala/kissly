@@ -135,7 +135,7 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
             assert(path.len > 0);
             if (matched.is_mutation()) {
                 const index = @intFromEnum(matched);
-                if (index < App.prefetch_specs.len and App.prefetch_specs[index] != null) {
+                if (index < App.prefetch_specs().len and App.prefetch_specs()[index] != null) {
                     return .barrier;
                 }
                 return .two_trips;

@@ -31,7 +31,6 @@ const panic_bounded = stdx.panic_bounded;
 const framework_files = @import("dte/files.zig");
 const migrations = @import("dte/migrations.zig");
 const processor = @import("dte/processor.zig");
-const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const secrets = @import("dte/secrets.zig");
 const call_text = @import("call_text.zig");
@@ -50,6 +49,8 @@ const start_address = @import("start_address.zig");
 const start_refusal = @import("start_refusal.zig");
 const start_runs = @import("start_runs.zig");
 const pack_start = @import("pack_start.zig");
+const tables_prepared = @import("dte/tables_prepared.zig");
+const tables_refusal = @import("tables_refusal.zig");
 const trace_file = @import("trace_file.zig");
 /// The commands and their flags (`server_arguments.zig`, which the
 /// reference page of the command line is written from).
@@ -113,9 +114,17 @@ pub fn main() !void {
         std.io.getStdOut().writer().print("{}\n", .{Version{}}) catch {};
         return;
     }
+    if (std.os.argv.len == 2 and
+        std.mem.eql(u8, std.mem.span(std.os.argv[1]), arguments.tables_check))
+    {
+        std.process.exit(@intFromBool(tables_refusal.linked_refused()));
+    }
     help_asked();
     var args = std.process.args();
     const cmd = stdx.flags(&args, Command);
+    // Before any command, and so before anything reads a table.
+    if (tables_refusal.linked_refused()) std.process.exit(1);
+    try tables_prepared.make();
     // From the project's folder, wherever in it the command was typed.
     // Outside one, a server that needs its files says so (`start`).
     _ = project_root.enter();
@@ -160,7 +169,7 @@ fn help_asked() void {
 fn cmd_create(cli: arguments.CreateArgs) void {
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
-    if (migrations.digests_verify(&App.schema)) |name| {
+    if (migrations.digests_verify(App.schema())) |name| {
         build_differs(name);
         std.process.exit(1);
     }
@@ -185,7 +194,7 @@ fn cmd_copy(
     const stdout = std.io.getStdOut().writer().any();
     const stderr = std.io.getStdErr().writer().any();
     // What a database copied has to have is what this build says.
-    if (migrations.digests_verify(&App.schema)) |name| {
+    if (migrations.digests_verify(App.schema())) |name| {
         build_differs(name);
         std.process.exit(1);
     }
@@ -415,20 +424,23 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // a browser keeps each served file for a year by its address
     // (`dte/files.zig`, `verify`), and a migration that is not
     // the one the build checked is not run (`dte/migrations.zig`).
-    if (framework_files.verify(App.files)) |file| {
+    if (framework_files.verify(App.files())) |file| {
         build_differs(file.path);
         return error.InvalidConfig;
     }
-    if (migrations.digests_verify(&App.schema)) |name| {
+    if (migrations.digests_verify(App.schema())) |name| {
         build_differs(name);
         return error.InvalidConfig;
     }
     // `kissly dev`'s server alone: which build it serves is beside it, and
     // not in it (`App.build_learned`).
-    const build_first = if (App.build_learned) Server.Changes.build_read() orelse {
-        build_differs("framework/" ++ server_dev_files.Build.file_name);
-        return error.InvalidConfig;
-    } else {};
+    const build_first: ?server_dev_files.Build = if (App.build_learned())
+        Server.Changes.build_read() orelse {
+            build_differs("framework/" ++ server_dev_files.Build.file_name);
+            return error.InvalidConfig;
+        }
+    else
+        null;
 
     // The order from here to the first request is what a crash or a
     // refusal rests on (`docs/internal/decision-database.md`, "A start",
@@ -463,7 +475,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     };
     defer std.posix.close(lock);
 
-    var storage = App.Storage.open_existing(db) catch |err| {
+    var storage = App.Storage.open_existing(db, App.schema()) catch |err| {
         start_error.write(stderr, .database_unopened, "{s} could not be opened\n" ++
             "  = saved: nothing was changed\n" ++
             "  = cause: {s}\n" ++
@@ -506,11 +518,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
 
     // Before anything of the database is changed: a bucket that cannot be
     // used is one more reason not to start.
-    // Known when it is compiled, so that a server with no files carries none
-    // of the code that speaks to a bucket.
-    const pack_bucket: ?*pack_start.PackFiles = if (comptime !App.uses_pack)
-        null
-    else if (pack_settings) |settings| switch (settings) {
+    if (!App.uses_pack()) assert(pack_settings == null);
+    const pack_bucket: ?*pack_start.PackFiles = if (pack_settings) |settings| switch (settings) {
         .folder => null,
         .bucket => |account| try pack_start.PackFiles.bucket_open(
             allocator,
@@ -526,7 +535,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     try runs_say(arena, &runs, runs_word, &runs_context);
     // Here, with SQLite's own files made and before the first request.
     try data_folder.files_private(arena, db);
-    const pending_index = try App.Wal.PendingIndex.create(allocator);
+    const pending_index = try App.Wal.pending_index_create(allocator);
     const wal_opened = App.Wal.open(
         wal_path,
         pending_index,
@@ -563,7 +572,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             // A call record is its frames: calls keep inputs.
             .inputs = opts.failures.keeps(.inputs),
             .calls = opts.failures.keeps(.calls),
-            .registry_checksum = comptime protocol.registry_checksum(App.Operation),
+            .registry_checksum = App.registry_checksum(),
         }) catch |err| switch (err) {
             // Said by `open`; the server runs without a record.
             error.FailuresNoSpace => break :blk null,
@@ -599,7 +608,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         pending_index,
     );
     server.wire_connections();
-    if (App.build_learned) Server.Changes.build_set(&server, &build_first);
+    if (build_first) |*build| Server.Changes.build_set(&server, build);
     // Before its sidecar is wired and before its first tick: until here it
     // is a server that runs nothing.
     Server.Workers.runs_set(&server, runs);
@@ -695,10 +704,11 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         try trace_from_start(&state, trace_max_bytes);
         // Before the first child: from then on a stop takes them too.
         stop_signals_install();
-        if (App.routes_need_sidecar) {
+        if (App.routes_need_sidecar()) {
             state.first_start = .{ .development = opts.development };
             server.accepting = false;
             state.supervision.?.supervisor.failures_hold = !opts.development;
+            state.supervision.?.supervisor.development = opts.development;
         }
         // Before the first child: what a handler file prints as it loads
         // is on the same stdout, and the port is its first line.
@@ -803,7 +813,7 @@ fn tables_open(state: *RunState, tables: *const Tables) !void {
         return error.StartRefused;
     };
     assert(tables.wal.migration == 0);
-    tables.wal.migration = @intCast(App.schema.migrations.len);
+    tables.wal.migration = @intCast(App.schema().migrations.len);
     server.state_machine.revocations_load();
     if (tables.packs) {
         try packs_wire(server, tables);
@@ -852,7 +862,7 @@ fn pack_settings_read(
     const secret = std.posix.getenv(pack_start.env_secret);
     if (secret != null) pack_start.core_dumps_off();
     return pack_start.settings_read(stderr, &.{
-        .used = App.uses_pack,
+        .used = App.uses_pack(),
         .address = address,
         .key_id = std.posix.getenv(pack_start.env_key_id),
         .secret = secret,
@@ -864,7 +874,7 @@ fn pack_settings_read(
 /// application that deletes none.
 fn pack_delete_days_read(stderr: std.fs.File.Writer, days: ?u32, development: bool) !?u32 {
     return pack_start.delete_days_read(stderr, &.{
-        .used = App.uses_pack_delete,
+        .used = App.uses_pack_delete(),
         .days = days,
         .development = development,
     });
@@ -888,7 +898,7 @@ fn pack_hour_read(
     development: bool,
 ) !?pack_start.Limits {
     return pack_start.hour_limits_read(stderr, &.{
-        .used = App.uses_pack,
+        .used = App.uses_pack(),
         .site = given.site,
         .person = given.person,
         .strangers = given.strangers,
@@ -902,7 +912,7 @@ fn packs_wire(
     server: *Server,
     tables: *const Tables,
 ) !void {
-    if (comptime !App.uses_pack) unreachable; // `pack_settings_read` gave none.
+    assert(App.uses_pack()); // `pack_settings_read` gave none.
     const allocator = tables.allocator;
     const bucket = tables.pack_bucket;
     const db = tables.db;
@@ -1025,7 +1035,7 @@ fn actions_program_path(buffer: *[std.fs.max_path_bytes]u8) !?[]const u8 {
 /// into it, but when `--sidecar` says that something else starts them.
 fn sidecar_supervised(opts: ServerOptions) bool {
     if (opts.sidecar != null) return false;
-    return App.handlers_outside;
+    return App.handlers_outside();
 }
 
 /// How many worker processes the supervisor starts: `--workers`, or none
@@ -1039,7 +1049,7 @@ fn sidecar_supervised(opts: ServerOptions) bool {
 fn worker_processes_count(opts: ServerOptions, runs: *const start_runs.Runs) u8 {
     assert(sidecar_supervised(opts));
     assert(opts.workers <= constants.worker_processes_max);
-    if (!App.has_workers) return 0;
+    if (!App.has_workers()) return 0;
     assert(opts.workers >= 1);
     const count: u8 = if (workers_run(runs)) opts.workers else 0;
     // A server that runs no worker has no worker process.
@@ -1050,7 +1060,8 @@ fn worker_processes_count(opts: ServerOptions, runs: *const start_runs.Runs) u8 
 
 /// Whether this start runs any of the project's workers.
 fn workers_run(runs: *const start_runs.Runs) bool {
-    for (start_runs.Runs.operations) |operation| {
+    var operations = start_runs.Runs.operations();
+    while (operations.next()) |operation| {
         if (operation.is_worker() and runs.has(operation)) return true;
     }
     return false;
@@ -1411,14 +1422,13 @@ fn cmd_failures(cli: FailuresArgs) void {
 
 /// The operations' names, for a record of this server's registry.
 fn operation_name(operation: u16) ?[]const u8 {
-    const value = project_shapes.operation_from_value(App.Operation, operation) orelse return null;
-    return @tagName(value);
+    return App.operation_name(App.operation_from_value(operation) orelse return null);
 }
 
 /// The names of an action's queries, for the same commands.
 fn operation_keys(operation: u16) []const []const u8 {
-    if (operation >= App.prefetch_keys.len) return &.{};
-    return App.prefetch_keys[operation];
+    if (operation >= App.prefetch_keys().len) return &.{};
+    return App.prefetch_keys()[operation];
 }
 
 /// Which record `failures` and `replay` read, of what was typed.
@@ -1599,7 +1609,7 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     const slot_count = try failures_slot_count(file, source, stderr, path) orelse
         std.process.exit(1);
     const names = command.Names{
-        .registry_checksum = comptime protocol.registry_checksum(App.Operation),
+        .registry_checksum = App.registry_checksum(),
         .name_of = &operation_name,
         .keys_of = &operation_keys,
     };
@@ -1806,7 +1816,7 @@ fn failures_export_text(
 fn replay_project() @import("replay_command.zig").Project {
     return .{
         .names = .{
-            .registry_checksum = comptime protocol.registry_checksum(App.Operation),
+            .registry_checksum = App.registry_checksum(),
             .name_of = &operation_name,
             .keys_of = &operation_keys,
         },
@@ -1856,13 +1866,7 @@ fn cmd_replay(cli: ReplayArgs) void {
 /// The operation's handler is native Zig: the server calls it with no
 /// CALL, so a record of it holds nothing to replay.
 fn operation_native(operation: u16) bool {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    const value = project_shapes.operation_from_value(App.Operation, operation) orelse return false;
-    switch (value) {
-        inline else => |comptime_value| {
-            return !App.handler_dispatch.is_sidecar_operation(comptime_value);
-        },
-    }
+    return App.operation_is_native(App.operation_from_value(operation) orelse return false);
 }
 
 fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_command.zig").Exit {
@@ -2267,7 +2271,7 @@ fn log_startup_opts(
         log.debug("sidecar: expected on {s}", .{
             opts.sidecar orelse sidecar_path_default(&path_buffer, opts.data),
         });
-        if (App.has_workers) {
+        if (App.has_workers()) {
             if (sidecar_supervised(opts)) {
                 log.debug("worker processes: {d} (--workers), each runs one run at a time", .{
                     worker_processes_count(opts, runs),
@@ -2306,7 +2310,7 @@ fn not_created_write(w: anytype, db: []const u8) !void {
 /// own log into it.
 fn database_refused(refusal: *const migrations.Refusal, db: []const u8) error{StartRefused} {
     var buffered = std.io.bufferedWriter(std.io.getStdErr().writer());
-    migrations.refusal_write(buffered.writer(), refusal, &App.schema, db) catch {};
+    migrations.refusal_write(buffered.writer(), refusal, App.schema(), db) catch {};
     buffered.flush() catch {};
     return error.StartRefused;
 }
@@ -2525,7 +2529,7 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     }
     // A worker runs only in a worker process: with none, every dispatch
     // would wait for good (`docs/internal/lifecycles.md`).
-    if (App.has_workers and sidecar_supervised(opts) and opts.workers == 0) {
+    if (App.has_workers() and sidecar_supervised(opts) and opts.workers == 0) {
         start_error.write(stderr, .argument_value, "--workers=0, and this project has workers\n" ++
             "  = why: with no process for them, none would ever run\n" ++
             "  = help: write --workers=1, up to {d}, or leave it out\n", .{
@@ -2738,7 +2742,7 @@ fn answers_counted_write(state: *RunState, client: admin.Client, path: []const u
     if (!state.development) {
         return state.admin.respond(client, "error: not a development server\n");
     }
-    const methods = comptime Trace.Tracer.answers_methods(App.routes);
+    const methods = Trace.Tracer.answers_methods(App.routes());
     const written = written: {
         const file = std.fs.createFileAbsolute(path, .{ .exclusive = true }) catch |err|
             break :written err;
@@ -3022,7 +3026,7 @@ fn sidecars_restart(state: *RunState, client: admin.Client) void {
 /// none (`Server.Processes.terminate_sidecar_connection`).
 fn sidecar_kills_carry_out(state: *RunState) void {
     if (state.supervision) |*supervision| {
-        _ = supervision.kills_carry_out(state.server, .server_asked);
+        _ = supervision.kills_carry_out(state.server);
     } else {
         assert(state.server.sidecar_kill_take() == null);
     }

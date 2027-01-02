@@ -45,6 +45,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
+const http = @import("http.zig");
 const connection_upload = @import("connection_upload.zig");
 const connection_refusal = @import("connection_refusal.zig");
 const marks = @import("marks.zig");
@@ -100,12 +101,26 @@ pub const Bounds = struct {
     /// that its connection ends, and ends it, so that no proxy sends
     /// its next request on a connection about to be let go.
     stopping: bool = false,
+    /// The project's request body limit: the parser refuses a longer body,
+    /// and a connection's receive buffer holds one this long with its headers.
+    request_body_max: u32,
+    /// Whether the project's pages use the browser's engine, which decides
+    /// which client a request is (`http.Client.of`).
+    engine: bool,
     /// The build of the browser's engine that the handlers' pages name, which
     /// the server's answers are stamped with and a page's calls are held to:
     /// zero when no page has one. The server's own (`App.engine_build`), for
     /// its whole life; but under `kissly dev`, whose server is not compiled
     /// for it, what the handlers that pair are of (`Server.Changes.build_learn`).
-    engine_build: u128 = 0,
+    engine_build: u128,
+
+    /// What holds of a server's, once its limits are given.
+    pub fn invariants(bounds: *const Bounds) void {
+        assert(bounds.request_body_max >= http.body_max_floor);
+        assert(bounds.request_body_max <= http.body_max_ceiling);
+        // Under `kissly dev` the build is learned, and may be none yet.
+        if (!bounds.engine) assert(bounds.engine_build == 0);
+    }
 
     /// A tick of the server's passed.
     pub fn advance(bounds: *Bounds, connections: anytype) void {

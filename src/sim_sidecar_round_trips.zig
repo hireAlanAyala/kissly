@@ -9,6 +9,8 @@ const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const sidecar_dispatch = @import("dte/sidecar_dispatch.zig");
 const App = @import("app.zig");
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
 const marks = @import("dte/marks.zig");
 const http = @import("dte/http.zig");
 const two_trips_path = sidecar_harness.two_trips_path;
@@ -145,8 +147,8 @@ test "1-RT: a reroute that names another operation is judged as that one's" {
     // The server guesses update_product from PUT /products/:id, a
     // mutation, and prefetches for it. The sidecar, whose table does not
     // agree, answers with list_products' route result: a read.
-    assert(App.Operation.update_product.is_mutation());
-    assert(!App.Operation.list_products.is_mutation());
+    assert(ops.update_product.is_mutation());
+    assert(!ops.list_products.is_mutation());
     h.sidecar.route_decline = .reroute;
     // A write returned for the rerouted operation must be judged
     // against that operation, not the guess: list_products is a read.
@@ -191,7 +193,7 @@ test "1-RT: rerouted to an operation that renders → 200 in two round trips" {
     // trip: it runs that query ahead); only the handlers' `route`
     // functions can tell, and the simulated sidecar's names
     // list_products, a read that renders.
-    assert(App.prefetch_specs[@intFromEnum(App.Operation.list_collections)] != null);
+    assert(App.prefetch_specs()[@intFromEnum(ops.list_collections)] != null);
     h.io.inject_get(TestHarness.http_slot, "/collections");
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp.expect_ok();
@@ -317,7 +319,7 @@ test "1-RT: a request the handler's route declines is answered as unmapped" {
 
     // A mutation, so the declined CALL also has to give back its place
     // in the mutation order.
-    assert(App.Operation.update_product.is_mutation());
+    assert(ops.update_product.is_mutation());
     h.sidecar.route_decline = .routed;
 
     const mark = marks.check("turned away");
@@ -641,9 +643,9 @@ test "2-RT: a search of 4,000 characters on the TypeScript example is served" {
     // and under this project's.
     comptime assert(4_184 <= protocol.declarations_max);
     comptime assert(4_012 <= http.body_max);
-    comptime assert(4_012 <= App.route_body_max);
+    comptime assert(4_012 <= project_names.compiled.route_body_max);
     comptime assert(4_000 > sidecar_dispatch.handle_render_params_max);
-    assert(App.prefetch_specs[@intFromEnum(App.Operation.list_products)] != null);
+    assert(App.prefetch_specs()[@intFromEnum(ops.list_products)] != null);
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -685,14 +687,14 @@ fn http_server_closed(h: *TestHarness) bool {
 test "body limits: this project's are not the default, nor a multiple of 16" {
     // `sim_sidecar_project.zig` declares them, so every test here runs
     // with them; the two differ so that one taken for the other fails.
-    comptime assert(App.request_body_max == 5_000);
-    comptime assert(App.route_body_max == 5_003);
-    comptime assert(App.request_body_max != http.body_max);
-    comptime assert(App.route_body_max % 16 != 0);
+    comptime assert(project_names.compiled.request_body_max == 5_000);
+    comptime assert(project_names.compiled.route_body_max == 5_003);
+    comptime assert(project_names.compiled.request_body_max != http.body_max);
+    comptime assert(project_names.compiled.route_body_max % 16 != 0);
     // The message holds a worker's failure body, larger than either:
     // the framework keeps its room, and the project sets nothing for it.
-    comptime assert(App.body_max == protocol.worker_failure_body_max);
-    comptime assert(App.request_body_max % 16 != 0);
+    comptime assert(project_names.body_max == protocol.worker_failure_body_max);
+    comptime assert(project_names.compiled.request_body_max % 16 != 0);
 }
 
 test "body limits: an HTTP body of request_body_max reaches the CALL whole, one more closes" {
@@ -703,8 +705,8 @@ test "body limits: an HTTP body of request_body_max reaches the CALL whole, one 
     h.connect_sidecar();
     h.connect_http();
 
-    var buf: [App.request_body_max + 1]u8 = undefined;
-    const body = body_padded(&buf, App.request_body_max);
+    var buf: [project_names.compiled.request_body_max + 1]u8 = undefined;
+    const body = body_padded(&buf, App.request_body_max());
 
     // One trip: `POST /products` (the server runs its prefetch and
     // sends the request for `route` to run).
@@ -729,7 +731,7 @@ test "body limits: an HTTP body of request_body_max reaches the CALL whole, one 
     // One byte more: it is answered that it is too large, and the
     // sidecar is not asked.
     const calls_before = h.sidecar.calls_processed;
-    const over = body_padded(&buf, App.request_body_max + 1);
+    const over = body_padded(&buf, App.request_body_max() + 1);
     const mark = marks.check("request too large: a body");
     h.io.inject_post(TestHarness.http_slot, "/products", over);
     const refused = h.wait_response() orelse return error.TestUnexpectedResult;
@@ -747,17 +749,17 @@ test "body limits: a two-trip route body of body_max is served, one more is refu
     h.connect_sidecar();
     h.connect_http();
 
-    var route_body: [App.route_body_max + 1]u8 = undefined;
+    var route_body: [project_names.compiled.route_body_max + 1]u8 = undefined;
     @memset(&route_body, 'r');
 
-    h.sidecar.route_body = route_body[0..App.route_body_max];
+    h.sidecar.route_body = route_body[0..project_names.compiled.route_body_max];
     h.sidecar.body_seen = null;
     h.io.inject_post(TestHarness.http_slot, two_trips_path, "{}");
     const served = h.wait_response() orelse return error.TestUnexpectedResult;
     try served.expect_ok();
     try std.testing.expectEqualSlices(
         u8,
-        route_body[0..App.route_body_max],
+        route_body[0..project_names.compiled.route_body_max],
         h.sidecar.body_seen.?,
     );
     h.prepare_next_request();
@@ -789,7 +791,7 @@ test "2-RT: a route result that names a worker's operation is a violation" {
     h.connect_http();
 
     const worker_operation = sidecar_harness.worker_operation;
-    comptime assert(worker_operation.is_worker());
+    assert(worker_operation.is_worker());
     h.sidecar.route_operation = worker_operation;
     const mark = marks.check("route_prefetch: route result names .{s}, a worker's action");
     h.io.inject_post(TestHarness.http_slot, two_trips_path, "{}");
@@ -820,8 +822,8 @@ test "2-RT: a route result that names a cron's operation is a violation" {
     h.connect_sidecar();
     h.connect_http();
 
-    const cron_operation = App.crons[0];
-    comptime assert(App.is_cron(cron_operation));
+    const cron_operation = App.crons()[0];
+    assert(App.is_cron(cron_operation));
     h.sidecar.route_operation = cron_operation;
     const calls_before = h.sidecar.calls_processed;
     const mark = marks.check("route_prefetch: route result names .{s}, a cron");

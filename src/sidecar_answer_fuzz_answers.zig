@@ -15,6 +15,8 @@ const pack_fields = @import("dte/pack_fields.zig");
 const pack_name = @import("dte/pack_name.zig");
 const constants = @import("dte/constants.zig");
 const App = @import("app.zig");
+const operations_all = @import("project_names.zig").operations_all;
+const statuses_all = @import("project_names.zig").statuses_all;
 
 const answer_fuzz = @import("sidecar_answer_fuzz.zig");
 const AnswerForm = answer_fuzz.AnswerForm;
@@ -421,7 +423,7 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
     // An operation no handler serves any more, which a route may name,
     // has no status, `ok` neither. Of a status that is not the
     // operation's the keep byte says nothing.
-    const statuses = App.operation_statuses[@intFromEnum(context.operation)];
+    const statuses = App.operation_statuses()[@intFromEnum(context.operation)];
     const status_known = shape.status != .unknown and statuses.len > 0;
     if (shape.keep == 1 and shape.status == .ok and status_known) return .refuse;
     if (shape.writes > protocol.writes_max) return .refuse;
@@ -521,7 +523,7 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
 /// A status the build read in the operation's handle that is not `ok`;
 /// null when it has none.
 fn status_refusal(prng: *PRNG, operation: App.Operation) ?App.Status {
-    const statuses = App.operation_statuses[@intFromEnum(operation)];
+    const statuses = App.operation_statuses()[@intFromEnum(operation)];
     if (statuses.len <= 1) return null;
     assert(std.mem.indexOfScalar(App.Status, statuses, .ok) != null);
     const start = prng.index(statuses);
@@ -533,9 +535,9 @@ fn status_refusal(prng: *PRNG, operation: App.Operation) ?App.Status {
 /// A status the build did not read in the operation's handle: one of the
 /// project's that is another's, when it draws one, or no status at all.
 fn status_other(prng: *PRNG, operation: App.Operation) []const u8 {
-    const statuses = App.operation_statuses[@intFromEnum(operation)];
-    const drawn = prng.enum_uniform(App.Status);
-    if (std.mem.indexOfScalar(App.Status, statuses, drawn) == null) return @tagName(drawn);
+    const statuses = App.operation_statuses()[@intFromEnum(operation)];
+    const drawn = statuses_all[prng.index(statuses_all)];
+    if (std.mem.indexOfScalar(App.Status, statuses, drawn) == null) return App.status_name(drawn);
     return ([_][]const u8{ "zz", "", "OK", "ok\n", "s" ** 300 })[prng.int_inclusive(u8, 4)];
 }
 
@@ -548,7 +550,7 @@ pub fn handle_build(
     const prng = &env.prng;
     const status: []const u8 = switch (shape.status) {
         .ok => "ok",
-        .refusal => @tagName(status_refusal(prng, context.operation).?),
+        .refusal => App.status_name(status_refusal(prng, context.operation).?),
         .unknown => status_other(prng, context.operation),
     };
     encoder.int(u16, @intCast(status.len));
@@ -1148,7 +1150,7 @@ pub fn frame_full_code_len(encoder: *const Encoder, shape: HandleShape, index: u
 /// id and a JSON body.
 pub fn dispatch_build(env: *Env, encoder: *Encoder, worker: App.Operation) void {
     const prng = &env.prng;
-    const name = @tagName(worker);
+    const name = App.operation_name(worker);
     encoder.int(u8, @intCast(name.len));
     encoder.bytes(name);
     const body = "{\"n\":1}";
@@ -1557,7 +1559,7 @@ pub fn route_shape_valid(env: *Env) RouteShape {
     return .{
         .operation = @intFromEnum(operation),
         .body_len = if (prng.chance(PRNG.ratio(1, 8)))
-            prng.int_inclusive(u32, App.route_body_max)
+            prng.int_inclusive(u32, App.route_body_max())
         else
             prng.int_inclusive(u32, 64),
         .queries = queries,
@@ -1575,8 +1577,8 @@ pub fn route_shape_limit(env: *Env) RouteShape {
         .queries_over => shape.queries = protocol.queries_max + 1,
         .declarations_at => return route_shape_declarations(shape, false),
         .declarations_over => return route_shape_declarations(shape, true),
-        .body_at => shape.body_len = App.route_body_max,
-        .body_over => shape.body_len = App.route_body_max + 1,
+        .body_at => shape.body_len = App.route_body_max(),
+        .body_over => shape.body_len = App.route_body_max() + 1,
         .sql_at, .sql_over, .sql_empty => |limit| {
             shape.sql_len_index = prng.int_inclusive(u8, shape.queries - 1);
             shape.sql_len = switch (limit) {
@@ -1616,7 +1618,7 @@ pub fn route_shape_declarations(shape_in: RouteShape, over: bool) RouteShape {
 /// declarations `declarations_len` bytes.
 pub fn route_verdict(shape: RouteShape, declarations_len: u32) Verdict {
     if (shape.no_query_count) return .refuse;
-    if (shape.body_len > App.route_body_max) return .refuse_kept;
+    if (shape.body_len > App.route_body_max()) return .refuse_kept;
     if (declarations_len > protocol.declarations_max) return .refuse;
     if (shape.queries > protocol.queries_max) return .refuse;
     if (shape.sql_len_index != null) {
@@ -1777,14 +1779,14 @@ pub fn route_field_mutate(
         .operation => {
             const value: u16 = switch (prng.int_inclusive(u8, 2)) {
                 0 => prng.int(u16),
-                1 => @intFromEnum(prng.enum_uniform(App.Operation)),
+                1 => @intFromEnum(operations_all[prng.index(operations_all)]),
                 2 => @intFromEnum(App.Operation.root),
                 else => unreachable,
             };
             std.mem.writeInt(u16, buf[0..2], value, .big);
             // The operation the route result names now (`route_checked`).
             record.operation = value;
-            const operation = std.meta.intToEnum(App.Operation, value) catch return .refuse;
+            const operation = App.operation_from_value(value) orelse return .refuse;
             if (operation == .root) return .refuse;
             // No request runs a worker's function, nor a cron's
             // handle.
@@ -1798,7 +1800,7 @@ pub fn route_field_mutate(
             std.mem.writeInt(u16, buf[18..20], value, .big);
             if (value == record.body_len) return .accept;
             if (route_body_at + @as(u32, value) > len) return .refuse;
-            if (value > App.route_body_max) return .refuse_kept;
+            if (value > App.route_body_max()) return .refuse_kept;
             return .either;
         },
         .query_count => {

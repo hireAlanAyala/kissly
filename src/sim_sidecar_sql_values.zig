@@ -6,6 +6,7 @@ const sidecar_harness = @import("sim_sidecar_harness.zig");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const protocol = @import("dte/protocol.zig");
 const marks = @import("dte/marks.zig");
 const two_trips_path = sidecar_harness.two_trips_path;
@@ -327,7 +328,7 @@ const sql_value_over = "SELECT printf('%.*c', 65536, 'x') AS v";
 /// The same, a blob.
 const sql_blob_over = "SELECT zeroblob(65536) AS v";
 /// Five values of 60,000 bytes: each under the limit, together more
-/// than a CALL's rows (`HandleRenderType(...).rows_max`) or a QUERY_RESULT
+/// than a CALL's rows (`HandleRender.rows_max`) or a QUERY_RESULT
 /// carries.
 const sql_rows_over = "SELECT printf('%.*c', 60000, 'x') AS v " ++
     "FROM (VALUES (1), (2), (3), (4), (5))";
@@ -507,7 +508,7 @@ test "values: a value at the limit reaches a one-trip CALL whole; over it, no ro
     h.connect_sidecar();
     h.connect_http();
 
-    assert(App.prefetch_specs[@intFromEnum(App.Operation.list_collections)] != null);
+    assert(App.prefetch_specs()[@intFromEnum(ops.list_collections)] != null);
     const insert = "INSERT INTO collections (id, name) " ++
         "VALUES (CAST(printf('%016d', (SELECT count(*) FROM collections)) AS BLOB), " ++
         "printf('%.*c', 65535, 'd'));";
@@ -542,7 +543,7 @@ test "values: rows that do not fit a one-trip CALL send no rows of the query" {
     h.connect_http();
 
     // Four values at the limit: more than a CALL carries
-    // (`HandleRenderType(...).rows_max` has room for three at this
+    // (`HandleRender.rows_max` has room for three at this
     // project's body limit).
     for (0..4) |_| {
         const insert = "INSERT INTO collections (id, name) " ++

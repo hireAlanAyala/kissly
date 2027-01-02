@@ -28,32 +28,13 @@ pub const StorageResult = enum { ok, not_found, err, busy, corruption };
 /// the shop; all other handlers return bare status.
 ///
 /// Defined here (not in handlers) because it's the interface contract
-/// between framework and handlers. Both native and sidecar handlers
-/// return this type.
+/// between framework and handlers: a sidecar's answer is read into it, and
+/// what a Zig handler returns, whose status is of the project's own enum,
+/// is turned into it (`native.zig`).
 pub const HandleResult = struct {
     status: App.Status = .ok,
     session: App.SessionChange = .none,
 };
-
-/// Validate a message's body for a given operation: the `input_valid`
-/// of the operation's entry in the project's `fuzz_hooks`
-/// (`fuzz_messages.zig`), where it has one, otherwise true. Used by the
-/// fuzzer and the benchmark to filter random messages before calling
-/// prefetch/commit. Only they call it, so only a project with
-/// `fuzz_messages` compiles it: a project with no Zig code has none.
-pub fn input_valid(msg: App.Message) bool {
-    return switch (msg.operation) {
-        .root => false,
-        inline else => |comptime_op| {
-            // Sidecar-only — no native validation.
-            if (comptime App.handler_dispatch.is_sidecar_operation(comptime_op)) return true;
-            const fuzz_hooks = @import("project").fuzz_messages.fuzz_hooks;
-            const hooks = @field(fuzz_hooks, @tagName(comptime_op));
-            if (@hasDecl(hooks, "input_valid")) return hooks.input_valid(msg);
-            return true; // no custom validation
-        },
-    };
-}
 
 /// State machine — framework services for the request pipeline.
 ///

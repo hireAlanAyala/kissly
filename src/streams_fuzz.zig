@@ -84,6 +84,9 @@ const sse = @import("dte/sse.zig");
 const time_mod = @import("dte/time.zig");
 const wal_mod = @import("dte/wal.zig");
 const App = @import("app.zig");
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_named = project_names.operation_named;
 const project = @import("project");
 const sim_io = @import("sim_io.zig");
 const auth = @import("dte/auth.zig");
@@ -101,7 +104,7 @@ const EntryHeader = wal_mod.EntryHeader;
 const log = std.log.scoped(.fuzz);
 
 /// Comptime: the checksum walks the operations' names.
-const registry_checksum = protocol.registry_checksum(App.Operation);
+const registry_checksum = protocol.registry_checksum(project.Operation);
 
 const sidecar_client: usize = 0;
 /// The clients that send writes: every SimIO client of large buffers
@@ -151,9 +154,9 @@ comptime {
     assert(window_ticks > 4 * prompt_ticks);
     assert(hold_ticks > 2);
     assert(requests_max > 4 * request_ticks_max * clients_max);
-    assert(App.is_live(project.live_operation_account));
     assert(project.live_operation_account == .get_product_inventory);
-    assert(!App.is_live(.transfer_inventory));
+    assert(project_names.is_live(ops.get_product_inventory));
+    assert(!project_names.is_live(ops.transfer_inventory));
 }
 
 /// The most data a RESULT carries.
@@ -815,7 +818,7 @@ fn server_init(env: *Env, seed: u64) !void {
     const db_path = try std.fmt.bufPrintZ(&env.db_path_buf, "{s}/app.db", .{dir});
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
-    env.storage = try Storage.init(db_path);
+    env.storage = try Storage.init(db_path, App.schema());
     // A page read just after each tick's check: the work that follows
     // meets the reads held, and one that did not let them go is found
     // (`Storage.reads_held_check`, `slot_reads_begin`).
@@ -829,7 +832,7 @@ fn server_init(env: *Env, seed: u64) !void {
         ));
     }
     assert(version_read(env) == env.version);
-    env.outside = try Storage.init(db_path);
+    env.outside = try Storage.init(db_path, App.schema());
 
     env.io.init_in_place(env.prng.int(u64));
     env.io.send_now_fault_probability = PRNG.ratio(env.prng.int_inclusive(u64, 3), 4);
@@ -837,7 +840,7 @@ fn server_init(env: *Env, seed: u64) !void {
     env.sm = StateMachine.init(&env.storage, 0, sim_io.test_key);
     env.tracer = try Trace.Tracer.init(env.allocator, env.time_sim.time(), .{});
 
-    const pending_index = try App.Wal.PendingIndex.create(env.allocator);
+    const pending_index = try App.Wal.pending_index_create(env.allocator);
     env.wal = try App.Wal.open(wal_path, pending_index, &env.storage, env.prng.int(u128) | 1);
     env.wal_fd = try std.posix.open(wal_path, .{ .ACCMODE = .RDONLY }, 0);
     // Past the log's root: every entry from here on is a commit.
@@ -948,7 +951,7 @@ fn answers_observe(env: *Env) void {
 
 /// Take the kills the server asked for, as main.zig does.
 fn kills_take(env: *Env) void {
-    const process = env.server.sidecar_kill_take() orelse return;
+    const process = (env.server.sidecar_kill_take() orelse return).process;
     assert(process == env.process);
     assert(env.server.sidecar_kill_take() == null);
     env.stats.kills += 1;
@@ -1276,7 +1279,7 @@ fn commit_apply(env: *Env, entry: []const u8) void {
     assert(header.entry_flags == .normal);
     assert(header.dispatch_count == 0);
     assert(header.completes_op == 0);
-    assert(header.operation == @intFromEnum(App.Operation.transfer_inventory));
+    assert(header.operation == @intFromEnum(ops.transfer_inventory));
     assert(header.write_count == 1);
     const tag = write_tag(header.body_sections(entry).?);
     const request = request_get(env, tag) orelse std.debug.panic(
@@ -1719,7 +1722,7 @@ fn watcher_ask(env: *Env, index: u8) void {
         .user = user,
         .issued_ms = issued_ms,
     } };
-    env.io.inject_get_stream(watcher_client_first + index, path, App.engine_build);
+    env.io.inject_get_stream(watcher_client_first + index, path, App.engine_build());
     env.io.cookie = cookie;
     const pipelined = env.prng.chance(env.swarm.pipelined);
     if (pipelined) env.io.inject_bytes(watcher_client_first + index, "x");
@@ -2074,7 +2077,7 @@ fn event_version(env: *Env, index: u8, event: []const u8) i64 {
         watcher.nonce,
     );
     var event_buffer: [2 * page_max]u8 = undefined;
-    const expected = sim_io.page_event(&event_buffer, App.engine_build, page);
+    const expected = sim_io.page_event(&event_buffer, App.engine_build(), page);
     if (!std.mem.eql(u8, expected, event)) event_panic(env, index, event);
     return version;
 }
@@ -2321,7 +2324,7 @@ fn sidecar_connect(env: *Env) void {
         registry_checksum,
         env.process,
         0,
-        App.build_digest,
+        App.build_digest(),
         .requests,
     );
     var wire: [8 + protocol.ready_frame_size]u8 = undefined;
@@ -2445,7 +2448,7 @@ fn call_read(taken: shm_process.Call) Call {
 fn call_watcher(env: *Env, call: Call) ?u8 {
     if (call.function != .handle_render) return null;
     const seen = HandleRender.parse(call.args);
-    if (seen.operation != .get_product_inventory) return null;
+    if (seen.operation != ops.get_product_inventory) return null;
     const ask = ask_of_path(seen.path);
     assert(ask.watcher < env.swarm.watchers_count);
     const watcher = &env.watchers[ask.watcher];
@@ -2502,7 +2505,7 @@ fn call_answer(env: *Env, taken: shm_process.Call) void {
         // answers dispatches a worker, so no operation is ever submitted.
         .submitted_prefetch => {
             const operation = std.mem.readInt(u16, call.args[0..2], .big);
-            assert(App.is_cron(@enumFromInt(operation)));
+            assert(App.is_cron(App.operation_from_value(operation).?));
             result_write(env, call, .success, "\x00\x00");
         },
     }
@@ -2541,12 +2544,12 @@ const HandleRender = struct {
 fn handle_render_answer(env: *Env, call: Call) void {
     const seen = HandleRender.parse(call.args);
     if (App.is_cron(seen.operation)) return cron_answer(env, call, seen);
-    switch (seen.operation) {
+    switch (operation_named(seen.operation)) {
         .transfer_inventory => transfer_answer(env, call, seen),
         .get_product_inventory => stream_answer(env, call, seen),
         else => std.debug.panic(
             "streams fuzz: a handle_render CALL of {s}, which no request makes",
-            .{@tagName(seen.operation)},
+            .{App.operation_name(seen.operation)},
         ),
     }
 }
@@ -2649,7 +2652,7 @@ fn row_version(rows: []const u8) i64 {
 /// A cron's run: nothing to do, nothing written.
 fn cron_answer(env: *Env, call: Call, seen: HandleRender) void {
     assert(seen.path.len == 0);
-    const one_trip = App.prefetch_specs[@intFromEnum(seen.operation)] != null;
+    const one_trip = App.prefetch_specs()[@intFromEnum(seen.operation)] != null;
     assert(std.mem.eql(u8, seen.body, if (one_trip) "" else "{}"));
     var encoder: Encoder = .{ .buffer = env.answer };
     answer_head_encode(&encoder, .none, 0);

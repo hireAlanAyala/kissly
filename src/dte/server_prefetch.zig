@@ -26,7 +26,6 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
         const Storage = std.meta.Child(
             @FieldType(std.meta.Child(@FieldType(Server, "state_machine")), "storage"),
         );
-        const HandleRender = sidecar_dispatch.HandleRenderType(App.body_max);
         const SidecarAnswer = @import("sidecar_answer.zig").SidecarAnswerType(App);
 
         /// Why a prefetch failed, as the operation's failure record says
@@ -73,11 +72,11 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
                     storage,
                     FailureCause.of_query(storage.raw_fault),
                 );
-                const keys = App.prefetch_keys[@intFromEnum(operation)];
+                const keys = App.prefetch_keys()[@intFromEnum(operation)];
                 var stream = std.io.fixedBufferStream(&failure.text_buf);
                 // A full buffer cuts the text: the rest is not written.
                 stream.writer().print("[prefetch] .{s}: \"{s}\", {s}: {s}", .{
-                    @tagName(operation),
+                    App.operation_name(operation),
                     // The build's names, in the prefetch's order. A
                     // sidecar that declared more queries has none.
                     if (index < keys.len) keys[index] else "?",
@@ -109,7 +108,7 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
             // A full buffer cuts the text: the rest is not written.
             stream.writer().print("[{s}] .{s}: {s}: {s}", .{
                 @tagName(lifecycle),
-                @tagName(operation),
+                App.operation_name(operation),
                 storage.raw_error(),
                 sql,
             }) catch {};
@@ -134,7 +133,7 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
             path_params: *const parse.RouteParams,
             target_query: []const u8,
             body: []const u8,
-            rows_buf: *[HandleRender.rows_max]u8,
+            rows_buf: []u8,
             params_buf: *[sidecar_dispatch.handle_render_params_max]u8,
             reference: u128,
             failure: *Failure,

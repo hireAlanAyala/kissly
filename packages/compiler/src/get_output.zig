@@ -83,7 +83,7 @@ pub fn handle(ctx: Context, _: *t.Db) t.HandleResult {
     const build = ctx.prefetched.build orelse return .{ .status = .not_found };
     const page = ctx.prefetched.page.?; // A sum has a row, of none too.
     if (!build.sealed) {
-        assert(build.rows == 0);
+        // It may have lines, of the parts that are made. None is given.
         assert(page.rows == 0);
         return .{ .status = .not_sealed };
     }

@@ -12,8 +12,6 @@ const std = @import("std");
 
 const check_steps = @import("check_steps.zig");
 const http = @import("dte/http.zig");
-const project_shapes = @import("dte/project.zig");
-const route_table = @import("dte/route_table.zig");
 
 const Error = error{OutOfMemory};
 
@@ -50,19 +48,23 @@ pub fn of(comptime Project: type) *const Names {
         };
 
         fn answer(arena: std.mem.Allocator, operation: Operation) Error!Answer {
-            const statuses = Project.operation_statuses[@intFromEnum(operation)];
+            const statuses = Project.operation_statuses()[@intFromEnum(operation)];
             var list: std.ArrayListUnmanaged(u8) = .empty;
             // Any of them is what to write: `ok`, where it is one.
             var status: []const u8 = "ok";
             for (statuses, 0..) |value, index| {
                 if (index > 0) try list.appendSlice(arena, ", ");
-                try list.appendSlice(arena, @tagName(value));
-                if (index == 0) status = @tagName(value);
+                try list.appendSlice(arena, Project.status_name(value));
+                if (index == 0) status = Project.status_name(value);
             }
             for (statuses) |value| {
-                if (std.mem.eql(u8, @tagName(value), "ok")) status = "ok";
+                if (std.mem.eql(u8, Project.status_name(value), "ok")) status = "ok";
             }
-            return .{ .action = @tagName(operation), .status = status, .statuses = list.items };
+            return .{
+                .action = Project.operation_name(operation),
+                .status = status,
+                .statuses = list.items,
+            };
         }
 
         fn reached(arena: std.mem.Allocator, method: http.Method, text: []const u8) Error!?Answer {
@@ -76,40 +78,39 @@ pub fn of(comptime Project: type) *const Names {
             }
             try path.appendSlice(arena, text[pos..]);
             const end = std.mem.indexOfScalar(u8, path.items, '?') orelse path.items.len;
-            @setEvalBranchQuota(project_shapes.branches_max);
-            const found = route_table.find(Project.routes, method, path.items[0..end]) orelse
+            const found = Project.route_find(method, path.items[0..end]) orelse
                 return null;
-            return try answer(arena, Project.routes[found.index].operation);
+            return try answer(arena, Project.routes()[found.index].operation);
         }
 
         fn any(arena: std.mem.Allocator) Error!?Answer {
-            for (Project.routes) |route| {
+            for (Project.routes()) |route| {
                 if (route.method != .get) return try answer(arena, route.operation);
             }
-            if (Project.routes.len == 0) return null;
-            return try answer(arena, Project.routes[0].operation);
+            if (Project.routes().len == 0) return null;
+            return try answer(arena, Project.routes()[0].operation);
         }
 
         fn worker(arena: std.mem.Allocator, name: []const u8) Error!?Worker {
-            const operation = project_shapes.operation_from_name(Operation, name) orelse
+            const operation = Project.operation_from_name(name) orelse
                 return null;
             if (!operation.is_worker()) return null;
             const index = @intFromEnum(operation);
-            const named = Project.worker_operations[index];
+            const named = Project.worker_operations()[index];
             return .{
-                .name = @tagName(operation),
-                .action = if (named.len > 0) @tagName(named[0]) else null,
-                .failure = try answer(arena, Project.worker_failures[index].?),
+                .name = Project.operation_name(operation),
+                .action = if (named.len > 0) Project.operation_name(named[0]) else null,
+                .failure = try answer(arena, Project.worker_failures()[index].?),
             };
         }
 
         fn workers(arena: std.mem.Allocator) Error![]const u8 {
             var list: std.ArrayListUnmanaged(u8) = .empty;
-            @setEvalBranchQuota(project_shapes.branches_max);
-            for (comptime std.enums.values(Operation)) |operation| {
+            var operations = Project.operations();
+            while (operations.next()) |operation| {
                 if (!operation.is_worker()) continue;
                 if (list.items.len > 0) try list.appendSlice(arena, ", ");
-                try list.appendSlice(arena, @tagName(operation));
+                try list.appendSlice(arena, Project.operation_name(operation));
             }
             return list.items;
         }

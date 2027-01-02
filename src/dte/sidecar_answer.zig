@@ -16,7 +16,6 @@ const FailureCause = @import("failure_record.zig").Cause;
 const marks = @import("marks.zig");
 const pack_fields = @import("pack_fields.zig");
 const pack_name = @import("pack_name.zig");
-const project_shapes = @import("project.zig");
 const write_places = @import("write_places.zig");
 const log = marks.wrap_log(std.log.scoped(.sidecar_answer));
 
@@ -415,7 +414,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 log.mark.warn("ref={x:0>32}: " ++
                     call_name ++ ": declarations of .{s} are {d} bytes, limit {d}", .{
                     reference,
-                    @tagName(op),
+                    App.operation_name(op),
                     data.len,
                     proto.declarations_max,
                 });
@@ -423,7 +422,10 @@ pub fn SidecarAnswerType(comptime App: type) type {
             }
             if (data.len == 0) {
                 log.mark.warn("ref={x:0>32}: " ++
-                    call_name ++ ": .{s} has no query count", .{ reference, @tagName(op) });
+                    call_name ++ ": .{s} has no query count", .{
+                    reference,
+                    App.operation_name(op),
+                });
                 return false;
             }
             const query_count = data[0];
@@ -431,7 +433,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 log.mark.warn("ref={x:0>32}: " ++
                     call_name ++ ": .{s} declares {d} queries, limit {d}", .{
                     reference,
-                    @tagName(op),
+                    App.operation_name(op),
                     query_count,
                     proto.queries_max,
                 });
@@ -447,20 +449,20 @@ pub fn SidecarAnswerType(comptime App: type) type {
                             call_name ++ ": .{s} query {d}: " ++
                             "declaration malformed at byte {d} of {d}", .{
                             reference,
-                            @tagName(op),
+                            App.operation_name(op),
                             index + 1,
                             at,
                             data.len,
                         }),
                         error.SqlEmpty => log.mark.warn("ref={x:0>32}: " ++
                             call_name ++ ": .{s} query {d}: " ++
-                            "has no SQL", .{ reference, @tagName(op), index + 1 }),
+                            "has no SQL", .{ reference, App.operation_name(op), index + 1 }),
                         // A declaration's SQL length is after its mode.
                         error.SqlTooLong => log.mark.warn("ref={x:0>32}: " ++
                             call_name ++ ": .{s} query {d}: " ++
                             "SQL of {d} bytes, limit {d}", .{
                             reference,
-                            @tagName(op),
+                            App.operation_name(op),
                             index + 1,
                             std.mem.readInt(u16, data[at + 1 ..][0..2], .big),
                             proto.sql_max,
@@ -504,7 +506,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 log.mark.warn("ref={x:0>32}: " ++
                     call_name ++ ": .{s} names {d} keys for {d} queries", .{
                     reference,
-                    @tagName(op),
+                    App.operation_name(op),
                     if (start == data.len) 0 else data[start],
                     modes.len,
                 });
@@ -516,7 +518,9 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 if (pos + 1 + key_len + 1 > data.len) {
                     log.mark.warn("ref={x:0>32}: " ++
                         call_name ++ ": .{s} key {d}: keys cut short at byte " ++
-                        "{d} of {d}", .{ reference, @tagName(op), index + 1, pos, data.len });
+                        "{d} of {d}", .{
+                        reference, App.operation_name(op), index + 1, pos, data.len,
+                    });
                     return false;
                 }
                 pos += 1 + key_len;
@@ -524,7 +528,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     log.mark.warn("ref={x:0>32}: " ++
                         call_name ++ ": .{s} key {d}: mode {d}, its query's {d}", .{
                         reference,
-                        @tagName(op),
+                        App.operation_name(op),
                         index + 1,
                         data[pos],
                         @intFromEnum(mode),
@@ -538,7 +542,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 log.mark.warn("ref={x:0>32}: " ++ call_name ++
                     ": .{s}: {d} bytes after the keys", .{
                     reference,
-                    @tagName(op),
+                    App.operation_name(op),
                     data.len - pos,
                 });
                 return false;
@@ -575,7 +579,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                         "of .{s} do not hold a status, session and write count", .{
                         reference,
                         data.len,
-                        @tagName(slot.operation),
+                        App.operation_name(slot.operation),
                     }),
                     // Logged where it was read.
                     error.Session, error.Keep => {},
@@ -630,7 +634,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                         "{d} dispatches, {d} deleted files and {s}. Refused: the " ++
                         "action is not marked as a write. Rebuild the project.", .{
                         reference,
-                        @tagName(slot.operation),
+                        App.operation_name(slot.operation),
                         write_count,
                         dispatch_count,
                         delete_count,
@@ -642,7 +646,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             if (refusal_unkept(slot, reference)) |refusal| return refusal;
             // Whether it can be shown is the server's to say, which has
             // the key of its name (`server_packs.zig`).
-            if (App.uses_pack and slot.handle_pack) return null;
+            if (App.uses_pack() and slot.handle_pack) return null;
             if (slot.items_kept) return items_unplaceable(slot, reference);
             return items_undeliverable(slot, reference);
         }
@@ -665,7 +669,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 "to a navigation: its document is the page whole, and only a call's answer or " ++
                 "a stream's event places or removes. Failed, nothing applied.", .{
                 reference,
-                @tagName(slot.operation),
+                App.operation_name(slot.operation),
                 slot.handle_item_placed,
             });
             slot.handle_items_unplaceable = true;
@@ -695,7 +699,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 "them. Failed, nothing applied. To serve such a request, return markup alone " ++
                 "when ctx.call holds nothing.", .{
                 reference,
-                @tagName(slot.operation),
+                App.operation_name(slot.operation),
                 slot.handle_item_scripts,
             });
             slot.handle_items_undeliverable = true;
@@ -713,7 +717,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
         fn items_read(slot: *Slot, answer: []u8, start: u32, reference: u128) bool {
             const proto = @import("protocol.zig");
             assert(start <= answer.len);
-            const operation = @tagName(slot.operation);
+            const operation = App.operation_name(slot.operation);
             if (start == answer.len) {
                 log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: the answer of .{s} " ++
                     "ends before its item count", .{ reference, operation });
@@ -763,7 +767,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 // Nearly every item, and what every request pays.
                 if (kind == .html) {
                     page_len += len;
-                } else if (App.uses_pack and kind == .pack) {
+                } else if (App.uses_pack() and kind == .pack) {
                     if (count > 1) {
                         log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: .{s} " ++
                             "returned a file among {d} items: a file is the whole answer", .{
@@ -804,7 +808,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             slot.handle_items_checksum = checksum(answer[start..]);
             slot.html_offset = start;
             slot.html_len = 0;
-            if (slot.items_kept or (App.uses_pack and slot.handle_pack)) {
+            if (slot.items_kept or (App.uses_pack() and slot.handle_pack)) {
                 slot.items_offset = start;
                 slot.items_len = @intCast(answer.len - start);
                 return true;
@@ -913,7 +917,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
         fn pack_check(bytes: []const u8, reference: u128, operation: []const u8) bool {
             const pack_store = @import("pack_store.zig");
             const why = why: {
-                if (comptime !App.uses_pack) {
+                if (!App.uses_pack()) {
                     break :why "came to a server built when no code of the project packed a " ++
                         "file. Build it again";
                 }
@@ -1028,7 +1032,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             var stream = std.io.fixedBufferStream(&slot.refusal_text_buf);
             const w = stream.writer();
             // A full buffer cuts the text: the rest is not written.
-            w.print("[" ++ phase ++ "] .{s}: ", .{@tagName(slot.operation)}) catch {};
+            w.print("[" ++ phase ++ "] .{s}: ", .{App.operation_name(slot.operation)}) catch {};
             w.print(format, args) catch {};
             slot.refusal_cause = cause;
             slot.refusal_text_len = @intCast(stream.pos);
@@ -1053,12 +1057,12 @@ pub fn SidecarAnswerType(comptime App: type) type {
         fn status_read(slot: *Slot, name: []const u8) App.Status {
             const protocol = @import("protocol.zig");
             assert(slot.refusal_cause == null);
-            const statuses = App.operation_statuses[@intFromEnum(slot.operation)];
+            const statuses = App.operation_statuses()[@intFromEnum(slot.operation)];
             assert(statuses.len <= protocol.operation_statuses_max);
             // Among the operation's own, not the project's: at most 64,
             // however many statuses the project has.
             for (statuses) |status| {
-                if (std.mem.eql(u8, @tagName(status), name)) return status;
+                if (std.mem.eql(u8, App.status_name(status), name)) return status;
             }
             // What a sidecar named may be any bytes: a line of the log
             // is one line.
@@ -1092,8 +1096,8 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 "{d} dispatches and {d} deleted files, and does not keep them. Failed: a " ++
                 "refusal changes nothing; return `keep: true` beside the status to keep them.", .{
                 reference,
-                @tagName(slot.operation),
-                @tagName(slot.handle_status),
+                App.operation_name(slot.operation),
+                App.status_name(slot.handle_status),
                 write_count,
                 dispatch_count,
                 delete_count,
@@ -1139,9 +1143,9 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: .{s} answered " ++
                     "keep byte {d} with status {s}", .{
                     reference,
-                    @tagName(slot.operation),
+                    App.operation_name(slot.operation),
                     data[pos],
-                    @tagName(slot.handle_status),
+                    App.status_name(slot.handle_status),
                 });
                 return error.Keep;
             }
@@ -1172,7 +1176,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             const session_byte = std.meta.intToEnum(protocol.SessionByte, data[pos]) catch {
                 log.mark.warn("ref={x:0>32}: " ++
                     "sidecar: handle RESULT refused: .{s} answered session " ++
-                    "byte {d}", .{ reference, @tagName(slot.operation), data[pos] });
+                    "byte {d}", .{ reference, App.operation_name(slot.operation), data[pos] });
                 return error.Session;
             };
             pos += 1;
@@ -1184,7 +1188,9 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 if (user == 0) {
                     log.mark.warn("ref={x:0>32}: " ++
                         "sidecar: handle RESULT refused: .{s} names user zero " ++
-                        "in its session change", .{ reference, @tagName(slot.operation) });
+                        "in its session change", .{
+                        reference, App.operation_name(slot.operation),
+                    });
                     return error.Session;
                 }
             }
@@ -1201,7 +1207,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: .{s} changes a " ++
                         "session, and has no browser (submitted by a worker, or a cron)", .{
                         reference,
-                        @tagName(slot.operation),
+                        App.operation_name(slot.operation),
                     });
                     return error.Session;
                 }
@@ -1230,7 +1236,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     "sidecar: handle RESULT refused: .{s} returned {d} writes, " ++
                     "the limit is {d}", .{
                     reference,
-                    @tagName(operation),
+                    App.operation_name(operation),
                     count,
                     protocol.writes_max,
                 });
@@ -1248,7 +1254,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                             reference,
                             index + 1,
                             count,
-                            @tagName(operation),
+                            App.operation_name(operation),
                         }),
                         error.SqlEmpty => log.mark.warn("ref={x:0>32}: " ++
                             "sidecar: handle RESULT refused: " ++
@@ -1256,7 +1262,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                             reference,
                             index + 1,
                             count,
-                            @tagName(operation),
+                            App.operation_name(operation),
                         }),
                         error.SqlTooLong => log.mark.warn("ref={x:0>32}: " ++
                             "sidecar: handle RESULT refused: " ++
@@ -1264,7 +1270,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                             reference,
                             index + 1,
                             count,
-                            @tagName(operation),
+                            App.operation_name(operation),
                             std.mem.readInt(u16, answer[pos..][0..2], .big),
                             protocol.sql_max,
                         }),
@@ -1293,7 +1299,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: the rows of " ++
                     ".{s}'s {d} writes are cut short", .{
                     reference,
-                    @tagName(slot.operation),
+                    App.operation_name(slot.operation),
                     count,
                 });
                 return null;
@@ -1308,7 +1314,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                         "of .{s} expects rows of kind {d}, count {d}", .{
                         reference,
                         index + 1,
-                        @tagName(slot.operation),
+                        App.operation_name(slot.operation),
                         answer[at],
                         rows,
                     });
@@ -1368,7 +1374,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     // (`Failures.slot_failed`), by its cause.
                     log.mark.warn("ref={x:0>32}: .{s}: handler write failed: {s}", .{
                         reference,
-                        @tagName(slot.operation),
+                        App.operation_name(slot.operation),
                         write_view.storage.write_failure(),
                     });
                     return false;
@@ -1388,7 +1394,8 @@ pub fn SidecarAnswerType(comptime App: type) type {
             // The disk's fault, or another program's lock: no line's.
             if (!FailureCause.of_write(storage.raw_fault).names_place()) return;
             var buffer: [write_places.place_max]u8 = undefined;
-            const place = write_places.find(path, @tagName(operation), sql, &buffer) orelse return;
+            const name = App.operation_name(operation);
+            const place = write_places.find(path, name, sql, &buffer) orelse return;
             storage.write_failure_place_set(place);
         }
 
@@ -1437,7 +1444,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             if (start == answer.len) {
                 log.mark.warn("ref={x:0>32}: " ++
                     "sidecar: handle RESULT refused: the answer of .{s} ends " ++
-                    "before its dispatch count", .{ reference, @tagName(operation) });
+                    "before its dispatch count", .{ reference, App.operation_name(operation) });
                 return error.Violation;
             }
             const count = answer[start];
@@ -1451,7 +1458,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     "sidecar: handle RESULT refused: .{s} dispatches {d} workers, " ++
                     "the limit is {d}", .{
                     reference,
-                    @tagName(operation),
+                    App.operation_name(operation),
                     count,
                     constants.dispatches_per_handle_max,
                 });
@@ -1464,7 +1471,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     "sidecar: handle RESULT refused: .{s}, submitted for a worker's " ++
                     "dispatch, dispatches {d} workers, the limit is {d}", .{
                     reference,
-                    @tagName(operation),
+                    App.operation_name(operation),
                     count,
                     constants.submitted_dispatches_max,
                 });
@@ -1482,7 +1489,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                         reference,
                         index + 1,
                         count,
-                        @tagName(operation),
+                        App.operation_name(operation),
                     });
                     return error.Violation;
                 };
@@ -1493,12 +1500,12 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 // directory, a name built at run time) is refused here,
                 // and fails its request as a case the build rules out
                 // would (`.failed`). Nothing of it is applied or logged.
-                if (pd.worker_operation(App.Operation, parsed.name) == null) {
+                if (pd.worker_operation(App, parsed.name) == null) {
                     log.mark.warn("ref={x:0>32}: " ++
                         "sidecar: handle RESULT refused: .{s} dispatches '{s}', " ++
                         "which names no worker of this project", .{
                         reference,
-                        @tagName(operation),
+                        App.operation_name(operation),
                         parsed.name,
                     });
                     return error.NoSuchWorker;
@@ -1513,7 +1520,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                         "sidecar: handle RESULT refused: .{s} dispatches '{s}' with a " ++
                         "body that is not JSON", .{
                         reference,
-                        @tagName(operation),
+                        App.operation_name(operation),
                         parsed.name,
                     });
                     return error.Violation;
@@ -1545,7 +1552,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             if (start == answer.len) {
                 log.mark.warn("ref={x:0>32}: " ++
                     "sidecar: handle RESULT refused: the answer of .{s} ends " ++
-                    "before its delete count", .{ reference, @tagName(slot.operation) });
+                    "before its delete count", .{ reference, App.operation_name(slot.operation) });
                 return null;
             }
             const count = answer[start];
@@ -1554,7 +1561,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     "sidecar: handle RESULT refused: .{s} deletes {d} files, " ++
                     "at most {d}", .{
                     reference,
-                    @tagName(slot.operation),
+                    App.operation_name(slot.operation),
                     count,
                     pack_fields.deletes_max,
                 });
@@ -1570,7 +1577,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                         "sidecar: handle RESULT refused: a file .{s} deletes " ++
                         "has no name the answer holds whole", .{
                         reference,
-                        @tagName(slot.operation),
+                        App.operation_name(slot.operation),
                     });
                     return null;
                 }
@@ -1607,7 +1614,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
 
             var pos: usize = 0;
             const operation_value = std.mem.readInt(protocol.OperationValue, data[0..2], .big);
-            const op = project_shapes.operation_from_value(App.Operation, operation_value) orelse
+            const op = App.operation_from_value(operation_value) orelse
                 return .violation;
             pos += 2;
             if (op == .root) return .violation;
@@ -1616,7 +1623,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             if (App.is_cron(op)) {
                 log.mark.warn("ref={x:0>32}: route_prefetch: route result names .{s}, a cron", .{
                     reference,
-                    @tagName(op),
+                    App.operation_name(op),
                 });
                 return .violation;
             }
@@ -1628,7 +1635,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 log.mark.warn("ref={x:0>32}: " ++
                     "route_prefetch: route result names .{s}, a worker's action", .{
                     reference,
-                    @tagName(op),
+                    App.operation_name(op),
                 });
                 return .violation;
             }
@@ -1648,12 +1655,12 @@ pub fn SidecarAnswerType(comptime App: type) type {
             // SDK refuses the same at the `route` that returned it, but
             // against the limit its build gave it, which READY does not
             // check is this one: not a violation.
-            if (body_len > App.route_body_max) {
+            if (body_len > App.route_body_max()) {
                 log.mark.warn(
                     "ref={x:0>32}: " ++
                         "route_prefetch: .{s} route body is {d} bytes, the most is {d} " ++
                         "(body_max)",
-                    .{ reference, @tagName(op), body_len, App.route_body_max },
+                    .{ reference, App.operation_name(op), body_len, App.route_body_max() },
                 );
                 return .failed;
             }

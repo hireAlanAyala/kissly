@@ -5,87 +5,135 @@
 # failure, crash, worker or request. src/write_ledger.zig says more.
 
 13631904 memset x2 dte.server.ServerType.wire_sidecar  # startup: the messages of the control socket, allocated once
-10627072 memset x1 dte.server.ServerType.init  # startup: the connections, allocated once
 9502720 memset x1 dte.server.ServerType.wire_sidecar  # startup: the workers' shared memory, zeroed once
+8531968 memset x1 dte.server.ServerType.init  # startup: the connections, allocated once
 4784128 memset x1 dte.server.ServerType.wire_sidecar  # startup: the requests' shared memory, zeroed once
-3223296 memset x1 dte.server.ServerType.init  # startup: the slots' large memory, allocated once
+3145648 memset x1 dte.server.ServerType.init  # startup: the slots' large memory, allocated once
 2097152 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copies of the answers, allocated once
 2097152 memset x5 replay_command.run_all  # command: `replay --all`, its processes' frames
 1048576 memset x1 dte.server.ServerType.init  # startup: the large response buffers, allocated once
-807952 memset x1 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
-807952 memset x1 dte.pending_dispatch.PendingIndexType.create  # startup: the index of dispatches, allocated once: 32 a worker
-807952 memset x1 dte.server.ServerType.init  # startup: the same, for a server given no index that the log was read into
-639264 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
-639264 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+671584 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
+671584 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+524288 memset x2 dte.server_packs.Packs.init  # startup: where the application packs files: what the packed files wait in, allocated once
 524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 262144 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
 262144 memset x1 main.failures_reference_run  # command: `failures --export-text`
 262144 memset x1 main.replay_text_read  # command: `replay` of a CALL as text
 262144 memset x1 replay_command.HandlersProcess.start  # command: `replay`, the frame the handlers answer into
-242276 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
-242276 memset x1 dte.server.ServerType.init  # startup: the rows of the CALL being built, allocated once
-83024 memset x8 dte.server.ServerType.init  # startup: a connection, for each
-76304 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
+131072 memset x2 pack_start.PackFiles.bucket_open  # startup: where the files are in a bucket: what speaks to it, allocated once
+120448 memset x1 main.tables_open  # startup: where the application packs files: what keeps them, made once
+120448 memset x1 pack_start.PackFiles.bucket_open  # startup: where the files are in a bucket: what speaks to it, allocated once
+100096 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
+98208 memset x1 dte.server.ServerType.tick  # request: of none; the metrics' counts, begun again when they are logged, every 100 s
+98208 memset x1 trace.init  # startup: the tracer
+76888 memcpy x1 http.Client.open  # worker: of none; a call to the bucket, on a thread of its own
+76880 memset x1 http.Client.connect  # worker: of none; a call to the bucket, on a thread of its own
+76880 memcpy x1 dte.pack_call.Caller.call  # worker: of none; a call to the bucket, on a thread of its own
+76880 memcpy x1 http.Client.connect  # worker: of none; a call to the bucket, on a thread of its own
+76328 memcpy x2 http.Client.Request.wait  # worker: of none; a call to the bucket, on a thread of its own
+76328 memcpy x1 http.Client.open  # worker: of none; a call to the bucket, on a thread of its own
+76320 memcpy x1 http.Client.Request.wait  # worker: of none; a call to the bucket, on a thread of its own
+76312 memcpy x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
+76312 memcpy x1 http.Client.Request.wait  # worker: of none; a call to the bucket, on a thread of its own
+73824 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
+69336 memset x1 dte.pack_cloud.Cloud.stop  # failure: the bucket cannot be used, and the server does not start
+69336 memset x1 pack_start.PackFiles.bucket_open  # startup: where the files are in a bucket: what speaks to it, allocated once
 67536 memcpy x1 dte.server.ServerType.init  # startup: the crons' schedule
-65552 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
-65537 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it sends from, for each
+66656 memset x8 dte.server.ServerType.init  # startup: a connection, for each
+66580 memset x1 crypto.tls.Client.writeEnd  # worker: of none; a call to the bucket, on a thread of its own
+66580 memset x3 dte.pack_call.Caller.call  # worker: of none; a call to the bucket, on a thread of its own
+66560 memset x1 crypto.tls.Client.readvAdvanced  # worker: of none; a call to the bucket, on a thread of its own
+65647 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
+65556 memcpy x1 compress.gzip.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
+65552 memset x1 compress.gzip.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
+65552 memset x2 compress.zlib.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own; and crash: compressed debug information
+65536 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it sends from, for each
 65536 memset x1 trace_command.read  # command: `trace`, the piece of the file it reads into
+47952 memcpy x2 main.tables_open  # startup: where the application packs files: what keeps them, made once
 47724 memset x1 dte.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
 47247 memset x1 dte.server.ServerType.failure_respond  # failure: the record on a failure page, with --development only
+43664 memset x1 dte.server_packs.Packs.init  # startup: where the application packs files: what the packed files wait in, allocated once
+33352 memset x1 dte.pack_call.Caller.call  # worker: of none; a call to the bucket, on a thread of its own
+33352 memset x2 http.Client.connectTcp  # worker: of none; a call to the bucket, on a thread of its own
+32768 memset x1 crypto.tls.Client.init  # worker: of none; a call to the bucket, on a thread of its own
 30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
-25136 memcpy x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
-25128 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
-25128 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
-25128 memcpy x2 main.server_run  # startup: the storage, returned by `open`
-25128 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
+25144 memcpy x1 dte.storage.SqliteStorage.open_file  # startup: the storage, built and returned
+25136 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
+25136 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
+25136 memcpy x2 main.server_run  # startup: the storage, returned by `open`
+25136 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
+22436 memset x1 dte.server.ServerType.init  # startup: the live streams' places, all free, and the live operations' pauses
+20028 memset x1 dte.server.ServerType.init  # startup: the declined actions' counts, none yet
+19712 memset x1 dte.server.ServerType.tick  # worker: of none; the names of the workers a trial did not run, every 100 s in which there were more
+17008 memcpy x84 crypto.tls.Client.init  # worker: of none; a call to the bucket, on a thread of its own
+17000 memset x1 dte.pack_call.Caller.call  # worker: of none; a call to the bucket, on a thread of its own
+17000 memset x1 mem.Allocator.create  # worker: of none; a connection to the bucket, on a thread of its own
+17000 memcpy x1 crypto.tls.Client.init  # worker: of none; a call to the bucket, on a thread of its own
+17000 memcpy x1 dte.pack_call.Caller.call  # worker: of none; a call to the bucket, on a thread of its own
+17000 memcpy x1 http.Client.connectTcp  # worker: of none; a call to the bucket, on a thread of its own
+16645 memset x2 crypto.tls.Client.init  # worker: of none; a call to the bucket, on a thread of its own
+16640 memset x1 crypto.tls.Client.prepareCiphertextRecord  # worker: of none; a call to the bucket, on a thread of its own
+16640 memset x1 crypto.tls.Client.readvAdvanced  # worker: of none; a call to the bucket, on a thread of its own
+16584 memset x1 dte.pack_cloud.Cloud.workers_stop  # failure: the bucket cannot be used, and the server does not start
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
-16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
-16384 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
-15296 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
-14756 memset x1 dte.server.ServerType.init  # startup: the live streams' places, all free
-13776 memset x1 main.admin_command_run  # command: `answers_counted` of the admin socket, the answers' counts cleared after they are written
-13776 memset x1 trace.init  # startup: the answers' counts by action and status, none yet
-12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
-10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
-9764 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
+16384 memset x1 dte.pack_call.resolve_system  # worker: of none; the bucket's name asked of the system, on a thread of its own
+15272 memset x1 dte.storage.SqliteStorage.open_file  # startup: the storage, before it is opened
+14456 memcpy x1 crypto.tls.Client.init  # worker: of none; a call to the bucket, on a thread of its own
+13984 memset x1 crypto.tls.Client.KeyShare.init  # worker: of none; a call to the bucket, on a thread of its own
+13984 memcpy x2 crypto.tls.Client.KeyShare.init  # worker: of none; a call to the bucket, on a thread of its own
+12288 memset x2 sort.block.block  # command: `trace` sorts the kinds of span it found; and startup: the routes' segments, sorted once for their index
+10721 memcpy x1 compress.gzip.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
+10721 memcpy x1 compress.zlib.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
 9652 memset x1 dte.server_workers.ServerWorkersType.submitted_start  # worker: the body its failure operation is given, once for a run that ended
 8472 memset x1 main.server_run  # startup: the place of the supervision in the loop's state, empty
 8464 memcpy x1 main.server_run  # startup: the supervision, returned by `init`
 8432 memset x1 dte.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log
 8416 memcpy x1 dte.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log
-8416 memcpy x1 dte.server.ServerType.commit_dispatch  # worker: the last of the index moved into the place of the dispatch that is over
+8416 memcpy x1 dte.server.ServerType.transaction_end  # worker: the last of the index moved into the place of the dispatch that is over
 8416 memcpy x1 dte.wal.WalType.recover_entry_dispatches  # startup: a dispatch read from the log, into the index
 8416 memcpy x1 dte.wal.WalType.recover_resolve  # startup: a dispatch the log says is over, out of the index
 8328 memcpy x1 dte.supervision.SupervisionType.init  # startup: the supervisor, given to the supervision
 8328 memcpy x1 main.server_run  # startup: the supervisor, returned by `init`
 8320 memcpy x1 main.server_run  # startup: the state machine, returned by `init`
-8249 memset x1 dte.supervisor.SupervisorType.init  # startup: the place of why a first start failed, empty
+8250 memset x1 dte.supervisor.SupervisorType.init  # startup: the place of why a first start failed, empty
 8224 memcpy x1 dte.revocations.RevocationsType.init  # startup: the revoked sessions, returned by `init`
 8224 memcpy x1 main.tables_open  # startup: the revoked sessions, read once the tables are the project's
 8224 memcpy x1 state_machine.StateMachineType.init_before_tables  # startup: the revoked sessions the server keeps, none yet
 8192 memset x1 dte.revocations.RevocationsType.init  # startup: the revoked sessions, empty
 8192 memset x2 dte.supervisor.SupervisorType.tick  # failure: why a sidecar process did not start, read from the file it left, for each that ended before it paired; and kept, only while the server waits for its first process
+8192 memset x1 dte.tables_check.check  # startup: the routes seen, none yet, to find two that take the same addresses
 8192 memset x1 main.cmd_copy  # command: `restore`, the note that a stopped one left
 8192 memset x1 main.tables_open  # startup: the revoked sessions, empty before they are read
 8192 memset x3 sort.block.block  # command: `failures` and `replay` sort the records they found, and a refused start the rescued files
-8128 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
+8160 memcpy x1 crypto.ff.Modulus.powPublic  # worker: of none; a call to the bucket, on a thread of its own
+8134 memset x1 dte.storage.SqliteStorage.open_file  # startup: the storage, before it is opened
+8096 memset x1 http.Client.connect  # worker: of none; a call to the bucket, on a thread of its own
 7936 memset x1 dte.server.ServerType.init  # startup: the slots' structs, all idle, set once
-6928 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
+7776 memcpy x1 crypto.ml_kem.Kyber.SecretKey.decaps  # worker: of none; a call to the bucket, on a thread of its own
 6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty
 6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go
+6208 memcpy x1 crypto.tls.Client.init  # worker: of none; a call to the bucket, on a thread of its own
 6200 memset x1 main.trace_summary  # command: `trace`, the thread ids, none seen yet
+6176 memcpy x1 crypto.ml_kem.Kyber.SecretKey.decaps  # worker: of none; a call to the bucket, on a thread of its own
+6176 memcpy x1 crypto.tls.Client.KeyShare.init  # worker: of none; a call to the bucket, on a thread of its own
 5640 memset x1 dte.wal.WalType.scan_entries  # startup: the dispatches of workers that were taken out, none seen yet
 5396 memset x1 dte.server.ServerType.request_admit  # failure: a cross-site write refused, with --development only
-5040 memset x1 dte.server.ServerType.tick  # request: of none; the metrics' counts, begun again when they are logged, every 100 s
-5040 memset x1 trace.init  # startup: the tracer
+5024 memcpy x1 dte.server.ServerType.init  # startup: which crons and workers a trial runs
+4612 memcpy x2 base64.standardBase64DecoderWithIgnore  # startup: where the files are in a bucket: the system's certificates, read once
+4608 memset x1 crypto.tls.Client.KeyShare.init  # worker: of none; a call to the bucket, on a thread of its own
+4608 memcpy x2 crypto.tls.Client.KeyShare.init  # worker: of none; a call to the bucket, on a thread of its own
 4384 memcpy x1 main.cmd_copy  # command: `backup`, why it failed, begun empty
 4384 memcpy x1 main.main  # command: `reset`, why the mark could not be written, begun empty
 4384 memcpy x3 rescue.run  # failure: the server's files are gone, why its copy could not be made
 4384 memcpy x1 restore_command.put_in_place  # command: `restore`, why it failed, begun empty
+4356 memcpy x1 base64.standardBase64DecoderWithIgnore  # startup: where the files are in a bucket: the system's certificates, read once
+4352 memcpy x1 base64.standardBase64DecoderWithIgnore  # startup: where the files are in a bucket: the system's certificates, read once
+4337 memset x1 compress.gzip.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own
+4337 memset x2 compress.zlib.decompressor  # worker: of none; an answer of the bucket, unpacked, on a thread of its own; and crash: compressed debug information
 4208 memset x1 dte.server.ServerType.poll_shm  # worker: its place let go, once for a run that ended
 4208 memset x1 dte.worker_dispatch.WorkerDispatchOrderedType.free  # worker: its place let go, once for a run that ended
 4134 memset x1 dte.server_workers.ServerWorkersType.run_ended_append  # worker: how it ended, for the log, once for a run that ended
-4111 memset x44 debug.panicExtra  # crash: the words of a panic
-4104 memcpy x1 dte.server.ServerType.commit_dispatch  # request: once for each worker its handle dispatches, into the index: its body
+4111 memset x15 debug.panicExtra  # crash: the words of a panic
+4104 memcpy x1 dte.server.ServerType.transaction_end  # request: once for each worker its handle dispatches, into the index: its body
 4097 memset x1 dte.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log

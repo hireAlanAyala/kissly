@@ -20,7 +20,8 @@ const posix = std.posix;
 const assert = std.debug.assert;
 const Crc32 = std.hash.crc.Crc32;
 const protocol = @import("dte/protocol.zig");
-const message = @import("project").message;
+const tables_file = @import("dte/tables.zig");
+const tables_refusal = @import("tables_refusal.zig");
 
 const shm_process = @import("dte/shm_process.zig");
 
@@ -45,6 +46,7 @@ pub fn main() !void {
         std.process.exit(1);
     };
 
+    if (tables_refusal.linked_refused()) std.process.exit(1);
     const stdout = std.io.getStdOut().writer();
 
     // --- Map SHM region ---
@@ -189,9 +191,8 @@ fn connect_and_ready(path: []const u8) !posix.fd_t {
     try posix.connect(fd, @ptrCast(&addr), @sizeOf(posix.sockaddr.un));
 
     // Build READY frame: [len: u32 BE][crc: u32 LE][READY payload].
-    // This sidecar is compiled with the server, from the same Operation
-    // enum and the same project file, so it reports the compiled-in
-    // registry and the build's digest.
+    // This sidecar is linked with the tables of the project the server is
+    // linked with, so it reports the same registry and the same build.
     const payload_size = protocol.ready_frame_size;
     var ready_payload: [payload_size]u8 = undefined;
     // The id of this process: a number no other sidecar process has
@@ -200,12 +201,12 @@ fn connect_and_ready(path: []const u8) !posix.fd_t {
     const process = process_id;
     protocol.build_ready_frame(
         &ready_payload,
-        comptime protocol.registry_checksum(message.Operation),
+        tables_file.get().registry_checksum,
         process,
         // Unknown: this benchmark's handlers are compiled into it, and
         // its CALLs are never recorded for replay.
         0,
-        @import("project").build_digest,
+        tables_file.get().build_digest,
         // It runs requests: this benchmark's handlers dispatch no worker.
         .requests,
     );

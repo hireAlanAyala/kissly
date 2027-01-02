@@ -32,6 +32,7 @@ note     src/compile_scan.zig is Zig: its asserts are not listed, nor whether a 
 note     src/compile_take.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/get_output.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/limits.zig is Zig: its asserts are not listed, nor whether a test ran them
+note     src/make_part.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/name_files.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/parts.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/put_piece.zig is Zig: its asserts are not listed, nor whether a test ran them
@@ -39,6 +40,8 @@ note     src/save_file.zig is Zig: its asserts are not listed, nor whether a tes
 note     src/seal_build.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/show_build.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/start_build.zig is Zig: its asserts are not listed, nor whether a test ran them
+note     src/make_part.zig has SQL in a helper, or that the build does not read there: what it reads and writes is not listed
+note     src/seal_build.zig has SQL in a helper, or that the build does not read there: what it reads and writes is not listed
 note     `reached from kept rows by`: only tests that begin from kept rows (`from`) got there. A rule for rows of before: when no such row is left, it goes with its tests and their file
 rule     check_text build_unknown  src/check_text.zig                   reached by text_checked.test, once
 rule     check_text build_sealed  src/check_text.zig                    reached by sealed.test, sealed_read.test
@@ -50,8 +53,20 @@ rule     check_text pieces_missing  src/check_text.zig                  reached 
 rule     check_text more  src/check_text.zig                            reached by long_text.test, long_text_steps.test, long_text_wrong.test
 rule     check_text ok  src/check_text.zig                              reached by asked_kept.test, facts_differ.test, facts_parts_wrong.test and more
 rule     get_output not_found  src/get_output.zig                       reached by file_pages.test, files_made.test
-rule     get_output not_sealed  src/get_output.zig                      reached by files_made.test, once
+rule     get_output not_sealed  src/get_output.zig                      reached by files_made.test, parts_order.test
 rule     get_output ok  src/get_output.zig                              reached by file_pages.test, files_made.test, lines_kept.test and more
+rule     make_part build_unknown  src/make_part.zig                     NOT REACHED
+rule     make_part ok  src/make_part.zig                                reached by facts_parts_wrong.test, file_pages.test, files_made.test and more
+rule     make_part more  src/make_part.zig                              reached by part_large.test, parts_many.test, parts_order.test and more
+rule     make_part build_sealed  src/make_part.zig                      reached by parts_order.test, once
+rule     make_part part_other  src/make_part.zig                        reached by parts_order.test
+rule     make_part made_by_other  src/make_part.zig                     reached from kept rows by read_by_another.test, once
+rule     make_part names_short  src/make_part.zig                       reached by names_apart.test
+rule     make_part files_missing  src/make_part.zig                     reached by names_apart.test, read_by_another.test
+rule     make_part inputs_missing  src/make_part.zig                    reached by held_said.test, inputs_refused.test
+rule     make_part input_damaged  src/make_part.zig                     reached by inputs_refused.test, options_long.test
+rule     make_part not_emittable  src/make_part.zig                     reached by inputs_refused.test, not_emittable.test, seal_together.test
+rule     make_part action_too_large  src/make_part.zig                  reached by part_large.test, once
 rule     name_files build_unknown  src/name_files.zig                   reached by build_limits.test, once
 rule     name_files build_sealed  src/name_files.zig                    reached by names_apart.test, sealed.test, sealed_read.test
 rule     name_files malformed  src/name_files.zig                       reached by build_limits.test
@@ -80,23 +95,21 @@ rule     save_file facts_differ  src/save_file.zig                      reached 
 rule     save_file facts_damaged  src/save_file.zig                     reached by apart_saved.test, asked_kept.test, facts_parts_wrong.test and more
 rule     save_file too_large  src/save_file.zig                         reached by facts_parts_wrong.test, file_refused.test
 rule     save_file malformed  src/save_file.zig                         reached by apart_saved.test, facts_parts_wrong.test, file_refused.test and more
-rule     save_file path_refused  src/save_file.zig                      reached by apart_saved.test, file_refused.test
+rule     save_file path_refused  src/save_file.zig                      reached by apart_saved.test, file_refused.test, options_long.test
 rule     save_file ok  src/save_file.zig                                reached by apart_saved.test, asked_kept.test, facts_differ.test and more
 rule     seal_build build_unknown  src/seal_build.zig                   reached by seal_refused.test, once
-rule     seal_build malformed  src/seal_build.zig                       reached by held_said.test, inputs_refused.test
-rule     seal_build inputs_differ  src/seal_build.zig                   reached by files_made.test, once
+rule     seal_build malformed  src/seal_build.zig                       reached by held_said.test
 rule     seal_build exists  src/seal_build.zig                          reached by files_made.test, held_said.test, sealed.test
 rule     seal_build made_by_other  src/seal_build.zig                   reached from kept rows by read_by_another.test, once
 rule     seal_build names_short  src/seal_build.zig                     reached by names_apart.test, seal_refused.test
 rule     seal_build files_missing  src/seal_build.zig                   reached by facts_parts_wrong.test, names_apart.test, read_by_another.test and more
-rule     seal_build too_large  src/seal_build.zig                       reached by seal_large.test
-rule     seal_build inputs_missing  src/seal_build.zig                  reached by held_said.test, inputs_refused.test
+rule     seal_build parts_missing  src/seal_build.zig                   reached by part_large.test, parts_many.test, parts_order.test and more
 rule     seal_build input_damaged  src/seal_build.zig                   reached by inputs_refused.test
-rule     seal_build not_emittable  src/seal_build.zig                   reached by facts_parts_wrong.test, inputs_refused.test, not_emittable.test
-rule     seal_build ok_held  src/seal_build.zig                         reached by lines_kept.test, once
+rule     seal_build not_emittable  src/seal_build.zig                   reached by facts_parts_wrong.test, not_emittable.test, seal_together.test
+rule     seal_build ok_held  src/seal_build.zig                         reached by lines_kept.test, parts_order.test
 rule     seal_build ok  src/seal_build.zig                              reached by file_pages.test, files_made.test, held_said.test and more
 rule     show_build not_found  src/show_build.zig                       reached by unsealed_unread.test, once
-rule     show_build not_sealed  src/show_build.zig                      reached by seal_refused.test, sealed.test, two_builds.test and more
+rule     show_build not_sealed  src/show_build.zig                      reached by parts_order.test, seal_refused.test, sealed.test and more
 rule     show_build ok  src/show_build.zig                              reached by seal_refused.test, sealed.test, sealed_read.test and more
 rule     start_build malformed  src/start_build.zig                     reached by build_limits.test, names_apart.test
 rule     start_build too_many  src/start_build.zig                      reached by build_limits.test, once
@@ -119,6 +132,7 @@ rule     diagnostics PRIMARY KEY (build, version, seq)  schema.sql      held by 
 rule     lines PRIMARY KEY (lines_hash, section, place, piece)  schema.sql  held by the database
 rule     made made_of PRIMARY KEY  schema.sql                           held by the database
 rule     build_lines PRIMARY KEY (build, number)  schema.sql            held by the database
+rule     parts_made PRIMARY KEY (build, part)  schema.sql               held by the database
 writes   builds.build start_build  src/start_build.zig                  in a new row
 writes   builds.id start_build  src/start_build.zig                     in a new row
 writes   builds.made_by start_build  src/start_build.zig                in a new row
@@ -130,11 +144,8 @@ writes   builds.sealed start_build  src/start_build.zig                 in a new
 writes   builds.errors start_build  src/start_build.zig                 in a new row
 writes   builds.plans start_build  src/start_build.zig                  in a new row
 writes   named.build name_files  src/name_files.zig                     in a new row
-writes   named.build seal_build  src/seal_build.zig                     in a new row
 writes   named.path name_files  src/name_files.zig                      in a new row
-writes   named.path seal_build  src/seal_build.zig                      in a new row
 writes   named.text_hash name_files  src/name_files.zig                 in a new row
-writes   named.text_hash seal_build  src/seal_build.zig                 in a new row
 writes   files.version save_file  src/save_file.zig                     in a new row
 writes   files.path save_file  src/save_file.zig                        in a new row
 writes   files.text_hash save_file  src/save_file.zig                   in a new row
@@ -196,19 +207,33 @@ writes   diagnostics.name                                               NO ACTIO
 writes   diagnostics.related_version                                    NO ACTION WRITES IT
 writes   diagnostics.related_start                                      NO ACTION WRITES IT
 writes   diagnostics.related_end                                        NO ACTION WRITES IT
+writes   lines.lines_hash make_part  src/make_part.zig                  in a new row
 writes   lines.lines_hash seal_build  src/seal_build.zig                in a new row
+writes   lines.section make_part  src/make_part.zig                     in a new row
 writes   lines.section seal_build  src/seal_build.zig                   in a new row
+writes   lines.place make_part  src/make_part.zig                       in a new row
 writes   lines.place seal_build  src/seal_build.zig                     in a new row
+writes   lines.piece make_part  src/make_part.zig                       in a new row
 writes   lines.piece seal_build  src/seal_build.zig                     in a new row
+writes   lines.text make_part  src/make_part.zig                        in a new row
 writes   lines.text seal_build  src/seal_build.zig                      in a new row
-writes   made.made_of seal_build  src/seal_build.zig                    in a new row
-writes   made.action seal_build  src/seal_build.zig                     in a new row
-writes   made.lines_hash seal_build  src/seal_build.zig                 in a new row
+writes   made.made_of make_part  src/make_part.zig                      in a new row
+writes   made.action make_part  src/make_part.zig                       in a new row
+writes   made.lines_hash make_part  src/make_part.zig                   in a new row
+writes   build_lines.build make_part  src/make_part.zig                 in a new row
 writes   build_lines.build seal_build  src/seal_build.zig               in a new row
+writes   build_lines.number make_part  src/make_part.zig                in a new row
 writes   build_lines.number seal_build  src/seal_build.zig              in a new row
+writes   build_lines.lines_hash make_part  src/make_part.zig            in a new row
 writes   build_lines.lines_hash seal_build  src/seal_build.zig          in a new row
+writes   parts_made.build make_part  src/make_part.zig                  in a new row
+writes   parts_made.part make_part  src/make_part.zig                   in a new row
+writes   parts_made.made_to make_part  src/make_part.zig                in a new row
+writes   parts_made.checksum make_part  src/make_part.zig               in a new row
+writes   parts_made.statuses_to make_part  src/make_part.zig            in a new row
 reads    builds.build check_text  src/check_text.zig                    in its SQL
 reads    builds.build get_output  src/get_output.zig                    in its SQL
+reads    builds.build make_part  src/make_part.zig                      in its SQL
 reads    builds.build name_files  src/name_files.zig                    in its SQL
 reads    builds.build put_piece  src/put_piece.zig                      in its SQL
 reads    builds.build save_file  src/save_file.zig                      in its SQL
@@ -217,6 +242,7 @@ reads    builds.build show_build  src/show_build.zig                    in its S
 reads    builds.build start_build  src/start_build.zig                  in its SQL
 reads    builds.id check_text  src/check_text.zig                       in its SQL
 reads    builds.id get_output  src/get_output.zig                       in its SQL
+reads    builds.id make_part  src/make_part.zig                         in its SQL
 reads    builds.id name_files  src/name_files.zig                       in its SQL
 reads    builds.id put_piece  src/put_piece.zig                         in its SQL
 reads    builds.id save_file  src/save_file.zig                         in its SQL
@@ -240,6 +266,7 @@ reads    builds.files show_build  src/show_build.zig                    in its S
 reads    builds.files start_build  src/start_build.zig                  in its SQL
 reads    builds.sealed check_text  src/check_text.zig                   in its SQL
 reads    builds.sealed get_output  src/get_output.zig                   in its SQL
+reads    builds.sealed make_part  src/make_part.zig                     in its SQL
 reads    builds.sealed name_files  src/name_files.zig                   in its SQL
 reads    builds.sealed put_piece  src/put_piece.zig                     in its SQL
 reads    builds.sealed save_file  src/save_file.zig                     in its SQL
@@ -253,6 +280,7 @@ reads    builds start_build  src/start_build.zig                        whether 
 reads    named.build name_files  src/name_files.zig                     in its SQL
 reads    named.build seal_build  src/seal_build.zig                     in its SQL
 reads    named.build show_build  src/show_build.zig                     in its SQL
+reads    named.path make_part  src/make_part.zig                        in its SQL
 reads    named.path name_files  src/name_files.zig                      in its SQL
 reads    named.path seal_build  src/seal_build.zig                      in its SQL
 reads    named.path show_build  src/show_build.zig                      in its SQL
@@ -260,7 +288,6 @@ reads    named.text_hash name_files  src/name_files.zig                 in its S
 reads    named.text_hash seal_build  src/seal_build.zig                 in its SQL
 reads    named.text_hash show_build  src/show_build.zig                 in its SQL
 reads    files.version save_file  src/save_file.zig                     in its SQL
-reads    files.version seal_build  src/seal_build.zig                   in its SQL
 reads    files.version show_build  src/show_build.zig                   in its SQL
 reads    files.path name_files  src/name_files.zig                      in its SQL
 reads    files.path save_file  src/save_file.zig                        in its SQL
@@ -274,10 +301,9 @@ reads    files.made_by name_files  src/name_files.zig                   in its S
 reads    files.made_by save_file  src/save_file.zig                     in its SQL
 reads    files.made_by seal_build  src/seal_build.zig                   in its SQL
 reads    files.made_by show_build  src/show_build.zig                   in its SQL
-reads    files.language seal_build  src/seal_build.zig                  in its SQL
-reads    files.bytes seal_build  src/seal_build.zig                     in its SQL
+reads    files.language                                                 NO ACTION OR WORKER READS IT
+reads    files.bytes                                                    NO ACTION OR WORKER READS IT
 reads    files.facts_hash save_file  src/save_file.zig                  in its SQL
-reads    files.facts_hash seal_build  src/seal_build.zig                in its SQL
 reads    files.zig name_files  src/name_files.zig                       in its SQL
 reads    files.zig save_file  src/save_file.zig                         in its SQL
 reads    files.zig seal_build  src/seal_build.zig                       in its SQL
@@ -285,55 +311,60 @@ reads    files.zig show_build  src/show_build.zig                       in its S
 reads    files.pieces_build                                             NO ACTION OR WORKER READS IT
 reads    files save_file  src/save_file.zig                             whether it has rows, or how many
 reads    pieces.build check_text  src/check_text.zig                    in its SQL
+reads    pieces.build make_part  src/make_part.zig                      in its SQL
 reads    pieces.build put_piece  src/put_piece.zig                      in its SQL
 reads    pieces.build save_file  src/save_file.zig                      in its SQL
 reads    pieces.build seal_build  src/seal_build.zig                    in its SQL
 reads    pieces.text_hash check_text  src/check_text.zig                in its SQL
+reads    pieces.text_hash make_part  src/make_part.zig                  in its SQL
 reads    pieces.text_hash put_piece  src/put_piece.zig                  in its SQL
 reads    pieces.text_hash save_file  src/save_file.zig                  in its SQL
 reads    pieces.text_hash seal_build  src/seal_build.zig                in its SQL
 reads    pieces.part check_text  src/check_text.zig                     in its SQL
+reads    pieces.part make_part  src/make_part.zig                       in its SQL
 reads    pieces.part put_piece  src/put_piece.zig                       in its SQL
 reads    pieces.part save_file  src/save_file.zig                       in its SQL
 reads    pieces.part seal_build  src/seal_build.zig                     in its SQL
 reads    pieces.part_bytes check_text  src/check_text.zig               in its SQL
+reads    pieces.part_bytes make_part  src/make_part.zig                 in its SQL
 reads    pieces.part_bytes put_piece  src/put_piece.zig                 in its SQL
 reads    pieces.part_bytes save_file  src/save_file.zig                 in its SQL
 reads    pieces.part_bytes seal_build  src/seal_build.zig               in its SQL
 reads    texts.text_hash check_text  src/check_text.zig                 in its SQL
+reads    texts.text_hash make_part  src/make_part.zig                   in its SQL
 reads    texts.text_hash name_files  src/name_files.zig                 in its SQL
 reads    texts.text_hash put_piece  src/put_piece.zig                   in its SQL
 reads    texts.text_hash save_file  src/save_file.zig                   in its SQL
 reads    texts.text_hash seal_build  src/seal_build.zig                 in its SQL
 reads    texts.build check_text  src/check_text.zig                     in its SQL
+reads    texts.build make_part  src/make_part.zig                       in its SQL
 reads    texts.build put_piece  src/put_piece.zig                       in its SQL
 reads    texts.build save_file  src/save_file.zig                       in its SQL
 reads    texts.build seal_build  src/seal_build.zig                     in its SQL
 reads    texts.bytes check_text  src/check_text.zig                     in its SQL
+reads    texts.bytes make_part  src/make_part.zig                       in its SQL
 reads    texts.bytes save_file  src/save_file.zig                       in its SQL
 reads    texts.parts check_text  src/check_text.zig                     in its SQL
 reads    texts.parts save_file  src/save_file.zig                       in its SQL
-reads    texts.parts seal_build  src/seal_build.zig                     in its SQL
 reads    hashing.build check_text  src/check_text.zig                   in its SQL
 reads    hashing.text_hash check_text  src/check_text.zig               in its SQL
 reads    hashing.pieces_done check_text  src/check_text.zig             in its SQL
 reads    hashing.state check_text  src/check_text.zig                   in its SQL
 reads    facts.version save_file  src/save_file.zig                     in its SQL
-reads    facts.version seal_build  src/seal_build.zig                   in its SQL
 reads    facts.version show_build  src/show_build.zig                   in its SQL
-reads    facts.seq seal_build  src/seal_build.zig                       in its SQL
-reads    facts.kind seal_build  src/seal_build.zig                      in its SQL
-reads    facts.lifecycle seal_build  src/seal_build.zig                 in its SQL
-reads    facts.how seal_build  src/seal_build.zig                       in its SQL
-reads    facts.flags seal_build  src/seal_build.zig                     in its SQL
-reads    facts.under seal_build  src/seal_build.zig                     in its SQL
-reads    facts.start seal_build  src/seal_build.zig                     in its SQL
-reads    facts.end seal_build  src/seal_build.zig                       in its SQL
-reads    facts.line seal_build  src/seal_build.zig                      in its SQL
-reads    facts.number seal_build  src/seal_build.zig                    in its SQL
-reads    facts.action seal_build  src/seal_build.zig                    in its SQL
-reads    facts.name seal_build  src/seal_build.zig                      in its SQL
-reads    facts.text seal_build  src/seal_build.zig                      in its SQL
+reads    facts.seq                                                      NO ACTION OR WORKER READS IT
+reads    facts.kind make_part  src/make_part.zig                        in its SQL
+reads    facts.lifecycle                                                NO ACTION OR WORKER READS IT
+reads    facts.how                                                      NO ACTION OR WORKER READS IT
+reads    facts.flags                                                    NO ACTION OR WORKER READS IT
+reads    facts.under                                                    NO ACTION OR WORKER READS IT
+reads    facts.start                                                    NO ACTION OR WORKER READS IT
+reads    facts.end                                                      NO ACTION OR WORKER READS IT
+reads    facts.line                                                     NO ACTION OR WORKER READS IT
+reads    facts.number                                                   NO ACTION OR WORKER READS IT
+reads    facts.action                                                   NO ACTION OR WORKER READS IT
+reads    facts.name make_part  src/make_part.zig                        in its SQL
+reads    facts.text                                                     NO ACTION OR WORKER READS IT
 reads    reading_parts.build save_file  src/save_file.zig               in its SQL
 reads    reading_parts.path save_file  src/save_file.zig                in its SQL
 reads    reading_parts.text_hash save_file  src/save_file.zig           in its SQL
@@ -353,22 +384,35 @@ reads    diagnostics.related_version                                    NO ACTIO
 reads    diagnostics.related_start                                      NO ACTION OR WORKER READS IT
 reads    diagnostics.related_end                                        NO ACTION OR WORKER READS IT
 reads    lines.lines_hash get_output  src/get_output.zig                in its SQL
+reads    lines.lines_hash make_part  src/make_part.zig                  in its SQL
 reads    lines.lines_hash seal_build  src/seal_build.zig                in its SQL
 reads    lines.section get_output  src/get_output.zig                   in its SQL
+reads    lines.section make_part  src/make_part.zig                     in its SQL
 reads    lines.section seal_build  src/seal_build.zig                   in its SQL
 reads    lines.place get_output  src/get_output.zig                     in its SQL
+reads    lines.place make_part  src/make_part.zig                       in its SQL
 reads    lines.place seal_build  src/seal_build.zig                     in its SQL
 reads    lines.piece get_output  src/get_output.zig                     in its SQL
+reads    lines.piece make_part  src/make_part.zig                       in its SQL
 reads    lines.piece seal_build  src/seal_build.zig                     in its SQL
 reads    lines.text get_output  src/get_output.zig                      in its SQL
-reads    made.made_of seal_build  src/seal_build.zig                    in its SQL
-reads    made.action seal_build  src/seal_build.zig                     in its SQL
-reads    made.lines_hash seal_build  src/seal_build.zig                 in its SQL
+reads    made.made_of                                                   NO ACTION OR WORKER READS IT
+reads    made.action                                                    NO ACTION OR WORKER READS IT
+reads    made.lines_hash                                                NO ACTION OR WORKER READS IT
 reads    build_lines.build get_output  src/get_output.zig               in its SQL
 reads    build_lines.build seal_build  src/seal_build.zig               in its SQL
 reads    build_lines.number seal_build  src/seal_build.zig              in its SQL
 reads    build_lines.lines_hash get_output  src/get_output.zig          in its SQL
 reads    build_lines.lines_hash seal_build  src/seal_build.zig          in its SQL
+reads    parts_made.build                                               NO ACTION OR WORKER READS IT
+reads    parts_made.part make_part  src/make_part.zig                   in its SQL
+reads    parts_made.part seal_build  src/seal_build.zig                 in its SQL
+reads    parts_made.made_to make_part  src/make_part.zig                in its SQL
+reads    parts_made.made_to seal_build  src/seal_build.zig              in its SQL
+reads    parts_made.checksum make_part  src/make_part.zig               in its SQL
+reads    parts_made.checksum seal_build  src/seal_build.zig             in its SQL
+reads    parts_made.statuses_to make_part  src/make_part.zig            in its SQL
+reads    parts_made.statuses_to seal_build  src/seal_build.zig          in its SQL
 query    check_text build  src/check_text.zig                           finds by builds.id
 query    check_text text  src/check_text.zig                            finds by texts.text_hash
 query    check_text hashing  src/check_text.zig                         finds by builds.id
@@ -386,6 +430,21 @@ query    get_output page  src/get_output.zig                            finds by
 query    get_output page  src/get_output.zig                            finds by lines.lines_hash
 query    get_output page  src/get_output.zig                            sorts for ORDER BY
 query    get_output page  src/get_output.zig                            sorts for group_concat(ORDER BY)
+query    make_part done  src/make_part.zig                              finds by builds.id
+query    make_part done  src/make_part.zig                              finds by parts_made.build
+query    make_part options  src/make_part.zig                           finds by builds.id
+query    make_part options  src/make_part.zig                           finds by named.build, named.path
+query    make_part options  src/make_part.zig                           finds by texts.text_hash
+query    make_part options  src/make_part.zig                           finds by pieces.build, pieces.text_hash, pieces.part
+query    make_part statuses  src/make_part.zig                          finds by builds.id
+query    make_part statuses  src/make_part.zig                          finds by parts_made.build
+query    make_part statuses  src/make_part.zig                          finds by named.build
+query    make_part statuses  src/make_part.zig                          finds by files.path, files.text_hash, files.made_by, files.zig
+query    make_part statuses  src/make_part.zig                          finds by facts.version, facts.kind
+query    make_part statuses  src/make_part.zig                          sorts for DISTINCT
+query    make_part INSERT lines  src/make_part.zig                      finds by lines.lines_hash, lines.section, lines.place, lines.piece
+query    make_part INSERT build_lines  src/make_part.zig                finds by builds.id
+query    make_part INSERT parts_made  src/make_part.zig                 finds by builds.id
 query    name_files build  src/name_files.zig                           finds by builds.id
 query    name_files build  src/name_files.zig                           finds by named.build
 query    name_files before  src/name_files.zig                          finds by named.build, named.path
@@ -420,32 +479,21 @@ query    seal_build build  src/seal_build.zig                           finds by
 query    seal_build build  src/seal_build.zig                           finds by named.build
 query    seal_build build  src/seal_build.zig                           finds by named.build, named.path
 query    seal_build build  src/seal_build.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
-query    seal_build build  src/seal_build.zig                           finds by facts.version
-query    seal_build build  src/seal_build.zig                           finds by texts.text_hash
-query    seal_build build  src/seal_build.zig                           finds by pieces.build, pieces.text_hash, and a range of pieces.part
-query    seal_build files  src/seal_build.zig                           finds by builds.id
-query    seal_build files  src/seal_build.zig                           finds by named.build
-query    seal_build files  src/seal_build.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
-query    seal_build files  src/seal_build.zig                           finds by facts.version
-query    seal_build files  src/seal_build.zig                           finds by texts.text_hash
-query    seal_build files  src/seal_build.zig                           finds by pieces.build, pieces.text_hash, and a range of pieces.part
-query    seal_build facts  src/seal_build.zig                           finds by builds.id
-query    seal_build facts  src/seal_build.zig                           finds by named.build
-query    seal_build facts  src/seal_build.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
-query    seal_build facts  src/seal_build.zig                           finds by facts.version
-query    seal_build facts  src/seal_build.zig                           finds by texts.text_hash
-query    seal_build facts  src/seal_build.zig                           finds by pieces.build, pieces.text_hash, and a range of pieces.part
-query    seal_build pieces  src/seal_build.zig                          finds by texts.text_hash
-query    seal_build pieces  src/seal_build.zig                          finds by builds.id
-query    seal_build pieces  src/seal_build.zig                          finds by named.build
-query    seal_build pieces  src/seal_build.zig                          finds by files.path, files.text_hash, files.made_by, files.zig
-query    seal_build pieces  src/seal_build.zig                          finds by facts.version
-query    seal_build pieces  src/seal_build.zig                          finds by pieces.build, pieces.text_hash, and a range of pieces.part
+query    seal_build done  src/seal_build.zig                            finds by builds.id
+query    seal_build done  src/seal_build.zig                            finds by parts_made.build
+query    seal_build lines  src/seal_build.zig                           sorts for count(DISTINCT)
+query    seal_build lines  src/seal_build.zig                           finds by builds.id
+query    seal_build lines  src/seal_build.zig                           finds by build_lines.build
+query    seal_build lines  src/seal_build.zig                           finds by lines.lines_hash
+query    seal_build options  src/seal_build.zig                         finds by builds.id
+query    seal_build options  src/seal_build.zig                         finds by named.build, named.path
+query    seal_build options  src/seal_build.zig                         finds by texts.text_hash
+query    seal_build options  src/seal_build.zig                         finds by pieces.build, pieces.text_hash, pieces.part
+query    seal_build options  src/seal_build.zig                         finds by parts_made.build, parts_made.part
 query    seal_build held  src/seal_build.zig                            finds by builds.id
 query    seal_build held  src/seal_build.zig                            finds by build_lines.build
-query    seal_build INSERT named  src/seal_build.zig                    finds by builds.id
+query    seal_build held  src/seal_build.zig                            finds by build_lines.build, build_lines.number
 query    seal_build INSERT lines  src/seal_build.zig                    finds by lines.lines_hash, lines.section, lines.place, lines.piece
-query    seal_build INSERT made  src/seal_build.zig                     finds by made.made_of
 query    seal_build INSERT build_lines  src/seal_build.zig              finds by builds.id
 query    seal_build UPDATE builds  src/seal_build.zig                   finds by builds.id
 query    show_build build  src/show_build.zig                           finds by builds.id

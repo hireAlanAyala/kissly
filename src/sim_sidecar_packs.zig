@@ -27,6 +27,7 @@ const server_packs_erase = @import("dte/server_packs_erase.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
 const pack_admission = @import("dte/pack_admission.zig");
+const ops = @import("project_names.zig").ops;
 const Object = pack_name.Object;
 const Value = protocol.Value;
 const TestHarness = sidecar_harness.TestHarness;
@@ -568,7 +569,7 @@ test "packs: a cron and a worker's end are not asked where a kept name is from" 
     file.claimed(&h);
     recent.claimed(&h);
     var sql_buffer: [sql_size_max]u8 = undefined;
-    h.sidecar.cron_operation = .purge_login_codes;
+    h.sidecar.cron_operation = ops.purge_login_codes;
     h.sidecar.cron_write_sql = row_with(&sql_buffer, "cron", file.name());
     h.connect_sidecar();
     try std.testing.expect(row_saved(&h, "cron"));

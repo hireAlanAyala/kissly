@@ -36,6 +36,10 @@ pub const Name = enum {
     node_missing,
     node_old,
     build_differs,
+    /// The tables the program is linked with (`tables_refusal.zig`).
+    tables_other,
+    tables_refused,
+    handlers_other,
     setting_form,
     setting_unknown,
     setting_gone,
@@ -128,7 +132,12 @@ pub const Name = enum {
     trial_unread,
 
     // Why a server that had started ends.
+    /// Said by a server that goes on too, which kills the one process and
+    /// starts another (`supervisor.zig`).
     handlers_late,
+    /// A process that answers the handlers ends again and again, soon after
+    /// it is ready. The server goes on.
+    handlers_ending,
     /// A handler file does not load. These are said by the process that
     /// loads it (`packages/ts/src/load_failure.ts`, `dispatch.ts`).
     handlers_unbuilt,

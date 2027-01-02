@@ -19,7 +19,7 @@ const assert = std.debug.assert;
 const PRNG = @import("stdx").PRNG;
 const protocol = @import("dte/protocol.zig");
 const statement_cache = @import("dte/statement_cache.zig");
-const Storage = @import("dte/storage.zig").SqliteStorageType(null);
+const Storage = @import("dte/storage.zig").SqliteStorage;
 const c = @import("dte/sqlite.zig").c;
 
 const ratio = PRNG.ratio;
@@ -121,7 +121,10 @@ pub const Pair = struct {
 
     /// In place: a write's view holds the storage's address.
     pub fn init(pair: *Pair) !void {
-        pair.* = .{ .kept = try Storage.init(":memory:"), .fresh = try Storage.init(":memory:") };
+        pair.* = .{
+            .kept = try Storage.init(":memory:", null),
+            .fresh = try Storage.init(":memory:", null),
+        };
         pair.fresh.statements.test_keep_none = true;
         for ([_]*Storage{ &pair.kept, &pair.fresh }) |storage| {
             storage.log_identity_create(7);

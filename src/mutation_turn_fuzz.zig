@@ -112,6 +112,9 @@ const sse = @import("dte/sse.zig");
 const time_mod = @import("dte/time.zig");
 const wal_mod = @import("dte/wal.zig");
 const App = @import("app.zig");
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_named = project_names.operation_named;
 const project = @import("project");
 const sim_io = @import("sim_io.zig");
 const Packs = @import("dte/server_packs.zig").Packs;
@@ -129,7 +132,7 @@ const EntryHeader = wal_mod.EntryHeader;
 const log = std.log.scoped(.fuzz);
 
 /// Comptime: the checksum walks the operations' names.
-const registry_checksum = protocol.registry_checksum(App.Operation);
+const registry_checksum = protocol.registry_checksum(project.Operation);
 
 const sidecar_client: usize = 0;
 /// The clients that send requests: every SimIO client of large buffers
@@ -167,8 +170,8 @@ comptime {
     assert(clients_max >= 2);
     assert(watcher_client_first + watchers_max <= SimIO.max_clients);
     assert(watchers_max <= constants.live_streams_max);
-    assert(App.is_live(project.live_operation_account));
     assert(project.live_operation_account == .get_product_inventory);
+    assert(project_names.is_live(ops.get_product_inventory));
 }
 
 /// The most data a RESULT carries.
@@ -974,7 +977,7 @@ fn server_init(env: *Env, seed: u64) !void {
     try std.fs.cwd().makePath(dir);
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
-    env.storage = try Storage.init(":memory:");
+    env.storage = try Storage.init(":memory:", App.schema());
     // A page read just after each tick's check: the work that follows
     // meets the reads held, and one that did not let them go is found
     // (`Storage.reads_held_check`, `slot_reads_begin`).
@@ -987,7 +990,7 @@ fn server_init(env: *Env, seed: u64) !void {
     env.sm = StateMachine.init(&env.storage, 0, sim_io.test_key);
     env.tracer = try Trace.Tracer.init(env.allocator, env.time_sim.time(), .{});
 
-    const pending_index = try App.Wal.PendingIndex.create(env.allocator);
+    const pending_index = try App.Wal.pending_index_create(env.allocator);
     env.wal = try App.Wal.open(wal_path, pending_index, &env.storage, env.prng.int(u128) | 1);
     env.commit_log.fd = try std.posix.open(wal_path, .{ .ACCMODE = .RDONLY }, 0);
     // Past the log's root: every entry from here on is a commit.
@@ -1103,7 +1106,7 @@ fn tick(env: *Env) void {
 /// Take the kills the server asked for, as main.zig does: each of the
 /// one sidecar process there is (it gave up waiting for an answer).
 fn kills_take(env: *Env) void {
-    const process = env.server.sidecar_kill_take() orelse return;
+    const process = (env.server.sidecar_kill_take() orelse return).process;
     assert(process == env.process);
     assert(env.server.sidecar_kill_take() == null);
     env.stats.kills += 1;
@@ -1224,9 +1227,9 @@ fn commit_apply(env: *Env, entry: []const u8) void {
     assert(header.dispatch_count == 0);
     assert(header.completes_op == 0);
     const writes = entry[@sizeOf(EntryHeader)..];
-    const operation: App.Operation = @enumFromInt(header.operation);
+    const operation = App.operation_from_value(header.operation).?;
     const last_us = env.mutation_last_us;
-    switch (operation) {
+    switch (operation_named(operation)) {
         .transfer_inventory, .create_order => {
             assert(header.write_count == 2);
             commit_transfer(env, operation, writes);
@@ -1254,7 +1257,7 @@ fn commit_apply(env: *Env, entry: []const u8) void {
         },
         else => std.debug.panic(
             "mutation turn fuzz: a commit of {s}, which no request of the fuzzer's makes",
-            .{@tagName(operation)},
+            .{App.operation_name(operation)},
         ),
     }
 }
@@ -1265,7 +1268,7 @@ fn commit_transfer(env: *Env, operation: App.Operation, writes: []const u8) void
     const tag = write_tag(writes, 4);
     const request = request_committing(env, tag);
     assert(request.kind.transfer());
-    if (operation == .transfer_inventory) {
+    if (operation == ops.transfer_inventory) {
         assert(request.kind == .transfer_one_trip);
         assert(!request.rerouted);
     } else {
@@ -1613,7 +1616,7 @@ fn watcher_ask(env: *Env, index: u8) void {
         .user = 0,
         .issued_ms = sim_io.cookie_issued_ms,
     } };
-    env.io.inject_get_stream(watcher_client_first + index, path, App.engine_build);
+    env.io.inject_get_stream(watcher_client_first + index, path, App.engine_build());
     env.io.cookie = cookie;
     watcher.state = .opening;
     watcher.floor = env.model.commits;
@@ -1722,7 +1725,7 @@ fn watcher_event_check(env: *Env, index: u8, event: []const u8) void {
     var event_buffer: [2 * page_max]u8 = undefined;
     for (floor..env.model.commits + 1) |commit| {
         const page = watcher_page(env, index, commit, &page_buffer);
-        const expected = sim_io.page_event(&event_buffer, App.engine_build, page);
+        const expected = sim_io.page_event(&event_buffer, App.engine_build(), page);
         if (!std.mem.eql(u8, expected, event)) continue;
         // A page equal to the last one sent is not sent again.
         if (watcher.events > 0 and std.mem.eql(u8, page, watcher.page[0..watcher.page_len])) {
@@ -1984,7 +1987,7 @@ fn sidecar_connect(env: *Env) void {
         registry_checksum,
         env.process,
         0,
-        App.build_digest,
+        App.build_digest(),
         .requests,
     );
     var wire: [8 + protocol.ready_frame_size]u8 = undefined;
@@ -2103,7 +2106,7 @@ fn call_answer(env: *Env, taken: shm_process.Call) void {
         // (`worker_lifecycle_fuzz.zig` submits them).
         .submitted_prefetch => {
             const operation = std.mem.readInt(u16, call.args[0..2], .big);
-            assert(App.is_cron(@enumFromInt(operation)));
+            assert(App.is_cron(App.operation_from_value(operation).?));
             result_write(env, call, .success, "\x00\x00");
         },
     }
@@ -2142,7 +2145,7 @@ const HandleRender = struct {
 fn handle_render_answer(env: *Env, call: Call) void {
     const seen = HandleRender.parse(call.args);
     if (App.is_cron(seen.operation)) return cron_answer(env, call, seen);
-    switch (seen.operation) {
+    switch (operation_named(seen.operation)) {
         .transfer_inventory, .create_order => transfer_answer(env, call, seen),
         .get_product_inventory,
         .page_load_dashboard,
@@ -2150,7 +2153,7 @@ fn handle_render_answer(env: *Env, call: Call) void {
         => read_answer(env, call, seen),
         else => std.debug.panic(
             "mutation turn fuzz: a handle_render CALL of {s}, which no request makes",
-            .{@tagName(seen.operation)},
+            .{App.operation_name(seen.operation)},
         ),
     }
 }
@@ -2168,7 +2171,7 @@ fn transfer_answer(env: *Env, call: Call, seen: HandleRender) void {
     assert(request.kind.transfer());
     request_time_check(request, call);
     if (seen.routed) {
-        assert(seen.operation == .transfer_inventory);
+        assert(seen.operation == ops.transfer_inventory);
         assert(request.kind == .transfer_one_trip);
         assert(!request.rerouted);
         if (env.prng.chance(env.swarm.reroute)) {
@@ -2179,7 +2182,7 @@ fn transfer_answer(env: *Env, call: Call, seen: HandleRender) void {
             return result_write(env, call, .rerouted, encoder.written());
         }
     } else {
-        assert(seen.operation == .create_order);
+        assert(seen.operation == ops.create_order);
         assert(request.kind == .transfer_two_trips or request.rerouted);
     }
     if (env.prng.chance(env.swarm.handle_fails)) {
@@ -2222,12 +2225,12 @@ fn transfer_answer(env: *Env, call: Call, seen: HandleRender) void {
 /// account, or every account (on one trip, the dashboard's, which may
 /// be rerouted to two; or on two, `list_products`').
 fn read_answer(env: *Env, call: Call, seen: HandleRender) void {
-    switch (seen.operation) {
+    switch (operation_named(seen.operation)) {
         .get_product_inventory, .page_load_dashboard => assert(seen.routed),
         .list_products => assert(!seen.routed),
         else => unreachable,
     }
-    if (seen.operation == .list_products and seen.body.len > 0) {
+    if (seen.operation == ops.list_products and seen.body.len > 0) {
         // Its path was a mutation's: the time it was given as one.
         const request = request_of_body(env, seen.body);
         assert(request.kind == .read_all_shared_path);
@@ -2235,7 +2238,7 @@ fn read_answer(env: *Env, call: Call, seen: HandleRender) void {
     } else {
         assert(clock_showed(env, call.now_us));
     }
-    if (seen.operation == .page_load_dashboard) {
+    if (seen.operation == ops.page_load_dashboard) {
         if (env.prng.chance(env.swarm.reroute)) {
             env.stats.reroutes += 1;
             var encoder: Encoder = .{ .buffer = env.answer };
@@ -2248,9 +2251,10 @@ fn read_answer(env: *Env, call: Call, seen: HandleRender) void {
         return result_write(env, call, .failure, "\x01the handler threw");
     }
     var rows: [accounts_max]AccountRow = undefined;
-    const count: u8 = if (seen.operation == .get_product_inventory) 1 else env.model.accounts_count;
+    const one = seen.operation == ops.get_product_inventory;
+    const count: u8 = if (one) 1 else env.model.accounts_count;
     var pos = rows_read(seen.rows, 0, &rows, count);
-    if (seen.operation == .page_load_dashboard) {
+    if (seen.operation == ops.page_load_dashboard) {
         // Its products, then its collections and orders: the fuzzer
         // writes neither, so they hold no rows.
         assert(seen.row_set_count == 3);
@@ -2270,7 +2274,7 @@ fn read_answer(env: *Env, call: Call, seen: HandleRender) void {
 /// A cron's run: nothing to do, nothing written.
 fn cron_answer(env: *Env, call: Call, seen: HandleRender) void {
     assert(!seen.routed);
-    const one_trip = App.prefetch_specs[@intFromEnum(seen.operation)] != null;
+    const one_trip = App.prefetch_specs()[@intFromEnum(seen.operation)] != null;
     assert(std.mem.eql(u8, seen.body, if (one_trip) "" else "{}"));
     var encoder: Encoder = .{ .buffer = env.answer };
     answer_head_encode(&encoder, "ok", 0);
@@ -2358,7 +2362,7 @@ fn rows_read(rows: []const u8, pos_in: usize, out: []AccountRow, count: u8) usiz
 /// `[status_len][status][session][keep][write_count][rows]`: no session
 /// change, and a refusal that writes nothing, so keeps nothing.
 fn answer_head_encode(encoder: *Encoder, status: []const u8, write_count: u8) void {
-    assert(std.meta.stringToEnum(App.Status, status) != null);
+    assert(std.meta.stringToEnum(project.Status, status) != null);
     if (!std.mem.eql(u8, status, "ok")) assert(write_count == 0);
     encoder.int(u16, @intCast(status.len));
     encoder.bytes(status);
@@ -2399,7 +2403,7 @@ fn taken_write_encode(encoder: *Encoder) void {
 ///   [operation][id 16 LE][body_len][body][query_count][declarations]
 ///   [key_count][keys]
 fn route_transfer_encode(encoder: *Encoder, request: *const Request) void {
-    encoder.int(u16, @intFromEnum(App.Operation.create_order));
+    encoder.int(u16, @intFromEnum(ops.create_order));
     const id = account_id(request.transfer.source);
     std.mem.writeInt(u128, encoder.buffer[encoder.len..][0..16], id, .little);
     encoder.len += 16;
@@ -2427,7 +2431,7 @@ fn route_transfer_encode(encoder: *Encoder, request: *const Request) void {
 /// `accounts_path`, of a dashboard's one trip rerouted, and of a read on
 /// a transfer's path, which carries on that request's body.
 fn route_read_encode(encoder: *Encoder, body: []const u8) void {
-    encoder.int(u16, @intFromEnum(App.Operation.list_products));
+    encoder.int(u16, @intFromEnum(ops.list_products));
     @memset(encoder.buffer[encoder.len..][0..16], 0);
     encoder.len += 16;
     encoder.int(u16, @intCast(body.len));

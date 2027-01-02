@@ -15,7 +15,8 @@ const assert = std.debug.assert;
 const constants = @import("dte/constants.zig");
 const wal_mod = @import("dte/wal.zig");
 const wt = @import("wal_testing.zig");
-const Storage = @import("app.zig").Storage;
+const App = @import("app.zig");
+const Storage = App.Storage;
 const replay = @import("replay.zig");
 const revocations = @import("dte/revocations.zig");
 const pack_fields = @import("dte/pack_fields.zig");
@@ -25,10 +26,11 @@ const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
+const project_shapes = @import("dte/project.zig");
 const pd = @import("dte/pending_dispatch.zig");
 const DispatchId = pd.DispatchId;
 
-const Wal = wal_mod.WalType(Operation);
+const Wal = wal_mod.WalType(Operations);
 
 /// The log takes any project's operations. These are the fuzzer's own:
 /// operations that write (and may dispatch), and the one worker their
@@ -40,10 +42,6 @@ const Operation = enum(u16) {
     write_c = 3,
     fuzz_worker = 4,
 
-    pub fn from_string(name: []const u8) ?Operation {
-        return std.meta.stringToEnum(Operation, name);
-    }
-
     pub fn is_mutation(operation: Operation) bool {
         return operation != .root;
     }
@@ -52,6 +50,10 @@ const Operation = enum(u16) {
         return operation == .fuzz_worker;
     }
 };
+const Operations = project_shapes.EnumOperationsType(Operation);
+
+/// As many dispatches as an index of these workers has room for.
+const pending_max = pd.entries_max(Operations);
 
 /// Every log opened here was written by this fuzzer, whole or cut
 /// short at a random byte. Recovery must take all of them.
@@ -71,7 +73,7 @@ var marker = wt.Marker{};
 const name_no_worker = "write_a";
 
 comptime {
-    assert(Operation.from_string(name_no_worker).? == .write_a);
+    assert(Operations.operation_from_name(name_no_worker).? == .write_a);
     assert(!Operation.write_a.is_worker());
 }
 
@@ -92,7 +94,7 @@ const EntryRecord = struct {
 /// held to. Sized as the index recovery fills, so the two are full at
 /// the same moment.
 const Model = struct {
-    ids: [pd.entries_max(Operation)]DispatchId = undefined,
+    ids: [pending_max]DispatchId = undefined,
     len: u8 = 0,
 
     fn room(model: *const Model) u8 {
@@ -499,7 +501,7 @@ fn build_dispatch_payload(prng: *PRNG, buf: []u8, name: []const u8) usize {
 /// the file size (used by phase 4 as the truncation upper bound) and
 /// the count of entries successfully replayed.
 fn phase_2_replay_writes(wal_path: [:0]const u8, phase1: *const Phase1Result) !Phase2Result {
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", App.schema());
     defer storage.deinit();
 
     storage.script_execute("CREATE TABLE fuzz_t (val INTEGER);");
@@ -553,7 +555,8 @@ fn phase_2_replay_writes(wal_path: [:0]const u8, phase1: *const Phase1Result) !P
 /// Phase 3: rebuild the pending index via `Wal.init` recovery and
 /// assert the count matches phase 1's manual tracking.
 fn phase_3_verify_pending_index(wal_path: [:0]const u8, expected_pending_count: usize) void {
-    var pending = Wal.PendingIndex{};
+    var pending_entries: [pending_max]pd.PendingDispatch = undefined;
+    var pending: pd.PendingIndex = .{ .entries = &pending_entries };
     var wal2 = wal_open(wal_path, &pending);
     defer wal2.deinit();
 
@@ -622,7 +625,8 @@ fn crash_restart_equivalence(
         // stronger than `pending.invariants()` (it enforces structural
         // validity transitively via the model), so no separate
         // invariants call is needed here.
-        var pending_a = Wal.PendingIndex{};
+        var pending_a_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending_a: pd.PendingIndex = .{ .entries = &pending_a_entries };
         var wal_a = wal_open(trunc_a_path, &pending_a);
         assert_pending_matches_model(&pending_a, expected);
         const op_a = wal_a.op;
@@ -632,7 +636,8 @@ fn crash_restart_equivalence(
         // same output: TB's first-class determinism principle. Both
         // recoveries reach `expected`; transitive equality on op is
         // also asserted explicitly below.
-        var pending_b = Wal.PendingIndex{};
+        var pending_b_entries: [pending_max]pd.PendingDispatch = undefined;
+        var pending_b: pd.PendingIndex = .{ .entries = &pending_b_entries };
         var wal_b = wal_open(trunc_b_path, &pending_b);
         defer wal_b.deinit();
 

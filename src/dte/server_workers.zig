@@ -10,7 +10,6 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
-const project_shapes = @import("project.zig");
 const cron = @import("cron.zig");
 const failure_record = @import("failure_record.zig");
 const failure_words = @import("failure_words.zig");
@@ -32,10 +31,9 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         const PipelineSlot = Server.PipelineSlot;
         const Wal = App.Wal;
         const WorkerDispatch = @FieldType(Server, "worker_dispatch");
-        const HandleRender = @import("sidecar_dispatch.zig").HandleRenderType(App.body_max);
         const SidecarAnswer = @import("sidecar_answer.zig").SidecarAnswerType(App);
         /// Which crons and workers a server runs (`runs.zig`).
-        pub const Runs = runs_file.RunsType(App.Operation);
+        pub const Runs = runs_file.RunsType(App);
 
         /// Tell the server which crons and workers it runs: once, before
         /// its sidecar is wired and before its first tick, by whoever
@@ -57,7 +55,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 assert(operation.is_worker() or App.is_cron(operation));
             }
             server.runs = .{ .runs = runs, .given = true };
-            for (App.crons, 0..) |operation, index| {
+            for (App.crons(), 0..) |operation, index| {
                 if (!runs.has(operation)) server.cron_schedule.off(@intCast(index));
             }
             runs_check(server);
@@ -77,18 +75,18 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 return;
             }
             runs.invariants();
-            for (App.crons, 0..) |operation, index| {
+            for (App.crons(), 0..) |operation, index| {
                 assert(server.cron_schedule.runs(@intCast(index)) == runs.has(operation));
             }
             if (!runs.trial) return;
-            if (comptime App.crons.len > 0) {
+            if (App.crons().len > 0) {
                 for (server.pipeline_slots) |*slot| {
                     if (slot.kind != .cron) continue;
-                    assert(runs.has(App.crons[slot.cron_index.?]));
+                    assert(runs.has(App.crons()[slot.cron_index.?]));
                 }
             }
             if (!server.sidecar_bus_wired) return;
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             for (&server.worker_dispatch.entries) |*entry| {
                 if (entry.state == .free) continue;
                 assert(runs.has(@enumFromInt(entry.worker)));
@@ -132,7 +130,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         pub fn not_run_end(server: *Server) void {
             assert(server.sidecar_bus_wired);
             assert(server.runs.given);
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             const runs = &server.runs.runs;
             if (!runs.trial) return;
             if (server.stopping) return;
@@ -160,30 +158,26 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 log.mark.warn("ref={x:0>32}: worker .{s} (asked for by .{s}): " ++
                     not_run_said ++ ". Its failure action .{s} is told \"no_answer\"", .{
                     dispatch.reference,
-                    @tagName(worker),
-                    @tagName(asker),
-                    @tagName(App.worker_failure(worker)),
+                    App.operation_name(worker),
+                    App.operation_name(asker),
+                    App.operation_name(App.worker_failure(worker)),
                 });
             }
         }
 
-        /// Room for `not_run_report`'s list: every worker's name, a count
-        /// of at most ten digits, and what stands between two.
-        const not_run_list_max = size: {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            var size: usize = 0;
-            for (Runs.operations) |operation| {
-                if (!operation.is_worker()) continue;
-                size += @tagName(operation).len + " ".len + 10 + ", ".len;
-            }
-            break :size size;
-        };
+        /// Room for `not_run_report`'s list: the name of every worker any
+        /// project may have, a count of at most ten digits, and what
+        /// stands between two. 20 KiB of the stack, once an interval. A
+        /// worker that was dispatched has a name within `worker_name_max`
+        /// (`PendingDispatch.init`).
+        const not_run_list_max = protocol.workers_max *
+            (constants.worker_name_max + " ".len + 10 + ", ".len);
 
         /// At a metrics interval in which more workers were not run: how
         /// many since the start, by worker. Silent while the count does
         /// not move: a trial nobody acts on says it at its start only.
         pub fn not_run_report(server: *Server) void {
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             const state = &server.runs;
             assert(state.not_run_said <= state.not_run_total);
             if (state.not_run_said == state.not_run_total) return;
@@ -197,7 +191,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 assert(worker.is_worker());
                 assert(!state.runs.has(worker));
                 if (list.pos > 0) list.writer().writeAll(", ") catch unreachable;
-                list.writer().print("{s} {d}", .{ @tagName(worker), count }) catch unreachable;
+                list.writer().print("{s} {d}", .{
+                    App.operation_name(worker),
+                    count,
+                }) catch unreachable;
             }
             assert(list.pos > 0);
             log.mark.warn("{d} workers not run since the start, this database is a trial: " ++
@@ -234,14 +231,14 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                     .too_many => log.mark.warn("ref={x:0>32}: handle refused: .{s}: " ++
                         "worker.{s}: a handle dispatches at most {d} workers", .{
                         reference,
-                        @tagName(operation),
+                        App.operation_name(operation),
                         dispatches.refused_name,
                         constants.dispatches_per_handle_max,
                     }),
                     .body_too_large => log.mark.warn("ref={x:0>32}: handle refused: .{s}: " ++
                         "worker.{s}: the body is more than {d} bytes of JSON", .{
                         reference,
-                        @tagName(operation),
+                        App.operation_name(operation),
                         dispatches.refused_name,
                         fw_worker.body_max,
                     }),
@@ -255,7 +252,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 log.mark.warn("ref={x:0>32}: handle refused: .{s} dispatches {d} workers " ++
                     "and is not marked as a mutation", .{
                     reference,
-                    @tagName(operation),
+                    App.operation_name(operation),
                     dispatches.count,
                 });
                 return .failed;
@@ -269,7 +266,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 return null;
             log.mark.warn("ref={x:0>32}: handle refused: no room: .{s} dispatches {s}", .{
                 reference,
-                @tagName(operation),
+                App.operation_name(operation),
                 place_refusal_say(server, refusal),
             });
             return .no_room;
@@ -309,7 +306,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             // The request's own line says it to the developer (`slot_failed`).
             log.mark.debug("ref={x:0>32}: sidecar: handle RESULT refused: .{s} dispatches {s}", .{
                 slot.reference,
-                @tagName(slot.sidecar.operation),
+                App.operation_name(slot.sidecar.operation),
                 place_refusal_say(server, refusal),
             });
             return false;
@@ -377,7 +374,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 "workers, and the server {s}: the dispatch would not be recorded. " ++
                 "Nothing applied", .{
                 reference,
-                @tagName(operation),
+                App.operation_name(operation),
                 count,
                 if (server.wal == null)
                     "has no log"
@@ -428,7 +425,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // Pair: parsed, and its worker checked, where it entered
                 // (`add_dispatches_to_pending` says where).
                 const parsed = pd.parse_one_dispatch(dispatches, &pos).?;
-                const worker = pd.worker_operation(App.Operation, parsed.name).?;
+                const worker = pd.worker_operation(App, parsed.name).?;
                 for (asked[0..workers]) |*other| {
                     if (other.worker != worker) continue;
                     other.asked += 1;
@@ -459,7 +456,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         fn place_refusal_say(server: *Server, refusal: PlaceRefusal) []const u8 {
             assert(refusal.asked >= 1);
             const placed = refusal.placed;
-            const name = @tagName(refusal.worker);
+            const name = App.operation_name(refusal.worker);
             var held_buf: [place_held_words.len + 5]u8 = undefined;
             const held = if (placed.held == 0) "" else std.fmt.bufPrint(
                 &held_buf,
@@ -485,9 +482,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             "silent: give it a shorter `// timeout`, or have the handle refuse before it asks";
 
         comptime {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            var longest: usize = 0;
-            for (std.meta.fieldNames(App.Operation)) |name| longest = @max(longest, name.len);
+            const longest = protocol.operation_name_max;
             // A name, the words of those held, and four numbers of at
             // most five digits.
             assert(place_refusal_words.len + longest + place_held_words.len + 5 * 5 <=
@@ -535,12 +530,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // case the build rules out would be
                 // (`parse_dispatches_section_into_slot`), and never
                 // reaches the log or this index.
-                assert(pd.worker_operation(App.Operation, parsed.name) != null);
+                assert(pd.worker_operation(App, parsed.name) != null);
                 // The same identity recovery gives it: this entry's op
                 // and the dispatch's place in it.
                 const id: pd.DispatchId = .{ .op = wal_op, .index = @intCast(index) };
                 var dispatch = pd.PendingDispatch.init(
-                    App.Operation,
+                    App,
                     id,
                     parsed,
                     dispatched_at,
@@ -650,7 +645,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                         "unfinished in the log at start, its run ended ({s}): what it " ++
                         "came to is submitted", .{
                         dispatch.reference,
-                        @tagName(worker),
+                        App.operation_name(worker),
                         dispatch.id.op,
                         dispatch.id.index,
                         @tagName(dispatch.end),
@@ -674,10 +669,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                     "unfinished in the log at start. Whether it ran is not known, so it " ++
                     "is not run: its failure action .{s} is submitted", .{
                     dispatch.reference,
-                    @tagName(worker),
+                    App.operation_name(worker),
                     dispatch.id.op,
                     dispatch.id.index,
-                    @tagName(App.worker_failure(worker)),
+                    App.operation_name(App.worker_failure(worker)),
                 });
             }
         }
@@ -825,12 +820,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 assert(server.runs.given);
                 assert(server.runs.runs.has(worker));
                 const name = dispatch.name_slice();
-                if (constants.verify) assert(std.mem.eql(u8, @tagName(worker), name));
+                if (constants.verify) assert(std.mem.eql(u8, App.operation_name(worker), name));
                 server.worker_dispatch.dispatch(
                     slot,
                     // The program's own word: the entry keeps the
                     // pointer, and outlives its place in the index.
-                    @tagName(worker),
+                    App.operation_name(worker),
                     dispatch.args_slice(),
                     dispatch.id,
                     channel.process,
@@ -925,7 +920,9 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 const process = entry.owner;
                 const leaves = entry.owner_leaves;
                 server.worker_dispatch.release(entry);
-                if (violated or leaves) Server.Processes.worker_process_replace(server, process);
+                if (violated or leaves) {
+                    Server.Processes.worker_process_replace(server, process, .violation);
+                }
             }
         }
 
@@ -1021,7 +1018,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 assert(entry.state == .stopping);
                 const process = entry.owner;
                 server.worker_dispatch.release(entry);
-                Server.Processes.worker_process_replace(server, process);
+                Server.Processes.worker_process_replace(server, process, .late);
             }
         }
 
@@ -1030,16 +1027,11 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         const named_not_json_format = "worker .{s} named .{s} with data that is not JSON";
 
         comptime {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            var longest: usize = 0;
-            for (std.meta.fieldNames(App.Operation)) |name| longest = @max(longest, name.len);
+            const longest = protocol.operation_name_max;
             // The text of a named operation refused (`named_take`) fits
             // a record's: two names, a number of five digits at most.
             assert(named_unknown_format.len + 2 * longest + 5 <= protocol.failure_text_max);
             assert(named_not_json_format.len + 2 * longest <= protocol.failure_text_max);
-            // Every name the failure body may carry is within the bound
-            // it is sized by (`protocol.worker_failure_body_max`).
-            assert(longest <= protocol.operation_name_max);
         }
 
         /// A run that named an operation: taken if the worker's source
@@ -1059,15 +1051,15 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const worker: App.Operation = @enumFromInt(server.pending_index.find(id).?.operation);
             assert(worker.is_worker());
             const value = entry.result_operation;
-            const target = project_shapes.operation_from_value(App.Operation, value);
+            const target = App.operation_from_value(value);
             if (target) |operation| {
                 if (App.worker_names(worker, operation) and
                     !json_check.valid(entry.result_data_slice()))
                 {
                     var not_json_buf: [protocol.failure_text_max]u8 = undefined;
                     const not_json = std.fmt.bufPrint(&not_json_buf, named_not_json_format, .{
-                        @tagName(worker),
-                        @tagName(operation),
+                        App.operation_name(worker),
+                        App.operation_name(operation),
                     }) catch unreachable; // The comptime block above.
                     run_end(
                         server,
@@ -1099,9 +1091,9 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             }
             var text_buf: [protocol.failure_text_max]u8 = undefined;
             const text = std.fmt.bufPrint(&text_buf, named_unknown_format, .{
-                @tagName(worker),
+                App.operation_name(worker),
                 value,
-                if (target) |operation| @tagName(operation) else "none",
+                if (target) |operation| App.operation_name(operation) else "none",
             }) catch unreachable; // The comptime block above.
             run_end(
                 server,
@@ -1158,10 +1150,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 .named => |named| log.debug("ref={x:0>32}: worker .{s} (dispatch op={d} " ++
                     "index={d}): ended, naming .{s}", .{
                     dispatch.reference,
-                    @tagName(worker),
+                    App.operation_name(worker),
                     id.op,
                     id.index,
-                    @tagName(@as(App.Operation, @enumFromInt(named.operation))),
+                    App.operation_name(@enumFromInt(named.operation)),
                 }),
                 .failed => {
                     Server.Failures.worker_run_failed(server, .{
@@ -1176,7 +1168,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                         "index={d}): {}. Its failure action .{s} is submitted", .{
                         dispatch.reference,
                         @tagName(cause.?),
-                        @tagName(worker),
+                        App.operation_name(worker),
                         id.op,
                         id.index,
                         failure_words.Line{
@@ -1184,7 +1176,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                             .text = text,
                             .saved = failure_words.saved(.failed),
                         },
-                        @tagName(App.worker_failure(worker)),
+                        App.operation_name(App.worker_failure(worker)),
                     });
                 },
             }
@@ -1347,7 +1339,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!server.commit_dispatch_entered);
             // A server that waits to stop begins nothing (`stop_wait.zig`).
             if (server.stopping) return;
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             if (log_off(server)) return;
             // Its operation saves, whatever it is (`server_saves.zig`).
             if (server.saves.refusal() != null) return;
@@ -1460,7 +1452,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const body: []const u8 = switch (dispatch.end) {
                 .none => unreachable,
                 .named => |named| body: {
-                    operation = @enumFromInt(named.operation);
+                    // The run may have ended under a server before this one, and
+                    // its end then came from the log: any number is an operation
+                    // to the compiler, so the tables are asked.
+                    operation = App.operation_from_value(named.operation).?;
                     id = named.id;
                     break :body dispatch.end_data_slice();
                 },
@@ -1468,7 +1463,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                     operation = App.worker_failure(worker);
                     id = dispatch.entity_id();
                     const named: ?pd.FailureNamed = if (failed.named) |call| .{
-                        .operation = @tagName(@as(App.Operation, @enumFromInt(call.operation))),
+                        .operation = App.operation_name(@enumFromInt(call.operation)),
                         .id = call.id,
                         .data = dispatch.end_data_slice(),
                     } else null;
@@ -1500,8 +1495,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!App.is_cron(operation));
             // I11: the body fits: the framework sizes a project's message
             // for the largest failure body (`app.zig`).
-            comptime assert(App.body_max >= protocol.worker_failure_body_max);
-            assert(body.len <= App.body_max);
+            assert(App.body_max() >= protocol.worker_failure_body_max);
+            assert(body.len <= App.body_max());
             msg.set_bytes(operation, id, body);
             return body.len;
         }
@@ -1520,7 +1515,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         ) void {
             assert(slot.stage == .idle);
             assert(!dispatch.in_slot);
-            assert(body_len <= App.body_max);
+            assert(body_len <= App.body_max());
             slot.kind = .submitted;
             slot.channel = channel;
             slot.pending_since = server.tick_count;
@@ -1549,10 +1544,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!slot.sidecar.route_requested);
             log.debug("ref={x:0>32}: worker .{s} (dispatch op={d} index={d}): submits .{s}", .{
                 slot.reference,
-                @tagName(@as(App.Operation, @enumFromInt(dispatch.operation))),
+                App.operation_name(@enumFromInt(dispatch.operation)),
                 dispatch.id.op,
                 dispatch.id.index,
-                @tagName(msg.operation),
+                App.operation_name(msg.operation),
             });
         }
 
@@ -1670,8 +1665,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 log.mark.warn("ref={x:0>32}: .{s} for worker .{s} (dispatch op={d} " ++
                     "index={d}) was lost ({s}), {d} of {d}: it is sent again", .{
                     slot.reference,
-                    @tagName(slot.sidecar.operation),
-                    @tagName(@as(App.Operation, @enumFromInt(dispatch.operation))),
+                    App.operation_name(slot.sidecar.operation),
+                    App.operation_name(@enumFromInt(dispatch.operation)),
                     dispatch.id.op,
                     dispatch.id.index,
                     @tagName(cause),
@@ -1704,11 +1699,11 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                         "index={d}), did not commit: its failure action .{s} is submitted " ++
                         "in its place, given what was named", .{
                         slot.reference,
-                        @tagName(slot.sidecar.operation),
-                        @tagName(worker),
+                        App.operation_name(slot.sidecar.operation),
+                        App.operation_name(worker),
                         dispatch.id.op,
                         dispatch.id.index,
-                        @tagName(App.worker_failure(worker)),
+                        App.operation_name(App.worker_failure(worker)),
                     });
                 },
                 .failed => |failed| {
@@ -1725,11 +1720,11 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                         "commit. It is sent again when request processes with other code " ++
                         "pair (handlers={x:0>32} refused it), or the server restarts", .{
                         slot.reference,
-                        @tagName(worker),
+                        App.operation_name(worker),
                         dispatch.id.op,
                         dispatch.id.index,
                         @tagName(failed.ended),
-                        @tagName(slot.sidecar.operation),
+                        App.operation_name(slot.sidecar.operation),
                         fingerprint,
                     });
                 },
@@ -1750,7 +1745,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                     "index={d}): a request process with other code paired " ++
                     "(handlers={x:0>32}): its failure action is sent again", .{
                     dispatch.reference,
-                    @tagName(@as(App.Operation, @enumFromInt(dispatch.operation))),
+                    App.operation_name(@enumFromInt(dispatch.operation)),
                     dispatch.id.op,
                     dispatch.id.index,
                     fingerprint,
@@ -1767,7 +1762,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// to stop and begins nothing. Needs no history.
         pub fn submitted_owed_check(server: *Server) void {
             comptime assert(constants.verify);
-            if (comptime !App.has_workers) return;
+            if (!App.has_workers()) return;
             if (server.stopping) return;
             const index = server.pending_index;
             const owed = for (index.entries[0..index.len]) |*dispatch| {
@@ -1800,15 +1795,15 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(!server.commit_dispatch_entered);
             // A server that waits to stop begins nothing (`stop_wait.zig`).
             if (server.stopping) return;
-            if (comptime App.crons.len == 0) return;
+            if (App.crons().len == 0) return;
             server.mutation_cron_waits = false;
             const index = server.cron_schedule.next(server.tick_count) orelse return;
-            const operation = App.crons[index];
+            const operation = App.crons()[index];
             // A trial never sends the CALL of a cron its start did not
             // name: it is off in the schedule, which names none that is.
             assert(server.runs.given);
             assert(server.runs.runs.has(operation));
-            const declares = App.prefetch_specs[@intFromEnum(operation)] == null;
+            const declares = App.prefetch_specs()[@intFromEnum(operation)] == null;
             const barrier = operation.is_mutation() and !declares;
             // It stays due. One that only reads and comes after it waits
             // with it: it has nobody to show what it read.
@@ -1871,7 +1866,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         }
 
         /// Run a cron's prefetch, as its spec says (every parameter is
-        /// the time or a number: `project.cron_intervals_check`), and
+        /// the time or a number: `check_cron_parameters`), and
         /// send the handle_render CALL a request whose route has run
         /// would have: no route, no body, an id of zeros, the rows. A
         /// query that fails, or a CALL that cannot be sent, fails the
@@ -1880,13 +1875,13 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(slot.kind == .cron);
             assert(slot.stage == .idle);
             assert(server.runs.runs.has(operation));
-            const spec = &App.prefetch_specs[@intFromEnum(operation)].?;
+            const spec = &App.prefetch_specs()[@intFromEnum(operation)].?;
             assert(!slot.msg_set);
             const msg = slot.msg_memory;
             msg.set_bytes(operation, 0, "");
 
             const sd = @import("sidecar_dispatch.zig");
-            const rows = server.call_rows.acquire(u8, HandleRender.rows_max);
+            const rows = server.call_rows.acquire(u8, server.handle_render.rows_max());
             defer server.call_rows.release(u8, rows);
 
             var params_buf: [sd.handle_render_params_max]u8 = undefined;
@@ -1900,7 +1895,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 &no_path_params,
                 "",
                 "",
-                rows[0..HandleRender.rows_max],
+                rows,
                 &params_buf,
                 slot.reference,
                 &failure,
@@ -1940,12 +1935,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             outcome: cron.Outcome,
         ) void {
             // A project with no crons has no cron slot.
-            if (comptime App.crons.len == 0) unreachable;
+            assert(App.crons().len > 0);
             assert(slot.kind == .cron);
             assert(slot.stage != .idle or outcome == .failed);
             const index = slot.cron_index.?;
             assert(server.cron_schedule.running.? == index);
-            const name = @tagName(App.crons[index]);
+            const name = App.operation_name(App.crons()[index]);
             const finished = server.cron_schedule.finish(index, server.tick_count, outcome);
             assert(server.cron_schedule.running == null);
             const wait_ms = @as(u64, finished.wait_ticks) * constants.tick_ms;
@@ -1953,7 +1948,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 .applied => log.debug("ref={x:0>32}: cron .{s}: {s}, {d} ticks", .{
                     slot.reference,
                     name,
-                    @tagName(slot.sidecar.handle_status),
+                    App.status_name(slot.sidecar.handle_status),
                     finished.duration_ticks,
                 }),
                 .failed => log.mark.warn("ref={x:0>32}: cron .{s}: failed, {d} in a row; it " ++

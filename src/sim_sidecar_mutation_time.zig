@@ -10,6 +10,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const project = @import("project");
@@ -138,7 +139,7 @@ test "mutation time: an action a worker's run submitted, and a cron's run, go fo
 
     // The next run of a cron, whichever it is.
     const crons_before = h.sidecar.cron_calls_processed;
-    for (0..2 * App.cron_intervals_ticks[0]) |_| {
+    for (0..2 * App.cron_intervals_ticks()[0]) |_| {
         if (h.sidecar.cron_calls_processed > crons_before) break;
         h.tick_all();
     }
@@ -370,9 +371,9 @@ test "2-RT: a read's route result that names a write no route of it names is a v
     h.connect_http();
     const op_before = h.wal.?.op;
     const last_us = h.sm.mutation_committed_us;
-    comptime assert(App.Operation.create_product.is_mutation());
+    assert(ops.create_product.is_mutation());
     comptime assert(!project.live_operation_two_trips.is_mutation());
-    h.sidecar.route_operation = .create_product;
+    h.sidecar.route_operation = ops.create_product;
     const calls_before = h.sidecar.calls_processed;
     const mark = marks.check("a write no route of the request names");
     h.io.inject_get(TestHarness.http_slot, collection_path);

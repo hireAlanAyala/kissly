@@ -38,7 +38,9 @@
 //!   on;
 //! - strangers start and exit; the next spawn fails;
 //! - the request process dies; every process is replaced
-//!   (`sidecars-restart`); the server restarts.
+//!   (`sidecars-restart`); the server restarts;
+//! - time passes for the supervisor alone, up to past the limit on
+//!   getting ready: what has not connected hangs.
 //!
 //! The checks:
 //!
@@ -60,6 +62,11 @@
 //!   its leader's reap (a member that outlived its leader was killed
 //!   with its group before the reap), but for a process that left its
 //!   group.
+//! - K6, after every tick of the supervisor: a child that was not ready
+//!   within the limit is killed, and none before it; and the starts in a
+//!   row that failed, which the wait before the next is counted from,
+//!   are those of a model (`Place`): never ready, or ready for less than
+//!   5 s, and not killed for an answer that came late, or at a restart.
 //!
 //! At the end the processes connect and answer, and everything settles.
 
@@ -74,6 +81,7 @@ const harness = @import("sim_sidecar_harness.zig");
 const SimOS = @import("sim_os.zig").SimOS;
 
 const TestHarness = harness.TestHarness;
+const Process = @FieldType(@FieldType(TestHarness, "supervision"), "supervisor").Process;
 
 const log = std.log.scoped(.fuzz);
 
@@ -91,6 +99,7 @@ const Action = enum {
     sidecars_restart,
     spawn_fails,
     server_restart,
+    time_passes,
     idle,
 };
 
@@ -118,12 +127,13 @@ const Weights = struct {
         weights.action.server_restart = @min(weights.action.server_restart, 1);
         weights.action.spawn_fails = @min(weights.action.spawn_fails, 2);
         // In every seed: the coverage asks for them.
-        weights.action.worker_exit = @max(weights.action.worker_exit, 3);
-        weights.action.worker_lie = @max(weights.action.worker_lie, 2);
-        weights.action.leader_exit = @max(weights.action.leader_exit, 2);
+        weights.action.worker_exit = std.math.clamp(weights.action.worker_exit, 3, 10);
+        weights.action.worker_lie = @max(weights.action.worker_lie, 4);
+        weights.action.leader_exit = std.math.clamp(weights.action.leader_exit, 2, 10);
         // A kill of a process that runs: the bus closes its connection,
         // and it runs on until the kill the server asks at the close.
-        weights.action.socket_break = @max(weights.action.socket_break, 2);
+        weights.action.socket_break = @max(weights.action.socket_break, 4);
+        weights.action.time_passes = std.math.clamp(weights.action.time_passes, 2, 5);
         return weights;
     }
 };
@@ -153,6 +163,22 @@ const Stats = struct {
     /// ready: at its reap, or at a close read after it.
     slots_freed_gone: u64 = 0,
     pairs: u64 = 0,
+    /// K6: children killed as they were not ready in time, and children
+    /// that were ready and ended too soon after.
+    kills_not_ready: u64 = 0,
+    ended_soon: u64 = 0,
+};
+
+/// K6: a place of the supervisor's as its rules say it is, kept from
+/// what each of its ticks shows.
+const Place = struct {
+    id: u64,
+    running_since: ?u64 = null,
+    paired_since: ?u64 = null,
+    /// The starts that failed in a row.
+    failed: u32 = 0,
+    ended: bool = false,
+    kill_seen: bool = false,
 };
 
 const Env = struct {
@@ -168,6 +194,9 @@ const Env = struct {
     retired_count: u8,
     /// The id each place had when last looked at.
     places_seen: [places_max]u64,
+    places: [places_max]Place,
+    /// The next spawn fails, which the model of its place counts.
+    spawn_fails: bool,
     /// The owner each worker slot had when last looked at, 0 for free,
     /// and whether that owner's connection was ready then.
     owners_seen: [worker_slots_max]u64,
@@ -225,6 +254,8 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         assert(env.stats.worker_exits > 0);
         assert(env.stats.lies_refused > 0);
         assert(env.stats.pairs > 0);
+        assert(env.stats.kills_not_ready > 0);
+        assert(env.stats.ended_soon > 0);
     }
 }
 
@@ -256,6 +287,9 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
         .seed = env.prng.int(u64),
     });
     env.h.tick_observer = &observe;
+    env.h.supervision_observer = &supervision_observe;
+    env.spawn_fails = false;
+    places_reset(env);
     env.h.kills_observer = &kills_observe;
     env.h.os.signal_observer = .{ .context = env, .observe = signal_observe };
     places_look(env);
@@ -266,6 +300,7 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
 
 fn env_deinit(env: *Env) void {
     env.h.tick_observer = null;
+    env.h.supervision_observer = null;
     env.h.kills_observer = null;
     env.h.os.signal_observer = null;
     env.h.deinit();
@@ -295,14 +330,21 @@ fn step(env: *Env) void {
         },
         .sidecars_restart => {
             _ = h.sidecars_restart();
+            for (&env.places) |*place| place.failed = 0;
             env.stats.restarts_all += 1;
             request_process_ensure(env);
         },
         .spawn_fails => {
             h.os.spawn_fails = true;
+            env.spawn_fails = true;
             env.stats.spawns_failed += 1;
         },
         .server_restart => server_restart(env),
+        .time_passes => h.supervisor_ticks += env.prng.range_inclusive(
+            u64,
+            1,
+            Process.ready_ticks + 1,
+        ),
         .idle => {},
     }
     for (0..env.prng.range_inclusive(u8, 1, 3)) |_| {
@@ -315,14 +357,39 @@ fn step(env: *Env) void {
 // The actions.
 // =====================================================================
 
+/// The process started last in `place_index` has time to connect and
+/// say it is ready: one close to the limit is waited out, killed, and
+/// followed by another. The harness connects a process over some ticks
+/// and expects it to live through them; that the kill comes at the limit
+/// and not a tick before, the supervisor's tests hold.
+fn place_time_ensure(env: *Env, place_index: usize) void {
+    const h = &env.h;
+    const process = &h.supervision.supervisor.processes[place_index];
+    const place = &env.places[place_index];
+    for (0..TestHarness.place_wait_ticks + time_to_connect_ticks) |_| {
+        const since = place.running_since orelse h.supervisor_ticks;
+        const ran_ticks = h.supervisor_ticks - since;
+        if (process.state == .running) {
+            if (process.paired) return;
+            if (ran_ticks + time_to_connect_ticks < Process.ready_ticks) return;
+        }
+        h.tick_all();
+    }
+    @panic("supervisor fuzz: a place was not started again");
+}
+
+/// More than the ticks the harness takes to connect every process.
+const time_to_connect_ticks = 100;
+
 fn request_process_ensure(env: *Env) void {
     const h = &env.h;
     if (h.server.sidecar_any_ready()) return;
     if (h.io.clients[h.sidecar.slot].connected) h.sidecar.disconnect();
-    for (0..TestHarness.max_wait_ticks) |_| {
+    for (0..TestHarness.place_wait_ticks) |_| {
         if (h.os.running(h.sidecar.os_serial) != null) break;
         h.tick_all();
     } else @panic("supervisor fuzz: the request process's place was not started again");
+    place_time_ensure(env, h.sidecar.place);
     h.connect_sidecar_unsettled();
 }
 
@@ -424,6 +491,7 @@ fn worker_connected_pick(env: *Env) ?usize {
 fn worker_connect(env: *Env) void {
     const h = &env.h;
     const index = worker_idle_pick(env) orelse return;
+    place_time_ensure(env, h.workers[index].place);
     h.worker_connect_ready_sent(index);
     env.stats.connects += 1;
 }
@@ -438,6 +506,7 @@ fn descendant_room(env: *const Env) bool {
 fn worker_lie(env: *Env) void {
     const h = &env.h;
     const index = worker_idle_pick(env) orelse return;
+    place_time_ensure(env, h.workers[index].place);
     if (!descendant_room(env)) return;
     const own = h.workers[index].process;
     var role: protocol.ProcessRole = .worker;
@@ -528,7 +597,7 @@ fn socket_break(env: *Env) void {
     const index = worker_connected_pick(env) orelse return;
     const process = h.workers[index].process;
     if (h.worker_channel_index(process) == null) return;
-    h.worker_socket_break(process, if (env.prng.boolean()) .crc_error else .oversized);
+    h.worker_socket_break(process, env.prng.enum_uniform(TestHarness.SocketBreak));
     env.stats.socket_breaks += 1;
 }
 
@@ -558,6 +627,7 @@ fn server_restart(env: *Env) void {
     // A server that cannot start its processes does not start: not
     // what this fuzzer is about.
     h.os.spawn_fails = false;
+    env.spawn_fails = false;
     h.restart() catch |err| std.debug.panic("supervisor fuzz: restart: {}", .{err});
     env.request_ticks = null;
     h.sidecar.dispatch_worker_name = null;
@@ -565,8 +635,29 @@ fn server_restart(env: *Env) void {
     env.owners_seen = @splat(0);
     env.ready_seen = @splat(0);
     places_look(env);
+    places_reset(env);
     h.connect_sidecar();
     h.connect_http();
+}
+
+/// A worker's process ends, and the one started in its place hangs until
+/// past the limit: once in each run, whatever its weights.
+fn worker_hangs(env: *Env) void {
+    const h = &env.h;
+    const worker = &h.workers[0];
+    const process = &h.supervision.supervisor.processes[worker.place];
+    const id_before = process.id;
+    if (h.worker_os_process(0)) |ends| h.os.exit(ends.pid);
+    h.actors_follow();
+    for (0..TestHarness.place_wait_ticks) |_| {
+        h.tick_all();
+        if (process.state == .running and process.id != id_before) break;
+    } else @panic("supervisor fuzz: a worker's place was not started again");
+    const kills_before = env.stats.kills_not_ready;
+    h.tick_all();
+    h.supervisor_ticks += Process.ready_ticks;
+    h.tick_all();
+    assert(env.stats.kills_not_ready > kills_before);
 }
 
 fn finish(env: *Env) void {
@@ -577,6 +668,8 @@ fn finish(env: *Env) void {
         h.tick_all();
         request_poll(env);
     }
+    worker_hangs(env);
+    for (h.workers) |*worker| place_time_ensure(env, worker.place);
     h.connect_workers();
     for (0..TestHarness.max_wait_ticks) |_| {
         if (h.worker_lifecycle_settled()) break;
@@ -612,7 +705,7 @@ fn kills_observe(h: *TestHarness, before: bool) void {
         env.kills_pending_count = 0;
         env.signalled_count = 0;
         for (h.server.processes.kills) |kill| {
-            const id = kill orelse continue;
+            const id = (kill orelse continue).process;
             env.kills_pending[env.kills_pending_count] = .{
                 .id = id,
                 .unreaped = instance_unreaped(env, id),
@@ -674,6 +767,88 @@ fn places_look(env: *Env) void {
         }
         env.places_seen[index] = process.id;
     }
+}
+
+/// The supervisor was started now: its places as they are.
+fn places_reset(env: *Env) void {
+    const processes = env.h.supervision.supervisor.processes;
+    assert(processes.len <= env.places.len);
+    for (processes, env.places[0..processes.len]) |*process, *place| {
+        assert(process.restart_count == 0);
+        place.* = .{ .id = process.id };
+    }
+}
+
+/// K6, after every tick of the supervisor.
+fn supervision_observe(h: *TestHarness) void {
+    const env = env_of(h);
+    const now = h.supervisor_ticks;
+    const processes = h.supervision.supervisor.processes;
+    for (processes, env.places[0..processes.len]) |*process, *place| {
+        if (process.id != place.id) {
+            // Started this tick.
+            assert(place.ended);
+            assert(process.state == .running);
+            place.* = .{ .id = process.id, .failed = place.failed };
+        } else switch (process.state) {
+            .running => place_runs_check(env, process, place, now),
+            .exited => if (!place.ended) {
+                place_end(env, process, place, now);
+            } else if (process.restart_count != place.failed) {
+                assert(env.spawn_fails);
+                env.spawn_fails = false;
+                place.failed += 1;
+            },
+            .idle, .stopped => unreachable,
+        }
+        if (process.restart_count != place.failed) {
+            std.debug.panic("supervisor fuzz: K6: process 0x{x}: {d} starts failed in a row, " ++
+                "and the supervisor counts {d}", .{
+                process.id, place.failed, process.restart_count,
+            });
+        }
+    }
+}
+
+fn place_runs_check(env: *Env, process: *const Process, place: *Place, now: u64) void {
+    assert(!place.ended);
+    if (place.running_since == null) place.running_since = now;
+    const ran_ticks = now - place.running_since.?;
+    if (process.paired) {
+        if (place.paired_since == null) place.paired_since = now;
+        if (now - place.paired_since.? >= Process.settled_ticks) place.failed = 0;
+    } else if (ran_ticks >= Process.ready_ticks) {
+        // Killed in this tick, and reaped in the next.
+        const leader = env.h.os.process_of_pid(process.child.?).?;
+        if (leader.state == .running) {
+            std.debug.panic("supervisor fuzz: K6: process 0x{x} is not ready {d} ticks after " ++
+                "its start, and runs", .{ process.id, ran_ticks });
+        }
+    }
+    if (process.killed == .not_ready and !place.kill_seen) {
+        assert(!process.paired);
+        assert(ran_ticks >= Process.ready_ticks);
+        place.kill_seen = true;
+        env.stats.kills_not_ready += 1;
+    }
+}
+
+fn place_end(env: *Env, process: *const Process, place: *Place, now: u64) void {
+    place.ended = true;
+    if (process.paired and place.paired_since == null) place.paired_since = now;
+    if (place.paired_since) |since| {
+        if (now - since >= Process.settled_ticks) {
+            place.failed = 0;
+            return;
+        }
+    }
+    const asked = if (process.killed) |reason| switch (reason) {
+        .late, .restart, .watcher_ended => true,
+        .closed, .violation, .not_ready => false,
+    } else false;
+    if (asked) return;
+    place.failed += 1;
+    if (process.paired) env.stats.ended_soon += 1;
 }
 
 fn observe(h: *TestHarness) void {
@@ -761,7 +936,7 @@ fn stats_print(env: *const Env) void {
         "leader_exits={d} strangers={d} strangers_in_window={d} socket_breaks={d} " ++
         "request_process_deaths={d} restarts_all={d} spawns_failed={d} server_restarts={d} " ++
         "kills_asked={d} kills_signalled={d} kills_reaped={d} slots_freed_gone={d} " ++
-        "pairs={d} signals={d} reaps={d}", .{
+        "pairs={d} kills_not_ready={d} ended_soon={d} signals={d} reaps={d}", .{
         stats.steps,
         stats.requests,
         stats.runs_answered,
@@ -784,6 +959,8 @@ fn stats_print(env: *const Env) void {
         stats.kills_reaped,
         stats.slots_freed_gone,
         stats.pairs,
+        stats.kills_not_ready,
+        stats.ended_soon,
         env.h.os.signals,
         env.h.os.reaps,
     });

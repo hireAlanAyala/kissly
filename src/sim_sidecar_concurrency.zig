@@ -4,7 +4,8 @@
 const std = @import("std");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const assert = std.debug.assert;
-const App = @import("app.zig");
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const SimIO = @import("sim_io.zig").SimIO;
@@ -34,7 +35,7 @@ test "mutation turn: a second mutation's rows are not read while the first is in
     h.connect_sidecar();
     h.connect_http();
     h.connect_http_b();
-    assert(App.Operation.update_product.is_mutation());
+    assert(ops.update_product.is_mutation());
     const mark = marks.check("mutation turn: connection waits");
     h.io.inject_put(
         TestHarness.http_slot,
@@ -457,7 +458,7 @@ fn first_leaves(leaving: Leaving) !void {
         .times_out => {},
         .goes_away => h.io.disconnect_client(TestHarness.http_slot),
         .reads => {
-            h.sidecar.route_operation = .list_products;
+            h.sidecar.route_operation = ops.list_products;
             h.sidecar.tick();
             h.sidecar.enabled = false;
         },
@@ -1321,7 +1322,7 @@ test "requests together: a hundred to a Zig operation, each read when the last i
         " HTTP/1.1\r\nContent-Length: 0\r\n\r\n";
     const count = 100;
     comptime assert(native.len * count <=
-        @import("dte/http.zig").recv_buf_size(App.request_body_max));
+        @import("dte/http.zig").recv_buf_size(project_names.compiled.request_body_max));
     h.io.clients[TestHarness.http_slot].recv_len = 0;
     h.io.recv_whole = true;
     for (0..count) |_| h.io.inject_bytes(TestHarness.http_slot, native);

@@ -812,10 +812,24 @@ pub fn constant_find(tree: *const Ast, name: []const u8) ?Ast.full.VarDecl {
         const variable = tree.fullVarDecl(declaration) orelse continue;
         if (tree.tokens.items(.tag)[variable.ast.mut_token] != .keyword_const) continue;
         if (!std.mem.eql(u8, tree.tokenSlice(variable.ast.mut_token + 1), name)) continue;
-        assert(variable.ast.init_node != 0);
+        // `const Name;` parses, and has no value: the compiler refuses it, in its own words.
+        if (variable.ast.init_node == 0) return null;
         return variable;
     }
     return null;
+}
+
+test "constant_find: a constant with no value is none, and does not stop the build" {
+    const source = "const Empty;\nconst Whole = 1;\nvar Changed = 2;\n";
+    var tree = try Ast.parse(std.testing.allocator, source, .zig);
+    defer tree.deinit(std.testing.allocator);
+
+    assert(tree.errors.len == 0);
+    try std.testing.expect(constant_find(&tree, "Empty") == null);
+    try std.testing.expect(constant_find(&tree, "Changed") == null);
+    try std.testing.expect(constant_find(&tree, "Absent") == null);
+    const whole = constant_find(&tree, "Whole").?;
+    try std.testing.expect(whole.ast.init_node != 0);
 }
 
 pub fn node_span(tree: *const Ast, node: Node.Index) Span {

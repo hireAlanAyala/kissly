@@ -3,7 +3,7 @@
 //! server reads, so it is no request of any handler's; it is answered,
 //! 200 as everything is (`docs/internal/decision-always-200.md`), with
 //! the failure page that says so and names the limit
-//! (`failure_page.TooLargeType`). A malformed request is not: it is
+//! (`failure_page.too_large_write`). A malformed request is not: it is
 //! closed unanswered, as nobody can say what its bytes are.
 //!
 //! The answer has to arrive. A client that is still sending reads only
@@ -95,14 +95,8 @@ pub const Refusals = struct {
     }
 };
 
-pub fn RefusalType(
-    comptime Connection: type,
-    comptime request_body_max: u32,
-    comptime engine: bool,
-) type {
+pub fn RefusalType(comptime Connection: type) type {
     return struct {
-        const Page = failure_page.TooLargeType(request_body_max, engine);
-
         /// What is looked for past the limit: the engine's header at the
         /// start of a line, its name in any case, and the headers' end.
         const engine_line = "\r\n" ++ http.dispatch_header_name ++ ":";
@@ -113,7 +107,7 @@ pub fn RefusalType(
 
         comptime {
             assert(headers_end.len <= engine_line.len);
-            assert(tail_max < http.recv_buf_size(request_body_max));
+            assert(tail_max < http.recv_buf_size(http.body_max_floor));
             assert(failure_page.engine_response_size_max <= http.send_buf_max);
             // `dropped` holds the bound and one receive past it.
             assert(constants.refusal_bytes_max <= std.math.maxInt(u32) / 2);
@@ -144,7 +138,7 @@ pub fn RefusalType(
             conn.bounds.refusals.open += 1;
             conn.bounds.refusals.begun += 1;
             // With no engine every request is a navigation (`http.Client`).
-            if (!engine) conn.refusal.too_large.engine = false;
+            if (!conn.bounds.engine) conn.refusal.too_large.engine = false;
             if (conn.refusal.too_large.engine != null) {
                 conn.recv_pos = 0;
             } else {
@@ -165,7 +159,7 @@ pub fn RefusalType(
                     "is {d}: body_max in .framework sets it fd={d}", .{
                     too_large.body_len,
                     if (too_large.body_len == std.math.maxInt(u32)) " or more" else "",
-                    request_body_max,
+                    conn.bounds.request_body_max,
                     conn.fd,
                 }),
                 .address => log.mark.warn("request too large: its address and headers are over " ++
@@ -261,7 +255,7 @@ pub fn RefusalType(
             const too_large = &conn.refusal.too_large;
             conn.send_start = 0;
             conn.send_pos = 0;
-            conn.send_len = Page.write(
+            conn.send_len = failure_page.too_large_write(
                 &conn.send_buf,
                 too_large.limit,
                 if (too_large.engine orelse false)
@@ -270,6 +264,7 @@ pub fn RefusalType(
                     .navigation_head
                 else
                     .navigation,
+                conn.bounds.request_body_max,
                 conn.bounds.engine_build,
             );
             // What is received from here on is dropped where it lands.

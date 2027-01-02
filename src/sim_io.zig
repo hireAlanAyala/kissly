@@ -14,7 +14,6 @@ const assert = std.debug.assert;
 const http = @import("dte/http.zig");
 const failure_page = @import("dte/failure_page.zig");
 const client_wire = @import("dte/client_wire.zig");
-const App = @import("app.zig");
 const auth = @import("dte/auth.zig");
 const PRNG = @import("stdx").PRNG;
 
@@ -84,8 +83,8 @@ pub const SimIO = struct {
     /// at once (a stream, a refusal held), as `streams_fuzz.zig`'s do.
     const max_pending = 2 * max_clients + 16;
     /// The most bytes of a request a test injects at once: a server's
-    /// receive buffer, for the project compiled into this binary.
-    const request_size_max = http.recv_buf_size(App.request_body_max);
+    /// receive buffer, for the project with the longest bodies there may be.
+    const request_size_max = http.recv_buf_size(http.body_max_ceiling);
     const client_buf_size = (request_size_max + http.send_buf_max) * 2;
     /// What a client holds of the server's responses: a response from a
     /// large buffer (`http.response_large_max`) and what follows it.

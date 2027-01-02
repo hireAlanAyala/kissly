@@ -89,6 +89,7 @@ const Fuzzers = if (sidecar) .{
     .check_random = @import("check_random_fuzz.zig"),
     .pack_name = @import("pack_name_fuzz.zig"),
     .pack_store = @import("pack_store_fuzz.zig"),
+    .tables_check = @import("tables_check_fuzz.zig"),
     // A fuzzer that intentionally fails, to test fuzzing infrastructure itself
     .canary = {},
     // Quickly run all fuzzers as a smoke test
@@ -119,6 +120,7 @@ const smoke_events_max = .{
     .check_random = 100, // 2.4 s: three databases and a hundred steps for each.
     .pack_name = 5_000,
     .pack_store = 20_000,
+    .tables_check = 20_000,
     .sidecar_answer = 5_000,
     .mutation_turn = 5_000, // About 1.3 s: a request through the whole server.
     .streams = 2_000, // 0.6 s to 3.6 s by seed: up to 120 tabs through the whole server.
@@ -186,6 +188,9 @@ pub const panic = stdx.panic_bounded.panic;
 pub fn main() !void {
     stdx.panic_bounded.faults_install();
     fuzz.limit_ram();
+    // The tables of the project it is compiled with, as every start.
+    if (@import("tables_refusal.zig").linked_refused()) std.process.exit(1);
+    try @import("dte/tables_prepared.zig").make();
 
     var gpa_allocator: std.heap.GeneralPurposeAllocator(.{}) = .{};
     // Disable "hint" argument for mmap call, which was observed to cause stack overflow.

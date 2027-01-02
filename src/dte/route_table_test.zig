@@ -284,19 +284,24 @@ test "route table: the index finds what each route tried in turn did" {
 
 const Table = struct {
     const routes_max = protocol.operations_max;
-    const Builder = route_table.BuilderType(routes_max, routes_max * 8);
+    const Memory = route_table.Builder.MemoryType(routes_max, routes_max * 8);
 
     arena: std.heap.ArenaAllocator,
     routes: std.ArrayListUnmanaged(Route) = .empty,
-    builder: *Builder,
+    memory: *Memory,
+    builder: route_table.Builder,
 
     fn init() !Table {
-        const builder = try testing.allocator.create(Builder);
-        return .{ .arena = std.heap.ArenaAllocator.init(testing.allocator), .builder = builder };
+        const memory = try testing.allocator.create(Memory);
+        return .{
+            .arena = std.heap.ArenaAllocator.init(testing.allocator),
+            .memory = memory,
+            .builder = memory.builder(),
+        };
     }
 
     fn deinit(table: *Table) void {
-        testing.allocator.destroy(table.builder);
+        testing.allocator.destroy(table.memory);
         table.arena.deinit();
     }
 
@@ -388,12 +393,10 @@ test "route table: fixed text and a parameter side by side at every level there 
         const made = std.fmt.bufPrint(pattern, "{s}{s}", .{ head, tail }) catch unreachable;
         route.* = .{ .method = .get, .pattern = made };
     }
-    const Builder = route_table.BuilderType(segments_max, segments_max * segments_max);
-    const builder = try testing.allocator.create(Builder);
-    defer testing.allocator.destroy(builder);
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
 
-    try builder.build(&routes);
-    const index = builder.index();
+    const index = try route_table.Index.init(arena.allocator(), &routes);
     for (1..segments_max + 2) |count| {
         const path = ("/a" ** (segments_max + 1))[0 .. 2 * count];
         try expect_found(

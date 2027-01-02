@@ -15,14 +15,14 @@ const marks = @import("marks.zig");
 const statement_cache = @import("statement_cache.zig");
 const c = @import("sqlite.zig").c;
 
-const Storage = @import("storage.zig").SqliteStorageType(null);
+const Storage = @import("storage.zig").SqliteStorage;
 const Statement = statement_cache.Statement;
 
 /// As many statements as one group holds.
 const ways = 16;
 
 fn storage_open(script: [*:0]const u8) !Storage {
-    var storage = try Storage.init(":memory:");
+    var storage = try Storage.init(":memory:", null);
     storage.script_execute(script);
     storage.changes_check();
     return storage;
@@ -229,7 +229,7 @@ test "statement cache: a write that failed holds no lock, and a busy one is run 
     var file_buf: [std.fs.max_path_bytes]u8 = undefined;
     const path = try std.fmt.bufPrintZ(&file_buf, "{s}/busy.db", .{directory});
 
-    var storage = try Storage.init(path);
+    var storage = try Storage.init(path, null);
     defer storage.deinit();
 
     storage.script_execute("CREATE TABLE a (x INTEGER UNIQUE); INSERT INTO a VALUES (1);");

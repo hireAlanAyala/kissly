@@ -17,8 +17,6 @@ const assert = std.debug.assert;
 const constants = @import("constants.zig");
 const http = @import("http.zig");
 const parse = @import("parse.zig");
-const project_shapes = @import("project.zig");
-const protocol = @import("protocol.zig");
 const route_table = @import("route_table.zig");
 
 pub fn ServerRoutesType(comptime App: type, comptime Server: type) type {
@@ -34,7 +32,7 @@ pub fn ServerRoutesType(comptime App: type, comptime Server: type) type {
 
             fn of(found: *const route_table.Found) RouteMatch {
                 return .{
-                    .operation = App.routes[found.index].operation,
+                    .operation = App.routes()[found.index].operation,
                     .id = found.id,
                     .path_params = found.params,
                 };
@@ -50,7 +48,7 @@ pub fn ServerRoutesType(comptime App: type, comptime Server: type) type {
         }
 
         fn route_find(method: http.Method, path: []const u8) ?route_table.Found {
-            return route_table.find(App.routes, method, path_clean(path));
+            return App.route_find(method, path_clean(path));
         }
 
         /// The path without its query string.
@@ -102,52 +100,18 @@ pub fn ServerRoutesType(comptime App: type, comptime Server: type) type {
             return if (conn.route) |*route| route else null;
         }
 
-        /// By a route's place: whether its operation is a mutation.
-        const mutations: [App.routes.len]bool = made: {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            var made: [App.routes.len]bool = undefined;
-            for (App.routes, &made) |route, *mutation| mutation.* = route.operation.is_mutation();
-            break :made made;
-        };
-
-        fn method_may_write(comptime method: http.Method) bool {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            for (App.routes, mutations) |route, mutation| {
-                if (mutation and route.method == method) return true;
-            }
-            return false;
-        }
-
         /// A route of the request's method that its path matches names a
         /// mutation, whatever stands in the place of its `:id`. Which
-        /// routes are mutations is known when the server is compiled: a
-        /// GET, which the build lets no mutation have, costs nothing here.
+        /// methods a mutation has is known from the start: a GET, which
+        /// the build lets no mutation have, costs one read here.
         pub fn may_write(method: http.Method, path: []const u8) bool {
-            switch (method) {
-                inline else => |known| if (comptime !method_may_write(known)) return false,
-            }
+            if (!App.method_mutates(method)) return false;
             var matches: route_table.Matches = undefined;
-            matches.start(comptime route_table.index_of(App.routes), method, path_clean(path));
+            matches.start(App.route_index(), method, path_clean(path));
             while (matches.next()) |route| {
-                if (mutations[route]) return true;
+                if (App.routes()[route].operation.is_mutation()) return true;
             }
             return false;
-        }
-
-        comptime {
-            // Two routes of one method that take the same addresses are
-            // refused where the table's index is made.
-            @setEvalBranchQuota(project_shapes.branches_max);
-            assert(App.routes.len <= protocol.operations_max);
-            for (App.routes) |route| {
-                // Pair with the scanner, which refuses a [route] on a
-                // worker: a request never runs a worker's completion
-                // handler, whose input is the worker's result.
-                if (route.operation.is_worker()) {
-                    @compileError("route " ++ route.pattern ++ " names ." ++
-                        @tagName(route.operation) ++ ", a worker action");
-                }
-            }
         }
     };
 }

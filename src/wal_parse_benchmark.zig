@@ -52,8 +52,7 @@ const stdx = @import("stdx");
 
 const Bench = @import("dte/bench.zig");
 
-const message = @import("project").message;
-const Wal = @import("dte/wal.zig").WalType(message.Operation);
+const Wal = @import("app.zig").Wal;
 const parse_one_dispatch = @import("dte/pending_dispatch.zig").parse_one_dispatch;
 
 const repetitions = 35;

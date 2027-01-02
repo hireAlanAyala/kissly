@@ -11,6 +11,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
+const operation_named = @import("project_names.zig").operation_named;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const failure_record = @import("dte/failure_record.zig");
@@ -21,7 +23,7 @@ const WorkerAnswer = sidecar_harness.WorkerAnswer;
 const worker_first = sidecar_harness.worker_operation;
 const worker_second = sidecar_harness.worker_operation_second;
 /// The project's third worker.
-const worker_third: App.Operation = .process_image;
+const worker_third: App.Operation = ops.process_image;
 const testing = std.testing;
 
 const places = constants.worker_places_max;
@@ -50,8 +52,9 @@ fn ask(
     second: ?App.Operation,
     write: ?[]const u8,
 ) !@import("sim_io.zig").SimIO.HttpResponse {
-    h.sidecar.dispatch_worker_name = @tagName(first);
-    h.sidecar.dispatch_worker_name_second = if (second) |worker| @tagName(worker) else null;
+    h.sidecar.dispatch_worker_name = App.operation_name(first);
+    h.sidecar.dispatch_worker_name_second =
+        if (second) |worker| App.operation_name(worker) else null;
     h.sidecar.write_sql = write;
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
@@ -94,7 +97,7 @@ fn expect_refused(
     const record = h.failure_newest().?;
     try testing.expectEqual(@intFromEnum(failure_record.Cause.no_room), record.cause);
     var buf: [128]u8 = undefined;
-    const names = try std.fmt.bufPrint(&buf, "worker.{s}, ", .{@tagName(refused)});
+    const names = try std.fmt.bufPrint(&buf, "worker.{s}, ", .{App.operation_name(refused)});
     try testing.expect(std.mem.startsWith(u8, record.text(), names));
     const all = std.fmt.comptimePrint("its {d} places are taken", .{places});
     try testing.expect(std.mem.indexOf(u8, record.text(), all) != null);
@@ -149,7 +152,7 @@ test "places: a chain holds the place of the worker first asked for, after a res
     h.connect_http();
     try ask_times(&h, worker_first, 1);
     h.run_until(TestHarness.worker_in_flight);
-    h.sidecar.submitted_dispatch_name = @tagName(worker_second);
+    h.sidecar.submitted_dispatch_name = App.operation_name(worker_second);
     h.worker_answer(answer_named);
     h.run_until(TestHarness.one_submitted_handled);
     const chained = h.server.pending_index.entries[0].id;
@@ -415,7 +418,7 @@ test "processes: counted at the worker that runs, not at the place it holds" {
     for (0..5) |_| {
         try ask_times(&h, worker_first, 1);
         h.run_until(first_unanswered);
-        h.sidecar.submitted_dispatch_name = @tagName(worker_second);
+        h.sidecar.submitted_dispatch_name = App.operation_name(worker_second);
         const index = run_index(&h, worker_first).?;
         const request_id = h.server.worker_dispatch.entries[index].request_id;
         h.worker_answer_call(@intCast(index), request_id, answer_named);
@@ -459,6 +462,6 @@ test "processes: one that died is not free until another is in its place" {
 comptime {
     // The native handler's worker is the first: its refusal is tested
     // where it is (`sim_sidecar_native.zig`).
-    assert(native_project.native_worker_operation == worker_first);
+    assert(native_project.native_worker_operation == operation_named(worker_first));
     assert(worker_first != worker_second);
 }

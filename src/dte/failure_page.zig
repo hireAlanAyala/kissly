@@ -1073,7 +1073,7 @@ const engine_element_size_max: u32 = size_max: {
         }
     }
     for (std.enums.values(http.TooLarge.Limit)) |limit| {
-        const words = too_large_wording(limit, http.body_max_ceiling);
+        const words = too_large_wording(limit, thousands_compiled(http.body_max_ceiling));
         size = @max(size, engine_element_of(words, false).len);
     }
     break :size_max size + engine_element_after.len;
@@ -1346,13 +1346,13 @@ fn engine_element_event_write(buffer: []u8, html: []const u8, build: u128) u32 {
 // =====================================================================
 
 /// The words of a refusal for `limit`, on a server whose request body
-/// limit is `request_body_max`.
-fn too_large_wording(comptime limit: http.TooLarge.Limit, comptime request_body_max: u32) Wording {
-    const header_max = thousands(http.max_header_size);
+/// limit reads `body_max`.
+fn too_large_wording(comptime limit: http.TooLarge.Limit, comptime body_max: []const u8) Wording {
+    const header_max = thousands_compiled(http.max_header_size);
     return switch (limit) {
         .body => .{
             .heading = "What was sent is too large",
-            .paragraph = "Nothing was changed. At most " ++ thousands(request_body_max) ++
+            .paragraph = "Nothing was changed. At most " ++ body_max ++
                 " bytes can be sent at once.",
             .marker = wording(.failed).marker,
         },
@@ -1372,65 +1372,115 @@ fn too_large_wording(comptime limit: http.TooLarge.Limit, comptime request_body_
     };
 }
 
+/// The room a number of any limit takes as a reader reads it: `65,535`.
+const thousands_size_max = 6;
+
+comptime {
+    assert(http.max_header_size <= 999_999);
+    assert(http.body_max_ceiling <= 999_999);
+}
+
 /// A number as a reader reads it: `8,192`.
-fn thousands(comptime number: u32) []const u8 {
+fn thousands(buffer: *[thousands_size_max]u8, number: u32) []const u8 {
+    assert(number <= 999_999);
+    if (number < 1000) return std.fmt.bufPrint(buffer, "{d}", .{number}) catch unreachable;
+    return std.fmt.bufPrint(buffer, "{d},{d:0>3}", .{
+        number / 1000,
+        number % 1000,
+    }) catch unreachable;
+}
+
+fn thousands_compiled(comptime number: u32) []const u8 {
     comptime {
-        const digits = std.fmt.comptimePrint("{d}", .{number});
-        var out: []const u8 = "";
-        for (digits, 0..) |digit, index| {
-            if (index > 0 and (digits.len - index) % 3 == 0) out = out ++ ",";
-            out = out ++ &[_]u8{digit};
-        }
-        return out;
+        var buffer: [thousands_size_max]u8 = undefined;
+        const text = thousands(&buffer, number)[0..].*;
+        return &text;
     }
 }
 
-/// `engine`: whether the server's pages use the browser's engine.
-pub fn TooLargeType(comptime request_body_max: u32, comptime engine: bool) type {
-    return struct {
-        /// Write the whole answer to a request over `limit` into
-        /// `buffer`: a document, its headers alone for a `head`; or, when
-        /// the engine asked, its notice, of `engine_build`. Returns the
-        /// length. The caller sends it and ends the connection after it.
-        pub fn write(
-            buffer: []u8,
-            limit: http.TooLarge.Limit,
-            client: enum { navigation, navigation_head, engine },
-            engine_build: u128,
-        ) u32 {
-            assert(buffer.len >= engine_response_size_max);
-            switch (limit) {
-                inline else => |limit_comptime| {
-                    const words = comptime too_large_wording(limit_comptime, request_body_max);
-                    const document = comptime document: {
-                        const body = navigation_document(words, false);
-                        break :document navigation_head(
-                            std.fmt.comptimePrint("{d}", .{body.len}),
-                        ) ++ "\r\n" ++ body;
-                    };
-                    const element = comptime engine_element_of(words, false) ++
-                        engine_element_after;
-                    comptime assert(document.len <= response_size_max);
-                    comptime assert(element.len <= engine_element_size_max);
-                    const answer = switch (client) {
-                        .navigation => document,
-                        .navigation_head => document[0..comptime response_head_len(document) + 2],
-                        .engine => {
-                            if (!engine) unreachable;
-                            assert(engine_build != 0);
-                            const pos = sse.encode_headers(buffer, null, null);
-                            const event_len =
-                                engine_element_event_write(buffer[pos..], element, engine_build);
-                            assert(pos + event_len <= engine_response_size_max);
-                            return @intCast(pos + event_len);
-                        },
-                    };
-                    stdx.copy_disjoint(.exact, u8, buffer[0..answer.len], answer);
-                    return @intCast(answer.len);
-                },
-            }
+/// Stands in a text made by the compiler for the number it does not know.
+/// In no text otherwise: the page is for reading.
+const number_placeholder = "\x00";
+
+/// A text with room for at most one number.
+const Template = struct {
+    before: []const u8,
+    /// Null when the text has no number.
+    after: ?[]const u8,
+
+    fn of(comptime text: []const u8) Template {
+        comptime {
+            @setEvalBranchQuota(64 * text.len);
+            const at = std.mem.indexOf(u8, text, number_placeholder) orelse
+                return .{ .before = text, .after = null };
+            assert(std.mem.lastIndexOf(u8, text, number_placeholder).? == at);
+            return .{ .before = text[0..at], .after = text[at + number_placeholder.len ..] };
         }
-    };
+    }
+
+    fn size(template: *const Template, number: []const u8) usize {
+        const after = template.after orelse return template.before.len;
+        return template.before.len + number.len + after.len;
+    }
+
+    fn write(template: *const Template, out: *Out, number: []const u8) void {
+        assert(number.len > 0);
+        const start = out.pos;
+        out.raw(template.before);
+        if (template.after) |after| {
+            out.raw(number);
+            out.raw(after);
+        }
+        assert(out.pos - start == template.size(number));
+    }
+};
+
+pub const TooLargeClient = enum { navigation, navigation_head, engine };
+
+/// Write the whole answer to a request over `limit` into `buffer`, on a
+/// server whose request body limit is `request_body_max`: a document, its
+/// headers alone for a `head`; or, when the engine asked, its notice, of
+/// `engine_build`. Returns the length. The caller sends it and ends the
+/// connection after it.
+pub fn too_large_write(
+    buffer: []u8,
+    limit: http.TooLarge.Limit,
+    client: TooLargeClient,
+    request_body_max: u32,
+    engine_build: u128,
+) u32 {
+    assert(buffer.len >= engine_response_size_max);
+    assert(request_body_max >= http.body_max_floor);
+    var number_buffer: [thousands_size_max]u8 = undefined;
+    const number = thousands(&number_buffer, request_body_max);
+    switch (limit) {
+        inline else => |limit_comptime| {
+            const words = comptime too_large_wording(limit_comptime, number_placeholder);
+            if (client == .engine) {
+                // Only of a server with an engine (`Refusal.begin`).
+                assert(engine_build != 0);
+                const element = comptime Template.of(engine_element_of(words, false) ++
+                    engine_element_after);
+                var element_buffer: [engine_element_size_max]u8 = undefined;
+                var out = Out{ .buffer = &element_buffer };
+                element.write(&out, number);
+                const pos = sse.encode_headers(buffer, null, null);
+                const event_len =
+                    engine_element_event_write(buffer[pos..], out.written(), engine_build);
+                assert(pos + event_len <= engine_response_size_max);
+                return @intCast(pos + event_len);
+            }
+            const head = comptime Template.of(navigation_head(number_placeholder) ++ "\r\n");
+            const body = comptime Template.of(navigation_document(words, false));
+            var size_buffer: [10]u8 = undefined;
+            const size = std.fmt.bufPrint(&size_buffer, "{d}", .{body.size(number)}) catch
+                unreachable;
+            var out = Out{ .buffer = buffer[0..response_size_max] };
+            head.write(&out, size);
+            if (client == .navigation) body.write(&out, number);
+            return @intCast(out.pos);
+        },
+    }
 }
 
 /// Where the reference's digits are in an element.
@@ -1513,7 +1563,7 @@ test "failure page: navigation is a complete response with its Content-Length" {
 
 test "failure page: a request over a limit is told which, in each form" {
     const build: u128 = 0xabc;
-    const Page = TooLargeType(20_000, true);
+    const most = 20_000;
     const Case = struct { limit: http.TooLarge.Limit, heading: []const u8, most: []const u8 };
     const cases = [_]Case{
         .{ .limit = .body, .heading = "What was sent is too large", .most = "20,000 bytes" },
@@ -1522,7 +1572,8 @@ test "failure page: a request over a limit is told which, in each form" {
     };
     for (cases) |case| {
         var buffer: [http.send_buf_max]u8 = undefined;
-        const parsed = try parse(buffer[0..Page.write(&buffer, case.limit, .navigation, build)]);
+        const size = too_large_write(&buffer, case.limit, .navigation, most, build);
+        const parsed = try parse(buffer[0..size]);
         const content_length = header(parsed.head, "Content-Length").?;
         try testing.expectEqual(parsed.body.len, try std.fmt.parseInt(usize, content_length, 10));
         try testing.expectEqualStrings("close", header(parsed.head, "Connection").?);
@@ -1531,7 +1582,8 @@ test "failure page: a request over a limit is told which, in each form" {
         try testing.expectEqual(@as(?Outcome, .failed), outcome_of(parsed.body));
 
         var event_buffer: [http.send_buf_max]u8 = undefined;
-        const event_bytes = event_buffer[0..Page.write(&event_buffer, case.limit, .engine, build)];
+        const event_size = too_large_write(&event_buffer, case.limit, .engine, most, build);
+        const event_bytes = event_buffer[0..event_size];
         const event = try parse(event_bytes);
         const content_type = header(event.head, "Content-Type").?;
         try testing.expectEqualStrings("text/event-stream", content_type);
@@ -1547,14 +1599,20 @@ test "failure page: a request over a limit is told which, in each form" {
 
         // A HEAD's is the document's headers, and no byte after.
         var head_buffer: [http.send_buf_max]u8 = undefined;
-        const head_len = Page.write(&head_buffer, case.limit, .navigation_head, build);
+        const head_len = too_large_write(&head_buffer, case.limit, .navigation_head, most, build);
         try testing.expect(std.mem.startsWith(u8, buffer[0..], head_buffer[0..head_len]));
         const headers_end = std.mem.indexOf(u8, head_buffer[0..head_len], "\r\n\r\n").? + 4;
         try testing.expectEqual(head_len, @as(u32, @intCast(headers_end)));
     }
-    try testing.expectEqualStrings("7", comptime thousands(7));
-    try testing.expectEqualStrings("1,024", comptime thousands(1_024));
-    try testing.expectEqualStrings("65,535", comptime thousands(65_535));
+    const numbers = [_]struct { u32, []const u8 }{
+        .{ 0, "0" },           .{ 7, "7" },         .{ 999, "999" },
+        .{ 1_000, "1,000" },   .{ 1_024, "1,024" }, .{ 20_007, "20,007" },
+        .{ 65_535, "65,535" },
+    };
+    for (numbers) |number| {
+        var number_buffer: [thousands_size_max]u8 = undefined;
+        try testing.expectEqualStrings(number[1], thousands(&number_buffer, number[0]));
+    }
 }
 
 test "failure page: every response fits the smallest send buffer" {

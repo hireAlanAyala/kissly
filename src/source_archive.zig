@@ -24,20 +24,24 @@
 //! The archive is the same bytes for the same source: paths sorted, one
 //! fixed timestamp. Its id is the first half of its SHA-256, which the
 //! CLI uses to name the directory it unpacks into, so two CLIs with
-//! different source never share one.
+//! different source never share one. It is also the source id that a server
+//! and its project's tables have to have alike (`src/dte/tables.zig`).
 
 const std = @import("std");
 const assert = std.debug.assert;
 
-/// The build file a user's machine runs, and the root files of the
-/// programs it builds: the server, the one `kissly check` runs, and that
-/// of a project's Zig actions.
+/// The build file a user's machine runs, and the root files of what it
+/// builds: the server, the program `kissly check` runs, the tables that both
+/// are linked with, the project the two are compiled with in place of one, and
+/// the program of a project's Zig actions.
 /// The `stdx` module is named in the build file, not imported by path,
 /// so it is a root too.
 const roots = [_][]const u8{
     "build_project.zig",
     "src/main.zig",
     "src/check_main.zig",
+    "src/tables_object.zig",
+    "src/project_none.zig",
     "src/dte/stdx/stdx.zig",
     // The program of a project's Zig actions (`build_actions.zig`).
     "packages/core/sidecar_core.h",
@@ -72,7 +76,8 @@ const files_max = 4096;
 /// tar stores whole seconds and treats 0 as "now".
 const timestamp_fixed = 1;
 
-pub const id_length = 16;
+/// Hex digits: what `-Dframework-source-id` takes (`build_project.zig`).
+pub const id_length = 32;
 
 pub fn main() !void {
     var arena_instance = std.heap.ArenaAllocator.init(std.heap.page_allocator);
@@ -305,6 +310,8 @@ test "archive: the server's source, the same bytes each time" {
     try std.testing.expect(holds(paths, "build_project.zig"));
     try std.testing.expect(holds(paths, "src/main.zig"));
     try std.testing.expect(holds(paths, "src/check_main.zig"));
+    try std.testing.expect(holds(paths, "src/tables_object.zig"));
+    try std.testing.expect(holds(paths, "src/project_none.zig"));
     try std.testing.expect(holds(paths, "src/dte/server.zig"));
     try std.testing.expect(holds(paths, "src/dte/stdx/stdx.zig"));
     try std.testing.expect(holds(paths, "src/vendor/sqlite3/sqlite3.c"));

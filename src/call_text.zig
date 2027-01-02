@@ -118,19 +118,15 @@ pub const Role = enum {
 pub fn ProjectType(comptime App: type) type {
     return struct {
         pub const Operation = App.Operation;
-        pub const request_body_max: u32 = App.request_body_max;
-        pub const body_max: u32 = App.body_max;
+        pub const request_body_max = App.request_body_max;
+        pub const body_max = App.body_max;
         pub const prefetch_keys = App.prefetch_keys;
+        pub const operation_name = App.operation_name;
+        pub const operation_from_value = App.operation_from_value;
+        pub const operation_from_name = App.operation_from_name;
 
         pub fn role(operation: Operation) Role {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            switch (operation) {
-                inline else => |comptime_operation| {
-                    if (!App.handler_dispatch.is_sidecar_operation(comptime_operation)) {
-                        return .native;
-                    }
-                },
-            }
+            if (App.operation_is_native(operation)) return .native;
             if (operation.is_worker()) return .worker;
             if (App.is_cron(operation)) return .cron;
             return .request;
@@ -168,14 +164,14 @@ pub const Answer = struct {
 pub fn CallTextType(comptime Project: type) type {
     return struct {
         const Operation = Project.Operation;
-        pub const HandleRender = sidecar_dispatch.HandleRenderType(Project.body_max);
+
+        /// The handle_render CALL at the project's body limit.
+        pub fn handle_render() sidecar_dispatch.HandleRender {
+            return .of(Project.body_max());
+        }
 
         comptime {
-            assert(Project.request_body_max > 0);
-            assert(Project.body_max > 0);
-            assert(Project.body_max <= std.math.maxInt(u16));
             assert(@typeInfo(Operation).@"enum".tag_type == protocol.OperationValue);
-            assert(Project.prefetch_keys.len > 0);
         }
 
         /// A CALL, as its text says it and its frame holds it.
@@ -378,7 +374,7 @@ pub fn CallTextType(comptime Project: type) type {
                 return;
             };
             assert(call.kind != .route_prefetch);
-            const name = @tagName(operation);
+            const name = Project.operation_name(operation);
             if (@intFromEnum(operation) == 0) {
                 return refuse(arena, d, "operation: .{s} is never given to the handlers", .{name});
             }
@@ -411,7 +407,7 @@ pub fn CallTextType(comptime Project: type) type {
         /// `handle_render` with no request.
         fn request_check(arena: std.mem.Allocator, call: *const Call, d: *Diagnostic) Error!void {
             const operation = call.operation.?;
-            const name = @tagName(operation);
+            const name = Project.operation_name(operation);
             assert(Project.role(operation) == .request);
             assert(call.kind != .route_prefetch);
             if (call.context.visitor != 0) {
@@ -474,13 +470,13 @@ pub fn CallTextType(comptime Project: type) type {
             }
             // One list per query, as the server gives them: its
             // prefetch's queries are the operation's keys, in order
-            // (`prefetch_keys_check`).
-            const keys = Project.prefetch_keys[@intFromEnum(call.operation.?)];
+            // (`check_prefetch_keys` in `tables_check.zig`).
+            const keys = Project.prefetch_keys()[@intFromEnum(call.operation.?)];
             if (params.len != keys.len) {
                 return refuse(arena, d, "route.params: {d} lists; the prefetch of .{s} makes " ++
                     "{d} queries ({s}), one list each", .{
                     params.len,
-                    @tagName(call.operation.?),
+                    Project.operation_name(call.operation.?),
                     keys.len,
                     try keys_list(arena, keys),
                 });
@@ -515,19 +511,19 @@ pub fn CallTextType(comptime Project: type) type {
 
         fn body_check(arena: std.mem.Allocator, call: *const Call, d: *Diagnostic) Error!void {
             const max: usize, const name: []const u8 = switch (call.kind) {
-                .route_prefetch => .{ Project.request_body_max, "request_body_max" },
+                .route_prefetch => .{ Project.request_body_max(), "request_body_max" },
                 // A request's own body on one trip, which the message
                 // carries too; the body `route` returned on two, a
                 // cron's, or a submitted operation's.
                 .handle_render => if (call.route != null and
-                    Project.request_body_max <= Project.body_max)
-                    .{ Project.request_body_max, "request_body_max" }
+                    Project.request_body_max() <= Project.body_max())
+                    .{ Project.request_body_max(), "request_body_max" }
                 else
-                    .{ Project.body_max, "body_max" },
+                    .{ Project.body_max(), "body_max" },
                 // The data a worker named, or its failure's
                 // `{worker, ended, reason, data, named}`: the framework
                 // sizes `body_max` for both (`worker_failure_body_max`).
-                .submitted_prefetch => .{ Project.body_max, "body_max" },
+                .submitted_prefetch => .{ Project.body_max(), "body_max" },
             };
             if (call.body.len > max) {
                 return refuse(arena, d, "{s}: {d} bytes; the most is {d} ({s})", .{
@@ -572,12 +568,12 @@ pub fn CallTextType(comptime Project: type) type {
                 return;
             }
             const operation = call.operation.?;
-            const keys = Project.prefetch_keys[@intFromEnum(operation)];
+            const keys = Project.prefetch_keys()[@intFromEnum(operation)];
             if (call.rows.len != keys.len) {
                 return refuse(arena, d, "rows: {d} row sets; the prefetch of .{s} makes {d} " ++
                     "queries ({s}), one row set each", .{
                     call.rows.len,
-                    @tagName(operation),
+                    Project.operation_name(operation),
                     keys.len,
                     try keys_list(arena, keys),
                 });
@@ -589,16 +585,17 @@ pub fn CallTextType(comptime Project: type) type {
                         "its query {d} \"{s}\"", .{
                         index,
                         row_set.key,
-                        @tagName(operation),
+                        Project.operation_name(operation),
                         index + 1,
                         key,
                     });
                 }
                 size += try row_set_check(arena, d, row_set, index);
             }
-            if (size > HandleRender.rows_max) {
+            const rows_max = handle_render().rows_max();
+            if (size > rows_max) {
                 return refuse(arena, d, "rows: {d} bytes encoded; a CALL holds at most {d} " ++
-                    "(rows_max, at this project's body_max)", .{ size, HandleRender.rows_max });
+                    "(rows_max, at this project's body_max)", .{ size, rows_max });
             }
         }
 
@@ -708,9 +705,10 @@ pub fn CallTextType(comptime Project: type) type {
                 .route_prefetch => {
                     const route = call.route.?;
                     assert(route.params == null);
+                    // Of any project: this one's limit is its tables' to say.
                     var args: [
                         sidecar_dispatch.route_prefetch_args_max(
-                            Project.request_body_max,
+                            http.body_max_ceiling,
                         )
                     ]u8 = undefined;
                     const args_len = sidecar_dispatch.build_route_prefetch_args(&args, &.{
@@ -733,9 +731,9 @@ pub fn CallTextType(comptime Project: type) type {
                         .path = route.path,
                         .params = params[0..params_encode(&params, route.params.?)],
                     } else null;
-                    const rows = try arena.alloc(u8, HandleRender.rows_max);
+                    const rows = try arena.alloc(u8, handle_render().rows_max());
                     var packs: [pack_fields.section_size_max]u8 = undefined;
-                    return HandleRender.build_frame(buffer, call.request_id, &.{
+                    return handle_render().build_frame(buffer, call.request_id, &.{
                         .context = call.context,
                         .operation = @intFromEnum(call.operation.?),
                         .id = call.id,
@@ -753,7 +751,7 @@ pub fn CallTextType(comptime Project: type) type {
                     assert(call.rows.len == 0);
                     var args: [
                         sidecar_dispatch.submitted_prefetch_args_max(
-                            Project.body_max,
+                            http.body_max_ceiling,
                         )
                     ]u8 = undefined;
                     const args_len = sidecar_dispatch.build_submitted_prefetch_args(&args, &.{
@@ -886,7 +884,7 @@ pub fn CallTextType(comptime Project: type) type {
         }
 
         fn operation_decode(arena: std.mem.Allocator, d: *Diagnostic, value: u16) Error!Operation {
-            return project_shapes.operation_from_value(Operation, value) orelse
+            return Project.operation_from_value(value) orelse
                 refuse(arena, d, "frame: action {d}: no action of this build has it", .{
                     value,
                 });
@@ -944,12 +942,12 @@ pub fn CallTextType(comptime Project: type) type {
             const packs_bytes = reader.take(packs_len) orelse return cut(arena, d, reader);
             call.packs = try packs_decode(arena, d, packs_bytes);
             const row_set_count = reader.int(u8) orelse return cut(arena, d, reader);
-            const keys = Project.prefetch_keys[@intFromEnum(operation)];
+            const keys = Project.prefetch_keys()[@intFromEnum(operation)];
             if (row_set_count != keys.len) {
                 return refuse(arena, d, "frame: {d} row sets, and the prefetch of .{s} names " ++
                     "{d} queries ({s}): the text names a row set by its query's key", .{
                     row_set_count,
-                    @tagName(operation),
+                    Project.operation_name(operation),
                     keys.len,
                     try keys_list(arena, keys),
                 });
@@ -1162,7 +1160,7 @@ pub fn CallTextType(comptime Project: type) type {
             }
             if (kind != .route_prefetch) {
                 const name = try string_of(arena, d, top.get("operation").?, "operation");
-                const named = project_shapes.operation_from_name(Operation, name);
+                const named = Project.operation_from_name(name);
                 call.operation = named orelse return refuse(
                     arena,
                     d,
@@ -1688,7 +1686,7 @@ pub fn CallTextType(comptime Project: type) type {
             try w.print("  \"kind\": \"{s}\",\n", .{@tagName(call.kind)});
             try w.print("  \"request_id\": {d},\n", .{call.request_id});
             if (call.operation) |operation| {
-                try w.print("  \"operation\": \"{s}\",\n", .{@tagName(operation)});
+                try w.print("  \"operation\": \"{s}\",\n", .{Project.operation_name(operation)});
                 if (call.id == 0) {
                     try w.writeAll("  \"id\": null,\n");
                 } else {
@@ -1964,9 +1962,20 @@ pub const TestProject = struct {
         add_thing = 6,
         thing_made = 7,
     };
-    pub const request_body_max: u32 = 64;
-    pub const body_max: u32 = 128;
-    pub const prefetch_keys = [_][]const []const u8{
+    const operations_named = project_shapes.EnumOperationsType(Operation);
+    pub const operation_name = operations_named.operation_name;
+    pub const operation_from_value = operations_named.operation_from_value;
+    pub const operation_from_name = operations_named.operation_from_name;
+    pub fn request_body_max() u32 {
+        return 64;
+    }
+    pub fn body_max() u32 {
+        return 128;
+    }
+    pub fn prefetch_keys() []const []const []const u8 {
+        return &prefetch_keys_said;
+    }
+    const prefetch_keys_said = [_][]const []const u8{
         &.{},
         &.{"thing"},
         &.{ "things", "count" },
@@ -2583,10 +2592,10 @@ test "call text: the limits a server holds its CALLs to" {
     const Case = struct { call: TestText.Call, message: []const u8 };
     var cases: [7]Case = undefined;
     for (&cases) |*case| case.call = calls[0];
-    cases[0].call.body = long[0 .. TestProject.request_body_max + 1];
+    cases[0].call.body = long[0 .. TestProject.request_body_max() + 1];
     cases[0].message = "body: 65 bytes; the most is 64 (request_body_max)";
     cases[1].call = calls[1];
-    cases[1].call.body = long[0 .. TestProject.body_max + 1];
+    cases[1].call.body = long[0 .. TestProject.body_max() + 1];
     cases[1].message = "data: 129 bytes; the most is 128 (body_max)";
     cases[2].call.rows = &.{.{
         .key = "thing",
@@ -2608,7 +2617,7 @@ test "call text: the limits a server holds its CALLs to" {
     });
     cases[5].message = "route.path: 8193 bytes; the most is 8192";
     cases[6].call = calls[3];
-    cases[6].call.body = long[0 .. TestProject.body_max + 1];
+    cases[6].call.body = long[0 .. TestProject.body_max() + 1];
     cases[6].message = "data: 129 bytes; the most is 128 (body_max)";
     for (cases) |case| {
         diagnostic = .{};

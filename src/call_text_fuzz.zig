@@ -203,7 +203,7 @@ fn call_random(arena: std.mem.Allocator, prng: *PRNG) !Call {
                 .path = try path_random(arena, prng),
                 .params = null,
             };
-            call.body = try body_random(arena, prng, Project.request_body_max);
+            call.body = try body_random(arena, prng, Project.request_body_max());
         },
         .handle_render => {
             const pick = prng.chances(.{
@@ -222,7 +222,7 @@ fn call_random(arena: std.mem.Allocator, prng: *PRNG) !Call {
             };
             call.operation = operation;
             call.id = if (prng.boolean()) 0 else prng.int(u128);
-            const keys = Project.prefetch_keys[@intFromEnum(operation)];
+            const keys = Project.prefetch_keys()[@intFromEnum(operation)];
             // A cron's run, and a submitted operation's second trip
             // (always for one with no address, sometimes for the
             // request a worker also names): no request, no browser.
@@ -232,7 +232,7 @@ fn call_random(arena: std.mem.Allocator, prng: *PRNG) !Call {
                 call.context.visitor = 0;
                 call.context.user = 0;
                 call.context.dispatch = http.Dispatch.none;
-                call.body = try body_random(arena, prng, Project.body_max);
+                call.body = try body_random(arena, prng, Project.body_max());
             } else if (prng.boolean()) {
                 const params = try arena.alloc([]const protocol.Value, keys.len);
                 var size: usize = 1;
@@ -251,9 +251,9 @@ fn call_random(arena: std.mem.Allocator, prng: *PRNG) !Call {
                     .path = try path_random(arena, prng),
                     .params = params,
                 };
-                call.body = try body_random(arena, prng, Project.request_body_max);
+                call.body = try body_random(arena, prng, Project.request_body_max());
             } else {
-                call.body = try body_random(arena, prng, Project.body_max);
+                call.body = try body_random(arena, prng, Project.body_max());
             }
             call.packs = try packs_random(arena, prng);
             call.rows = try rows_random(arena, prng, keys);
@@ -268,7 +268,7 @@ fn call_random(arena: std.mem.Allocator, prng: *PRNG) !Call {
             call.context.visitor = 0;
             call.context.user = 0;
             call.context.dispatch = http.Dispatch.none;
-            call.body = try body_random(arena, prng, Project.body_max);
+            call.body = try body_random(arena, prng, Project.body_max());
         },
     }
     return call;
@@ -428,7 +428,7 @@ fn rows_random(
     const row_sets = try arena.alloc(Text.RowSet, keys.len);
     // A third of the room: what the fixed part of the args leaves is
     // more than this at any body limit of the project.
-    var room: usize = Text.HandleRender.rows_max / 3;
+    var room: usize = Text.handle_render().rows_max() / 3;
     for (row_sets, keys) |*row_set, key| {
         const column_count = if (prng.chance(PRNG.ratio(1, 8)))
             protocol.columns_max

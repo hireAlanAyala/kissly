@@ -500,8 +500,8 @@ nothing. You can run it while `dev` runs.
 
 It builds first, so an edit you have not built is what runs, and what
 the build refuses is shown and nothing is replayed (exit 2). That is
-half a second; after a change of your routes, queries or actions the
-server is compiled too, which takes seconds and is said. The server you
+half a second; after a change of your routes, queries or actions your
+part of the server is compiled too, which is said. The server you
 ship (`framework/bin/server`) is not touched: `kissly build` makes
 that one.
 

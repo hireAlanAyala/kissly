@@ -8,12 +8,12 @@ const assert = std.debug.assert;
 const testing = std.testing;
 
 const annotation_emit = @import("annotation_emit.zig");
-const compile_files = @import("compile").files;
 const emit = @import("compile").emit;
 const facts = @import("compile").facts;
 const limits = @import("compile").limits;
 const lines = @import("compile").lines;
 const orchestrator = @import("compile_orchestrator.zig");
+const parts_testing = @import("compile_parts_testing.zig");
 const scan_test = @import("compile_facts_scan_test.zig");
 const scanner = @import("annotation_scanner.zig");
 
@@ -41,7 +41,7 @@ const StandIn = struct {
     /// The number of each, as `files.version` is, and the lines of everything
     /// any were made of.
     versions: std.StringHashMapUnmanaged(i64) = .empty,
-    made: std.AutoHashMapUnmanaged([32]u8, [32]u8) = .empty,
+    made: std.StringHashMapUnmanaged([32]u8) = .empty,
     /// The facts of a reading that is of no file.
     apart: std.StringHashMapUnmanaged([]const facts.Fact) = .empty,
     /// The same: the file, with its own facts.
@@ -72,6 +72,11 @@ const StandIn = struct {
         /// Each reading named, as `readings` has it.
         named: std.ArrayListUnmanaged([]const u8) = .empty,
         sealed: bool = false,
+        /// The parts that are made, and the lines of all of them, which are
+        /// made with the first.
+        parts: u32 = 0,
+        parts_whole: u32 = 0,
+        whole: ?parts_testing.Whole = null,
         rows: []const lines.Row = &.{},
         made: ?emit.Texts = null,
     };
@@ -101,7 +106,10 @@ const StandIn = struct {
         /// Saves that are forgotten once they were answered `ok`.
         readings_lost: u32 = 0,
         answer: ?[]const u8 = null,
-        /// What the seal says, and what is said of an output.
+        /// What a part says from this one on, and what the seal does, and what
+        /// is said of an output.
+        part: ?[]const u8 = null,
+        part_from: u32 = 0,
         seal: ?[]const u8 = null,
         output: ?[]const u8 = null,
         /// What is said of it from the second time on.
@@ -182,10 +190,11 @@ const StandIn = struct {
         };
         const build = app.builds.getPtr(id).?;
         if (std.mem.eql(u8, action, "seal")) {
-            return app.build_seal(build, try parse(struct {
-                options: []const u8,
-                held: ?[]const u8,
-            }, arena, body));
+            return app.build_seal(build, try parse(struct { held: ?[]const u8 }, arena, body));
+        }
+        if (std.mem.eql(u8, action, "parts")) {
+            try testing.expectEqualStrings("", body);
+            return app.part_make(build, try std.fmt.parseInt(u32, words.next().?, 10));
         }
         if (build.sealed) return "build_sealed";
         if (std.mem.eql(u8, action, "names")) {
@@ -214,9 +223,17 @@ const StandIn = struct {
         return std.json.parseFromSliceLeaky(T, arena, body, .{ .allocate = .alloc_always });
     }
 
+    /// The pieces of a text, counted here: the sender's count is the one of
+    /// `limits.pieces`, and a wrong one is not to be right on both sides.
+    fn pieces_count(bytes: u32) u32 {
+        var count: u32 = 1;
+        while (count * limits.piece_bytes < bytes) count += 1;
+        return count;
+    }
+
     fn piece_put(app: *StandIn, id: []const u8, sent: anytype) ![]const u8 {
         const arena = app.arena.allocator();
-        try testing.expectEqual(limits.pieces(sent.bytes).count(), sent.parts);
+        try testing.expectEqual(pieces_count(sent.bytes), sent.parts);
         try testing.expect(sent.part < sent.parts);
         const bytes = try text_decoded(arena, sent.text);
         if (sent.part + 1 < sent.parts) try testing.expectEqual(limits.piece_bytes, bytes.len);
@@ -261,7 +278,7 @@ const StandIn = struct {
 
     fn text_check(app: *StandIn, id: []const u8, sent: anytype) ![]const u8 {
         const arena = app.arena.allocator();
-        try testing.expectEqual(limits.pieces(sent.bytes).count(), sent.parts);
+        try testing.expectEqual(pieces_count(sent.bytes), sent.parts);
         if (app.texts.contains(sent.text_hash)) return "known";
         if (app.faults.texts_lost > 0) {
             app.faults.texts_lost -= 1;
@@ -284,19 +301,43 @@ const StandIn = struct {
         return "ok";
     }
 
-    fn build_seal(app: *StandIn, build: *Build, sent: anytype) ![]const u8 {
-        if (app.faults.seal) |said| return said;
-        if (build.sealed) return "exists";
-        if (build.named.items.len < build.files + build.plans + 1) return "names_short";
-        for (build.named.items) |key| if (!app.readings.contains(key)) return "files_missing";
-        const arena = app.arena.allocator();
-        const id = app.texts.get(sent.options) orelse return "inputs_missing";
-        var options = std.ArrayList(u8).init(arena);
-        var part: u32 = 0;
-        while (app.pieces.get(try piece_key(arena, id, sent.options, part))) |piece| : (part += 1) {
-            try options.appendSlice(piece);
+    /// The actions of one part: few, so that a small project has some.
+    const part_actions = 2;
+
+    fn part_make(app: *StandIn, build: *Build, part: u32) ![]const u8 {
+        if (app.faults.part) |said| if (part >= app.faults.part_from) return said;
+        if (part < build.parts) return if (part + 1 == build.parts_whole) "ok" else "more";
+        if (build.sealed) return "build_sealed";
+        if (part > build.parts) return "part_other";
+        if (build.parts > 0 and build.parts == build.parts_whole) return "part_other";
+        if (build.parts == 0) {
+            if (try app.build_make(build)) |said| return said;
+            const count: u32 = @intCast(build.whole.?.actions.len);
+            build.parts_whole = (count + part_actions - 1) / part_actions;
         }
-        try testing.expectEqualStrings(sent.options, &limits.hash_of(options.items));
+        build.parts += 1;
+        return if (build.parts == build.parts_whole) "ok" else "more";
+    }
+
+    /// Every line of a build. Null, or why it has none.
+    fn build_make(app: *StandIn, build: *Build) !?[]const u8 {
+        // And the numbers, and the options.
+        const named = build.named.items;
+        const named_count = build.files + build.plans + 2;
+        if (named.len < named_count) return "names_short";
+        for (named[0 .. named_count - 1]) |key| {
+            if (!app.readings.contains(key)) return "files_missing";
+        }
+        const arena = app.arena.allocator();
+        const options_hash = named[named_count - 1][limits.options_name.len + 1 ..];
+        const id = app.texts.get(options_hash) orelse return "inputs_missing";
+        var options = std.ArrayList(u8).init(arena);
+        var piece_index: u32 = 0;
+        while (app.pieces.get(try piece_key(arena, id, options_hash, piece_index))) |piece| {
+            try options.appendSlice(piece);
+            piece_index += 1;
+        }
+        try testing.expectEqualStrings(options_hash, &limits.hash_of(options.items));
 
         // They were named in this order.
         const files = try arena.alloc(facts.File, build.files);
@@ -305,10 +346,10 @@ const StandIn = struct {
             file.* = app.files.get(key).?;
             version.* = try app.version_of(key);
         }
-        const plans = try arena.alloc(compile_files.Plan, build.plans);
+        const plans = try arena.alloc(parts_testing.Plan, build.plans);
         for (plans, build.named.items[build.files..][0..build.plans]) |*plan, key| {
             const path = key[0..std.mem.indexOfScalar(u8, key, ' ').?];
-            // Of the source that this build has of that file, as the seal asks.
+            // Of the source that this build has of that file, as a part asks.
             const source_hash = for (files) |*file| {
                 if (!std.mem.eql(u8, file.path, path[limits.plan_prefix.len..])) continue;
                 break try std.fmt.allocPrint(arena, "{x:0>32}", .{file.text_hash});
@@ -322,7 +363,7 @@ const StandIn = struct {
                 .version = try app.version_of(key),
             };
         }
-        const whole = switch (try compile_files.files_make(arena, &.{
+        const whole = switch (try parts_testing.whole_make(arena, &.{
             .files = files,
             .versions = versions,
             .zig = if (build.zig == 1) .server else .process,
@@ -333,21 +374,27 @@ const StandIn = struct {
             .made => |whole| whole,
             .not_emittable => return "not_emittable",
             .input_damaged => return "input_damaged",
+            .action_too_large => return "action_too_large",
         };
-        _ = lines.written_of(arena, &whole, &.{}) catch |err| switch (err) {
-            error.TooLarge => return "too_large",
-            error.OutOfMemory => return err,
-        };
-        build.rows = try lines.rows_sorted(arena, &whole);
-        build.made = try lines.texts_join(arena, &whole);
-        build.sealed = true;
+        build.whole = whole;
         // The same inputs, the same lines: as the application has it.
         for (whole.actions) |*action| {
             const there = try app.made.getOrPut(arena, action.made_of);
             if (there.found_existing) {
-                try testing.expectEqualStrings(&there.value_ptr.*, &action.lines.hash);
+                try testing.expectEqualStrings(there.value_ptr, &action.lines.hash);
             } else there.value_ptr.* = action.lines.hash;
         }
+        return null;
+    }
+
+    fn build_seal(app: *StandIn, build: *Build, sent: anytype) ![]const u8 {
+        if (app.faults.seal) |said| return said;
+        if (build.sealed) return "exists";
+        if (build.parts == 0 or build.parts < build.parts_whole) return "parts_missing";
+        const arena = app.arena.allocator();
+        build.rows = try lines.rows_sorted(arena, build.whole.?.all);
+        build.made = try lines.texts_join(arena, build.whole.?.all);
+        build.sealed = true;
         const held = app.builds.getPtr(sent.held orelse return "ok") orelse return "ok";
         if (!held.sealed) return "ok";
         if (!std.mem.eql(u8, held.made.?.project, build.made.?.project)) return "ok";
@@ -404,10 +451,11 @@ const StandIn = struct {
             } else false;
             if (!again) try build.named.append(arena, key);
             if (app.readings.contains(key)) continue;
+            // The options are no reading, so they are always said.
             const there = if (app.texts.contains(named[1])) "+" else "";
             try said.writer().print(" {d}{s}", .{ place, there });
         }
-        try testing.expect(build.named.items.len <= build.files + build.plans + 1);
+        try testing.expect(build.named.items.len <= build.files + build.plans + 2);
         return said.items;
     }
 
@@ -565,6 +613,12 @@ const StandIn = struct {
 };
 
 /// A project of Zig files, read as the scan reads one.
+/// Each letter is an action's name.
+const action_names = "abcdefgh";
+const operations_all =
+    \\{"root":0,"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7,"h":8}
+;
+
 const Project = struct {
     arena: std.mem.Allocator,
     files: []const Source,
@@ -573,6 +627,8 @@ const Project = struct {
     files_read: u32 = 0,
     /// How often each file has the facts it has.
     trees: u32 = 1,
+    /// How many actions the files are of: the facts of one have a limit.
+    actions: u32 = 1,
     operations: []const u8 = "{\"root\":0,\"a\":1}",
     held: ?orchestrator.Held = null,
     id: ?[32]u8 = null,
@@ -584,18 +640,19 @@ const Project = struct {
         const project: *Project = @ptrCast(@alignCast(context));
         project.reads += 1;
         project.files_read += @intCast(project.files.len);
-        // A file with text is the prefetch of one action, which all of them
-        // share, and its plan, which is not the file's own.
+        // A file with text is the prefetch of an action, which others share,
+        // and its plan, which is not the file's own.
         const read_files = try arena.alloc(facts.File, project.files.len);
         for (project.files, read_files) |source, *file| {
             const size: u32 = @intCast(source.text.len);
             const list: []const facts.Fact = if (size == 0) &.{} else list: {
+                const action = std.hash.Wyhash.hash(0, source.path) % project.actions;
                 const place: facts.Place = .{
                     .lifecycle = .prefetch,
                     .start = 0,
                     .end = size,
                     .line = 1,
-                    .action = "a",
+                    .action = action_names[action..][0..1],
                 };
                 var under = place;
                 under.under = 0;
@@ -695,6 +752,8 @@ test "compile orchestrator: a file is sent once, and never when it is known" {
     var refused: []const u8 = "";
     // More than one request names, and more than are sent at once.
     var project = try project_small(arena, 2 * limits.names_max + 1, &.{});
+    project.actions = action_names.len;
+    project.operations = operations_all;
     const first = try project.build(&app, &refused);
     try testing.expectEqual(301, first.named);
     try testing.expectEqual(301, first.sent);
@@ -724,12 +783,10 @@ test "compile orchestrator: a file is sent once, and never when it is known" {
     // One file changed, and one is new.
     const files = try arena.dupe(Source, project.files);
     files[170].text = "const changed = true;\n";
-    var changed: Project = .{
-        .arena = arena,
-        .files = try std.mem.concat(arena, Source, &.{
-            files, &.{.{ .path = "src/b.zig", .text = "" }},
-        }),
-    };
+    var changed = project;
+    changed.files = try std.mem.concat(arena, Source, &.{
+        files, &.{.{ .path = "src/b.zig", .text = "" }},
+    });
     const third = try changed.build(&app, &refused);
     try testing.expectEqual(300, third.known);
     try testing.expectEqual(2, third.sent);
@@ -742,14 +799,14 @@ test "compile orchestrator: a file is sent once, and never when it is known" {
 // judged on a machine of its own, and these on every change. A number that
 // grows is a build that became slower, and one that falls is written down.
 test "compile orchestrator: how many requests a build is, and how many files it reads" {
-    // A build's start, and its seal.
-    const build_requests = 2;
+    // A build's start, and its seal. Between them its parts: of nine actions,
+    // two in each.
+    const build_requests = 2 + 5;
     // Of a file whose source and facts go in the request that saves it, and
     // of its plan: every file here is an action's prefetch, and has one.
     const file_requests = 2;
-    // Of the options, when they are not there: a piece, which is hashed, and
-    // then the seal again, which had said so.
-    const options_requests = 3;
+    // Of the options beside the numbers, when they are not there: a piece, which is hashed.
+    const options_requests = 2;
     for ([_]struct {
         files: u32,
         nothing_known: u32,
@@ -759,20 +816,20 @@ test "compile orchestrator: how many requests a build is, and how many files it 
         /// each annotation, and 900 of them are three parts.
         outputs: u32 = 2,
     }{
-        .{ .files = 7, .nothing_known = 23, .one_changed = 5, .nothing_changed = 3 },
-        .{ .files = 74, .nothing_known = 157, .one_changed = 5, .nothing_changed = 3 },
+        .{ .files = 7, .nothing_known = 27, .one_changed = 10, .nothing_changed = 8 },
+        .{ .files = 74, .nothing_known = 161, .one_changed = 10, .nothing_changed = 8 },
         // One more name than a request has room for.
-        .{ .files = 75, .nothing_known = 160, .one_changed = 6, .nothing_changed = 4 },
+        .{ .files = 75, .nothing_known = 164, .one_changed = 11, .nothing_changed = 9 },
         .{
             .files = 900,
-            .nothing_known = 1823,
-            .one_changed = 17,
-            .nothing_changed = 15,
+            .nothing_known = 1827,
+            .one_changed = 22,
+            .nothing_changed = 20,
             .outputs = 4,
         },
     }) |case| {
-        // The files, a plan for each, and the numbers.
-        const names = try std.math.divCeil(u32, 2 * case.files + 1, limits.names_max);
+        // The files, a plan for each, the numbers and the options.
+        const names = try std.math.divCeil(u32, 2 * case.files + 2, limits.names_max);
         const fixed = build_requests + names;
         const first = 1 + options_requests + case.outputs;
         try testing.expectEqual(case.nothing_known, fixed + case.files * file_requests + first);
@@ -788,6 +845,8 @@ test "compile orchestrator: how many requests a build is, and how many files it 
 
         var refused: []const u8 = "";
         var project = try project_small(arena, case.files, &.{});
+        project.actions = action_names.len;
+        project.operations = operations_all;
         const result_first = try project.build(&app, &refused);
         const made_first = app.builds.get(&result_first.build).?.made.?;
         try testing.expectEqual(case.nothing_known, app.requests + app.saves_apart);
@@ -797,11 +856,14 @@ test "compile orchestrator: how many requests a build is, and how many files it 
         files[case.files / 2].text = "const changed = true;\n";
         // Neither generated file says anything of what changed, so neither is
         // fetched.
-        var changed: Project = .{ .arena = arena, .files = files, .held = .{
+        var changed = project;
+        changed.files = files;
+        changed.files_read = 0;
+        changed.held = .{
             .build = result_first.build,
             .project = made_first.project,
             .manifest = made_first.manifest,
-        } };
+        };
         app.requests = 0;
         app.saves_apart = 0;
         _ = try changed.build(&app, &refused);
@@ -879,8 +941,8 @@ test "compile orchestrator: a build that was cut short is gone on with by its id
     const arena = arena_state.allocator();
     var refused: []const u8 = "";
     const id = limits.hash_of("a build that is kept");
-    // Cut before each of its requests in turn: start, names, two files, seal,
-    // the options sent and hashed, and seal. Then both outputs.
+    // Cut before each of its requests in turn: start, names, two files, the
+    // options sent and hashed, a part, and seal. Then both outputs.
     for (0..10) |sends| {
         var app = StandIn.init();
         defer app.deinit();
@@ -971,6 +1033,8 @@ test "compile orchestrator: the longest file is hashed in steps" {
     try testing.expectEqual(2 + 17 + 2, app.requests);
 }
 
+// Of the stand-in. The application itself is killed by
+// `test-compile -- --second=app`, in the middle of a build.
 test "compile orchestrator: stopped at any request of a text of three steps" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -1035,7 +1099,7 @@ test "compile orchestrator: facts too long for one action are sent in parts" {
         defer app.deinit();
 
         var project = project_many(arena);
-        try testing.expectError(error.ProjectTooLarge, project.build(&app, &refused));
+        try testing.expectError(error.ActionTooLarge, project.build(&app, &refused));
         try testing.expectEqual(1, app.files.count());
         try testing.expectEqual(1, app.saves_ok);
         try testing.expect(app.parts_ok >= 2);
@@ -1044,7 +1108,7 @@ test "compile orchestrator: facts too long for one action are sent in parts" {
         try testing.expectEqual(1, app.sources_within);
         try testing.expectEqual(0, app.pieces_known);
         // It is there whole, and not sent a second time.
-        try testing.expectError(error.ProjectTooLarge, project.build(&app, &refused));
+        try testing.expectError(error.ActionTooLarge, project.build(&app, &refused));
         try testing.expectEqual(parts + 1, app.saves);
     }
     // Cut short after each of them, it is gone on with by its id.
@@ -1058,7 +1122,7 @@ test "compile orchestrator: facts too long for one action are sent in parts" {
         try testing.expectError(error.SendFailed, project.build(&app, &refused));
         try testing.expectEqual(0, app.files.count());
         app.faults = .{};
-        try testing.expectError(error.ProjectTooLarge, project.build(&app, &refused));
+        try testing.expectError(error.ActionTooLarge, project.build(&app, &refused));
         try testing.expectEqual(1, app.files.count());
         try testing.expectEqual(parts, app.parts_ok);
         try testing.expectEqual(1, app.saves_ok);
@@ -1474,7 +1538,7 @@ test "compile orchestrator: a generated file of more than one part comes back wh
     project.operations = "{\"root\":0,";
     try testing.expectError(error.ProjectRefused, project.build(&app, &refused));
     project.operations = "{\"root\":0,\"last\":1000}";
-    try testing.expectError(error.ProjectTooLarge, project.build(&app, &refused));
+    try testing.expectError(error.ActionTooLarge, project.build(&app, &refused));
 }
 
 test "compile orchestrator: a generated file is fetched unless it is the one held" {
@@ -1505,9 +1569,50 @@ test "compile orchestrator: a generated file is fetched unless it is the one hel
         };
         app.requests = 0;
         _ = try project.build(&app, &refused);
-        // Start, names and seal: with no file there are the numbers.
-        try testing.expectEqual(3 + case.fetched, app.requests);
+        // Start, names, a part and seal: with no file there are the numbers.
+        try testing.expectEqual(4 + case.fetched, app.requests);
     }
+}
+
+test "compile orchestrator: what a part may say, and that they end" {
+    var refused: []const u8 = "";
+    for ([_]struct { []const u8, orchestrator.Error, u32 }{
+        .{ "build_unknown", error.AnswerUnknown, 1 },
+        .{ "build_sealed", error.AnswerUnknown, 1 },
+        .{ "part_other", error.AnswerUnknown, 1 },
+        .{ "made_by_other", error.MadeByOther, 1 },
+        .{ "names_short", error.AnswerUnknown, 1 },
+        // Another build is begun.
+        .{ "files_missing", error.FilesMissing, orchestrator.builds_max },
+        .{ "inputs_missing", error.FilesMissing, orchestrator.builds_max },
+        .{ "input_damaged", error.ProjectRefused, 1 },
+        .{ "not_emittable", error.ProjectRefused, 1 },
+        .{ "action_too_large", error.ActionTooLarge, 1 },
+        .{ "fine", error.AnswerUnknown, 1 },
+        .{ "more", error.AnswerUnknown, 1 }, // And so without an end.
+    }) |case| for ([_]u32{ 0, 1 }) |from| {
+        errdefer std.debug.print("{s} from {d}\n", .{ case[0], from });
+        var app = StandIn.init();
+        defer app.deinit();
+
+        var project: Project = .{ .arena = testing.allocator, .files = &.{} };
+        // Of three parts.
+        project.operations = "{\"root\":0,\"a\":1,\"b\":2,\"c\":3,\"d\":4}";
+        app.faults.part = case[0];
+        app.faults.part_from = from;
+        try testing.expectError(case[1], project.build(&app, &refused));
+        // A part for each action and each status there may be, and not many more.
+        try testing.expect(app.requests < 3_000);
+        try testing.expectEqual(case[2], app.builds.count());
+        var builds = app.builds.valueIterator();
+        while (builds.next()) |each| {
+            try testing.expect(!each.sealed);
+            try testing.expectEqual(from, each.parts);
+        }
+        // Nothing that was made is in the way of the next build.
+        app.faults = .{};
+        _ = try project.build(&app, &refused);
+    };
 }
 
 test "compile orchestrator: what a seal and a generated file may say" {
@@ -1516,25 +1621,25 @@ test "compile orchestrator: what a seal and a generated file may say" {
 
     var refused: []const u8 = "";
     var project: Project = .{ .arena = testing.allocator, .files = &.{} };
-    for ([_]struct { []const u8, orchestrator.Error, u32 }{
-        .{ "inputs_missing", error.AnswerUnknown, 6 }, // And so after they were sent.
-        .{ "ok_held", error.AnswerUnknown, 3 }, // Nothing was said to be held.
-        .{ "inputs_differ", error.AnswerUnknown, 3 },
-        .{ "made_by_other", error.MadeByOther, 3 },
-        .{ "names_short", error.AnswerUnknown, 3 },
-        .{ "files_missing", error.FilesMissing, 9 },
-        .{ "input_damaged", error.ProjectRefused, 3 },
-        .{ "not_emittable", error.ProjectRefused, 3 },
-        .{ "too_large", error.ProjectTooLarge, 3 },
-        .{ "fine", error.AnswerUnknown, 3 },
-    }) |case| {
+    for ([_]struct { []const u8, orchestrator.Error }{
+        .{ "ok_held", error.AnswerUnknown }, // Nothing was said to be held.
+        .{ "build_unknown", error.AnswerUnknown },
+        .{ "malformed", error.AnswerUnknown },
+        .{ "made_by_other", error.MadeByOther },
+        .{ "names_short", error.AnswerUnknown },
+        .{ "files_missing", error.AnswerUnknown },
+        .{ "parts_missing", error.AnswerUnknown },
+        .{ "input_damaged", error.ProjectRefused },
+        .{ "not_emittable", error.ProjectRefused },
+        .{ "fine", error.AnswerUnknown },
+    }, 0..) |case, index| {
         errdefer std.debug.print("{s}\n", .{case[0]});
         app.faults.seal = case[0];
         app.requests = 0;
         try testing.expectError(case[1], project.build(&app, &refused));
-        // Start, names and seal. An answer it does not know sends nothing; the
-        // options are two requests and a seal; three builds are begun.
-        try testing.expectEqual(case[2], app.requests);
+        // Start, names, a part and the seal, and nothing after it. The options
+        // are two requests, once.
+        try testing.expectEqual(4 + @as(u32, if (index == 0) 2 else 0), app.requests);
     }
     app.faults.seal = null;
     const text = "<p id=\"text\">";
@@ -1770,5 +1875,5 @@ pub fn application_check(port: u16) !void {
     // Each part of the longest there are is saved. Its build is not sealed:
     // one action takes no more facts than one part holds.
     var many = project_many(arena_state.allocator());
-    try testing.expectError(error.ProjectTooLarge, many.build_by(http.sender(), &refused));
+    try testing.expectError(error.ActionTooLarge, many.build_by(http.sender(), &refused));
 }

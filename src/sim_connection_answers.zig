@@ -14,7 +14,6 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
-const App = @import("app.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const ConnectionType = @import("dte/connection.zig").ConnectionType;
 const connection_bounds = @import("dte/connection_bounds.zig");
@@ -23,7 +22,8 @@ const http = @import("dte/http.zig");
 const http_response = @import("dte/http_response.zig");
 const ResponsePool = @import("dte/response_pool.zig").ResponsePool;
 
-const Connection = ConnectionType(SimIO, App.request_body_max, true);
+const body_max = @import("project_names.zig").compiled.request_body_max;
+const Connection = ConnectionType(SimIO);
 const client = 0;
 const listen_fd: SimIO.fd_t = 1;
 const request = "GET /page HTTP/1.1\r\n\r\n";
@@ -36,6 +36,7 @@ const Harness = struct {
     io: SimIO,
     pool: ResponsePool,
     bounds: connection_bounds.Bounds,
+    recv_memory: [http.recv_buf_size(body_max)]u8,
     conns: [1]Connection,
     fd: SimIO.fd_t,
     ready: u32,
@@ -50,7 +51,7 @@ const Harness = struct {
         h.io.submit_required = false;
         h.io.recv_whole = true;
         h.pool = try ResponsePool.init(std.testing.allocator);
-        h.bounds = .{ .engine_build = 0xb11d };
+        h.bounds = .{ .request_body_max = body_max, .engine = true, .engine_build = 0xb11d };
         h.conns[0] = Connection.init(
             &h.io,
             @ptrCast(h),
@@ -59,6 +60,7 @@ const Harness = struct {
             on_stream_sent,
             &h.pool,
             &h.bounds,
+            &h.recv_memory,
         );
         h.fd = 0;
         h.ready = 0;

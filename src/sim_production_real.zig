@@ -11,6 +11,7 @@ const App = @import("app.zig");
 const auth = @import("dte/auth.zig");
 const constants = @import("dte/constants.zig");
 const c = @import("dte/sqlite.zig").c;
+const project_names = @import("project_names.zig");
 const protocol = @import("dte/protocol.zig");
 const paths = @import("dte/testing/paths.zig");
 const bridge_log = @import("dte/testing/bridge_log.zig");
@@ -35,7 +36,9 @@ const polls_max = 60_000;
 /// the clock's.
 const server_life_ms: u64 = life: {
     var life: u64 = std.math.maxInt(u32);
-    for (App.cron_intervals_ticks) |ticks| life = @min(life, ticks * constants.tick_ms / 2);
+    for (project_names.cron_intervals_ticks) |ticks| {
+        life = @min(life, ticks * constants.tick_ms / 2);
+    }
     break :life life;
 };
 /// How long a process is held (`Line.hold`): past the end of the second
@@ -222,7 +225,7 @@ pub const Production = struct {
             });
         }
         var digest: [32]u8 = undefined;
-        _ = std.fmt.bufPrint(&digest, "{x:0>32}", .{App.engine_build}) catch unreachable;
+        _ = std.fmt.bufPrint(&digest, "{x:0>32}", .{App.engine_build()}) catch unreachable;
         try out.writeAll(try std.mem.replaceOwned(u8, arena, line.headers, "$build", &digest));
         const given = line.body orelse {
             try out.writeAll("\r\n");
@@ -376,7 +379,7 @@ pub const Production = struct {
     /// its end in the log, and a tick has passed since (`tick_wait`).
     fn settle(production: *Production) !void {
         const log_path = try production.arena.dupeZ(u8, try production.path(".wal"));
-        const pending = try App.Wal.PendingIndex.create(production.arena);
+        const pending = try App.Wal.pending_index_create(production.arena);
         for (0..polls_max) |_| {
             pending.len = 0;
             _ = try App.Wal.inspect(log_path, pending);
@@ -418,8 +421,8 @@ pub const Production = struct {
             // A copy: the step reads them again, as its own.
             var records = production.records;
             if (records.read(production.arena)) |read| {
-                if (crons_ended(read) == App.crons.len) return;
-                assert(crons_ended(read) < App.crons.len);
+                if (crons_ended(read) == App.crons().len) return;
+                assert(crons_ended(read) < App.crons().len);
             } else |err| switch (err) {
                 // The server is writing it.
                 error.RecordTorn => {},

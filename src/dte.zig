@@ -18,6 +18,9 @@ pub const scanner = @import("annotation_scanner.zig");
 // reaches this file through the binary it is compiled into, never by
 // path (docs/internal/decision-project-compile.md).
 pub const app = @import("app.zig");
+// What a Zig handler is typed by, and nothing else: its message, its
+// result and the workers it may call.
+pub const native = @import("native.zig");
 pub const state_machine = @import("state_machine.zig");
 pub const storage = @import("dte/storage.zig");
 pub const handler = @import("dte/handler.zig");
