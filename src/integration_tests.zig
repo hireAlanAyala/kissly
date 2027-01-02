@@ -230,7 +230,7 @@ const ServerCommanded = struct {
     log_path: []const u8,
 
     /// The command the server runs for the handlers, as its log says it.
-    const command = "node --import tsx framework/node/src/bin/framework-sidecar.ts";
+    const command = "node --enable-source-maps framework/node/js/bin/framework-sidecar.js";
 
     /// `node_program`: the command its `node` becomes, once it has said its
     /// version, which a start asks first; null: the PATH has no `node` when
@@ -277,15 +277,15 @@ const ServerCommanded = struct {
         var folder = try std.fs.cwd().openDir(project, .{});
         defer folder.close();
 
-        try folder.makePath("framework/node/src/bin");
-        try folder.makePath("node_modules/tsx");
+        try folder.makePath("framework/node/js/bin");
+        try folder.makePath("node_modules/kissly");
         try folder.makePath("bin");
         try folder.writeFile(.{ .sub_path = ".framework", .data = "version = 0.1.0\n" });
         try folder.writeFile(.{
-            .sub_path = "framework/node/src/bin/framework-sidecar.ts",
+            .sub_path = "framework/node/js/bin/framework-sidecar.js",
             .data = "",
         });
-        try folder.writeFile(.{ .sub_path = "node_modules/tsx/package.json", .data = "{}" });
+        try folder.writeFile(.{ .sub_path = "node_modules/kissly/package.json", .data = "{}" });
         const lines = if (node_program) |program|
             try shell.fmt("[ \"$1\" = --version ] && echo v22.0.0 && exit\nexec {s}", .{program})
         else

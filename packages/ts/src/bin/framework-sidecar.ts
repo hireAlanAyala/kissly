@@ -4,9 +4,11 @@
 // Usage: framework-sidecar <shm-name> <socket-path>
 // Started by the project's server (`command_typescript`,
 // server_processes.zig), in the project's folder:
-//   node --import tsx framework/node/src/bin/framework-sidecar.ts <shm-name> <socket-path>
-// node itself, with the TypeScript loader in it: no npx, no tsx process
-// and no shell around it.
+//   node --enable-source-maps framework/node/js/bin/framework-sidecar.js <shm-name> <socket-path>
+// node itself: no loader, no npx and no shell around it. What it loads is
+// the JavaScript the build made of the project's files (compile.ts) and of
+// this package (framework-build.mjs); the option has every stack say the
+// TypeScript's own file and line.
 // The server pairs only the process it started (contract clause P9),
 // and refuses, and stops, when a process it started started this one.
 //
@@ -28,7 +30,7 @@ import { createWorkerHost } from "../worker_host.js";
 import { generatedLoad } from "../dispatch.js";
 import { build_directory } from "../place.js";
 import { ambientInstall } from "../ambient.js";
-import { handlersFingerprint } from "../fingerprint.js";
+import { handlersRead } from "../fingerprint.js";
 import { leftInRequests, leftInWorker } from "../left.js";
 import { startFailureSay } from "../load_failure.js";
 
@@ -73,7 +75,7 @@ try {
   process.exit(1);
 }
 
-// Load the user's generated handler registry.
+// The module that binds the project's functions, as it is named.
 const genPath = resolve(process.cwd(), build_directory, "handlers.generated.ts");
 
 // Before the handler modules load: a reference one takes at load
@@ -86,11 +88,11 @@ try {
   // (fingerprint.ts): once, before the handlers load, so it is what is
   // about to be loaded.
   const fingerprintStart = performance.now();
-  const fingerprint = handlersFingerprint(process.cwd());
+  const { fingerprint, module } = handlersRead(process.cwd());
   const fingerprint_ms = (performance.now() - fingerprintStart).toFixed(1);
   // What is wrong with the generated module, if anything, is said by
   // `generatedLoad` in the text it throws.
-  const registry = await generatedLoad(genPath);
+  const registry = await generatedLoad(genPath, module);
   // Said once they loaded: handlers that do not are tried again and
   // again, and why is said once (load_failure.ts).
   debugSay(`[shm] handlers ${(fingerprint >> 80n).toString(16).padStart(12, "0")} ` +

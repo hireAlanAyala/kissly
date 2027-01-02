@@ -1194,7 +1194,8 @@ fn tidy_fact_fields(file: SourceFile, errors: *Errors) void {
     if (std.mem.eql(u8, file.path, "src/tidy.zig")) return;
     // It makes damaged facts by hand, to see them refused.
     if (std.mem.eql(u8, file.path, "src/compile_facts_test.zig")) return;
-    const module = std.mem.indexOf(u8, file.text, "@import(\"compile_facts\")");
+    const module = std.mem.indexOf(u8, file.text, "@import(\"compile\").facts") orelse
+        std.mem.indexOf(u8, file.text, "compile.facts");
     // The compiler's own actions have the file beside them.
     const beside = std.mem.indexOf(u8, file.text, "@import(\"compile_facts.zig\")");
     if (module == null and beside == null) return;
@@ -1212,7 +1213,7 @@ fn tidy_fact_fields(file: SourceFile, errors: *Errors) void {
 
 test tidy_fact_fields {
     const text =
-        \\const facts = @import("compile_facts");
+        \\const facts = @import("compile").facts;
         \\pub const list = .{ facts.query_of(one), one.however, one.how, one.flags_text };
         \\pub const made = .{ .flags = 1 };
     ;
@@ -1229,7 +1230,23 @@ test tidy_fact_fields {
         \\packages/compiler/src/a.zig:2: error: reads a fact's raw field; use its kind's two functions
         \\
     ));
-    // The same names in a file that takes no facts are its own.
+    const named =
+        \\const compile = @import("compile");
+        \\pub const list = .{ compile.facts.query_of(one), one.how };
+    ;
+    try check_tidy_file("src/example.zig", named, snap(@src(),
+        \\src/example.zig:2: error: reads a fact's raw field; use its kind's two functions
+        \\
+    ));
+    // The same names in a file that takes no facts are its own, and in one
+    // that takes another part of the module.
+    const lists =
+        \\const compile = @import("compile");
+        \\pub const list = .{ compile.scan, one.how };
+    ;
+    try check_tidy_file("src/example.zig", lists, snap(@src(),
+        \\
+    ));
     const own = text[std.mem.indexOfScalar(u8, text, '\n').?..];
     try check_tidy_file("src/example.zig", own, snap(@src(),
         \\
@@ -2445,9 +2462,9 @@ const DeadFilesDetector = struct {
             // The root of the module that holds the browser engine's
             // sources (packages/client/), named by build.zig.
             "client_sources.zig",
-            // The facts of a compile (packages/compiler/), a module of its
-            // own, named by build.zig.
-            "compile_facts.zig",
+            // What the build takes from the compiler's application
+            // (packages/compiler/), a module's root, named by build.zig.
+            "compile.zig",
             // The Zig half of the native addon (packages/ts/native/), beside
             // shm.c, named by build.zig.
             "markup.zig",
@@ -2489,6 +2506,8 @@ const DeadFilesDetector = struct {
             // The scan of the replay's Zig application, a program of its own
             // (`adapter_app_pages`).
             "adapter_scan.zig",
+            // Each project built two ways (`build_compile_compare`).
+            "compile_compare.zig",
             // The adapter kit's runner (`build_kit` in build.zig).
             "kit_runner.zig",
             // Benchmark binaries — each is its own build.addExecutable root.
@@ -3068,7 +3087,7 @@ test "tidy extensions" {
         // Our additions:
         .{".sh"}, // shell scripts (zig/download.sh, scripts/*.sh, loadtest.sh)
         .{".sql"}, // storage/schema.sql, templates/ts/schema.sql
-        .{".mjs"}, // packages/pages: node modules run by `check` alone, with no build step
+        .{".mjs"}, // node modules with no build step: packages/pages, framework-build.mjs
         .{".bin"}, // packages/vectors/*.bin (cross-language test vectors)
         .{".litmus"}, // docs/internal/models/handoff/*.litmus (herd7's tests of rule H)
         .{".lock"}, // packages/rust/sdk/Cargo.lock (the Rust SDK's committed lockfile)

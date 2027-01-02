@@ -7,7 +7,7 @@ const assert = std.debug.assert;
 const testing = std.testing;
 const PRNG = @import("stdx").PRNG;
 
-const facts = @import("compile_facts");
+const facts = @import("compile").facts;
 const Fact = facts.Fact;
 const Kind = facts.Kind;
 
@@ -191,7 +191,10 @@ test "compile facts: numbers, which are in databases, stay what they are" {
         \\key 8: row 1 list 2
         \\import 9: sdk 1 project 2 other 3
         \\use 10:
-        \\declared 11: context_type 1 status_enum 2 prefetch_struct 3
+        \\declared 11: context_type 1 status_enum 2 prefetch_struct 3 data_field 4
+        \\route_value 12: not_followed 1 path_parameter 2 body_field 3 query_parameter 4 no_id 5
+        \\asked 13: queries 1 loop 2 sql_built 3 sometimes 4 database_given 5 queries_many 6
+    ++ " parameter 7 returned_object 8\n" ++
         \\mutation 34: yes 1 no 2 unknown 3
         \\plan 32: one_trip 1 loop 2 sql_built 3 sometimes 4 database_given 5 queries_many 6
     ++ " parameter 7 returned_object 8 route 9 keys 10\n" ++
@@ -256,6 +259,18 @@ fn view_random(comptime View: type, arena: std.mem.Allocator, prng: *PRNG) !View
         facts.Function => view.body_start = prng.range_inclusive(u32, 101, 200),
         facts.Parameter, facts.ServerParameter => if (view.source != .literal) {
             view.literal = 0;
+        },
+        facts.RouteValue => {
+            switch (view.source) {
+                .not_followed, .no_id => view.name = "",
+                .path_parameter, .body_field, .query_parameter => {},
+            }
+            if (view.source != .query_parameter) view.absent = .null_value;
+            if (view.source == .body_field and prng.boolean()) view.absent = .empty;
+            switch (view.absent) {
+                .null_value, .empty => view.text = "",
+                .fallback, .fallback_or_empty => {},
+            }
         },
         else => {},
     }
@@ -379,8 +394,12 @@ test "compile facts: JSON as others read it, in the columns' order" {
             .expression = false,
         },
     );
+    const asked = facts.asked_fact(
+        .{ .lifecycle = .prefetch, .under = 1, .start = 21, .end = 90, .line = 2, .action = "a" },
+        .queries,
+    );
     const query = facts.query_fact(
-        .{ .lifecycle = .prefetch, .under = 1, .start = 40, .end = 60, .line = 2, .action = "a" },
+        .{ .lifecycle = .prefetch, .under = 2, .start = 40, .end = 60, .line = 2, .action = "a" },
         .{
             .gives = .list,
             .sql = "SELECT \"é\"\n\x01",
@@ -390,25 +409,27 @@ test "compile facts: JSON as others read it, in the columns' order" {
         },
     );
     const parameter = facts.parameter_fact(
-        .{ .lifecycle = .prefetch, .under = 2, .start = 62, .end = 64, .line = 2, .action = "a" },
+        .{ .lifecycle = .prefetch, .under = 3, .start = 62, .end = 64, .line = 2, .action = "a" },
         .{ .source = .literal, .literal = -7 },
     );
-    file.facts = &.{ annotation, function, query, parameter };
+    file.facts = &.{ annotation, function, asked, query, parameter };
     const text = try json_of(arena, &file);
     try testing.expectEqualStrings(
         \\[[0,1,2,1,0,null,3,20,1,0,"get_order","prefetch",""],
     ++
         \\[1,3,2,0,1,0,21,90,2,30,"a","prefetch",""],
     ++
-        \\[2,5,2,2,3,1,40,60,2,2,"a","select","SELECT \"é\"\n\u0001"],
+        \\[2,13,2,1,0,1,21,90,2,0,"a","",""],
     ++
-        \\[3,6,2,3,0,2,62,64,2,-7,"a","",""]]
+        \\[3,5,2,2,3,2,40,60,2,2,"a","select","SELECT \"é\"\n\u0001"],
+    ++
+        \\[4,6,2,3,0,3,62,64,2,-7,"a","",""]]
     , text);
 
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
-    const third = parsed.array.items[2].array.items;
-    try testing.expectEqual(13, third.len);
-    try testing.expectEqualStrings(facts.query_of(&query).sql, third[12].string);
+    const fourth = parsed.array.items[3].array.items;
+    try testing.expectEqual(13, fourth.len);
+    try testing.expectEqualStrings(facts.query_of(&query).sql, fourth[12].string);
 }
 
 test "compile facts: a damaged text is refused, or is another's whole" {
@@ -456,9 +477,12 @@ test "compile facts: each thing a list may not hold" {
     const arena = arena_state.allocator();
     const good = "[[0,3,0,0,1,null,3,20,1,9,\"\",\"f\",\"\"]]";
     try testing.expectEqual(1, (try facts.json_read(arena, &.{good})).len);
-    const query = good[0 .. good.len - 1] ++ ",[1,5,2,1,0,0,3,20,1,1,\"a\",\"\",\"\"]";
-    const literal = query ++ ",[2,6,2,3,0,1,3,20,1,-7,\"a\",\"\",\"\"]]";
-    try testing.expectEqual(3, (try facts.json_read(arena, &.{literal})).len);
+    const query = good[0 .. good.len - 1] ++ ",[1,13,2,1,0,0,3,20,1,0,\"a\",\"\",\"\"]" ++
+        ",[2,5,2,1,0,1,3,20,1,1,\"a\",\"\",\"\"]";
+    const literal = query ++ ",[3,6,2,3,0,2,3,20,1,-7,\"a\",\"\",\"\"]]";
+    try testing.expectEqual(4, (try facts.json_read(arena, &.{literal})).len);
+    const path_value = good[0 .. good.len - 1] ++ ",[1,12,1,2,0,0,3,20,1,0,\"a\",\"b\",\"\"]]";
+    try testing.expectEqual(2, (try facts.json_read(arena, &.{path_value})).len);
     for ([_][]const u8{
         "",
         "[",
@@ -468,7 +492,7 @@ test "compile facts: each thing a list may not hold" {
         // Its place is another's.
         "[[1,3,0,0,1,null,3,20,1,9,\"\",\"f\",\"\"]]",
         // No such kind, lifecycle, choice, answer.
-        "[[0,12,0,0,1,null,3,20,1,9,\"\",\"f\",\"\"]]",
+        "[[0,14,0,0,1,null,3,20,1,9,\"\",\"f\",\"\"]]",
         "[[0,3,7,0,1,null,3,20,1,9,\"\",\"f\",\"\"]]",
         "[[0,3,0,1,1,null,3,20,1,9,\"\",\"f\",\"\"]]",
         "[[0,3,0,0,8,null,3,20,1,9,\"\",\"f\",\"\"]]",
@@ -485,9 +509,25 @@ test "compile facts: each thing a list may not hold" {
         "[[0,32,2,1,0,null,3,20,1,0,\"\",\"\",\"\"]]",
         // A parameter under no query, and a number of one that is no literal.
         "[[0,6,2,1,0,null,3,20,1,0,\"a\",\"\",\"\"]]",
-        query ++ ",[2,6,2,1,0,1,3,20,1,7,\"a\",\"\",\"\"]]",
-        // A query under nothing.
+        query ++ ",[3,6,2,1,0,2,3,20,1,7,\"a\",\"\",\"\"]]",
+        // A query under a function, and under nothing.
+        good[0 .. good.len - 1] ++ ",[1,5,2,1,0,0,3,20,1,1,\"a\",\"\",\"\"]]",
         "[[0,5,2,1,0,null,3,20,1,1,\"a\",\"\",\"\"]]",
+        // What a prefetch asks, under nothing. Of a route: a value that is
+        // not followed with a name, a path's parameter with none, one that is
+        // absent, a body's field with a fallback, a text that stands for none.
+        "[[0,13,2,1,0,null,3,20,1,0,\"a\",\"\",\"\"]]",
+        good[0 .. good.len - 1] ++ ",[1,12,1,1,0,0,3,20,1,0,\"a\",\"b\",\"\"]]",
+        good[0 .. good.len - 1] ++ ",[1,12,1,2,0,0,3,20,1,0,\"a\",\"\",\"\"]]",
+        good[0 .. good.len - 1] ++ ",[1,12,1,2,1,0,3,20,1,0,\"a\",\"b\",\"\"]]",
+        good[0 .. good.len - 1] ++ ",[1,12,1,3,2,0,3,20,1,0,\"a\",\"b\",\"\"]]",
+        good[0 .. good.len - 1] ++ ",[1,12,1,4,0,0,3,20,1,0,\"a\",\"b\",\"c\"]]",
+        good[0 .. good.len - 1] ++ ",[1,12,1,4,3,0,3,20,1,0,\"a\",\"b\",\"c\"]]",
+        // A value under no route's function: under nothing, and under what
+        // a prefetch asks.
+        "[[0,12,1,2,0,null,3,20,1,0,\"a\",\"b\",\"\"]]",
+        good[0 .. good.len - 1] ++ ",[1,13,2,1,0,0,3,20,1,0,\"a\",\"\",\"\"]" ++
+            ",[2,12,1,2,0,1,3,20,1,0,\"a\",\"b\",\"\"]]",
         // A parameter and a function, each under a function.
         good[0 .. good.len - 1] ++ ",[1,6,2,3,0,0,3,20,1,-7,\"a\",\"\",\"\"]]",
         good[0 .. good.len - 1] ++ ",[1,3,0,0,1,0,3,20,1,9,\"\",\"g\",\"\"]]",

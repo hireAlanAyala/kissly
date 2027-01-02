@@ -678,10 +678,39 @@ how often it is met, times how long it is.
   only another one ends the compile. Worth it only if two such saves in a row are met often.
 - [ ] 5 by `self-hosted-compiler.md`. 4: the restart stays, as no old code is left running; only
   what grows with the project goes.
+- [x] 4: the handlers start from JavaScript the build made, each file by itself, and only a
+  changed file is made again (2027-01-01; why not one file of them all:
+  `docs/internal/decision-project-compile.md`). The generator starts as JavaScript too.
+- [ ] 4, what is left: measure a save whole with it, on a rented machine, at 50 and 900 actions.
+  A trial of the loading alone had 0.28 s and 1.17 s before, 0.04 s and 0.21 s after; what was
+  built also reads each file to see that the build is whole.
 - What TigerBeetle's adviser called plain waste: 3 and 6 (6 is not: above). A sound decision,
   carried out wastefully: 1, 2 and 5. Worth its price: 4 and 7.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
+
+## Why an action is slow (owner, 2027-01-01: a profile primitive?)
+
+Designed with a trial: no profiler of ours, no new command, nothing for an adapter. We say
+which request, action and query was slow, and how much of it was waiting; the language's own
+profiler says which line. In this order, each landing alone:
+
+- [ ] 0. **`kissly trace` cannot read its own trace** once one request was answered: the server
+  writes a line for `kissly benchmark` into it that the reader does not know. A fault, and
+  the first thing to mend, with a test of a trace that holds answered requests.
+- [ ] 1. The guide walks from "a page is slow" to the line with the tools there are. For a
+  slow query it points to `audit.txt`, the only tool that names the query and the cause.
+- [ ] 2. `trace` names each query with its time, those the server runs by itself too. Today
+  the time of a query written the common way is in no line.
+- [ ] 3. Waiting is said. A save of 0.25 ms that waited 177 ms behind another is reported as
+  0.25 ms by every tool, the benchmark too: our clocks start after the wait.
+- [ ] 4. `replay` runs one request many times in one process. A short request then fills a
+  profile; and an action that keeps something between requests answers otherwise the second
+  time, which one replay cannot show. OWNER: the flag's name, `--times=<n>`?
+- Not done: `handle` apart from `render`. They come in one answer, so the server cannot
+  tell them apart, and the profiler does it by the function's name.
+- Later: a Rust and a Zig profile tried for real; the slowest request of each hour in a
+  live site's log.
 
 ## Kissly open source ready (owner, 2027-01-01)
 
@@ -719,6 +748,14 @@ no license. Taking a file out hides it from now on; it stays in the history.
     of a way we turned down.
   - About 250 places in the code name a page of `docs/internal`. Each that names a hidden
     one says the reason itself.
+- [ ] **One short file of rules for who develops Kissly, read by every agent** (owner, 2027-01-01:
+  "we should probably also have an internal agents md for developing this framework. Like add
+  asserts for all invariants etc"). Today it is `CLAUDE.md`: 57 KB, read by Claude alone, its
+  rules between a description of the code and parts that are out of date. Make `AGENTS.md` at the
+  root: the rules alone, a few pages, built on TigerBeetle's TIGER_STYLE (owner: "Tiger style
+  coding"): which of its rules hold here, and where ours differ and why. `CLAUDE.md` then only points at it. What describes the code
+  goes to `docs/internal/`, and what is no longer true goes. `templates/*/AGENTS.md` stay: they are
+  for who builds an application, and its copy in a project has to have that name.
 - [ ] **Comments marked as philosophy are kept apart by a tool** (the owner's idea,
   2027-01-01: "a step that extracts all of these comments if they're marked as philosophy
   and puts them into a separate repo, but on the local development computer puts it all back
@@ -740,8 +777,22 @@ no license. Taking a file out hides it from now on; it stays in the history.
   The owner says "go" on the day: it cannot be taken back, and every clone is made again.
 - [ ] A license, the README and how a change from outside is taken: needed for this, and
   parked by the owner until they say so.
-- `cloud-offerings.md` has an older line between open and private (the adapters and the
-  scanner private too). A project cannot be built without those, so they are open.
+- [ ] **The adapters are private** (ruled by the owner, 2027-01-01: "In hiding stuff let's also
+  keep the adapters private"). Their source leaves the public repository: `packages/ts`,
+  `packages/rust`, `packages/zig`, with what is planned for Blood.
+  - What it cannot hide: the program Kissly hands out holds each adapter's SDK, because a
+    developer's computer builds with it. Rust and Zig are compiled there from source, and the
+    TypeScript one is JavaScript. So whoever installs Kissly can read those.
+  - [ ] To make that less (ruled by the owner the same day: "Yes do the how to hide more").
+    Planned, not begun: [what we hand out](what-we-hand-out.md). Our comments come out
+    first, then our tests, then the shared part is carried compiled.
+  - The server, the scanner and `kissly check` stay public (ruled by the owner, 2027-01-01).
+  - The guide for writing one (`ADAPTER.md`) stays public (ruled by the owner, 2027-01-01:
+    "Yes the guide stays public but we keep some secret sauce"). Advised for the line:
+    public are the contract, the tests an author must pass and one small example; private
+    are our own adapters, the long and attacking runs, and why we chose what we chose.
+- `cloud-offerings.md` has an older line between open and private (the scanner private too).
+  The scanner is carried by the same program, and the same is true of it.
 
 ## Code from outside, in an action (2027-01-01)
 
@@ -757,11 +808,65 @@ own package file, and Kissly adds nothing beside it. The developer answers for w
 - [ ] Two rules in the adapter kit: a package beside the project builds with no network and
   works; one changed byte in an action, a package, the lockfile or the SDK changes the
   fingerprint.
-- [ ] Packages in Zig (`build.zig.zon`) and Rust (`Cargo.toml`) actions: yes (ruled,
-  2027-01-01), last of these, and after Kissly compiles itself. Only TypeScript has them.
-  First settle the owner's question: "Is there a better way to program the sidecar
-  processes?" An action's folder as an ordinary project of its language may be the answer.
-- [ ] Later: the kernel keeps the actions' process out of the folder of the data.
+- [ ] **Every adapter builds its own language's actions** (ruled by the owner, 2027-01-01:
+  "it's okay for each adapter to handle its own build process. As long as handling their own
+  build process is a primitive of all the adapters"). So `build` is one contract that each
+  adapter keeps, and the kit checks; how it builds is its own. Today our build calls `cargo`
+  and Zig itself, and an adapter has a build command for the kit's app only.
+  `packages/kit/ADAPTER.md` changes with it. Designed; to be done before the next language:
+  - [ ] A `build` command in `adapter.json`, with what today's build does behind it. Kissly
+    checks the code and hands over a copy, its facts and one folder to write in. The adapter
+    gives back a program, what it was made from, and errors with their file and line.
+  - [ ] Kissly works out the fingerprint itself, so no adapter can get it wrong.
+  - [ ] Errors from a language's compiler in Kissly's form, written by the adapter.
+  - [ ] Ten kit rules, each checked from outside: it builds with no network, writes in its
+    own folder only, names the line of an error, says what the computer lacks, and so on.
+  - [ ] Then the code that joins an action to its SDK is written by the adapter, from the
+    facts. Rust's needs the fields of each struct, which the facts do not hold yet. This
+    turns round step 4 of `../internal/decision-adapter-core.md`: mend that page too.
+  - The build downloads nothing. `kissly dev` may still fetch packages first, as a step of its
+    own that it names, so a first start stays one command.
+  - What stays Kissly's is reading each language's files, so a new language needs us there.
+- [ ] **The package file is the developer's in every language, used where it lies**, and the
+  build writes one ordinary project for each language around it (the owner's shape,
+  2027-01-01: "compiled it into different projects that made the inversion the end result").
+  TypeScript works so already. Designed, with small trials; begins after Kissly compiles
+  itself, and after the three above.
+  - Rust: the developer's `Cargo.toml` is the root, and the build writes none. An outside
+    package and `cargo test` worked in a trial with a stand-in for our SDK.
+  - Zig: the developer's `build.zig` and `build.zig.zon`, tried the same way.
+  - Pointed at, not copied in: with a copy the editor finds nothing, and the lockfile lives
+    twice. No editor was tried yet: the first thing to try, as it may change the design.
+  - Each language's program is built again only when its own files change. Today any save
+    builds all.
+  - The build never downloads: its error names the language's own command.
+  - OWNER: does a new Rust or Zig project have its package file from the first day, as a
+    TypeScript one has? Advised: yes.
+- [ ] **The server keeps the actions' process out of the folder of the data**, by the kernel
+  (Linux's Landlock), in every language, with nothing asked of an adapter. A trial worked
+  with no special rights. It stops a mistake, not an attacker. The data then needs a folder
+  of its own, which it does not have in development. Not ruled: when it is built, and what a
+  machine without it does.
+- [ ] **The clean-up of the history takes these out too** (owner, 2027-01-01: "once it's in
+  history it's there forever. I think this is something we need to be careful for. Also this
+  is becoming a security surface"; and then: "Don't stop publishing but note this for the
+  history clean up"). Work goes on being published until then.
+  - What tells an attacker where to look: the lists of flaws not mended yet in `docs/plans`
+    (the adapters' audit, a package and the database's file), how the attacks work, and every
+    old version of these pages.
+  - What tells a competitor how: this section, the design pages, the plans, the adapters.
+  - About 200 old branches hold the same files. They are deleted with the history.
+  - It cannot be taken back from who has a copy. So a flaw that can hurt a live site is
+    mended first, and written here after.
+
+## A value's own type, and its column's (owner's question, 2027-01-01)
+
+"Should we have the adapters report the primitive type of each value they send to us in a
+lifecycle function?" They do: each value of a write or a query carries its type (`integer`,
+`float`, `text`, `blob`, `null`), and the rest is JSON, which says its own.
+
+Nobody compares it with the column. That is the database adapter's, and is in its plan
+(`../internal/decision-database-adapter.md`, "Work that waits for the adapter").
 
 ## The privacy recipes (owner, 2027-01-01)
 
@@ -799,6 +904,21 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   - `patrol`: the same, until it is stopped, on the newest code, and it tells when it finds one.
   - What TigerBeetle's reviewer and GPT said is in the design folder (`attack-the-app/`). Both:
     an `assert` is not enough, a few rules over all the rows are needed (`expect` exists).
+  - Designed (2027-01-01), with trials on one seed each: with no test, a learner reached in
+    five small apps what the tests reach today, and 15 of the shop's 25 actions. A planted
+    double refund was found with 5 seeds of 5 with its asserts, 0 of 5 without them, and 5 of
+    5 with one rule asked after every step.
+  - [ ] 1. `attack`: a seed printed first, the command that repeats it, the exit codes, and
+    64 runs for each process, which gave twice the requests for the same work.
+  - [ ] 2. What an action is sent is learned: from the pages' calls and values, the words of
+    its file, the tables and the answers. Not the shop's orders: their body is a list.
+  - [ ] 3. Rules over all rows, asked after every step, in one file, `tests/always.test`, with
+    `expect` steps only (ruled by the owner, 2027-01-01: "Yes one file is good").
+  - [ ] 4. The report says what it never reached, and what is written and nothing checks.
+  - [ ] 5. Old pages, a worker that ends twice, a stop halfway.
+  - [ ] 6. `patrol`. It prints and rings at first. OWNER, later: a command of the developer's
+    that it runs when it finds something (`patrol_tell`)?
+  - [ ] 7. `check` is `test`, `repl` is `play`.
 - [ ] **The command line's tools, as the owner agreed** (2027-01-01: "make a to-do to fix the
   CLI tools like we agreed"; then "Yes to all" to this list, which two advisers had read).
 
@@ -831,6 +951,14 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   - OWNER, when it is designed: where it is sent and kept, and how a developer turns it on.
 - [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
   steps cannot end workers. Pass over such a step with a note.
+- [ ] **Every error gets a number of its own, never given to another** (owner, 2027-01-01): a list of
+  one line for each of about 600 errors, and a test. Small, and worth doing before the first
+  renames. How: [what-the-tools-caught.md](what-the-tools-caught.md), stage 0.
+- [ ] **Far out: what each tool caught at once, counted for ourselves and then for users** (owner,
+  2027-01-01). After the MVP; users get it as a plugin, Snag:
+  [what-the-tools-caught.md](what-the-tools-caught.md).
+- [ ] **A testing agent that looks where nothing else can, and the loop round it** (owner, 2027-01-01).
+  Six stages, the mending first: [agent-loop.md](agent-loop.md).
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
 
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
@@ -874,6 +1002,28 @@ framework's, and mended there, never by an exception for the compiler.
   language", below).
 
 **The tools' beside it: `dev` and `check`**: "How long a developer waits", above, rows 1, 3, 4 and 6.
+
+**Two ways to build, compared** (`zig build test-compile`, 2027-01-01)
+
+- [ ] OWNER: `KISSLY_GENERATE_ONLY` and `KISSLY_COMPILE_WITH` are variables for that test alone: the
+  first ends `build` and `dev` before the server is compiled, the second says what makes the
+  files. Neither is in a help or the guide. Say if you want them another way.
+
+What its series found in today's build: three things a used `framework/` keeps that one
+from nothing does not have. Nothing reads any of them, so no build and no running site is
+wrong by them. Each is counted at every run (`FaultKnown`, `src/compile_compare.zig`), and
+its name goes from there when it is mended.
+
+- [ ] `framework/assets/` stays, empty, when the last file of `assets/` is deleted
+  (`assets_remove`, `src/annotation_files.zig`, removes the folders in it and not itself).
+- [ ] `framework/rust/src/` keeps the copy and the glue of a Rust file that is gone or
+  renamed: nothing removes one (`src/annotation_rust_glue.zig`). `main.rs` does not name
+  it, so it is not compiled, but a person who opens the folder reads code that does not run.
+- [ ] A killed build leaves the file it was writing under a name of random letters, for
+  ever (`std.fs.AtomicFile`; `package_write` in `cli.zig`, `src/project_guide.zig`,
+  `src/annotation_files.zig`). `dev` is stopped often, so they add up.
+- [ ] How long the whole form takes on GitHub is not measured: read it in the first run of
+  the job, and lower `series_builds` if it is the longest thing there.
 
 **Nobody's flaw: how an application is written.** A recipe, if a second one needs it.
 
@@ -919,6 +1069,12 @@ TypeScript (`zig_beside_typescript`).
 **Designed and ruled, and not to be started yet** (the owner, 2027-01-01):
 [many-languages.md](many-languages.md), with its steps.
 
+- [ ] **Kissly warns when a project uses more than one adapter** (owner, 2027-01-01: "make
+  sure Kissly warns when there's multiple adapters"). It comes with this feature, in the same
+  change: until then the build refuses the mix (`zig_beside_typescript`,
+  `rust_beside_language`). `build` and `dev` name the languages, the actions of each, and the
+  cost: one more program that runs, more memory, and one more compiler on every computer
+  that builds it. A mix by mistake, one file left behind, is then seen at once.
 - [ ] Found while designing it: any `.zig` file in `src/`, a helper with no action
   included, makes the build take a TypeScript project for a Zig one.
 - [ ] On hold (the owner, later the same day): the foundation for plugins comes
@@ -1330,9 +1486,36 @@ would break a promise.
 
 - [ ] A large Zig project's actions stay one program; only the compiling is split (a
   TigerBeetle engineer's advice). First: no action's code depends on all the others.
+- [ ] Four things a build writes do not come from the facts yet: the code that joins a Rust
+  action to its SDK, the browser's copy of the handlers, the list of files the server hands
+  out, and the part of the project file about tables and files.
+- [ ] Making the facts of a project walks every annotation once for each file, three times a
+  build. Small at 900 files; one pass, before a project of 4,096 is promised.
 - [ ] A server lives on when its `kissly dev` is killed.
 - [ ] Nobody can ask what a build that was refused or killed left behind.
 - [ ] Of 364 kinds of build error, building a project reaches only about 75: why not the rest?
+- [ ] **In the compiler's application, a wrong piece of a text stays for good**, and every later
+  save of that text is refused. With the step where the application reads sources itself: a
+  piece belongs to a build, and a saved file names the build whose pieces were right. That
+  step also has to hash a source of several pieces before anything reads it: nothing does
+  yet. Only our own build sends there.
+
+Found by writing the application itself (`packages/compiler/FINDINGS.md`). Mend in the
+next SDK batch; any project meets them:
+
+- [ ] **An `INSERT` joined from two texts is refused** when the second begins with `SELECT`
+  (`handle_sql_not_write`): part of a statement is taken for a statement, so where the line
+  is broken decides whether it builds.
+- [ ] **A text in a plain Zig unit test is held to a page's rules**: `"a<b"` in a `test`
+  block is refused as markup cut inside a tag (`client_literal_ends_in_tag`).
+- [ ] `audit.txt` says `NOT KNOWN` of a search by the primary key of a table `WITHOUT ROWID`,
+  which is the best search there is.
+- [ ] The guide does not say that a route's data is counted as JSON against `body_max`, so a
+  body that fits can still be refused; nor that bytes are given as `t.Blob` in Zig; nor
+  where an action takes more memory than its stack holds.
+- [ ] **`kissly check` did not find an assert two requests could reach**: the second has to
+  name the hash the first was saved under. Its random requests could use again a value an
+  earlier request sent. A reviewer found it, by reading.
 
 ## Zig: SQL that no one file writes out is not held to the tables (2027-01-01)
 

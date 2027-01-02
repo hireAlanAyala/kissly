@@ -244,6 +244,13 @@ pub const Annotation = struct {
     /// The same queries' parameters as the server takes them from the
     /// request, one list per query. See "Following `route`".
     prefetch_server_queries: []const []const ServerParam = &.{},
+    /// Of a Zig prefetch beside the server: what it asks as far as its own
+    /// file says (`annotation_zig_plan.files_read`). `two_trips` and the two
+    /// lists above follow from it and the action's route. Null: another's.
+    asked: ?PrefetchPlan = null,
+    /// Of a Zig route beside the server: where each value it gives comes
+    /// from. Data that is not followed has no field. Null: another's.
+    route_gives: ?RouteTrace = null,
     /// The names a sidecar handler's prefetch returns its queries
     /// under, in the order it makes them. One or two round trips alike.
     prefetch_keys: []const PrefetchKey = &.{},
@@ -2112,6 +2119,8 @@ pub const ScanOptions = struct {
 /// client file the scan made are put in place
 /// (`annotation_client.swap`).
 pub const client_swap = annotation_client.swap;
+/// Where the copy is until then.
+pub const client_next_path = annotation_client.next_path_of;
 
 /// The scanner as a program of its own (`zig build scan`). Its exit
 /// code is what `main` returns: nothing below it ends the process.
@@ -2312,12 +2321,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     null,
                     adapter.comment_prefix,
                 );
-                var read = extract_statuses_from_handle(
-                    function.body.text(content),
-                    adapter.handle_patterns,
-                );
-                try annotation_placement.statuses_chosen(allocator, content, &ann, &read);
-                break :statuses read;
+                break :statuses try annotation_placement.statuses_read(allocator, content, &ann);
             },
             .sidecar => statuses: {
                 var code = try handle_checks.handle_read(

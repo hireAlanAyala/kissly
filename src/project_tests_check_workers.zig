@@ -121,6 +121,20 @@ const pay_test =
     \\
 ;
 
+/// Node compiles its reader of HTTP after a process's first request has
+/// connected, on another thread, and lists that nowhere. Here it takes a
+/// tenth of a second, as on a machine with no processor to spare. The
+/// wait is no timer, which the test's clock would jump.
+const compile_slow =
+    \\const compile = WebAssembly.compile;
+    \\WebAssembly.compile = async (bytes: BufferSource) => {
+    \\  const word = new Int32Array(new SharedArrayBuffer(4));
+    \\  await (Atomics as any).waitAsync(word, 0, 0, 100).value;
+    \\  return compile(bytes);
+    \\};
+    \\
+;
+
 /// The list of the right worker, under the words every list begins with.
 const list_right =
     \\charge  ran  as tests/pay.test gave it  {"cents": 1250}
@@ -318,6 +332,33 @@ test "scaffolded project: check runs a worker's own code against a service that 
     try holds_not(try list_read(shell, dir), "it answered");
     const lines = try dir.readFileAlloc(shell.arena.allocator(), printed, 1 << 20);
     try holds(lines, "-- 402, try 2 --\nit answered 402\n");
+}
+
+test "scaffolded project: check does not take a worker's slow first request for a wait" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var project = try project_make(shell);
+    defer std.fs.cwd().deleteTree(project.path) catch {};
+
+    defer project.dir.close();
+
+    const dir = project.dir;
+    try shell.pushd(project.path);
+    defer shell.popd();
+
+    try dir.writeFile(.{ .sub_path = "src/compile_slow.ts", .data = compile_slow });
+    try dir.writeFile(.{
+        .sub_path = "src/pay.ts",
+        .data = "import \"./compile_slow.js\";\n" ++ pay,
+    });
+    const said = try check(shell);
+    errdefer std.debug.print("{s}\n{s}\n", .{ said.stdout, said.stderr });
+    try std.testing.expectEqual(@as(u8, 0), said.exit);
+    if (!machine_holds(said)) return;
+    try std.testing.expectEqualStrings(list_right, try list_read(shell, dir));
 }
 
 test "scaffolded project: a worker that does not stop, or sends a new key, fails check" {

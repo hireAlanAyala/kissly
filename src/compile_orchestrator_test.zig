@@ -7,8 +7,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const testing = std.testing;
 
-const facts = @import("compile_facts");
-const limits = @import("compile_limits");
+const facts = @import("compile").facts;
+const limits = @import("compile").limits;
 const orchestrator = @import("compile_orchestrator.zig");
 const scan_test = @import("compile_facts_scan_test.zig");
 

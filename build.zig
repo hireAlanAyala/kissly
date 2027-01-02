@@ -768,6 +768,10 @@ pub fn build(b: *std.Build) void {
             "test-adapter-replay",
             "Every CALL a TypeScript application answered, answered the same in another language",
         ),
+        .test_compile = b.step(
+            "test-compile",
+            "Build every project of the repository two ways, and compare every file",
+        ),
         .zig_adapter_app = b.step(
             "zig-adapter-app",
             "Build the program of an app's Zig actions, scanned already (-Dadapter-app)",
@@ -1050,6 +1054,15 @@ pub fn build(b: *std.Build) void {
             "adapter-app-scan",
             "For zig-adapter-app: the folder the scan wrote its files in, a whole path.",
         ),
+    });
+    build_compile_compare(b, .{
+        .cli = steps.cli,
+        .test_compile = steps.test_compile,
+    }, .{
+        .target = target,
+        .stdx_module = stdx_module,
+        .build_options = main_options,
+        .scanner = scanner,
     });
     build_rust_tests(b, .{ .test_rust = steps.test_rust }, .{
         .target = target,
@@ -1471,7 +1484,7 @@ fn build_fuzz(
     // tree-sitter.
     tree_sitter_link(b, fuzz_exe);
     client_engine_add(b, fuzz_exe);
-    compile_facts_add(b, fuzz_exe);
+    compile_add(b, fuzz_exe);
     steps.install.dependOn(&b.addInstallArtifact(fuzz_exe, .{}).step);
 
     const fuzz_sidecar_exe = b.addExecutable(.{
@@ -1726,7 +1739,7 @@ fn build_cli(
     // `kissly build` reads the page's JavaScript (`client_js.zig`).
     tree_sitter_link(b, cli_exe);
     client_engine_add(b, cli_exe);
-    compile_facts_add(b, cli_exe);
+    compile_add(b, cli_exe);
 
     cli_exe.step.dependOn(options.native_addon_step);
     const cli_install = build_project.HandedOut.add(b, cli_exe, cli_install_dir);
@@ -2004,7 +2017,7 @@ fn build_scanner(
     link_sqlite(exe);
     tree_sitter_link(b, exe);
     client_engine_add(b, exe);
-    compile_facts_add(b, exe);
+    compile_add(b, exe);
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
 
     const cmd = b.addRunArtifact(exe);
@@ -2134,16 +2147,16 @@ fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     });
 }
 
-/// The facts of a compile (`packages/compiler/src/compile_facts.zig`), a
-/// module of their own for the same reason. `compile_facts_source` is its
-/// text, which the test of `readers_digest` hashes. `compile_limits` is how
-/// the compiler's application cuts and names a text, for who sends it one.
-fn compile_facts_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
-    const path = b.path("packages/compiler/src/compile_facts.zig");
-    compile.root_module.addAnonymousImport("compile_facts", .{ .root_source_file = path });
-    compile.root_module.addAnonymousImport("compile_facts_source", .{ .root_source_file = path });
-    compile.root_module.addAnonymousImport("compile_limits", .{
-        .root_source_file = b.path("packages/compiler/src/limits.zig"),
+/// What the build takes from the compiler's application
+/// (`packages/compiler/src/compile.zig`), a module of its own for the same
+/// reason. `compile_facts_source` is the text of its facts, which the test
+/// of `readers_digest` hashes.
+fn compile_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
+    compile.root_module.addAnonymousImport("compile", .{
+        .root_source_file = b.path("packages/compiler/src/compile.zig"),
+    });
+    compile.root_module.addAnonymousImport("compile_facts_source", .{
+        .root_source_file = b.path("packages/compiler/src/compile_facts.zig"),
     });
 }
 
@@ -2389,7 +2402,7 @@ fn add_module_tests(
                 link_sqlite(t);
                 tree_sitter_link(b, t);
                 client_engine_add(b, t);
-                compile_facts_add(b, t);
+                compile_add(b, t);
             },
         }
         const run = test_run(b, t, "unit-test");
@@ -2544,7 +2557,7 @@ fn unit_test_binary_add(
     unit_test_binary.linkLibC();
     tree_sitter_link(b, unit_test_binary);
     client_engine_add(b, unit_test_binary);
-    compile_facts_add(b, unit_test_binary);
+    compile_add(b, unit_test_binary);
     return unit_test_binary;
 }
 
@@ -2916,6 +2929,47 @@ fn build_adapter_replay(
     steps.test_adapter_replay.dependOn(&run.step);
 }
 
+/// Each project of the repository built two ways, every file compared
+/// (`src/compile_compare.zig`).
+fn build_compile_compare(
+    b: *std.Build,
+    steps: struct { cli: *std.Build.Step, test_compile: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+        /// What scans the projects that are not built by the CLI.
+        scanner: *std.Build.Step.Compile,
+    },
+) void {
+    const compare = b.addExecutable(.{
+        .name = "compile-compare",
+        .root_source_file = b.path("src/compile_compare.zig"),
+        .target = options.target,
+        // With its checks: what takes long is what it starts.
+        .optimize = .Debug,
+    });
+    compare.root_module.addImport("stdx", options.stdx_module);
+    compare.root_module.addOptions("build_options", options.build_options);
+    // For the project tests it takes its mistakes and largest projects from.
+    const test_options = b.addOptions();
+    test_options.addOption([]const u8, "cli_exe", b.getInstallPath(cli_install_dir, "kissly"));
+    test_options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
+    compare.root_module.addOptions("test_options", test_options);
+    compare.linkLibC();
+
+    const run = b.addRunArtifact(compare);
+    run.setCwd(b.path("."));
+    run.addArg(b.fmt("--cli={s}", .{b.getInstallPath(cli_install_dir, "kissly")}));
+    run.addPrefixedFileArg("--scanner=", options.scanner.getEmittedBin());
+    run.addArg(b.fmt("--zig={s}", .{b.graph.zig_exe}));
+    if (b.args) |args| run.addArgs(args);
+    // It runs processes and reads folders no cache knows of.
+    run.has_side_effects = true;
+    run.step.dependOn(steps.cli);
+    steps.test_compile.dependOn(&run.step);
+}
+
 /// What SQL the compiler does not know is told, after the call's name
 /// (`packages/zig/src/statement.zig`, `sql_known`).
 const sql_made_words = ": its SQL is not known when the project is compiled. It has to be, " ++
@@ -3243,7 +3297,7 @@ fn adapter_app_pages(
     link_sqlite(scanner);
     tree_sitter_link(b, scanner);
     client_engine_add(b, scanner);
-    compile_facts_add(b, scanner);
+    compile_add(b, scanner);
     const scan = b.addRunArtifact(scanner);
     scan.addDirectoryArg(project.getDirectory());
     const built = scan.addOutputDirectoryArg("project");
@@ -3288,6 +3342,8 @@ fn build_adapter_tests(
         "packages/ts/test/round_trip_test.ts",
         "packages/ts/test/fuzz_test.ts",
         "packages/ts/test/fingerprint_test.ts",
+        "packages/ts/test/package_build_test.ts",
+        "packages/ts/test/compile_test.ts",
         "packages/ts/test/load_failure_test.ts",
         "packages/ts/test/import_resolution_test.ts",
     }) |test_file| {
@@ -3785,6 +3841,11 @@ fn build_ci(
         // The core as a library, between separate processes
         // (`build_core`): the everyday count, and every planted fault.
         build_ci_step(b, step_ci, &.{"test-transfer"});
+        // Every project built two ways (`build_compile_compare`). Once: the
+        // files a build writes are the same on every processor.
+        if (b.graph.host.result.cpu.arch == .x86_64) {
+            build_ci_step(b, step_ci, &.{"test-compile"});
+        }
     }
 
     if (test_sim) {

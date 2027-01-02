@@ -7,9 +7,10 @@
 //! that the build's operations stay the same and its table does not
 //! (a prefetch's rows under another name) gives a build of another
 //! digest. The built server of the new build refuses a sidecar that
-//! loads the old table, each time it starts one, and answers that
-//! nothing was applied; the new table is paired with as soon as it is
-//! back.
+//! loads what the old one made, each time it starts one, and answers that
+//! nothing was applied; what the new one made is paired with as soon as
+//! it is back. The old table alone, beside the rest of the new build, is
+//! refused by the process itself (`compiledCheck`, compiled.ts).
 //!
 //! In a file of its own (`project_tests.zig` is near the size past which
 //! a file is split), imported by that file: it uses its helpers, and so
@@ -26,6 +27,9 @@ const cli_exe = project_tests.cli_exe;
 const zig_exe = project_tests.zig_exe;
 
 const table_path = "framework/handlers.generated.ts";
+/// What a sidecar loads: the table and the handlers, with their
+/// JavaScript.
+const loaded_paths = "framework/run framework/handlers.generated.ts";
 const registry_path = "operations.json";
 const generated_size_max = 1024 * 1024;
 
@@ -49,6 +53,8 @@ test "scaffolded project: the server refuses a table of another build of the sam
         defer shell.popd();
 
         try shell.exec("{cli} build", .{ .cli = cli_exe });
+        try shell.exec("mkdir old new", .{});
+        try shell.exec("cp -a " ++ loaded_paths ++ " old", .{});
     }
     const table_old = try dir.readFileAlloc(arena, table_path, generated_size_max);
     const registry_old = try dir.readFileAlloc(arena, registry_path, generated_size_max);
@@ -75,6 +81,7 @@ test "scaffolded project: the server refuses a table of another build of the sam
 
         // The folder found, as it is the only one it may be.
         try shell.exec("{cli} build", .{ .cli = cli_exe });
+        try shell.exec("cp -a " ++ loaded_paths ++ " new", .{});
     }
     const table_new = try dir.readFileAlloc(arena, table_path, generated_size_max);
     const registry_new = try dir.readFileAlloc(arena, registry_path, generated_size_max);
@@ -84,27 +91,51 @@ test "scaffolded project: the server refuses a table of another build of the sam
         try std.testing.expect(std.mem.indexOf(u8, table, "export const buildDigest = 0x") != null);
     }
 
-    // The table of the build before, beside the server of this one.
+    // What the build before made, beside the server of this one.
+    try loaded_put(shell, dir, project, "old");
+
+    {
+        var server = try ProjectServer.start_built(shell, project, 0);
+        defer server.stop();
+        defer paths.shared_memory_remove(server.port);
+
+        // Refused, and refused again when the server starts another: never
+        // paired, so a request is answered that nothing was applied.
+        try server.wait_until_log_count("sidecar: build mismatch", 2);
+        const refused = try server.request(.GET, "/", null);
+        try refused.expect_failure(.nothing_applied);
+
+        // What this build made: the next sidecar the server starts pairs.
+        try loaded_put(shell, dir, project, "new");
+        try server.wait_until_body(.GET, "/", "No items yet");
+        try no_panic_expect(&server);
+    }
+
+    // The table of the build before alone: none of it is loaded.
     try dir.writeFile(.{ .sub_path = table_path, .data = table_old });
-
-    // Short, and not in the project: a socket path has 107 bytes.
-
     var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
+    defer paths.shared_memory_remove(server.port);
 
-    const port = server.port;
-    defer paths.shared_memory_remove(port);
-
-    // Refused, and refused again when the server starts another: never
-    // paired, so a request is answered that nothing was applied.
-    try server.wait_until_log_count("sidecar: build mismatch", 2);
+    try server.wait_until_log_count("error[handlers_stale]: what was built here is not whole", 1);
     const refused = try server.request(.GET, "/", null);
     try refused.expect_failure(.nothing_applied);
-
-    // The table of this build: the next sidecar the server starts pairs.
     try dir.writeFile(.{ .sub_path = table_path, .data = table_new });
     try server.wait_until_body(.GET, "/", "No items yet");
+    try no_panic_expect(&server);
+}
 
+/// Put what a sidecar loads of the build kept in `kept` where it is loaded
+/// from.
+fn loaded_put(shell: *Shell, dir: std.fs.Dir, project: []const u8, kept: []const u8) !void {
+    try dir.deleteTree("framework/run");
+    try shell.pushd(project);
+    defer shell.popd();
+
+    try shell.exec("cp -a {kept}/run {kept}/handlers.generated.ts framework", .{ .kept = kept });
+}
+
+fn no_panic_expect(server: *const ProjectServer) !void {
     const log_text = try server.log_read();
     try std.testing.expect(std.mem.indexOf(u8, log_text, "panic") == null);
 }

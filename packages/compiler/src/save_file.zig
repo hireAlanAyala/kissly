@@ -306,7 +306,7 @@ fn facts_read(
         if (fact.end > data.bytes) return error.FactsDamaged;
         // What follows another file is never kept under this one.
         switch (fact.kind) {
-            .plan, .query, .parameter, .server_parameter => return error.FactsDamaged,
+            .plan, .server_parameter => return error.FactsDamaged,
             else => {},
         }
     }

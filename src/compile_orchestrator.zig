@@ -21,8 +21,8 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-const facts = @import("compile_facts");
-const limits = @import("compile_limits");
+const facts = @import("compile").facts;
+const limits = @import("compile").limits;
 
 /// The files sent at the same time. Their pieces do not hang on each
 /// other, and the server saves one at a time whatever we do, so more would
@@ -68,7 +68,9 @@ comptime {
 pub const Source = struct { path: []const u8, text: []const u8 };
 
 /// What reads the sources for their facts, asked at most once a build and
-/// not at all when every file is known.
+/// not at all when every file is known. It reads the texts of
+/// `Options.files` and never the disk again: a file saved during the build
+/// would be another one than was hashed (`Run.sources_read` asserts it).
 pub const Reader = struct {
     context: *anyopaque,
     read: *const fn (

@@ -29,6 +29,7 @@ const std = @import("std");
 const stdx = @import("stdx");
 const builtin = @import("builtin");
 const start_error = @import("src/dte/start_error.zig");
+const write_places = @import("src/dte/write_places.zig");
 const command_error = @import("src/command_error.zig");
 const assert = std.debug.assert;
 
@@ -55,6 +56,7 @@ const repl = @import("src/repl_command.zig");
 const check_pages_install = @import("src/check_pages_install.zig");
 const build_memory = @import("src/build_memory.zig");
 const BuildLock = build_lock.BuildLock;
+const product = @import("src/product.zig");
 const project_guide = @import("src/project_guide.zig");
 const project_root = @import("src/project_root.zig");
 const project_settings = @import("src/project_settings.zig");
@@ -387,7 +389,7 @@ const server_commands_either = arguments.server_commands_either;
 /// any command (`--handlers`); this is the SDK this program installs.
 /// `exec`, so that it is the process `replay` started, and ends with it.
 const replay_handlers_typescript =
-    "exec node --import tsx " ++ package_dir ++ "/src/bin/framework-replay.ts";
+    "exec node --enable-source-maps " ++ package_dir ++ "/js/bin/framework-replay.js";
 
 /// The same under `check`, and for `replay` of a record it left: a promise
 /// a handler left that fails is a failure of its action, and so of the
@@ -411,7 +413,7 @@ const check_copy_export = "export " ++ build_lock.copy_variable ++ "=" ++
 /// (`packages/ts/src/bin/framework-worker-run.ts`), from the project's
 /// directory, in a process `check` holds (`src/check_worker_code.zig`).
 const check_workers_typescript =
-    "exec node --import tsx " ++ package_dir ++ "/src/bin/framework-worker-run.ts";
+    "exec node --enable-source-maps " ++ package_dir ++ "/js/bin/framework-worker-run.js";
 
 /// The same of a project of Zig: the program of its actions, as `replay`
 /// runs it (`packages/zig/src/worker_run.zig`).
@@ -968,12 +970,45 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
     });
     defer lock.release();
 
+    if (generate_only()) return;
     try server_compile(gpa, .server, .ReleaseSafe, args.cpu);
     const digest = manifest_digest() orelse return error.ManifestInvalid;
     try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
     try stdout.print("built {s} ({})\n", .{ server_release_path, try manifest_counts(gpa) });
     if (actions_program(gpa)) return;
     stderr.writeAll("note: the build does not check types: `npx tsc --noEmit` does\n") catch {};
+}
+
+/// Whether the command ends once the project's files are written: for
+/// `zig build test-compile`, which compares them and compiles nothing.
+fn generate_only() bool {
+    const value = std.posix.getenv(product.env_generate_only) orelse return false;
+    return std.mem.eql(u8, value, "1");
+}
+
+/// What makes a project's files from its source. The scanner is in this
+/// program. The application is `packages/compiler`, a project of Kissly
+/// that the scanner builds; it is not made yet.
+const CompileWith = enum { scanner, app };
+
+/// The one `zig build test-compile` asks for, or the scanner. What it
+/// cannot be given ends the process: a comparison of the scanner with
+/// itself must not pass for one with the application.
+fn compile_with() CompileWith {
+    const value = std.posix.getenv(product.env_compile_with) orelse return .scanner;
+    const with = std.meta.stringToEnum(CompileWith, value) orelse {
+        command_error.write(stderr, .compile_with_unknown, product.env_compile_with ++
+            " names no way to make a project's files\n" ++
+            "  = help: set it to `scanner` or `app`, or leave it unset\n", .{}) catch {};
+        std.process.exit(2);
+    };
+    if (with == .app) {
+        command_error.write(stderr, .compile_with_unbuilt, "the application is not built\n" ++
+            "  = why: " ++ product.env_compile_with ++ " is `app`\n" ++
+            "  = help: leave it unset: the scanner makes the same files\n", .{}) catch {};
+        std.process.exit(2);
+    }
+    return with;
 }
 
 /// Scan the handlers and write the project's generated files: the
@@ -1036,6 +1071,10 @@ fn project_generate(
         .build_learned = options.build_learned,
         .zig = zig,
     });
+    switch (compile_with()) {
+        .scanner => {},
+        .app => unreachable, // Refused when it was read.
+    }
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
         .scan_dir = actions_dir ++ "/",
@@ -1201,7 +1240,8 @@ fn tools_refused(missing: project_tools.Missing) error{ProjectRefused} {
 
 /// The program that writes `framework/handlers.generated.ts` and
 /// `framework/operations.ts` from the scan's manifest: the SDK's own, by
-/// `node` itself. What it refuses it has said.
+/// `node` itself, which makes its JavaScript first. What it refuses it has
+/// said.
 fn codegen_run(allocator: std.mem.Allocator, generated: *const Generated) !void {
     var environment = try secrets.project_environment(allocator);
     defer environment.deinit();
@@ -1210,11 +1250,13 @@ fn codegen_run(allocator: std.mem.Allocator, generated: *const Generated) !void 
     environment.remove(pack_start.env_key_id);
     environment.remove(pack_start.env_secret);
 
+    // The copy, which the SDK writes the JavaScript of beside it.
+    const run_next = try scanner.client_next_path(allocator, generated.client.run_dir);
     var child = std.process.Child.init(&.{
-        "node",             "--import",
-        "tsx",              package_dir ++ "/src/bin/framework-codegen.ts",
+        "node",             package_dir ++ "/src/bin/framework-build.mjs",
         generated.manifest, generated.handlers,
         registry_path,      generated.operations,
+        run_next,
     }, allocator);
     child.env_map = &environment;
     child.stderr_behavior = .Inherit;
@@ -2057,7 +2099,8 @@ fn project_generate_quiet(
         .audit_path = audit_path,
         .held = held,
     });
-    if (path_exists(build_lock.run_path)) return lock;
+    // Written with a copy of handlers, and of no handler there is none.
+    if (path_exists(build_lock.run_path ++ "/" ++ write_places.file_name)) return lock;
     if (held == null) lock.release();
     command_error.write(stderr, .actions_missing, "there is no action in " ++ actions_dir ++
         "/\n" ++
@@ -2131,6 +2174,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
         });
         defer lock.release();
 
+        if (generate_only()) return;
         // Watched from before the first compile, which takes the longest:
         // a file saved during it is a change the loop below then finds.
         watcher = try FileWatcher.init(gpa, actions_dir);
@@ -2999,13 +3043,29 @@ fn native_platform() []const u8 {
     };
 }
 
+/// The package's package.json as a project has it: what a handler imports
+/// is the package's JavaScript, which `node` loads and the build makes
+/// (`framework-build.mjs`), and an editor reads the types in its
+/// TypeScript. This repository's own tests run the TypeScript.
+const package_installed = installed: {
+    @setEvalBranchQuota(100_000);
+    var text: []const u8 = @embedFile("packages/ts/package.json");
+    for ([_][]const u8{ "index", "build" }) |module| {
+        const source = "\"./src/" ++ module ++ ".ts\"";
+        const at = std.mem.lastIndexOf(u8, text, source).?;
+        text = text[0..at] ++ "{ \"types\": " ++ source ++ ", \"default\": \"./js/" ++ module ++
+            ".js\" }" ++ text[at + source.len ..];
+    }
+    break :installed text;
+};
+
 /// Embedded package files — written to framework/node/, which package.json
 /// names. The binary IS the distribution: no registry, no version skew.
 /// The native addon is selected at comptime based on the build target.
 /// Every file under packages/ts/src/ that the sidecar or codegen loads
 /// must be listed: `zig build tidy` fails for one that is not.
 const package_files = .{
-    .{ package_dir ++ "/package.json", @embedFile("packages/ts/package.json") },
+    .{ package_dir ++ "/package.json", package_installed },
     .{ package_dir ++ "/src/index.ts", @embedFile("packages/ts/src/index.ts") },
     .{ package_dir ++ "/src/types.ts", @embedFile("packages/ts/src/types.ts") },
     .{ package_dir ++ "/src/serde.ts", @embedFile("packages/ts/src/serde.ts") },
@@ -3073,6 +3133,8 @@ const package_files = .{
         @embedFile("packages/ts/src/shm_layout.ts"),
     },
     .{ package_dir ++ "/src/codegen.ts", @embedFile("packages/ts/src/codegen.ts") },
+    .{ package_dir ++ "/src/compile.ts", @embedFile("packages/ts/src/compile.ts") },
+    .{ package_dir ++ "/src/compiled.ts", @embedFile("packages/ts/src/compiled.ts") },
     .{
         package_dir ++ "/src/protocol_generated.ts",
         @embedFile("packages/ts/src/protocol_generated.ts"),
@@ -3091,6 +3153,10 @@ const package_files = .{
     },
     .{ package_dir ++ "/src/worker_clock.ts", @embedFile("packages/ts/src/worker_clock.ts") },
     .{ package_dir ++ "/src/worker_run.ts", @embedFile("packages/ts/src/worker_run.ts") },
+    .{
+        package_dir ++ "/src/bin/framework-build.mjs",
+        @embedFile("packages/ts/src/bin/framework-build.mjs"),
+    },
     .{
         package_dir ++ "/src/bin/framework-codegen.ts",
         @embedFile("packages/ts/src/bin/framework-codegen.ts"),

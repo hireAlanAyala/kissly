@@ -111,6 +111,8 @@ pub const Output = struct {
     /// One per source, in `Input.sources`' order: the source as the
     /// copy that runs holds it.
     copies: []const []const u8,
+    /// In the same order: what of the source each copy has otherwise.
+    changes: []const []const Change = &.{},
     /// Where each compiled piece is in `table`, and in the project: how
     /// a place a JavaScript parser names in the client file is a place
     /// in a handler file (`module_check`). In the table's order.
@@ -121,6 +123,10 @@ pub const Output = struct {
     /// A page's code packs files (`pack(file, options)`).
     packs: bool = false,
 };
+
+/// `source[start..end]` is `size` other bytes in the copy. In the order of
+/// the source, none over another.
+pub const Change = struct { start: u32, end: u32, size: u32 };
 
 /// The file of `Output.places` in the copy of the handlers that runs.
 pub const places_file_name = @import("dte/server_dev_files.zig").places_file_name;
@@ -214,12 +220,15 @@ pub fn build(arena: std.mem.Allocator, list: *diagnostic.List, input: Input) !Ou
     // The engine's script element, in the same projects.
     const head = if (joined != null) try engine_tag(arena, digest) else "";
     for (files, copies) |*file, *copy| copy.* = try file.rewrite(head);
+    const changes = try arena.alloc([]const Change, files.len);
+    for (files, changes) |*file, *change| change.* = try file.changes(head);
     return .{
         .table = table,
         .engine = if (joined) |engine| engine.file else null,
         .engine_table_start = if (joined) |engine| engine.table_start else 0,
         .digest = digest,
         .copies = copies,
+        .changes = changes,
         .pieces = project.pieces.items,
         .places = if (joined != null) try places_text(&project, digest) else null,
         .packs = project.packs,
@@ -2627,6 +2636,17 @@ const FileBuild = struct {
         try out.appendSlice(arena, file.content[at..]);
         assert(std.mem.count(u8, out.items, "\n") == std.mem.count(u8, file.content, "\n"));
         return out.items;
+    }
+
+    /// What `rewrite`, which ran, did.
+    fn changes(file: *const FileBuild, tag: []const u8) ![]const Change {
+        const list = try file.project.arena.alloc(Change, file.edits.items.len);
+        for (file.edits.items, list) |edit, *change| change.* = .{
+            .start = edit.start,
+            .end = edit.end,
+            .size = @intCast(if (edit.head) tag.len else edit.text.len),
+        };
+        return list;
     }
 };
 

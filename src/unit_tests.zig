@@ -53,6 +53,8 @@ comptime {
     _ = @import("compile_facts_scan_test.zig");
     _ = @import("compile_orchestrator.zig");
     _ = @import("compile_orchestrator_test.zig");
+    _ = @import("compile_read.zig");
+    _ = @import("compile_read_test.zig");
     _ = @import("annotation_scanner_worker_test.zig");
     _ = @import("annotation_code.zig");
     _ = @import("annotation_code_test.zig");
@@ -106,12 +108,15 @@ comptime {
     _ = @import("client_build_cases_test.zig");
     _ = @import("client_build_review_test.zig");
     _ = @import("annotation_client.zig");
+    _ = @import("annotation_imports.zig");
     _ = @import("annotation_files.zig");
     _ = @import("client_engine.zig");
     _ = @import("client_engine_check.zig");
     _ = @import("client_assets_css.zig");
     _ = @import("client_assets_test.zig");
     _ = @import("client_unknown.zig");
+    _ = @import("compile_compare_edits.zig");
+    _ = @import("compile_compare_tree.zig");
     _ = @import("client_unknown_test.zig");
     _ = @import("copyhound.zig");
     _ = @import("build_lock.zig");
@@ -500,6 +505,9 @@ const excluded_files = [_][]const u8{
     // The cross-language replay: a binary of its own, run by
     // `zig build test-adapter-replay`.
     "src/adapter_replay.zig",
+    // Every project built two ways: a program, `zig build test-compile`.
+    "src/compile_compare.zig",
+    "src/compile_compare_samples.zig",
     // The Zig adapter beside a server's shared memory: a binary of its own,
     // run by `zig build test-zig-adapter`.
     "src/adapter_serve_test.zig",

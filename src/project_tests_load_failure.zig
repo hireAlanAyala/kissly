@@ -1,9 +1,10 @@
 //! Project tests: a handler file that does not load.
 //!
-//! The build catches most of what stops a file from loading. What it does
-//! not (a name declared twice, a package that is not installed, code
-//! outside the functions that throws) stops the process that runs the
-//! handlers, which is started again at longer and longer waits. A
+//! The build catches most of what stops a file from loading (a name
+//! declared twice, with its line), and the server goes on with what it
+//! had. What it does not (a package that is not installed, code outside
+//! the functions that throws) stops the process that runs the handlers,
+//! which is started again at longer and longer waits. A
 //! developer sees why, with their own file and line, once: under `dev`
 //! and in the log of a server started as in production, however many
 //! processes and starts fail for it; and sees it when it changes.
@@ -36,7 +37,12 @@ const thrower =
     \\
 ;
 
-const Kind = struct { last: []const u8, said: []const u8 };
+const Kind = struct {
+    last: []const u8,
+    said: []const u8,
+    /// By the build, and no process is started on it.
+    build: bool = false,
+};
 
 /// A handler's last lines, and what is said of the file: its first line
 /// and its place, whose line is `{d}`.
@@ -46,6 +52,7 @@ const kinds = [_]Kind{
         .said = "error[handlers_syntax]: a handler file is not valid JavaScript: The symbol " ++
             "\"twice\" has " ++
             "already been declared\n",
+        .build = true,
     },
     .{
         .last = "import \"not-installed\";\n",
@@ -75,10 +82,18 @@ test "scaffolded project: handlers that do not load are said once, with their fi
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
 
+    var starts_failed: u32 = 0;
     for (kinds, 1..) |kind, count| {
         const broken = try shell.fmt("{s}{s}", .{ source, kind.last });
         try dir.writeFile(.{ .sub_path = handler, .data = broken });
-        try dev.wait_until_log_count(said_failed, @intCast(count));
+        if (kind.build) {
+            try dev.wait_until_log_count(kind.said, 1);
+            // What was there before answers still.
+            try dev.wait_until_body(.GET, "/", "No items yet");
+        } else {
+            starts_failed += 1;
+            try dev.wait_until_log_count(said_failed, starts_failed);
+        }
         // Its last line is the one that is wrong.
         const line = std.mem.count(u8, broken, "\n");
         try std.testing.expect(line > lines);
@@ -99,7 +114,7 @@ test "scaffolded project: handlers that do not load are said once, with their fi
         .sub_path = handler,
         .data = try shell.fmt("{s}{s}", .{ source, thrower }),
     });
-    try dev.wait_until_log_count(said_failed, kinds.len + 1);
+    try dev.wait_until_log_count(said_failed, starts_failed + 1);
     try starts_wait(dir, 18);
     const first = "error[handlers_threw]: a handler file threw as it loaded: Error: " ++
         "DATABASE_KEY is not set\n";
@@ -115,7 +130,8 @@ test "scaffolded project: handlers that do not load are said once, with their fi
     try said_once(log, first);
     for (kinds) |kind| try said_once(log, kind.said);
     // What the supervisor says of each: with the reason, never without.
-    try std.testing.expectEqual(kinds.len + 2, std.mem.count(u8, log, "did not start, for the"));
+    const starts_said = std.mem.count(u8, log, "did not start, for the");
+    try std.testing.expectEqual(starts_failed + 2, starts_said);
     try std.testing.expectEqual(0, std.mem.count(u8, log, "exited before it paired"));
 
     // The same handlers in a server started as in production.

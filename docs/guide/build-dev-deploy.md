@@ -750,14 +750,15 @@ could not write while the disk was full
 
 ### When the sidecar cannot load your handlers
 
-The sidecar runs the functions the last build bound to your
-annotations, from `framework/handlers.generated.ts`. It loads that file
-when it starts, before it answers anything, and exits saying what is
-wrong when it cannot:
+The sidecar runs the JavaScript `kissly build` made of your files, each
+file by itself, in `framework/run/`. It loads it when it starts, before it
+answers anything, and exits saying what is wrong when it cannot. An error
+names your own file and line all the same.
 
 | The sidecar says | Because |
 |---|---|
-| `error[handlers_unbuilt]: the project has not been built here` | There is no `framework/handlers.generated.ts` |
+| `error[handlers_unbuilt]: the project has not been built here` | There is no `framework/handlers.generated.ts`, or no JavaScript |
+| `error[handlers_stale]: what was built here is not whole` | A file in `framework/` is not as the build left it: a copy that was cut short, or an edit there |
 | `error[handlers_stale]: a handler file was moved or deleted since the last build` | A file the last build bound a function in is gone |
 | `error[handlers_stale]: a function was renamed since the last build, or is no longer exported` | The function the last build bound is not in its file |
 
@@ -793,7 +794,17 @@ and otherwise in one line a minute, with the file and line and how many
 starts failed. So the end of a log tells why no page is served. When Node
 does not get as far as the sidecar (the server was not started in the
 project's folder, or `node_modules` is not there), it is Node's own error,
-`Cannot find package 'tsx'`, at each start.
+`Cannot find module`, at each start.
+
+What your code may count on:
+
+- Every import is a file of the project or a package, as the build
+  checks. `npm` packages are loaded by Node as they are, so a package must
+  hold JavaScript: one that is TypeScript alone is refused by name.
+- `tsconfig.json`'s options that change what code does
+  (`experimentalDecorators`) hold for what runs, as they do for your tests.
+- No TypeScript is loaded while the site runs. A program your worker starts
+  itself (`fork("job.ts")`) has to load its own.
 
 A server that people reach says the reason at the first failure, and tries
 again for 30 seconds. Then it stops, and its last words name the reason
@@ -992,11 +1003,11 @@ server gave up on it.
 When `handle_pending` takes the time, Node's own profiler names the
 function. On your machine, with `kissly dev` running:
 
-1. `pkill -USR1 -f framework-sidecar.ts` lets a profiler reach the process
+1. `pkill -USR1 -f framework-sidecar.js` lets a profiler reach the process
    that runs your handlers. Nothing restarts. It reaches every Kissly
    project of yours that runs, so stop the others first.
 2. In Chrome open `chrome://inspect`, choose `inspect` under
-   `framework-sidecar.ts`, and record in the Performance tab.
+   `framework-sidecar.js`, and record in the Performance tab.
 3. Do the slow thing many times, stop the recording, and look for your
    files' names.
 

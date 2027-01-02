@@ -20,7 +20,6 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { sidecarDispatch, submittedOf, type SidecarRegistry } from "../src/dispatch.ts";
 import { callFrameRead, replayAnswer, replayHello, replay_fd_variable } from "../src/replay.ts";
 import { handlersFingerprint } from "../src/fingerprint.ts";
@@ -28,6 +27,7 @@ import {
   buildCallFrame, operation_context_size, ProcessRole, protocol_version, registryChecksum,
   FailureClass, ResultFlag,
 } from "../src/protocol_generated.ts";
+import { projectCompile, sdkProgram } from "./compiled_project.ts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -86,7 +86,7 @@ const phases = table<any>({
     },
   },
 });
-const OperationValues = { echo: 1, counter: 2, thrower: 3, send_note: 4, note_failed: 5 };
+const OperationValues = { echo: 1, counter: 2, thrower: 3, send_note: 4, note_failed: 5, keeper: 6 };
 const workerFunctions = table({
   send_note: { fn: async () => {}, timeout_ms: 30_000, failed: "note_failed", operations: [] },
 });
@@ -248,15 +248,16 @@ const report = (reason: string, error: unknown) => { reports.push({ reason, erro
 // --- The bin, as the server starts it: pipes in and out, in a project of its own.
 {
   const project = mkdtempSync(join(tmpdir(), "framework-replay-test-"));
-  mkdirSync(join(project, "framework"));
+  mkdirSync(join(project, "framework/run"), { recursive: true });
   const shared = `const table = (e: any) => Object.freeze(Object.assign(Object.create(null), e));
 export const routeTable = []; export const prefetchKeyMap = table({}); export const prefetchParams = table({}); export const crons = table({}); export const workerFunctions = table({});
 export const OperationValues = table(${JSON.stringify(OperationValues)});
-export const statuses = table({ echo: ["ok"], counter: ["ok"], thrower: ["ok"] });
+export const statuses = table({ echo: ["ok"], counter: ["ok"], thrower: ["ok"], keeper: ["ok"] });
 export const buildDigest = 0x5eedn;`;
   writeFileSync(join(project, "framework/handlers.generated.ts"), `${shared}
 let seen = 0;
 function helper(): number { return Date.now(); }
+const kept = Date.now;
 const unrouted = { route: () => null, prefetch: () => ({}) };
 export const phases = table({
   echo: {
@@ -265,17 +266,19 @@ export const phases = table({
     render: (ctx: any, page: any) => page.html(\`<p>\${ctx.data.name}</p>\`, {}),
   },
   counter: { ...unrouted, handle: () => { seen += 1; return "ok"; }, render: (_ctx: any, page: any) => page.html(\`<p>seen=\${seen}</p>\`, {}) },
+  keeper: { ...unrouted, handle: () => kept(), render: (_ctx: any, page: any) => page.html("", {}) },
   thrower: { ...unrouted, handle: () => helper(), render: (_ctx: any, page: any) => page.html("", {}) },
 });
 `);
-  const calls = [callFrame(1n, "echo", "{\"name\":\"plum\"}"), callFrame(2n, "thrower", "")];
+  const calls = [callFrame(1n, "echo", "{\"name\":\"plum\"}"), callFrame(2n, "thrower", ""),
+    callFrame(3n, "keeper", "")];
   const input = Buffer.concat(calls.flatMap((frame) => {
     const length = Buffer.alloc(4);
     length.writeUInt32LE(frame.length);
     return [length, Buffer.from(frame)];
   }));
-  const bin = fileURLToPath(new URL("../src/bin/framework-replay.ts", import.meta.url));
-  const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), bin], {
+  await projectCompile(project);
+  const run = spawnSync(process.execPath, sdkProgram("bin/framework-replay.js"), {
     cwd: project,
     input,
     stdio: ["pipe", "pipe", "pipe", "pipe"],
@@ -294,8 +297,8 @@ export const phases = table({
     frames.push(answers.subarray(pos + 4, pos + 4 + length));
     pos += 4 + length;
   }
-  check("a READY, then an answer per CALL", frames.length === 3, `${frames.length} frames`);
-  if (frames.length === 3) {
+  check("a READY, then an answer per CALL", frames.length === 4, `${frames.length} frames`);
+  if (frames.length === 4) {
     check("the READY names the handlers' registry",
       frames[0].readUInt32BE(3) === registryChecksum(OperationValues));
     check("the READY states the fingerprint of the code it loaded",
@@ -310,9 +313,13 @@ export const phases = table({
       decoder.decode(frames[2].subarray(10)).includes("uses `Date.now()`"),
       decoder.decode(frames[2].subarray(10)));
   }
+  check("and one that kept the clock as it loaded", frames.length === 4 &&
+    frames[3][9] === ResultFlag.failure &&
+    decoder.decode(frames[3].subarray(10)).includes("uses `Date.now()`"),
+    frames.length === 4 ? decoder.decode(frames[3].subarray(10)) : "");
   check("the refusal's whole stack is printed, at the helper's line",
     stderr.includes("at helper (") && stderr.includes("handlers.generated.ts:7:"), stderr);
-  const unstarted = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), bin], {
+  const unstarted = spawnSync(process.execPath, sdkProgram("bin/framework-replay.js"), {
     stdio: "pipe", env: { ...process.env, [replay_fd_variable]: "" },
   });
   check("the bin started by hand says who starts it", unstarted.status === 2 &&

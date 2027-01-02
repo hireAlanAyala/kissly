@@ -39,14 +39,14 @@ rule     check_text too_large  src/check_text.zig                       reached 
 rule     check_text text_differs  src/check_text.zig                    reached by piece_wrong.test, text_checked.test
 rule     check_text known  src/check_text.zig                           reached by read_by_another.test, read_once.test, text_checked.test and more
 rule     check_text pieces_missing  src/check_text.zig                  reached by one_cut.test, pieces_from_first.test, text_checked.test
-rule     check_text ok  src/check_text.zig                              reached by facts_differ.test, facts_whole.test, no_facts.test and more
+rule     check_text ok  src/check_text.zig                              reached by asked_kept.test, facts_differ.test, facts_whole.test and more
 rule     name_files build_unknown  src/name_files.zig                   reached by build_limits.test, once
 rule     name_files build_sealed  src/name_files.zig                    reached by sealed.test, sealed_read.test
 rule     name_files malformed  src/name_files.zig                       reached by build_limits.test
 rule     name_files too_many  src/name_files.zig                        reached by build_limits.test
 rule     name_files path_refused  src/name_files.zig                    reached by build_limits.test, once
 rule     name_files path_twice  src/name_files.zig                      reached by build_limits.test, once
-rule     name_files ok  src/name_files.zig                              reached by build_limits.test, facts_differ.test, facts_whole.test and more
+rule     name_files ok  src/name_files.zig                              reached by asked_kept.test, build_limits.test, facts_differ.test and more
 rule     name_files named_other  src/name_files.zig                     reached by name_unchanged.test
 rule     put_piece build_unknown  src/put_piece.zig                     reached by text_checked.test, once
 rule     put_piece build_sealed  src/put_piece.zig                      reached by sealed.test, sealed_read.test
@@ -55,7 +55,7 @@ rule     put_piece too_large  src/put_piece.zig                         reached 
 rule     put_piece text_differs  src/put_piece.zig                      reached by piece_is_the_text.test, once
 rule     put_piece piece_differs  src/put_piece.zig                     reached by piece_unchanged.test, piece_wrong.test
 rule     put_piece known  src/put_piece.zig                             reached by piece_unchanged.test, once
-rule     put_piece ok  src/put_piece.zig                                reached by facts_differ.test, facts_whole.test, no_facts.test and more
+rule     put_piece ok  src/put_piece.zig                                reached by asked_kept.test, facts_differ.test, facts_whole.test and more
 rule     save_file build_unknown  src/save_file.zig                     reached by file_refused.test, once
 rule     save_file build_sealed  src/save_file.zig                      reached by sealed.test, sealed_read.test
 rule     save_file made_by_other  src/save_file.zig                     reached from kept rows by read_by_another.test, once
@@ -66,8 +66,8 @@ rule     save_file facts_differ  src/save_file.zig                      reached 
 rule     save_file known  src/save_file.zig                             reached by no_facts.test, read_by_text.test, read_once.test and more
 rule     save_file pieces_missing  src/save_file.zig                    reached by facts_whole.test, piece_wrong.test, pieces_from_first.test and more
 rule     save_file text_differs  src/save_file.zig                      reached by facts_differ.test, once
-rule     save_file facts_damaged  src/save_file.zig                     reached by facts_whole.test
-rule     save_file ok  src/save_file.zig                                reached by facts_differ.test, facts_whole.test, no_facts.test and more
+rule     save_file facts_damaged  src/save_file.zig                     reached by asked_kept.test, facts_whole.test
+rule     save_file ok  src/save_file.zig                                reached by asked_kept.test, facts_differ.test, facts_whole.test and more
 rule     seal_build build_unknown  src/seal_build.zig                   reached by seal_refused.test, once
 rule     seal_build exists  src/seal_build.zig                          reached by sealed.test, once
 rule     seal_build made_by_other  src/seal_build.zig                   reached from kept rows by read_by_another.test, once
@@ -82,7 +82,7 @@ rule     start_build too_many  src/start_build.zig                      reached 
 rule     start_build made_by_other  src/start_build.zig                 reached from kept rows by read_by_another.test, once
 rule     start_build other_build  src/start_build.zig                   reached from kept rows by numbers_grow.test
 rule     start_build exists  src/start_build.zig                        reached by numbers_grow.test, sealed.test
-rule     start_build ok  src/start_build.zig                            reached by build_limits.test, facts_differ.test, facts_whole.test and more
+rule     start_build ok  src/start_build.zig                            reached by asked_kept.test, build_limits.test, facts_differ.test and more
 rule     builds build PRIMARY KEY  schema.sql                           held by the database
 rule     builds id UNIQUE  schema.sql                                   held by the database
 rule     builds build_sealed_or_not CHECK (sealed IN (0, 1))  schema.sql  held by the database
@@ -301,6 +301,6 @@ query    show_build build  src/show_build.zig                           finds by
 query    show_build files  src/show_build.zig                           NOT KNOWN: SQLite says `SEARCH facts USING PRIMARY KEY (version=?)` of it, which is not read here
 query    start_build same  src/start_build.zig                          finds by builds.id
 query    start_build highest  src/start_build.zig                       reads all of builds
-step     builds.sealed (new) -> 0 start_build                           seen in build_limits.test, facts_differ.test, facts_whole.test and more
+step     builds.sealed (new) -> 0 start_build                           seen in asked_kept.test, build_limits.test, facts_differ.test and more
 step     builds.sealed 0 -> 1 seal_build                                seen in seal_refused.test, sealed.test, two_builds.test
 step     builds.sealed 1                                                NEVER LEFT in a test
