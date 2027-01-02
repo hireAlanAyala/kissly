@@ -13,10 +13,11 @@ CREATE TABLE builds (
   files INTEGER NOT NULL,            -- how many it will name
   sealed INTEGER NOT NULL DEFAULT 0  -- 1 only by the last save
     CONSTRAINT build_sealed_or_not CHECK (sealed IN (0, 1)),
-  errors INTEGER NOT NULL DEFAULT 0
+  errors INTEGER NOT NULL DEFAULT 0,
+  plans INTEGER NOT NULL DEFAULT 0   -- how many of its files have a `:plan/` beside them
 );
 
-CREATE TABLE named (                 -- the files of a build, and its other inputs
+CREATE TABLE named (                 -- a build's files, `:operations`, `:plan/<path>` and `:options`
   build INTEGER NOT NULL, path TEXT NOT NULL, text_hash TEXT NOT NULL,
   PRIMARY KEY (build, path)
 ) WITHOUT ROWID;

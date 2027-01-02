@@ -76,6 +76,8 @@ pub const Prefetch = struct {
 /// with `facts_` after the language of the facts' text: the lists
 /// `facts.part_json_lists` gives of this part, a line for each. `source` and
 /// `facts` are the two texts as base64, each null when it was sent in pieces.
+/// Of a reading that is of no file, `source` is its text (`reading_text`) and
+/// is in every request.
 pub const Data = struct {
     path: []const u8,
     text_hash: []const u8,
@@ -100,7 +102,7 @@ pub const Request = t.RequestContext(Data);
 pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
 /// Room to read a request's body in: twice the most a body is.
-const body_memory = 2 * 16_384;
+const body_memory = 2 * limits.body_bytes_max;
 
 /// The most bytes of one list: what one value of a write holds.
 const list_bytes_max = 65_535;
@@ -121,6 +123,7 @@ pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
     var memory = std.heap.FixedBufferAllocator.init(&buffer);
     const sent = std.json.parseFromSliceLeaky(Data, memory.allocator(), body, .{}) catch
         return null;
+    if (!limits.data_fits(sent)) return null;
     return t.Message.init(.save_file, params.get("id"), sent);
 }
 
@@ -278,8 +281,8 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     // Every part of it is there, and their facts are the ones they were said
     // to be: from here on the file is one that builds read.
     db.execute(file_insert, .{
-        save.version, data.path,       data.text_hash, data.language,
-        data.bytes,   data.facts_hash, ctx.id,         save.source_build,
+        save.version, data.path,        data.text_hash, data.language,
+        data.bytes,   &read.facts_hash, ctx.id,         save.source_build,
     }, .{ .rows = 1 });
     return .{ .status = .ok };
 }
@@ -300,6 +303,11 @@ fn decide(arena: std.mem.Allocator, rows: *const Prefetch, data: *const Data) De
     build_check(&build);
     const sent_source = text_sent(arena, data.source, data.bytes) catch
         return .{ .refused = .malformed };
+    // Its text is what its facts are known by, so it is always sent.
+    const of = limits.reading_of(data.path).?;
+    if (of != .file and !limits.reading_text_valid(of, sent_source.?, data.facts_hash)) {
+        return .{ .refused = .facts_differ };
+    }
     const sent_facts = text_sent(arena, data.facts, data.facts_bytes) catch
         return .{ .refused = .malformed };
     // Rule 6: a reading is never made twice.
@@ -418,12 +426,14 @@ fn source_of(rows: *const Prefetch, data: *const Data, sent: ?[]const u8) Source
 
 /// What is wrong with what was sent, before any row is looked at.
 fn request_read(data: *const Data) enum { good, path_refused, malformed, too_large } {
-    if (!limits.path_valid(data.path)) return .path_refused;
+    const reading = limits.reading_of(data.path) orelse return .path_refused;
     if (!limits.hash_valid(data.text_hash)) return .malformed;
     if (!limits.hash_valid(data.facts_text_hash)) return .malformed;
     if (!limits.hash_valid(data.facts_hash)) return .malformed;
-    // The numbers of `facts.Language`.
-    _ = std.meta.intToEnum(facts.Language, data.language) catch return .malformed;
+    // The numbers of `facts.Language`, and 0 for what is of no file.
+    if (reading == .file) {
+        _ = std.meta.intToEnum(facts.Language, data.language) catch return .malformed;
+    } else if (data.language != 0 or data.source == null) return .malformed;
     if (data.bytes > limits.source_bytes_max) return .too_large;
     if (data.facts_bytes > limits.facts_bytes_max) return .too_large;
     if (data.parts != limits.parts_of(data.bytes)) return .malformed;
@@ -431,7 +441,7 @@ fn request_read(data: *const Data) enum { good, path_refused, malformed, too_lar
     if (data.facts_part >= limits.facts_file_parts_max) return .too_large;
     // The source is whole before any part is kept, so it comes with the
     // first or before it.
-    if (data.facts_part > 0 and data.source != null) return .malformed;
+    if (data.facts_part > 0 and data.source != null and reading == .file) return .malformed;
     return .good;
 }
 
@@ -473,12 +483,13 @@ fn facts_given(
         .facts_done = part.part.first + @as(u32, @intCast(part.part.facts.len)),
         .hashed = @intCast(hasher.total_len),
         .state = "",
+        .facts_hash = undefined,
     };
     if (data.facts_last) {
         // The hash kept is of the facts that are saved, and never one that
         // came and is another.
-        const hash = limits.hash_end(&hasher);
-        if (!std.mem.eql(u8, &hash, data.facts_hash)) return error.FactsDiffer;
+        read.facts_hash = limits.hash_end(&hasher);
+        if (!std.mem.eql(u8, &read.facts_hash, data.facts_hash)) return error.FactsDiffer;
     } else {
         const state = try memory.create([limits.hash_state_max]u8);
         read.state = limits.hash_state(&hasher, state);
@@ -513,6 +524,8 @@ const Read = struct {
     /// What the file's facts hash to so far, when there are more to come.
     hashed: i64,
     state: []const u8,
+    /// What all of them hash to, worked out here, when this was the last.
+    facts_hash: [32]u8,
 };
 
 const PartRead = struct { lists: []const []const u8, part: facts.Part };
@@ -545,21 +558,15 @@ fn part_read(
         // refused when it was read.
         assert(all[0].under == facts.none);
     }
-    for (all) |fact| {
-        if (fact.end > data.bytes) return error.FactsDamaged;
-        // What follows another file is never kept under this one.
-        switch (fact.kind) {
-            .plan, .server_parameter => return error.FactsDamaged,
-            else => {},
-        }
-    }
-    // Nor what no list of a build could be made of when it is sealed: an
-    // annotation's facts that no reader puts under it.
-    if (!take.takeable(all)) return error.FactsDamaged;
+    const good = switch (limits.reading_of(data.path).?) {
+        .file => file_valid(all, data.bytes),
+        .operations => operations_valid(all),
+        .plan => plan_valid(all),
+    };
+    if (!good) return error.FactsDamaged;
     // Nor one under a tree that another came after: such a file could not be
     // cut in parts.
     if (!facts.trees_whole(all)) return error.FactsDamaged;
-    assert(facts.facts_own(all).len == all.len);
     const again = facts.part_json_lists(memory, &part, list_bytes_max) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.TextNotUtf8, error.FactTooLong => return error.FactsDamaged,
@@ -570,6 +577,51 @@ fn part_read(
         if (!std.mem.eql(u8, ours, theirs)) return error.FactsDamaged;
     }
     return .{ .lists = if (all.len == 0) &.{} else lists.items, .part = part };
+}
+
+/// Whether these are facts of a file's own text.
+fn file_valid(all: []const facts.Fact, bytes: u32) bool {
+    for (all) |*fact| {
+        if (fact.end > bytes) return false;
+        // What follows another file is never kept under this one.
+        switch (fact.kind) {
+            .plan, .server_parameter => return false,
+            else => {},
+        }
+    }
+    // Nor what no list of a build could be made of when it is sealed: an
+    // annotation's facts that no reader puts under it, or an action's number.
+    if (!take.takeable(all)) return false;
+    assert(facts.facts_own(all).len == all.len);
+    return true;
+}
+
+/// Each written in the one way: an action's name and number, and nothing of
+/// a text. Which numbers and names there may be is asked of them all when the
+/// build is sealed.
+fn operations_valid(all: []const facts.Fact) bool {
+    for (all) |*fact| {
+        if (fact.kind != .numbered) return false;
+        if (fact.lifecycle != .none) return false;
+        if (fact.start != 0 or fact.end != 0 or fact.line != 1) return false;
+        if (fact.action.len > 0 or fact.text.len > 0) return false;
+    }
+    return true;
+}
+
+/// Plans and what is under them. Whether each is a function's of the file it
+/// is of, and what it says of places in it, is asked when the build is sealed:
+/// here that file is not at hand.
+fn plan_valid(all: []const facts.Fact) bool {
+    for (all) |*fact| switch (fact.kind) {
+        // Only a function may be over a plan, and there is none here; and
+        // what belongs under one was refused when it was read as a fact
+        // under none (`facts.under_allows`).
+        .plan => assert(fact.under == facts.none),
+        .query, .parameter, .server_parameter, .key => assert(fact.under != facts.none),
+        else => return false,
+    };
+    return true;
 }
 
 /// How many facts each list holds: it goes on where the one before stopped.

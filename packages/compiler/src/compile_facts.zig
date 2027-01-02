@@ -35,7 +35,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0x800c2aa7545b4168;
+pub const readers_digest: u64 = 0xd9b8acc5f4b076e3;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.
@@ -68,6 +68,9 @@ pub const Kind = enum(u8) {
     declared = 11,
     route_value = 12,
     asked = 13,
+    // Of no file: which number an action has (`operations.json`). Nothing of
+    // it is in a file's facts.
+    numbered = 14,
     // Worked out from the facts above. Of the same file:
     mutation = 34,
     // Of the project, for they follow an action's route, which may be in
@@ -134,13 +137,18 @@ pub const File = struct {
     /// bytes, over every field of every fact in order, each number in its
     /// own width (little-endian) and each text after its length (u32).
     pub fn hash(file: *const File) u128 {
-        var hasher = std.crypto.hash.sha2.Sha256.init(.{});
-        part_hash(&hasher, &.{ .first = 0, .facts = file.facts });
-        var digest: [32]u8 = undefined;
-        hasher.final(&digest);
-        return std.mem.readInt(u128, digest[0..16], .big);
+        return facts_hash(file.facts);
     }
 };
+
+/// The hash of a reading's facts (`File.hash`).
+pub fn facts_hash(facts: []const Fact) u128 {
+    var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+    part_hash(&hasher, &.{ .first = 0, .facts = facts });
+    var digest: [32]u8 = undefined;
+    hasher.final(&digest);
+    return std.mem.readInt(u128, digest[0..16], .big);
+}
 
 /// Some of a file's facts, one after the other: whole trees of them, each a
 /// fact under none and all that is under it (`parts_cut`).
@@ -219,6 +227,27 @@ fn hash_number(hasher: *std.crypto.hash.sha2.Sha256, comptime T: type, value: T)
 
 /// An action's number, from operations.json.
 pub const Numbered = struct { name: []const u8, value: u16 };
+
+pub fn numbered_of(fact: *const Fact) Numbered {
+    assert(fact.kind == .numbered);
+    return .{ .name = fact.name, .value = @intCast(fact.number) };
+}
+
+pub fn numbered_fact(place: Place, numbered: Numbered) Fact {
+    return fact_make(.numbered, place, {}, {}, .{
+        .name = numbered.name,
+        .number = numbered.value,
+    });
+}
+
+/// The place of a fact that is of no text: an action's number.
+pub const place_none: Place = .{
+    .lifecycle = .none,
+    .start = 0,
+    .end = 0,
+    .line = 1,
+    .action = "",
+};
 
 /// What of the project is in no source file and decides an output.
 pub const Options = struct {
@@ -848,6 +877,8 @@ pub fn facts_own(facts: []const Fact) []const Fact {
     } else facts.len;
     for (facts[0..own]) |fact| switch (fact.kind) {
         .plan, .server_parameter => unreachable,
+        // Of `:operations` alone.
+        .numbered => unreachable,
         // By what each is under, all of these are of what the file asks: a
         // query of the project's is under a plan, and comes after it.
         .query => assert(facts[fact.under].kind == .asked),
@@ -859,6 +890,52 @@ pub fn facts_own(facts: []const Fact) []const Fact {
         else => unreachable,
     };
     return facts[0..own];
+}
+
+/// The facts after a file's own, as they are kept: in a reading of their own,
+/// so that they are whole trees like any file's. Each plan is under none
+/// there, and its number is the place its function has in the file.
+pub fn plan_apart(arena: std.mem.Allocator, facts: []const Fact) error{OutOfMemory}![]const Fact {
+    const own: u32 = @intCast(facts_own(facts).len);
+    const apart = try arena.dupe(Fact, facts[own..]);
+    for (apart) |*fact| {
+        if (fact.kind == .plan) {
+            assert(fact.under < own);
+            assert(fact.number == 0);
+            fact.number = fact.under;
+            fact.under = none;
+        } else fact.under -= own;
+    }
+    assert(trees_whole(apart));
+    return apart;
+}
+
+/// A file's own facts, and after them those that `plan_apart` kept apart.
+/// They come from outside, and may be of no file, or of another than this.
+pub fn plan_join(
+    arena: std.mem.Allocator,
+    own: []const Fact,
+    apart: []const Fact,
+) ReadError![]const Fact {
+    assert(facts_own(own).len == own.len);
+    const facts = try std.mem.concat(arena, Fact, &.{ own, apart });
+    for (facts[own.len..]) |*fact| {
+        switch (fact.kind) {
+            .plan => {
+                if (fact.under != none) return error.FactsDamaged;
+                if (fact.number >= own.len) return error.FactsDamaged;
+                fact.under = @intCast(fact.number);
+                fact.number = 0;
+                if (own[fact.under].kind != .function) return error.FactsDamaged;
+            },
+            .query, .parameter, .server_parameter, .key => {
+                if (fact.under == none) return error.FactsDamaged;
+                fact.under += @intCast(own.len);
+            },
+            else => return error.FactsDamaged,
+        }
+    }
+    return facts;
 }
 
 /// The facts of one kind under the fact at `under`, in their order: a
@@ -909,7 +986,7 @@ pub fn HowType(comptime kind: Kind) type {
         .server_parameter => ServerParameter.Source,
         .mutation => Mutation,
         .function, .status, .use => void,
-        .table, .column, .constraint, .index, .migration => void,
+        .table, .column, .constraint, .index, .migration, .numbered => void,
     };
 }
 
@@ -923,7 +1000,7 @@ fn FlagsType(comptime kind: Kind) type {
         .column => Column.Flags,
         .directive, .call, .parameter, .status, .key => void,
         .import, .use, .declared => void,
-        .asked, .plan, .mutation, .table, .constraint, .index, .migration => void,
+        .asked, .plan, .mutation, .table, .constraint, .index, .migration, .numbered => void,
     };
 }
 
@@ -1019,6 +1096,7 @@ fn fact_valid(fact: *const Fact) bool {
         },
         .directive, .query, .parameter, .constraint, .index => true,
         .status, .key, .use, .declared, .table, .column, .migration => named,
+        .numbered => named and fact.number <= std.math.maxInt(u16),
         .import => fact.text.len > 0,
         .asked, .plan, .mutation => fact.action.len > 0,
     };
@@ -1042,14 +1120,17 @@ fn number_valid(fact: *const Fact) bool {
 pub fn under_allows(kind: Kind, under: ?Kind) bool {
     const over = under orelse return switch (kind) {
         .annotation, .function, .import, .use, .declared, .table, .migration => true,
+        .numbered => true,
+        // In a reading of its own, apart from its file's (`plan_apart`).
+        .plan => true,
         // No reader gives a call outside a function.
         .call, .query => false,
-        .directive, .parameter, .status, .key, .mutation, .plan => false,
+        .directive, .parameter, .status, .key, .mutation => false,
         .server_parameter, .column, .constraint, .index => false,
         .route_value, .asked => false,
     };
     return switch (kind) {
-        .annotation, .import, .table, .migration => false,
+        .annotation, .import, .table, .migration, .numbered => false,
         .directive, .mutation => over == .annotation,
         // Of a [handle] with no function, which has one status.
         .status => over == .annotation or over == .function,
@@ -1137,17 +1218,10 @@ pub const WriteError = error{TextNotUtf8};
 /// Write the file's facts as one list. One fact has one way of being
 /// written, so equal facts are equal bytes.
 pub fn json_write(file: *const File, writer: anytype) !void {
-    try json_rest_write(file, 0, writer);
-}
-
-/// The same of the facts from `first` on, each with its place in the whole
-/// file: what follows a file's own facts is kept apart from them.
-pub fn json_rest_write(file: *const File, first: usize, writer: anytype) !void {
     assert(file.facts.len < none);
-    assert(first <= file.facts.len);
     try writer.writeByte('[');
-    for (first..file.facts.len) |seq| {
-        if (seq > first) try writer.writeByte(',');
+    for (0..file.facts.len) |seq| {
+        if (seq > 0) try writer.writeByte(',');
         try json_fact_write(file.facts[0 .. seq + 1], 0, writer);
     }
     try writer.writeByte(']');
@@ -1323,20 +1397,6 @@ pub fn part_json_read(
         if (facts.items.len == before and lists.len > 1) return error.FactsDamaged;
     }
     return .{ .first = first, .facts = facts.items };
-}
-
-/// `own` and after them the facts of `list`, which `json_rest_write` wrote
-/// from `own.len` on.
-pub fn json_rest_read(
-    arena: std.mem.Allocator,
-    own: []const Fact,
-    list: []const u8,
-) ReadError![]const Fact {
-    var facts = std.ArrayList(Fact).init(arena);
-    try facts.appendSlice(own);
-    try json_list_read(arena, 0, &facts, list);
-    assert(facts.items.len >= own.len);
-    return facts.items;
 }
 
 fn json_list_read(

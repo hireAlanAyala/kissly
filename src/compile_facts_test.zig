@@ -202,6 +202,7 @@ test "compile facts: numbers, which are in databases, stay what they are" {
         \\route_value 12: not_followed 1 path_parameter 2 body_field 3 query_parameter 4 no_id 5
         \\asked 13: queries 1 loop 2 sql_built 3 sometimes 4 database_given 5 queries_many 6
     ++ " parameter 7 returned_object 8\n" ++
+        \\numbered 14:
         \\mutation 34: yes 1 no 2 unknown 3
         \\plan 32: one_trip 1 loop 2 sql_built 3 sometimes 4 database_given 5 queries_many 6
     ++ " parameter 7 returned_object 8 route 9 keys 10\n" ++
@@ -251,6 +252,7 @@ fn view_random(comptime View: type, arena: std.mem.Allocator, prng: *PRNG) !View
     inline for (@typeInfo(View).@"struct".fields) |field| {
         @field(view, field.name) = switch (field.type) {
             bool => prng.boolean(),
+            u16 => prng.int(u16),
             u32 => prng.int(u32),
             ?u32 => if (prng.boolean()) prng.int(u32) else null,
             i64 => @bitCast(prng.int(u64)),

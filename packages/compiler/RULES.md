@@ -26,13 +26,16 @@ What must hold in the record of builds, whoever asks. Each has a test in
    `piece_wrong.test`, `read_by_text.test`, `saved_at_once.test`,
    `sent_wrong.test`, `sent_before.test`,
    `sent_before_wrong.test`, `piece_beside.test`)
-8. A build is sealed only when every file it said it has is named, and each
-   was read by the Kissly the build is of. (`seal_refused.test`,
-   `read_by_another.test`)
+8. A build is sealed only when every file it said it has is named, with the
+   numbers of its actions (`:operations`) and as many plans (`:plan/PATH`) as
+   it said, and each of these was read by the Kissly the build is of.
+   (`seal_refused.test`, `names_apart.test`, `read_by_another.test`)
 9. A sealed build has both generated files, made of its own facts and of the
-   three texts it names, and a build that can have none is not sealed.
-   (`files_made.test`, `inputs_refused.test`, `not_emittable.test`,
-   `seal_large.test`)
+   options it names, and a build that can have none is not sealed. The numbers
+   and the plans are facts too, kept as what they are and as nothing else; a
+   plan says which source of its file it is of, and is of no other.
+   (`files_made.test`, `inputs_refused.test`, `apart_saved.test`,
+   `not_emittable.test`, `seal_large.test`)
 
 ## Assumptions
 
