@@ -18,6 +18,8 @@
 //!   any build is not sent again: it says which when the files are named.
 //! - **A small file is one request**: the one that saves it has its source
 //!   and its facts. Only what does not fit goes before it, in pieces.
+//! - **Facts too long for one request's action go in parts** of whole trees,
+//!   one after the other. Only the last makes the file one that is known.
 //! - **A file is sent or is known**, and none is both.
 //! - **Every loop has a bound.** Each is a constant below, with its reason.
 //! - **An answer that is not known is an error**, and never taken for `ok`.
@@ -705,29 +707,80 @@ const FileSender = struct {
             own.facts = facts.facts_own(own.facts);
             break :own own;
         };
+        const parts = facts.parts_cut(arena, own.facts, limits.facts_part_bytes_max) catch |err| {
+            return switch (err) {
+                error.TreeTooLong => error.FactsTooLarge,
+                error.TextNotUtf8 => error.TextNotUtf8,
+                error.OutOfMemory => error.OutOfMemory,
+            };
+        };
+        assert(parts.len > 0);
+        if (parts.len > limits.facts_file_parts_max) return error.FactsTooLarge;
+        const said: FileSaid = .{
+            .file = file,
+            .language = own.language,
+            .facts_hash = hash_text(own.hash()),
+        };
+        // Each after the one before it: only the last makes the file one
+        // that builds read.
+        for (parts, 0..) |*part, index| {
+            const last = index + 1 == parts.len;
+            switch (try sender.part_send(arena, &said, part, @intCast(index), last)) {
+                .more => if (last) return error.AnswerUnknown,
+                .ok => if (!last) return error.AnswerUnknown,
+                .known => return,
+            }
+        }
+    }
+
+    /// What is said of a file with each part of its facts.
+    const FileSaid = struct {
+        file: *const File,
+        language: facts.Language,
+        facts_hash: [32]u8,
+    };
+
+    const Saved = enum { ok, more, known };
+
+    fn part_send(
+        sender: *const FileSender,
+        arena: std.mem.Allocator,
+        said: *const FileSaid,
+        part: *const facts.Part,
+        index: u32,
+        last: bool,
+    ) SendError!Saved {
         const facts_text = Text.of(facts_text: {
-            const lists = facts.json_lists(arena, &own, facts_list_bytes_max) catch |err| {
+            const lists = facts.part_json_lists(arena, part, facts_list_bytes_max) catch |err| {
                 return switch (err) {
                     error.FactTooLong => error.FactsTooLarge,
                     error.TextNotUtf8 => error.TextNotUtf8,
                     error.OutOfMemory => error.OutOfMemory,
                 };
             };
+            if (lists.len > limits.facts_lists_max) return error.FactsTooLarge;
             break :facts_text try std.mem.join(arena, "\n", lists);
         });
-        if (facts_text.bytes.len > limits.facts_bytes_max) return error.FactsTooLarge;
+        assert(facts_text.bytes.len <= limits.facts_bytes_max);
 
-        const within = Within.of(file, &facts_text);
-        if (!file.text_there and !within.source) {
-            if (!try sender.text_ensure(arena, &file.text)) return error.PiecesMissing;
+        // The source is there when its first part is.
+        const source_there = said.file.text_there or index > 0;
+        const within = Within.of(&said.file.text, source_there, &facts_text);
+        if (!source_there and !within.source) {
+            if (!try sender.text_ensure(arena, &said.file.text)) return error.PiecesMissing;
         }
         for (0..file_tries_max) |_| {
             // Joined and hashed by `save_file`, which reads them.
             if (!within.facts) try sender.text_send(arena, &facts_text);
-            if (try sender.file_save(arena, file, &own, &facts_text, within)) return;
+            const place: PartPlace = .{ .index = index, .last = last };
+            if (try sender.part_save(arena, said, &facts_text, within, place)) |saved| {
+                return saved;
+            }
         }
         return error.PiecesMissing;
     }
+
+    const PartPlace = struct { index: u32, last: bool };
 
     /// Which of a file's two texts go within the request that saves it. The
     /// source first: in pieces it takes a request more, to be hashed.
@@ -735,11 +788,12 @@ const FileSender = struct {
         source: bool,
         facts: bool,
 
-        fn of(file: *const File, facts_text: *const Text) Within {
+        fn of(source_text: *const Text, source_there: bool, facts_text: *const Text) Within {
             const encoder = std.base64.standard.Encoder;
             var room: usize = limits.save_text_bytes_max;
-            const source = !file.text_there and encoder.calcSize(file.text.bytes.len) <= room;
-            if (source) room -= encoder.calcSize(file.text.bytes.len);
+            const source_size = encoder.calcSize(source_text.bytes.len);
+            const source = !source_there and source_size <= room;
+            if (source) room -= source_size;
             return .{ .source = source, .facts = encoder.calcSize(facts_text.bytes.len) <= room };
         }
     };
@@ -843,37 +897,43 @@ const FileSender = struct {
         assert(sent == text.bytes.len);
     }
 
-    /// Whether the file's facts are saved. Not when pieces are missing.
-    fn file_save(
+    /// Whether a part of the file's facts is saved. Null when pieces are
+    /// missing.
+    fn part_save(
         sender: *const FileSender,
         arena: std.mem.Allocator,
-        file: *const File,
-        own: *const facts.File,
+        said: *const FileSaid,
         facts_text: *const Text,
         within: Within,
-    ) SendError!bool {
+        place: PartPlace,
+    ) SendError!?Saved {
+        const file = said.file;
         const path = try std.fmt.allocPrint(arena, "/builds/{s}/files", .{sender.id});
         const body = try json(arena, .{
             .path = file.path,
             .text_hash = @as([]const u8, &file.text.hash),
             .bytes = file.text.bytes.len,
             .parts = file.text.parts(),
-            .language = @intFromEnum(own.language),
+            .language = @intFromEnum(said.language),
             .facts_text_hash = @as([]const u8, &facts_text.hash),
             .facts_parts = facts_text.parts(),
             .facts_bytes = facts_text.bytes.len,
-            .facts_hash = @as([]const u8, &hash_text(own.hash())),
+            .facts_hash = @as([]const u8, &said.facts_hash),
             .source = if (within.source) try text_within(arena, &file.text) else null,
             .facts = if (within.facts) try text_within(arena, facts_text) else null,
+            .facts_part = place.index,
+            .facts_last = place.last,
         });
         const answer = try Answer.read(
             enum {
                 ok,
+                more,
                 known,
                 build_unknown,
                 build_sealed,
                 made_by_other,
                 pieces_missing,
+                part_missing,
                 text_differs,
                 facts_differ,
                 facts_damaged,
@@ -887,8 +947,11 @@ const FileSender = struct {
             // Another build at the same time may have been the first. What is
             // saved has the hash that was sent, which the application worked
             // out again from the facts it read.
-            .ok, .known => return true,
-            .pieces_missing => return false,
+            .known => return .known,
+            .ok => return .ok,
+            .more => return .more,
+            .pieces_missing => return null,
+            .part_missing => return error.AnswerUnknown, // It said it had it.
             .made_by_other => return error.MadeByOther,
             .too_large => return error.FactsTooLarge, // More lists than one action writes.
             // A text came in wrong: within this request, or a piece of the facts'.

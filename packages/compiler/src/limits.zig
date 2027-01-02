@@ -30,9 +30,24 @@ pub const source_bytes_max = 1024 * 1024;
 /// SHA-256, so nothing is left over between two steps but its eight words.
 pub const hash_step_parts = 16;
 
-/// The text of one file's facts: what one action is given at once holds
-/// this and little more (235,544 bytes at our `body_max`).
+/// The text of a file's facts that one action is given: this and little more
+/// is what it holds (235,544 bytes at our `body_max`). A file with more sends
+/// them in parts of whole trees (`facts.parts_cut`).
 pub const facts_bytes_max = 200_000;
+
+/// The lists a part's text is cut in, each one value of a write: with the
+/// file's own row, its source's piece and text, they stay under the writes of
+/// one action (21). Facts of 200,000 bytes are four, and more only when
+/// single facts are thousands of bytes long.
+pub const facts_lists_max = 16;
+
+/// What `parts_cut` is given: each list takes two brackets and a line end
+/// where a fact's comma is counted once.
+pub const facts_part_bytes_max = facts_bytes_max - 2 * facts_lists_max;
+
+/// The parts of one file's facts. The longest source is 1 MiB, and a fact of
+/// it some 100 bytes: one for every eight bytes of source would be 66 parts.
+pub const facts_file_parts_max = 128;
 pub const facts_parts_max = parts_of(facts_bytes_max);
 
 /// The files one request names: with paths of an ordinary length they fit
@@ -112,27 +127,34 @@ pub fn hash_steps_of(parts: u32) u32 {
     return std.math.divCeil(u32, parts, hash_step_parts) catch unreachable;
 }
 
-/// What SHA-256 has come to after whole blocks: its eight words.
-pub fn hash_state(hasher: *const Sha256) [32]u8 {
-    assert(hasher.buf_len == 0);
+/// The most that `hash_state` keeps: eight words, and a block not full.
+pub const hash_state_max = 32 + Sha256.block_length - 1;
+
+/// What SHA-256 has come to: its eight words, and the bytes after the last
+/// whole block, which it has not taken in yet.
+pub fn hash_state(hasher: *const Sha256, buffer: *[hash_state_max]u8) []const u8 {
     assert(hasher.total_len > 0);
-    var state: [32]u8 = undefined;
+    assert(hasher.buf_len == hasher.total_len % Sha256.block_length);
     for (hasher.s, 0..) |word, index| {
-        std.mem.writeInt(u32, state[index * 4 ..][0..4], word, .big);
+        std.mem.writeInt(u32, buffer[index * 4 ..][0..4], word, .big);
     }
-    return state;
+    const rest = hasher.buf[0..hasher.buf_len];
+    for (buffer[32..][0..rest.len], rest) |*to, from| to.* = from;
+    return buffer[0 .. 32 + rest.len];
 }
 
 /// The hash that `hash_state` was taken of, after so many bytes.
-pub fn hash_resume(state: *const [32]u8, bytes: u64) Sha256 {
+pub fn hash_resume(state: []const u8, bytes: u64) Sha256 {
     assert(bytes > 0);
-    assert(bytes % Sha256.block_length == 0);
+    assert(state.len == 32 + bytes % Sha256.block_length);
     var hasher = Sha256.init(.{});
     for (&hasher.s, 0..) |*word, index| {
         word.* = std.mem.readInt(u32, state[index * 4 ..][0..4], .big);
     }
+    const rest = state[32..];
+    for (hasher.buf[0..rest.len], rest) |*to, from| to.* = from;
+    hasher.buf_len = @intCast(rest.len);
     hasher.total_len = bytes;
-    assert(hasher.buf_len == 0);
     return hasher;
 }
 
@@ -225,12 +247,24 @@ test "hash: a text hashed in steps has the hash it has at once" {
             hasher.update(text[done..][0..step]);
             done += step;
             // All that is kept of it.
-            const state = hash_state(&hasher);
-            hasher = hash_resume(&state, done);
+            var state: [hash_state_max]u8 = undefined;
+            hasher = hash_resume(hash_state(&hasher, &state), done);
         }
         hasher.update(text[done..bytes]);
         try std.testing.expectEqualStrings(&hash_of(text[0..bytes]), &hash_end(&hasher));
         try std.testing.expectEqual(hash_steps_of(parts_of(@intCast(bytes))), steps);
+    }
+}
+
+test "hash: it goes on from any byte" {
+    const text = "the quick brown fox jumps over the lazy dog " ** 8;
+    for (1..text.len) |cut| {
+        var first = Sha256.init(.{});
+        first.update(text[0..cut]);
+        var state: [hash_state_max]u8 = undefined;
+        var second = hash_resume(hash_state(&first, &state), cut);
+        second.update(text[cut..]);
+        try std.testing.expectEqualStrings(&hash_of(text), &hash_end(&second));
     }
 }
 

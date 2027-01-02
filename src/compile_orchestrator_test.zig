@@ -32,6 +32,9 @@ const StandIn = struct {
     texts: std.StringHashMapUnmanaged([]const u8) = .empty,
     /// By the build and the text's hash: how many of its pieces are hashed.
     hashing: std.StringHashMapUnmanaged(u32) = .empty,
+    /// By the build, the path and the text's hash: the facts of each part of a
+    /// file whose last is not there.
+    parts: std.StringHashMapUnmanaged(std.ArrayListUnmanaged([]const facts.Fact)) = .empty,
     /// By the path and the text's hash: the hash of the facts.
     readings: std.StringHashMapUnmanaged([]const u8) = .empty,
     /// The same: the file, with its own facts.
@@ -46,6 +49,8 @@ const StandIn = struct {
     pieces_known: u32 = 0,
     saves_ok: u32 = 0,
     saves: u32 = 0,
+    /// Parts of facts that are not their file's last.
+    parts_ok: u32 = 0,
     /// Texts that came within the request that saves their file.
     sources_within: u32 = 0,
     facts_within: u32 = 0,
@@ -73,6 +78,10 @@ const StandIn = struct {
         texts_lost: u32 = 0,
         /// A text is never hashed to its end.
         hashing_endless: bool = false,
+        /// The last part of a file's facts is never the last.
+        part_endless: bool = false,
+        /// Parts kept before nothing is carried any more.
+        parts_max: u32 = std.math.maxInt(u32),
         /// Sources, or pieces of one, that come in with another first byte.
         pieces_wrong: u32 = 0,
         /// Saves that are forgotten once they were answered `ok`.
@@ -354,6 +363,8 @@ const StandIn = struct {
         facts_hash: []const u8,
         source: ?[]const u8,
         facts: ?[]const u8,
+        facts_part: u32,
+        facts_last: bool,
     };
 
     /// A text whose pieces are all there, joined.
@@ -375,6 +386,7 @@ const StandIn = struct {
             return "pieces_missing";
         }
         if (sent.source) |base64| {
+            try testing.expectEqual(0, sent.facts_part);
             app.sources_within += 1;
             const source = try text_decoded(arena, base64);
             if (source.len > 0) app.piece_spoil(source);
@@ -401,24 +413,22 @@ const StandIn = struct {
         try testing.expectEqualStrings(sent.facts_text_hash, &limits.hash_of(text));
         try testing.expectEqual(sent.facts_bytes, text.len);
 
-        var lists = std.ArrayList([]const u8).init(arena);
-        var lines = std.mem.splitScalar(u8, text, '\n');
-        while (lines.next()) |line| try lists.append(line);
+        const key = try std.mem.join(arena, " ", &.{ sent.path, sent.text_hash });
+        if (app.readings.contains(key)) return "known";
+        const all = try app.part_keep(id, key, &sent, text) orelse return "more";
         const file: facts.File = .{
             .path = sent.path,
             .language = @enumFromInt(sent.language),
             .bytes = sent.bytes,
             .text_hash = try std.fmt.parseInt(u128, sent.text_hash, 16),
             .made_by = facts.made_by(),
-            .facts = try facts.json_read(arena, lists.items),
+            .facts = all,
         };
         // Its own facts only: no plan is among them.
         try testing.expectEqual(file.facts.len, facts.facts_own(file.facts).len);
         const hash = try std.fmt.allocPrint(arena, "{x:0>32}", .{file.hash()});
         if (!std.mem.eql(u8, hash, sent.facts_hash)) return "facts_differ";
 
-        const key = try std.mem.join(arena, " ", &.{ sent.path, sent.text_hash });
-        if (app.readings.contains(key)) return "known";
         app.saves_ok += 1;
         if (app.faults.readings_lost > 0) {
             app.faults.readings_lost -= 1;
@@ -430,6 +440,49 @@ const StandIn = struct {
         }
         return "ok";
     }
+
+    /// Keep a part of a file's facts. All of the file's, once it is the last;
+    /// null before.
+    fn part_keep(
+        app: *StandIn,
+        id: []const u8,
+        key: []const u8,
+        sent: *const Saved,
+        text: []const u8,
+    ) !?[]const facts.Fact {
+        const arena = app.arena.allocator();
+        const of_build = try std.mem.join(arena, " ", &.{ id, key });
+        const entry = try app.parts.getOrPutValue(arena, of_build, .empty);
+        const before = entry.value_ptr;
+        if (app.faults.part_endless) return null;
+        // One after the other, and a part that is there is not kept again.
+        if (sent.facts_part < before.items.len) {
+            try testing.expect(!sent.facts_last);
+            return null;
+        }
+        try testing.expectEqual(before.items.len, sent.facts_part);
+        var all = std.ArrayList(facts.Fact).init(arena);
+        for (before.items) |part| try all.appendSlice(part);
+        const first: u32 = @intCast(all.items.len);
+
+        var lists = std.ArrayList([]const u8).init(arena);
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        while (lines.next()) |line| try lists.append(line);
+        const part = try facts.part_json_read(arena, first, lists.items);
+        const own = try arena.dupe(facts.Fact, part.facts);
+        for (own) |*fact| {
+            if (fact.under != facts.none) fact.under += first;
+        }
+        if (!sent.facts_last) {
+            try testing.expect(own.len > 0);
+            try before.append(arena, own);
+            app.parts_ok += 1;
+            if (app.parts_ok == app.faults.parts_max) app.faults.sends_max = 0;
+            return null;
+        }
+        try all.appendSlice(own);
+        return all.items;
+    }
 };
 
 /// A project of Zig files, read as the scan reads one.
@@ -439,6 +492,8 @@ const Project = struct {
     reads: u32 = 0,
     /// Files whose facts were asked for.
     files_read: u32 = 0,
+    /// How often each file has the facts it has.
+    trees: u32 = 1,
     operations: []const u8 = "{\"root\":0,\"a\":1}",
     held: ?orchestrator.Held = null,
     id: ?[32]u8 = null,
@@ -468,7 +523,7 @@ const Project = struct {
                 under.line = 2;
                 var under_function = under;
                 under_function.under = 1;
-                break :list try arena.dupe(facts.Fact, &.{
+                const own = [_]facts.Fact{
                     facts.annotation_fact(place, .{
                         .binds = .function,
                         .comment_refused = false,
@@ -481,8 +536,14 @@ const Project = struct {
                         .asynchronous = false,
                         .expression = false,
                     }),
-                    facts.plan_fact(under_function, .one_trip),
-                });
+                };
+                var trees = std.ArrayList(facts.Fact).init(arena);
+                for (0..project.trees) |tree| {
+                    try trees.appendSlice(&own);
+                    trees.items[tree * own.len + 1].under = @intCast(tree * own.len);
+                }
+                try trees.append(facts.plan_fact(under_function, .one_trip));
+                break :list trees.items;
             };
             file.* = .{
                 .path = source.path,
@@ -815,6 +876,66 @@ test "compile orchestrator: the longest file is hashed in steps" {
     try testing.expectError(error.AnswerUnknown, project.build(&app, &refused));
     try testing.expectEqualStrings("src/large.zig", refused);
     try testing.expectEqual(2 + 17 + 2, app.requests);
+}
+
+/// A project of one file, whose facts are too long for one action. It can be
+/// saved, and not be sealed: what is made of them is too long as well.
+fn project_many(arena: std.mem.Allocator) Project {
+    return .{
+        .arena = arena,
+        .files = &.{.{ .path = "src/" ++ "many" ** 25 ++ ".zig", .text = "const a = 1;\n" }},
+        .trees = 2000,
+    };
+}
+
+test "compile orchestrator: facts too long for one action are sent in parts" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var refused: []const u8 = "";
+    var parts: u32 = 0;
+    {
+        var app = StandIn.init();
+        defer app.deinit();
+
+        var project = project_many(arena);
+        try testing.expectError(error.ProjectTooLarge, project.build(&app, &refused));
+        try testing.expectEqual(1, app.readings.count());
+        try testing.expectEqual(1, app.saves_ok);
+        try testing.expect(app.parts_ok >= 2);
+        parts = app.parts_ok;
+        // The source goes with the first, and never again.
+        try testing.expectEqual(1, app.sources_within);
+        try testing.expectEqual(0, app.pieces_known);
+        // It is there whole, and not sent a second time.
+        try testing.expectError(error.ProjectTooLarge, project.build(&app, &refused));
+        try testing.expectEqual(parts + 1, app.saves);
+    }
+    // Cut short after each of them, it is gone on with by its id.
+    for (1..parts + 1) |kept| {
+        var app = StandIn.init();
+        defer app.deinit();
+
+        var project = project_many(arena);
+        project.id = "0123456789abcdef".* ** 2;
+        app.faults.parts_max = @intCast(kept);
+        try testing.expectError(error.SendFailed, project.build(&app, &refused));
+        try testing.expectEqual(0, app.readings.count());
+        app.faults = .{};
+        try testing.expectError(error.ProjectTooLarge, project.build(&app, &refused));
+        try testing.expectEqual(1, app.readings.count());
+        try testing.expectEqual(parts, app.parts_ok);
+        try testing.expectEqual(1, app.saves_ok);
+    }
+    // An answer that the last part is not the last is none.
+    var app = StandIn.init();
+    defer app.deinit();
+
+    app.faults.part_endless = true;
+    var project = project_many(arena);
+    try testing.expectError(error.AnswerUnknown, project.build(&app, &refused));
+    try testing.expectEqualStrings(project.files[0].path, refused);
 }
 
 test "compile orchestrator: what fits goes within the request that saves a file" {
@@ -1501,4 +1622,9 @@ pub fn application_check(port: u16) !void {
     defer result.deinit(testing.allocator);
 
     try testing.expectEqual(1, result.sent);
+
+    // Each part of the longest there are is saved. Its build is not sealed:
+    // one action takes no more facts than one part holds.
+    var many = project_many(arena_state.allocator());
+    try testing.expectError(error.ProjectTooLarge, many.build_by(http.sender(), &refused));
 }

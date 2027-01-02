@@ -10,7 +10,11 @@ What must hold in the record of builds, whoever asks. Each has a test in
    `name_unchanged.test`, `sealed.test`)
 3. A text has one way of being cut in pieces: every piece but the last is
    12,000 bytes. (`one_cut.test`)
-4. A file's facts are saved whole or not at all. (`facts_whole.test`)
+4. A file's facts are saved whole or not at all. Too long for one action,
+   they come in parts of whole trees, each after the one before it, and the
+   file is read by nobody until the last is there and all of them hash to
+   what was said. (`facts_whole.test`, `facts_parts.test`,
+   `facts_parts_wrong.test`)
 5. A build's number is greater than every earlier one. (`numbers_grow.test`)
 6. A reading is never made twice for one path, text, reader and place where
    the project's Zig runs. (`read_once.test`, `read_by_another.test`)

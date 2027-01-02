@@ -35,7 +35,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0xf9e14cf159ccc337;
+pub const readers_digest: u64 = 0x800c2aa7545b4168;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.
@@ -135,25 +135,48 @@ pub const File = struct {
     /// own width (little-endian) and each text after its length (u32).
     pub fn hash(file: *const File) u128 {
         var hasher = std.crypto.hash.sha2.Sha256.init(.{});
-        for (file.facts) |*fact| {
-            inline for (@typeInfo(Fact).@"struct".fields) |field| {
-                const value = @field(fact, field.name);
-                switch (@typeInfo(field.type)) {
-                    .@"enum" => hash_number(&hasher, u8, @intFromEnum(value)),
-                    .int => hash_number(&hasher, field.type, value),
-                    .pointer => {
-                        hash_number(&hasher, u32, @intCast(value.len));
-                        hasher.update(value);
-                    },
-                    else => comptime unreachable,
-                }
-            }
-        }
+        part_hash(&hasher, &.{ .first = 0, .facts = file.facts });
         var digest: [32]u8 = undefined;
         hasher.final(&digest);
         return std.mem.readInt(u128, digest[0..16], .big);
     }
 };
+
+/// Some of a file's facts, one after the other: whole trees of them, each a
+/// fact under none and all that is under it (`parts_cut`).
+pub const Part = struct {
+    /// The place of its first fact among the file's.
+    first: u32,
+    /// `Fact.under` counts from `first` here, and never points before it.
+    facts: []const Fact,
+};
+
+/// Go on with the hash of a file's facts (`File.hash`) over those of its next
+/// part. Each is hashed as it is in the file: where it is cut, no hash says.
+pub fn part_hash(hasher: *std.crypto.hash.sha2.Sha256, part: *const Part) void {
+    for (part.facts) |*fact| {
+        inline for (@typeInfo(Fact).@"struct".fields) |field| {
+            const value = @field(fact, field.name);
+            if (comptime std.mem.eql(u8, field.name, "under")) {
+                hash_number(hasher, u32, under_of_file(part.first, value));
+            } else switch (@typeInfo(field.type)) {
+                .@"enum" => hash_number(hasher, u8, @intFromEnum(value)),
+                .int => hash_number(hasher, field.type, value),
+                .pointer => {
+                    hash_number(hasher, u32, @intCast(value.len));
+                    hasher.update(value);
+                },
+                else => comptime unreachable,
+            }
+        }
+    }
+}
+
+fn under_of_file(first: u32, under: u32) u32 {
+    if (under == none) return none;
+    assert(under < none - first);
+    return first + under;
+}
 
 /// What holds of the files of every project, held to where one is made and
 /// where one is read.
@@ -167,7 +190,25 @@ pub fn files_check(files: []const File) void {
         assert(file.made_by == made_by());
         // A fact is of a place in its file.
         for (file.facts) |*fact| assert(fact.end <= file.bytes);
+        // A reader leaves a tree for good, so a file can be cut before any
+        // (`parts_cut`). A plan is under what the file asks, trees before it.
+        const own = for (file.facts, 0..) |*fact, seq| {
+            if (fact.kind == .plan) break seq;
+        } else file.facts.len;
+        assert(trees_whole(file.facts[0..own]));
     }
+}
+
+/// Whether each fact is in the tree that was begun last: one under none, and
+/// all that is under it, with no other tree between.
+pub fn trees_whole(list: []const Fact) bool {
+    var tree: ?usize = null;
+    for (list, 0..) |*fact, seq| {
+        if (fact.under == none) {
+            tree = seq;
+        } else if (fact.under < (tree orelse return false)) return false;
+    }
+    return true;
 }
 
 fn hash_number(hasher: *std.crypto.hash.sha2.Sha256, comptime T: type, value: T) void {
@@ -1107,7 +1148,7 @@ pub fn json_rest_write(file: *const File, first: usize, writer: anytype) !void {
     try writer.writeByte('[');
     for (first..file.facts.len) |seq| {
         if (seq > first) try writer.writeByte(',');
-        try json_fact_write(file.facts[0 .. seq + 1], writer);
+        try json_fact_write(file.facts[0 .. seq + 1], 0, writer);
     }
     try writer.writeByte(']');
 }
@@ -1121,16 +1162,25 @@ pub fn json_lists(
     file: *const File,
     bytes_max: u32,
 ) (WriteError || error{ OutOfMemory, FactTooLong })![]const []const u8 {
-    assert(file.facts.len < none);
+    return part_json_lists(arena, &.{ .first = 0, .facts = file.facts }, bytes_max);
+}
+
+/// The same of a part of them, each with its place in the whole file.
+pub fn part_json_lists(
+    arena: std.mem.Allocator,
+    part: *const Part,
+    bytes_max: u32,
+) (WriteError || error{ OutOfMemory, FactTooLong })![]const []const u8 {
+    assert(part.facts.len < none - part.first);
     assert(bytes_max >= 2);
     var lists = std.ArrayList([]const u8).init(arena);
     var list = std.ArrayList(u8).init(arena);
     try list.append('[');
-    for (0..file.facts.len) |seq| {
+    for (0..part.facts.len) |seq| {
         const before = list.items.len;
         if (before > 1) try list.append(',');
         const fact_start = list.items.len;
-        try json_fact_write(file.facts[0 .. seq + 1], list.writer());
+        try json_fact_write(part.facts[0 .. seq + 1], part.first, list.writer());
         const fact_size = list.items.len - fact_start;
         // With the brackets round it.
         if (fact_size + 2 > bytes_max) return error.FactTooLong;
@@ -1149,16 +1199,69 @@ pub fn json_lists(
     try list.append(']');
     assert(list.items.len <= bytes_max);
     // Only a file with no facts has a list with none.
-    if (file.facts.len > 0) assert(list.items.len > 2);
+    if (part.facts.len > 0) assert(list.items.len > 2);
     try lists.append(list.items);
     return lists.items;
 }
 
-/// The last of `facts`, which are its file's up to it: its place in the
-/// file and then the columns of the table `facts`, in their order.
-fn json_fact_write(facts: []const Fact, writer: anytype) !void {
-    const seq: u32 = @intCast(facts.len - 1);
-    const fact = &facts[seq];
+/// A file's facts in parts, each of as many whole trees as are written in
+/// `bytes_max`, a comma with each fact. At least one part, which is empty for
+/// a file with no facts. `TreeTooLong`: one tree alone passes it.
+pub fn parts_cut(
+    arena: std.mem.Allocator,
+    facts: []const Fact,
+    bytes_max: u32,
+) (WriteError || error{ OutOfMemory, TreeTooLong })![]const Part {
+    assert(facts.len < none);
+    assert(trees_whole(facts));
+    var parts = std.ArrayList(Part).init(arena);
+    var first: u32 = 0;
+    var bytes: usize = 0;
+    var tree: u32 = 0;
+    while (tree < facts.len) {
+        assert(facts[tree].under == none);
+        var tree_bytes: usize = 0;
+        var end = tree;
+        while (end < facts.len) : (end += 1) {
+            if (end > tree and facts[end].under == none) break;
+            var counting = std.io.countingWriter(std.io.null_writer);
+            try json_fact_write(facts[0 .. end + 1], 0, counting.writer());
+            tree_bytes += counting.bytes_written + 1;
+        }
+        if (tree_bytes > bytes_max) return error.TreeTooLong;
+        if (bytes + tree_bytes > bytes_max) {
+            assert(tree > first);
+            try parts.append(try part_of(arena, facts, first, tree));
+            first = tree;
+            bytes = 0;
+        }
+        bytes += tree_bytes;
+        tree = end;
+    }
+    assert(bytes <= bytes_max);
+    try parts.append(try part_of(arena, facts, first, @intCast(facts.len)));
+    return parts.items;
+}
+
+fn part_of(
+    arena: std.mem.Allocator,
+    facts: []const Fact,
+    first: u32,
+    end: u32,
+) error{OutOfMemory}!Part {
+    const list = try arena.dupe(Fact, facts[first..end]);
+    for (list) |*fact| {
+        if (fact.under != none) fact.under -= first;
+    }
+    return .{ .first = first, .facts = list };
+}
+
+/// The last of `facts`, which are its part's up to it, and the part begins at
+/// `first`: its place in the file and then the columns of the table `facts`,
+/// in their order.
+fn json_fact_write(facts: []const Fact, first: u32, writer: anytype) !void {
+    const fact = &facts[facts.len - 1];
+    const seq: u32 = first + @as(u32, @intCast(facts.len - 1));
     if (!fact_valid(fact)) unreachable; // Its reader's mistake.
     if (!under_valid(facts)) unreachable;
     try writer.print("[{d},{d},{d},{d},{d},", .{
@@ -1168,7 +1271,7 @@ fn json_fact_write(facts: []const Fact, writer: anytype) !void {
     if (fact.under == none) {
         try writer.writeAll("null");
     } else {
-        try writer.print("{d}", .{fact.under});
+        try writer.print("{d}", .{under_of_file(first, fact.under)});
     }
     try writer.print(",{d},{d},{d},{d}", .{ fact.start, fact.end, fact.line, fact.number });
     for ([_][]const u8{ fact.action, fact.name, fact.text }) |text| {
@@ -1200,15 +1303,26 @@ pub const ReadError = error{ OutOfMemory, FactsDamaged };
 /// read is a text that would be written again byte for byte. What is
 /// returned holds nothing of `lists`.
 pub fn json_read(arena: std.mem.Allocator, lists: []const []const u8) ReadError![]const Fact {
+    return (try part_json_read(arena, 0, lists)).facts;
+}
+
+/// The same of a part that begins at `first`, which `part_json_lists` wrote.
+/// None of its facts is under one before the part.
+pub fn part_json_read(
+    arena: std.mem.Allocator,
+    first: u32,
+    lists: []const []const u8,
+) ReadError!Part {
+    assert(first < none);
     if (lists.len == 0) return error.FactsDamaged;
     var facts = std.ArrayList(Fact).init(arena);
     for (lists) |list| {
         const before = facts.items.len;
-        try json_list_read(arena, &facts, list);
+        try json_list_read(arena, first, &facts, list);
         // Only a file with no facts has a list with none.
         if (facts.items.len == before and lists.len > 1) return error.FactsDamaged;
     }
-    return facts.items;
+    return .{ .first = first, .facts = facts.items };
 }
 
 /// `own` and after them the facts of `list`, which `json_rest_write` wrote
@@ -1220,13 +1334,14 @@ pub fn json_rest_read(
 ) ReadError![]const Fact {
     var facts = std.ArrayList(Fact).init(arena);
     try facts.appendSlice(own);
-    try json_list_read(arena, &facts, list);
+    try json_list_read(arena, 0, &facts, list);
     assert(facts.items.len >= own.len);
     return facts.items;
 }
 
 fn json_list_read(
     arena: std.mem.Allocator,
+    first: u32,
     facts: *std.ArrayList(Fact),
     list: []const u8,
 ) ReadError!void {
@@ -1234,9 +1349,9 @@ fn json_list_read(
     try reader.expect('[');
     if (!reader.take(']')) while (true) {
         // Ends: each turn takes bytes of the list, or refuses it.
-        if (facts.items.len >= none) return error.FactsDamaged;
-        const seq: u32 = @intCast(facts.items.len);
-        try facts.append(try reader.fact_read(arena, seq));
+        if (facts.items.len >= none - first) return error.FactsDamaged;
+        const seq: u32 = first + @as(u32, @intCast(facts.items.len));
+        try facts.append(try reader.fact_read(arena, first, seq));
         if (!under_valid(facts.items)) return error.FactsDamaged;
         if (reader.take(',')) continue;
         try reader.expect(']');
@@ -1249,7 +1364,12 @@ const JsonReader = struct {
     text: []const u8,
     at: usize,
 
-    fn fact_read(reader: *JsonReader, arena: std.mem.Allocator, seq: u32) ReadError!Fact {
+    fn fact_read(
+        reader: *JsonReader,
+        arena: std.mem.Allocator,
+        first: u32,
+        seq: u32,
+    ) ReadError!Fact {
         try reader.expect('[');
         if (try reader.number(u32) != seq) return error.FactsDamaged;
         try reader.expect(',');
@@ -1266,7 +1386,8 @@ const JsonReader = struct {
         const under = if (reader.null_take()) none else under: {
             const under = try reader.number(u32);
             if (under == none) return error.FactsDamaged;
-            break :under under;
+            if (under < first) return error.FactsDamaged;
+            break :under under - first;
         };
         try reader.expect(',');
         const start = try reader.number(u32);
