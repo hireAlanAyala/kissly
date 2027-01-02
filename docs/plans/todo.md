@@ -1442,6 +1442,11 @@ would break a promise.
 
 - [ ] A large Zig project's actions stay one program; only the compiling is split (a
   TigerBeetle engineer's advice). First: no action's code depends on all the others.
+- [ ] Four things a build writes do not come from the facts yet: the code that joins a Rust
+  action to its SDK, the browser's copy of the handlers, the list of files the server hands
+  out, and the part of the project file about tables and files.
+- [ ] Making the facts of a project walks every annotation once for each file, three times a
+  build. Small at 900 files; one pass, before a project of 4,096 is promised.
 - [ ] A server lives on when its `kissly dev` is killed.
 - [ ] Nobody can ask what a build that was refused or killed left behind.
 - [ ] Of 364 kinds of build error, building a project reaches only about 75: why not the rest?
