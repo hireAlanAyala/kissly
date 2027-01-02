@@ -96,6 +96,7 @@ const annotation_comment = @import("annotation_comment.zig");
 const annotation_code = @import("annotation_code.zig");
 const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_database_use = @import("annotation_database_use.zig");
+const compile_facts_scan = @import("compile_facts_scan.zig");
 const annotation_emit = @import("annotation_emit.zig");
 const annotation_folders = @import("annotation_folders.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
@@ -1068,6 +1069,9 @@ pub const StatusSet = struct {
 pub const OperationStatuses = struct {
     operation: []const u8,
     statuses: []const []const u8,
+    /// Where the `[handle]` names each, in its file: read once the build
+    /// has no error (`compile_facts_scan.statuses_place`), and empty before.
+    places: []const Span = &.{},
 };
 
 /// Language-specific pattern for extracting status literals.
@@ -2774,6 +2778,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     var registry = std.ArrayList(OperationEntry).init(allocator);
     defer registry.deinit();
 
+    var returned: ?compile_facts_scan.Scan = null;
     if (registry_path) |path| {
         registry = registry_load(allocator, path, stderr) catch |err| switch (err) {
             error.RegistryInvalid => return error.BuildRefused,
@@ -2797,7 +2802,31 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             try registry_locked_write(stderr, path, registry.items[registry.items.len - added ..]);
             return error.BuildRefused;
         }
-        registry_derive_mutations(registry.items, annotations.items, codes.items, targets);
+        // From here on a generated file is written of what the facts say,
+        // and of what came back from the form they are kept in.
+        const held = try compile_facts_scan.scan_make(allocator, &.{
+            .annotations = annotations.items,
+            .codes = codes.items,
+            .files = files.items,
+            .targets = targets,
+            .statuses = op_statuses.items,
+            .registry = registry.items,
+            .options = .{
+                .body_max = opts.body_max,
+                .zig = switch (opts.zig) {
+                    .server => .server,
+                    .process => .process,
+                },
+                .development = if (opts.client) |given| given.development else false,
+            },
+        });
+        returned = try compile_facts_scan.round(allocator, &held);
+        registry_derive_mutations(
+            registry.items,
+            returned.?.annotations,
+            returned.?.reads,
+            returned.?.targets,
+        );
         // Rewritten only when it grew: an unchanged registry is left
         // byte for byte as it was committed.
         if (added > 0) try registry_write(allocator, path, registry.items);
@@ -2809,12 +2838,12 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 "  = help: give both\n", .{});
             return error.BuildRefused;
         }
+        const project = &returned.?;
         var statuses = try annotation_emit.statuses_collect(
             allocator,
             &diagnostics,
-            annotations.items,
-            codes.items,
-            op_statuses.items,
+            project.annotations,
+            project.statuses,
         );
         defer statuses.deinit();
 
@@ -2832,7 +2861,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     .actions = scan_dir,
                     .plugins = if (opts.zig == .process) opts.plugins_dir else null,
                 },
-                annotations.items,
+                project.annotations,
                 codes.items,
                 files.items,
                 result,
@@ -2851,7 +2880,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             try annotation_files.write(allocator, served_dir, served);
             served_text = try annotation_files.project_text(
                 allocator,
-                annotations.items,
+                project.annotations,
                 registry.items,
                 served,
                 if (opts.client.?.development) served_dir else null,
@@ -2860,7 +2889,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             if (opts.client.?.development) {
                 served_text_learned = try annotation_files.project_text_learned(
                     allocator,
-                    annotations.items,
+                    project.annotations,
                     registry.items,
                     served,
                     served_dir,
@@ -2878,12 +2907,12 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             allocator,
             out_path,
             manifest_path.?,
-            annotations.items,
+            project.annotations,
             registry.items,
-            targets,
+            project.targets,
             statuses.items,
-            op_statuses.items,
-            opts.body_max,
+            project.statuses,
+            project.options.body_max,
             run_dir,
             .{
                 .served = served_text,
@@ -2901,19 +2930,19 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             allocator,
             path,
             scan_dir,
-            annotations.items,
-            codes.items,
+            project.annotations,
+            project.reads,
             registry.items,
-            targets,
+            project.targets,
             digests.build,
         );
         if (opts.actions_rust_path) |path| try annotation_rust_glue.write(allocator, .{
             .out_dir = path,
             .scan_dir = scan_dir,
             .build_digest = digests.build,
-            .body_max = opts.body_max,
+            .body_max = project.options.body_max,
             .client = client,
-        }, annotations.items, codes.items, files.items, registry.items, targets);
+        }, project.annotations, codes.items, files.items, registry.items, project.targets);
         if (says) try stdout.print("Project: {s}\nManifest: {s}\n", .{
             out_path, manifest_path.?,
         });
@@ -4771,11 +4800,12 @@ pub fn cron_prefetch_check(diagnostics: *Diagnostics, annotations: []const Annot
 
 /// Mark as reads the operations whose scanned `[handle]` cannot write,
 /// as workers those with a `[worker]` phase, and as submitted those a
-/// worker names (`targets`).
+/// worker names (`targets`). `reads` are of the annotations, at their
+/// indexes.
 pub fn registry_derive_mutations(
     registry: []OperationEntry,
     annotations: []const Annotation,
-    files: []const CodeRecord,
+    reads: []const compile_facts_scan.Read,
     targets: []const WorkerTarget,
 ) void {
     for (registry) |*entry| {
@@ -4794,7 +4824,10 @@ pub fn registry_derive_mutations(
         // reads. A submitted operation's commit is in the log, with the
         // end of the run it records, whatever it writes.
         if (entry.worker or entry.submitted) continue;
-        entry.mutation = operation_may_write(annotations, files, entry.name);
+        entry.mutation = for (annotations, reads) |ann, read| {
+            if (ann.phase != .execute) continue;
+            if (std.mem.eql(u8, ann.operation, entry.name)) break read.may_write;
+        } else true;
     }
 }
 

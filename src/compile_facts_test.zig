@@ -11,19 +11,41 @@ const facts = @import("compile_facts");
 const Fact = facts.Fact;
 const Kind = facts.Kind;
 
-/// The files that read a source file to facts, and the facts' own. What
-/// makes no fact, a rule or an emitter, is not among them.
+/// The files whose code decides what a fact of a source file says, and the
+/// facts' own. What makes no fact, a rule or an emitter, is not among them.
+/// One that is missing here is the way this check fails in silence: its
+/// change leaves `made_by` as it was, and old facts are taken for new.
 const readers = [_]struct { path: []const u8, source: []const u8 }{
     .{
         .path = "packages/compiler/src/compile_facts.zig",
         .source = @embedFile("compile_facts_source"),
     },
     .{ .path = "src/annotation_binding.zig", .source = @embedFile("annotation_binding.zig") },
+    .{
+        .path = "src/annotation_body_checks.zig",
+        .source = @embedFile("annotation_body_checks.zig"),
+    },
+    .{ .path = "src/annotation_code.zig", .source = @embedFile("annotation_code.zig") },
+    .{
+        .path = "src/annotation_database_use.zig",
+        .source = @embedFile("annotation_database_use.zig"),
+    },
     .{ .path = "src/annotation_emit.zig", .source = @embedFile("annotation_emit.zig") },
+    .{
+        .path = "src/annotation_handle_checks.zig",
+        .source = @embedFile("annotation_handle_checks.zig"),
+    },
     .{ .path = "src/annotation_placement.zig", .source = @embedFile("annotation_placement.zig") },
+    .{ .path = "src/annotation_rust.zig", .source = @embedFile("annotation_rust.zig") },
+    .{
+        .path = "src/annotation_rust_workers.zig",
+        .source = @embedFile("annotation_rust_workers.zig"),
+    },
     .{ .path = "src/annotation_scanner.zig", .source = @embedFile("annotation_scanner.zig") },
+    .{ .path = "src/annotation_sql.zig", .source = @embedFile("annotation_sql.zig") },
     .{ .path = "src/annotation_zig_phases.zig", .source = @embedFile("annotation_zig_phases.zig") },
     .{ .path = "src/annotation_zig_plan.zig", .source = @embedFile("annotation_zig_plan.zig") },
+    .{ .path = "src/compile_facts_scan.zig", .source = @embedFile("compile_facts_scan.zig") },
 };
 
 /// The digest of the readers' source: the first 8 bytes of SHA-256 over
@@ -102,11 +124,11 @@ test "compile facts: numbers, which are in databases, stay what they are" {
         \\import 9: sdk 1 project 2 other 3
         \\use 10:
         \\declared 11: context_type 1 status_enum 2 prefetch_struct 3
+        \\mutation 34: yes 1 no 2 unknown 3
         \\plan 32: one_trip 1 loop 2 sql_built 3 sometimes 4 database_given 5 queries_many 6
     ++ " parameter 7 returned_object 8 route 9 keys 10\n" ++
         \\server_parameter 33: path_id 1 path_parameter 2 body_field 3 query_parameter 4 no_id 5
     ++ " literal 6 body_list 7 now 8 visitor 9 user 10\n" ++
-        \\mutation 34: yes 1 no 2 unknown 3
         \\table 64:
         \\column 65:
         \\constraint 66:
@@ -164,11 +186,8 @@ fn view_random(comptime View: type, arena: std.mem.Allocator, prng: *PRNG) !View
             view.function = "";
         },
         facts.Function => view.body_start = prng.range_inclusive(u32, 101, 200),
-        facts.Parameter, facts.ServerParameter => if (view.source == .literal) {
-            view.order = null;
-        } else {
+        facts.Parameter, facts.ServerParameter => if (view.source != .literal) {
             view.literal = 0;
-            view.order = prng.int(u32);
         },
         else => {},
     }
@@ -344,6 +363,8 @@ test "compile facts: each thing a list may not hold" {
     const arena = arena_state.allocator();
     const good = "[[0,3,0,0,1,null,3,20,1,9,\"\",\"f\",\"\"]]";
     try testing.expectEqual(1, (try facts.json_read(arena, &.{good})).len);
+    const literal = good[0 .. good.len - 1] ++ ",[1,6,2,3,0,0,3,20,1,-7,\"a\",\"\",\"\"]]";
+    try testing.expectEqual(2, (try facts.json_read(arena, &.{literal})).len);
     for ([_][]const u8{
         "",
         "[",
@@ -368,6 +389,9 @@ test "compile facts: each thing a list may not hold" {
         // A function with no name; a plan with no action.
         "[[0,3,0,0,1,null,3,20,1,9,\"\",\"\",\"\"]]",
         "[[0,32,2,1,0,null,3,20,1,0,\"\",\"\",\"\"]]",
+        // A parameter under no query, and a number of one that is no literal.
+        "[[0,6,2,1,0,null,3,20,1,0,\"a\",\"\",\"\"]]",
+        good[0 .. good.len - 1] ++ ",[1,6,2,1,0,0,3,20,1,7,\"a\",\"\",\"\"]]",
         // One value more, one less.
         "[[0,3,0,0,1,null,3,20,1,9,\"\",\"f\",\"\",0]]",
         "[[0,3,0,0,1,null,3,20,1,9,\"\",\"f\"]]",
@@ -443,4 +467,24 @@ test "compile facts: every field is in the hash" {
     file.facts = &.{fact};
     file.path = "src/b.zig";
     try testing.expectEqual(hash, file.hash());
+}
+
+test "compile facts: what is of the file alone is before what is of the project" {
+    const place: facts.Place = .{ .start = 0, .end = 9, .line = 1, .action = "a" };
+    const annotation = facts.annotation_fact(place, .{
+        .binds = .none,
+        .comment_refused = false,
+        .function = "",
+    });
+    var under = place;
+    under.under = 0;
+    const plan = facts.plan_fact(under, .one_trip);
+    const parameter = facts.server_parameter_fact(under, .{ .source = .now });
+    const list = [_]Fact{ annotation, plan, parameter };
+    for (0..list.len + 1) |len| {
+        try testing.expectEqual(@min(len, 1), facts.facts_own(list[0..len]).len);
+    }
+    var taken = facts.facts_under(&list, .server_parameter, 0);
+    try testing.expectEqual(&list[2], taken.next().?);
+    try testing.expectEqual(null, taken.next());
 }

@@ -18,7 +18,6 @@ const PrefetchKey = @import("annotation_body_checks.zig").PrefetchKey;
 
 const scanner = @import("annotation_scanner.zig");
 const Annotation = scanner.Annotation;
-const CodeRecord = scanner.CodeRecord;
 const Diagnostic = scanner.Diagnostic;
 const Diagnostics = scanner.Diagnostics;
 const Kind = scanner.Kind;
@@ -32,7 +31,6 @@ const find_adapter = scanner.find_adapter;
 const registry_value_root = scanner.registry_value_root;
 const snake_case_valid = scanner.snake_case_valid;
 const status_name_reserved = scanner.status_name_reserved;
-const status_returned = scanner.status_returned;
 const string_less = scanner.string_less;
 const worker_timeout_ms = scanner.worker_timeout_ms;
 
@@ -56,28 +54,25 @@ pub const statuses_framework = [_][]const u8{"ok"};
 /// numbers may change from build to build. A status that cannot be
 /// one, and the status that passes the limit, are added to
 /// `diagnostics`, where the `[handle]` that returns it names it.
-/// `op_statuses` are read from the bodies of `files`
-/// (`extract_statuses_from_handle`).
+/// `op_statuses` have their places.
 pub fn statuses_collect(
     allocator: std.mem.Allocator,
     diagnostics: *Diagnostics,
     annotations: []const Annotation,
-    files: []const CodeRecord,
     op_statuses: []const OperationStatuses,
 ) !std.ArrayList([]const u8) {
     var statuses = std.ArrayList([]const u8).init(allocator);
     errdefer statuses.deinit();
 
     const statuses_max = protocol.statuses_max;
-    for (op_statuses) |operation| {
-        for (operation.statuses) |name| {
+    for (op_statuses) |*operation| {
+        for (operation.statuses, 0..) |name, index| {
             if (!snake_case_valid(name) or status_name_reserved(name)) {
                 diagnostics.add(status_diagnostic(
                     .status_name_invalid,
                     annotations,
-                    files,
-                    operation.operation,
-                    name,
+                    operation,
+                    index,
                 ));
                 continue;
             }
@@ -91,9 +86,8 @@ pub fn statuses_collect(
                 diagnostics.add(status_diagnostic(
                     .statuses_too_many,
                     annotations,
-                    files,
-                    operation.operation,
-                    name,
+                    operation,
+                    index,
                 ));
             }
             try statuses.append(name);
@@ -105,27 +99,25 @@ pub fn statuses_collect(
     return statuses;
 }
 
-/// A diagnostic about `status`, which `operation`'s `[handle]` returns:
-/// at where its body names it, under its annotation.
+/// A diagnostic about the status at `index` of those `operation`'s
+/// `[handle]` returns: at where its body names it, under its annotation.
 fn status_diagnostic(
     kind: Kind,
     annotations: []const Annotation,
-    files: []const CodeRecord,
-    operation: []const u8,
-    status: []const u8,
+    operation: *const OperationStatuses,
+    index: usize,
 ) Diagnostic {
     const handle = for (annotations) |ann| {
-        if (ann.phase == .execute and std.mem.eql(u8, ann.operation, operation)) break ann;
+        if (ann.phase != .execute) continue;
+        if (std.mem.eql(u8, ann.operation, operation.operation)) break ann;
     } else unreachable; // A status is read from a [handle].
     // A status the framework's are not is read from a body: a skipped
     // [handle] returns only `ok`.
     assert(handle.binding == .function);
-    const content = files[handle.file_index].code;
-    const place = status_returned(handle, content, status) orelse unreachable;
-    assert(place.file == handle.file_index);
-    return diagnostic.make(kind, handle.file_index, place.span, .{
+    assert(operation.places.len == operation.statuses.len);
+    return diagnostic.make(kind, handle.file_index, operation.places[index], .{
         .annotation = handle.span,
-        .name = status,
+        .name = operation.statuses[index],
     });
 }
 

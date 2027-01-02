@@ -34,7 +34,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0x9b503c9cc76ecc0d;
+pub const readers_digest: u64 = 0xaca438c2d8e08014;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.
@@ -65,10 +65,12 @@ pub const Kind = enum(u8) {
     import = 9,
     use = 10,
     declared = 11,
-    // Worked out from the facts above, of the same file.
+    // Worked out from the facts above. Of the same file:
+    mutation = 34,
+    // Of the project, for they follow an action's route, which may be in
+    // another file: after every other fact of a list (`facts_own`).
     plan = 32,
     server_parameter = 33,
-    mutation = 34,
     // Of schema.sql and migrations/.
     table = 64,
     column = 65,
@@ -372,13 +374,11 @@ pub fn query_fact(place: Place, query: Query) Fact {
     });
 }
 
-/// One value given to a query, as the code names it: under the query, in
-/// the order given.
+/// One value given to a query, as the code names it: under the query. Which
+/// of its values it is, is where its fact stands among them (`facts_under`).
 pub const Parameter = struct {
     source: Source,
-    /// Its place among the query's, from 0. Not kept of a literal, whose
-    /// number is the literal: it is where its fact stands among them.
-    order: ?u32,
+    /// Of another source, 0.
     literal: i64 = 0,
     field: []const u8 = "",
     /// A list's: the field of each of its items.
@@ -397,51 +397,32 @@ pub const Parameter = struct {
 };
 
 pub fn parameter_of(fact: *const Fact) Parameter {
-    const source: Parameter.Source = how_of(.parameter, fact);
     return .{
-        .source = source,
-        .order = if (source == .literal) null else @intCast(fact.number),
-        .literal = if (source == .literal) fact.number else 0,
+        .source = how_of(.parameter, fact),
+        .literal = fact.number,
         .field = fact.name,
         .subfield = fact.text,
     };
 }
 
 pub fn parameter_fact(place: Place, parameter: Parameter) Fact {
-    assert((parameter.source == .literal) == (parameter.order == null));
-    if (parameter.source != .literal) assert(parameter.literal == 0);
     return fact_make(.parameter, place, parameter.source, {}, .{
         .name = parameter.field,
         .text = parameter.subfield,
-        .number = parameter.order orelse parameter.literal,
+        .number = parameter.literal,
     });
 }
 
 /// A status a handle returns, or a render answers.
-pub const Status = struct {
-    name: []const u8,
-    /// A write may have run before the handle returns it.
-    write_before: bool,
-    /// It says no: the operation changes nothing.
-    refusal: bool,
-
-    const Flags = packed struct(u8) { write_before: bool, refusal: bool, unused: u6 = 0 };
-};
+pub const Status = struct { name: []const u8 };
 
 pub fn status_of(fact: *const Fact) Status {
-    const flags = flags_of(.status, fact);
-    return .{
-        .name = fact.name,
-        .write_before = flags.write_before,
-        .refusal = flags.refusal,
-    };
+    assert(fact.kind == .status);
+    return .{ .name = fact.name };
 }
 
 pub fn status_fact(place: Place, status: Status) Fact {
-    return fact_make(.status, place, {}, .{
-        .write_before = status.write_before,
-        .refusal = status.refusal,
-    }, .{ .name = status.name });
+    return fact_make(.status, place, {}, {}, .{ .name = status.name });
 }
 
 /// The name a prefetch returns a query's rows under: under the query, or
@@ -552,11 +533,10 @@ pub fn plan_fact(place: Place, plan: Plan) Fact {
 }
 
 /// Where the server takes one value of a query from in the request: under
-/// the query, in the order given.
+/// the query, and which of its values as a `Parameter` is.
 pub const ServerParameter = struct {
     source: Source,
-    /// As `Parameter.order`.
-    order: ?u32,
+    /// Of another source, 0.
     literal: i64 = 0,
     name: []const u8 = "",
     /// A list's: the field of each of its items. A query parameter's: what
@@ -590,12 +570,10 @@ pub const ServerParameter = struct {
 };
 
 pub fn server_parameter_of(fact: *const Fact) ServerParameter {
-    const source: ServerParameter.Source = how_of(.server_parameter, fact);
     const flags = flags_of(.server_parameter, fact);
     return .{
-        .source = source,
-        .order = if (source == .literal) null else @intCast(fact.number),
-        .literal = if (source == .literal) fact.number else 0,
+        .source = how_of(.server_parameter, fact),
+        .literal = fact.number,
         .name = fact.name,
         .text = fact.text,
         .absent = if (flags.absent_empty)
@@ -610,8 +588,6 @@ pub fn server_parameter_of(fact: *const Fact) ServerParameter {
 }
 
 pub fn server_parameter_fact(place: Place, parameter: ServerParameter) Fact {
-    assert((parameter.source == .literal) == (parameter.order == null));
-    if (parameter.source != .literal) assert(parameter.literal == 0);
     return fact_make(.server_parameter, place, parameter.source, .{
         .absent_empty = parameter.absent == .empty,
         .absent_fallback = parameter.absent == .fallback,
@@ -619,7 +595,7 @@ pub fn server_parameter_fact(place: Place, parameter: ServerParameter) Fact {
     }, .{
         .name = parameter.name,
         .text = parameter.text,
-        .number = parameter.order orelse parameter.literal,
+        .number = parameter.literal,
     });
 }
 
@@ -718,6 +694,45 @@ pub fn migration_fact(place: Place, migration: Migration) Fact {
     });
 }
 
+/// The facts that come from the file's own text alone: what may be kept
+/// under its path and its text's hash. The rest, which are last, hold for
+/// this project only.
+pub fn facts_own(facts: []const Fact) []const Fact {
+    const own = for (facts, 0..) |fact, seq| {
+        if (of_project(fact.kind)) break seq;
+    } else facts.len;
+    for (facts[own..]) |fact| assert(of_project(fact.kind));
+    return facts[0..own];
+}
+
+fn of_project(kind: Kind) bool {
+    return kind == .plan or kind == .server_parameter;
+}
+
+/// The facts of one kind under the fact at `under`, in their order: a
+/// query's parameters as they are given to it. A fact is after the one it
+/// is under.
+pub fn facts_under(facts: []const Fact, kind: Kind, under: u32) UnderIterator {
+    assert(under < facts.len);
+    return .{ .facts = facts, .kind = kind, .under = under, .at = under + 1 };
+}
+
+pub const UnderIterator = struct {
+    facts: []const Fact,
+    kind: Kind,
+    under: u32,
+    at: u32,
+
+    pub fn next(iterator: *UnderIterator) ?*const Fact {
+        while (iterator.at < iterator.facts.len) {
+            const fact = &iterator.facts[iterator.at];
+            iterator.at += 1;
+            if (fact.kind == iterator.kind and fact.under == iterator.under) return fact;
+        }
+        return null;
+    }
+};
+
 /// The choice `Fact.how` holds for a kind; void for a kind with none.
 pub fn HowType(comptime kind: Kind) type {
     return switch (kind) {
@@ -743,10 +758,10 @@ fn FlagsType(comptime kind: Kind) type {
         .annotation => Annotation.Flags,
         .function => Function.Flags,
         .query => Query.Flags,
-        .status => Status.Flags,
         .server_parameter => ServerParameter.Flags,
         .column => Column.Flags,
-        .directive, .call, .parameter, .key, .import, .use, .declared => void,
+        .directive, .call, .parameter, .status, .key => void,
+        .import, .use, .declared => void,
         .plan, .mutation, .table, .constraint, .index, .migration => void,
     };
 }
@@ -849,14 +864,15 @@ fn fact_valid(fact: *const Fact) bool {
     };
 }
 
-/// A literal is any whole number; every other number counts something.
+/// A literal is any whole number, and another parameter has none; every
+/// other number counts something.
 fn number_valid(fact: *const Fact) bool {
     const literal = switch (fact.kind) {
         .parameter => how_of(.parameter, fact) == .literal,
         .server_parameter => how_of(.server_parameter, fact) == .literal,
-        else => false,
+        else => null,
     };
-    if (literal) return true;
+    if (literal) |is_literal| return is_literal or fact.number == 0;
     return fact.number >= 0 and fact.number <= std.math.maxInt(u32);
 }
 

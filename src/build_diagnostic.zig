@@ -885,6 +885,8 @@ pub const Kind = enum(u16) {
     sql_names_reserved_table,
     sql_not_literal,
     sql_too_long,
+    // `annotation_native_sql.zig`.
+    sql_not_utf8,
     write_replace,
     query_all_without_limit,
     query_all_limit_not_number,
@@ -2416,6 +2418,14 @@ const texts_sql = .{
             "spans lines; a value is a parameter: " ++
             "`db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id], " ++
             "{ rows: 1 })`",
+    ),
+    .sql_not_utf8 = error_text(
+        "a [prefetch]'s SQL holds bytes that are not UTF-8 text",
+        "an escape in it, such as `\\xff`, makes them",
+        "SQL is text, and SQLite takes text as UTF-8: what it does with other bytes is " ++
+            "not defined",
+        "write the bytes in the SQL as `x'ff'`, or give them as a parameter, " ++
+            "`t.Blob{ .bytes = \"\\xff\" }`",
     ),
     .sql_too_long = error_text(
         "SQL is longer than the server runs",

@@ -29,11 +29,13 @@ const diagnostic = @import("build_diagnostic.zig");
 const mistakes = @import("annotation_mistakes.zig");
 const product = @import("product.zig");
 const annotation_emit = @import("annotation_emit.zig");
+const compile_facts_scan = @import("compile_facts_scan.zig");
 const scanner = @import("annotation_scanner.zig");
 const zig_phases = @import("annotation_zig_phases.zig");
 
 const Annotation = scanner.Annotation;
 const PrefetchKey = body_checks.PrefetchKey;
+const Read = compile_facts_scan.Read;
 
 pub const ZigPlacement = enum {
     server,
@@ -157,7 +159,7 @@ pub fn actions_write(
     path: []const u8,
     scan_dir: []const u8,
     annotations: []const Annotation,
-    files: []const scanner.CodeRecord,
+    reads: []const Read,
     registry: []const scanner.OperationEntry,
     targets: []const scanner.WorkerTarget,
     build_digest: u128,
@@ -169,7 +171,7 @@ pub fn actions_write(
         arena_state.allocator(),
         scan_dir,
         annotations,
-        files,
+        reads,
         registry,
         targets,
     );
@@ -193,7 +195,7 @@ fn actions_text(
     arena: std.mem.Allocator,
     scan_dir: []const u8,
     annotations: []const Annotation,
-    files: []const scanner.CodeRecord,
+    reads: []const Read,
     registry: []const scanner.OperationEntry,
     targets: []const scanner.WorkerTarget,
 ) ![]const u8 {
@@ -226,7 +228,7 @@ fn actions_text(
         }
         const named = binding.worker_target_find(targets, entry.name) != null;
         if (kind == .cron or named) {
-            try unasked_emit(arena, w, scan_dir, annotations, files, entry.name);
+            try unasked_emit(arena, w, scan_dir, annotations, reads, entry.name);
         }
         try w.writeAll("    };\n");
     }
@@ -251,17 +253,16 @@ fn unasked_emit(
     w: anytype,
     scan_dir: []const u8,
     annotations: []const Annotation,
-    files: []const scanner.CodeRecord,
+    reads: []const Read,
     operation: []const u8,
 ) !void {
     // One of each of the three functions at most.
     var types: [3][]const u8 = undefined;
     var count: u32 = 0;
     for ([_]scanner.Phase{ .prefetch, .execute, .render }) |phase| {
-        for (annotations) |*ann| {
+        for (annotations, reads) |*ann, *read| {
             if (ann.phase != phase or !std.mem.eql(u8, ann.operation, operation)) continue;
-            const code = files[ann.file_index].code;
-            const name = try zig_phases.context_type(arena, code, ann) orelse continue;
+            const name = read.context_type orelse continue;
             const bound = (try annotation_emit.handler_phase_bound(
                 arena,
                 annotations,
@@ -798,7 +799,8 @@ test "placement: the table of actions, its paths from the folder that was scanne
     try testing.expectEqual(@as(u32, 0), scanned.diagnostics.errors_total);
 
     const files = scanned.files[0..1];
-    const text = try actions_text(arena, "app/src/", annotations, files, &registry_test, &.{});
+    const reads = try compile_facts_scan.reads_make(arena, annotations, files);
+    const text = try actions_text(arena, "app/src/", annotations, reads, &registry_test, &.{});
     try testing.expectEqualStrings(actions_header ++
         "pub const actions = struct {\n" ++
         "    pub const get_order = struct {\n" ++
@@ -832,7 +834,7 @@ test "placement: the table of actions, its paths from the folder that was scanne
         arena,
         "app/src/",
         others,
-        other.files[0..1],
+        try compile_facts_scan.reads_make(arena, others, other.files[0..1]),
         &registry,
         &.{},
     );
@@ -930,7 +932,8 @@ test "placement: workers and crons in Zig, in a process, and their table" {
         .{ .name = "sweep", .value = 3, .mutation = true },
         .{ .name = "unpaid", .value = 4, .mutation = true },
     };
-    const text = try actions_text(arena, "src", annotations, files, &registry, targets);
+    const reads = try compile_facts_scan.reads_make(arena, annotations, files);
+    const text = try actions_text(arena, "src", annotations, reads, &registry, targets);
     const from = " = @" ++ "import(\"pay.zig\").";
     const unasked = "        pub const unasked = .{\n" ++
         "            @" ++ "import(\"pay.zig\").Request,\n" ++

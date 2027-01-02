@@ -489,8 +489,7 @@ const RouteFollow = struct {
                 const source = try follow.value(data.lhs, depth + 1);
                 // The action does not run without it.
                 if (tree.nodes.items(.tag)[data.rhs] == .@"return") return source;
-                const text = try zig_phases.text_read(follow.arena, tree, data.rhs, 0) orelse
-                    return .unknown;
+                const text = try follow.fallback_read(data.rhs) orelse return .unknown;
                 return or_else(source, text);
             },
             .@"if" => return follow.value_if(tree.fullIf(node).?, depth),
@@ -515,8 +514,7 @@ const RouteFollow = struct {
         const sides = tree.nodes.items(.data)[condition];
         if (!zig_phases.method_is(tree, sides.lhs, name, "len")) return .unknown;
         if (!std.mem.eql(u8, tree.getNodeSource(sides.rhs), "0")) return .unknown;
-        const other = try zig_phases.text_read(follow.arena, tree, given.ast.else_expr, 0) orelse
-            return .unknown;
+        const other = try follow.fallback_read(given.ast.else_expr) orelse return .unknown;
 
         const source = try follow.value(given.ast.then_expr, depth + 1);
         if (source != .query_param) return .unknown;
@@ -531,6 +529,15 @@ const RouteFollow = struct {
             .absent = .fallback_or_empty,
             .fallback = other,
         } };
+    }
+
+    /// The text taken when there is none. One that an escape makes other than
+    /// UTF-8 (`\xff`) is not followed: the facts, which are JSON, cannot hold
+    /// it (`compile_facts_scan.round`).
+    fn fallback_read(follow: *const RouteFollow, node: Node.Index) Error!?[]const u8 {
+        const text = try zig_phases.text_read(follow.arena, follow.tree, node, 0) orelse
+            return null;
+        return if (std.unicode.utf8ValidateSlice(text)) text else null;
     }
 
     fn param_value(follow: *const RouteFollow, name: []const u8) RouteValue {
@@ -899,12 +906,15 @@ test "plan: where a route takes the id and the data from" {
     ));
     try route_expect("const q = params.get(\"q\") orelse \"\";\n" ++ init ++
         "null, Data{ .a = if (q.len > 0) q else \"x\" });", .no_id, query(.fallback_or_empty, "x"));
+    const letter = "null, .{ .a = params.get(\"q\") orelse \"\\xc3\\xa9\" });";
+    try route_expect(init ++ letter, .no_id, query(.fallback, "é"));
     // Text another than the one the server would take.
     inline for (.{
         "params.get(\"q\") != null",               "q.len > 0",
         "if (params.get(\"q\")) |q| q else \"x\"", "trimmed(params.get(\"q\"))",
         "params.get(\"q\").?[1..]",                "\"x\"",
-        "if (q.len > 1) q else \"x\"",
+        "if (q.len > 1) q else \"x\"",             "if (q.len > 0) q else \"\\xff\"",
+        "params.get(\"q\") orelse \"\\xff\"",
     }) |given| {
         try route_expect("const q = params.get(\"q\") orelse \"\";\n" ++ init ++
             "null, Data{ .a = " ++ given ++ " });", .no_id, null);

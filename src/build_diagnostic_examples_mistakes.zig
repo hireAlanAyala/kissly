@@ -280,6 +280,15 @@ pub fn example_client(kind: Kind) ?Example {
             .source = "export const place = \"caf\xe9\";\n",
             .at = "\xe9",
         },
+        .sql_not_utf8 => .{
+            .path = "src/orders.zig",
+            .source = "// [prefetch] .get_mark\n" ++
+                "pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Rows) {\n" ++
+                "    return .{\n        .mark = storage.query(MarkRow, " ++
+                "\"SELECT id FROM marks WHERE mark = '\\xff'\", .{}),\n    };\n}\n",
+            .at = "\"SELECT id FROM marks WHERE mark = '\\xff'\"",
+            .in = "[prefetch] .get_mark",
+        },
         else => null,
     };
 }

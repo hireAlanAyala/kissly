@@ -4,6 +4,9 @@
 //!
 //! - a lifecycle runs what it may, and no REPLACE;
 //! - a statement is no longer than the server runs;
+//! - a prefetch's SQL is text. A file is UTF-8, but a string of Zig may say
+//!   other bytes with an escape (`\xff`). Rust has no such escape in a
+//!   string, and one of TypeScript's that is no character is U+FFFD;
 //! - a list's SQL ends with a `LIMIT` whose value is a number.
 //!
 //! Each language's reader gives its calls (`annotation_zig_phases.zig`,
@@ -114,6 +117,11 @@ fn call_check(
         .nobody => sql_calls.statement_check(diagnostics, ann.*, call.argument, call.sql),
     }
     if (call.sql.len > sql_calls.text_max) say(diagnostics, .sql_too_long, ann, call);
+    // The facts keep a prefetch's SQL, in JSON, which holds no other bytes
+    // (`compile_facts_scan.round`).
+    if (ann.phase == .prefetch and !std.unicode.utf8ValidateSlice(call.sql)) {
+        say(diagnostics, .sql_not_utf8, ann, call);
+    }
     if (refused != null or !call.list) return;
     switch (annotation_query_limit.limit_read(call.sql)) {
         .fixed => {},
@@ -195,6 +203,29 @@ test "native sql: a list in Zig has its most rows in its SQL" {
         "pub fn w(ctx: t.WorkerContext(D), db: *t.ReadDb) !void {\n" ++
         "    _ = db.query_all(Row, 9, " ++ none ++ ", .{});\n}\n";
     try refusals_expect("src/a.zig", worker, &.{.{ .query_all_without_limit, none }});
+}
+
+test "native sql: a prefetch's SQL in Zig is UTF-8, whatever its escapes" {
+    const head = zig_prefetch ++ "    return .{ .row = db.query(Row, ";
+    const byte = "\"SELECT '\\xff'\"";
+    // Half of a letter, and one whose halves are in two strings.
+    const half = "\"SELECT '\\xc3'\"";
+    const halves = "\"SELECT '\\xc3\" ++ \"\\xa9'\"";
+    // One trip, and two: the server does not know `mark`.
+    for ([_][]const u8{ ", .{}) };\n}\n", ", .{mark}) };\n}\n" }) |tail| {
+        for ([_][]const u8{ byte, half }) |refused| {
+            const source = try std.mem.concat(testing.allocator, u8, &.{ head, refused, tail });
+            defer testing.allocator.free(source);
+
+            try refusals_expect("src/a.zig", source, &.{.{ .sql_not_utf8, refused }});
+        }
+        for ([_][]const u8{ "\"SELECT '\\xc3\\xa9'\"", halves, "\"SELECT x'ff'\"" }) |taken| {
+            const source = try std.mem.concat(testing.allocator, u8, &.{ head, taken, tail });
+            defer testing.allocator.free(source);
+
+            try refusals_expect("src/a.zig", source, &.{});
+        }
+    }
 }
 
 test "native sql: a write in Zig replaces no rows, and is a write" {

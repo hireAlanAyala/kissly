@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const annotation_emit = @import("annotation_emit.zig");
+const compile_facts_scan = @import("compile_facts_scan.zig");
 const scanner = @import("annotation_scanner.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const annotation_binding = @import("annotation_binding.zig");
@@ -2287,7 +2288,17 @@ test "registry_derive_mutations: root, body-less, worker, submitted and unscanne
         },
     };
 
-    registry_derive_mutations(&registry, &annotations, &files, &targets);
+    var reads: [annotations.len]compile_facts_scan.Read = undefined;
+    for (&annotations, &reads) |ann, *read| {
+        const handle = ann.phase == .execute;
+        read.* = .{
+            .may_write = handle and
+                scanner.operation_may_write(&annotations, &files, ann.operation),
+            .asynchronous = false,
+            .context_type = null,
+        };
+    }
+    registry_derive_mutations(&registry, &annotations, &reads, &targets);
     try std.testing.expect(!registry[0].mutation); // root
     try std.testing.expect(!registry[1].mutation); // cannot write
     try std.testing.expect(registry[2].mutation); // writes
@@ -2458,7 +2469,6 @@ test "statuses_collect: `ok` first, the rest by name, each once" {
         std.testing.allocator,
         &diagnostics,
         &.{},
-        &.{},
         &op_statuses,
     );
     defer statuses.deinit();
@@ -2472,7 +2482,7 @@ test "statuses_collect: `ok` first, the rest by name, each once" {
     }
 
     // No handlers at all: `ok` still exists.
-    var none = try statuses_collect(std.testing.allocator, &diagnostics, &.{}, &.{}, &.{});
+    var none = try statuses_collect(std.testing.allocator, &diagnostics, &.{}, &.{});
     defer none.deinit();
 
     try std.testing.expectEqual(@as(u32, 0), diagnostics.errors_total);
@@ -2501,13 +2511,16 @@ test "statuses_collect: a status that cannot be an enum field is an error, at it
         .operation = "get_item",
         .statuses = read_owned,
     }};
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    const codes = [_]CodeRecord{.{ .path = "t.ts", .code = content }};
     var diagnostics: Diagnostics = .{};
     var statuses = try statuses_collect(
         std.testing.allocator,
         &diagnostics,
         &.{handle},
-        &.{.{ .path = "t.ts", .code = content }},
-        &op_statuses,
+        try compile_facts_scan.statuses_place(arena.allocator(), &.{handle}, &codes, &op_statuses),
     );
     defer statuses.deinit();
 
@@ -2567,8 +2580,7 @@ test "statuses_collect: the status past the limit is an error, at its name" {
         std.testing.allocator,
         &diagnostics,
         &annotations,
-        &codes,
-        &op_statuses,
+        try compile_facts_scan.statuses_place(allocator, &annotations, &codes, &op_statuses),
     );
     defer statuses.deinit();
 

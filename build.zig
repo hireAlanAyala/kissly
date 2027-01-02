@@ -1471,6 +1471,7 @@ fn build_fuzz(
     // tree-sitter.
     tree_sitter_link(b, fuzz_exe);
     client_engine_add(b, fuzz_exe);
+    compile_facts_add(b, fuzz_exe);
     steps.install.dependOn(&b.addInstallArtifact(fuzz_exe, .{}).step);
 
     const fuzz_sidecar_exe = b.addExecutable(.{
@@ -1725,6 +1726,7 @@ fn build_cli(
     // `kissly build` reads the page's JavaScript (`client_js.zig`).
     tree_sitter_link(b, cli_exe);
     client_engine_add(b, cli_exe);
+    compile_facts_add(b, cli_exe);
 
     cli_exe.step.dependOn(options.native_addon_step);
     const cli_install = build_project.HandedOut.add(b, cli_exe, cli_install_dir);
@@ -2002,6 +2004,7 @@ fn build_scanner(
     link_sqlite(exe);
     tree_sitter_link(b, exe);
     client_engine_add(b, exe);
+    compile_facts_add(b, exe);
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
 
     const cmd = b.addRunArtifact(exe);
@@ -2382,6 +2385,7 @@ fn add_module_tests(
                 link_sqlite(t);
                 tree_sitter_link(b, t);
                 client_engine_add(b, t);
+                compile_facts_add(b, t);
             },
         }
         const run = test_run(b, t, "unit-test");
@@ -3235,6 +3239,7 @@ fn adapter_app_pages(
     link_sqlite(scanner);
     tree_sitter_link(b, scanner);
     client_engine_add(b, scanner);
+    compile_facts_add(b, scanner);
     const scan = b.addRunArtifact(scanner);
     scan.addDirectoryArg(project.getDirectory());
     const built = scan.addOutputDirectoryArg("project");
