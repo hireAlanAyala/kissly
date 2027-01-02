@@ -948,6 +948,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             path: [*:0]const u8,
             file: authorizer.OpenFile,
         ) error{SqliteOpenFailed}!Storage {
+            sqlite.version_check();
             sqlite_memory.keep_freed();
             var db: ?*c.sqlite3 = null;
             const rc = authorizer.open(path, &db, file);
