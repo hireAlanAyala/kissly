@@ -25,14 +25,14 @@ const OperationStatuses = scanner.OperationStatuses;
 const Scan = compile_facts_scan.Scan;
 
 /// A project read as `scan` reads it, up to where its facts are made.
-const Reading = struct {
+pub const Reading = struct {
     arena: std.mem.Allocator,
     diagnostics: diagnostic.List = .{},
     annotations: std.ArrayList(Annotation),
     files: std.ArrayList(diagnostic.File),
     codes: std.ArrayList(CodeRecord),
 
-    fn init(arena: std.mem.Allocator) Reading {
+    pub fn init(arena: std.mem.Allocator) Reading {
         return .{
             .arena = arena,
             .annotations = std.ArrayList(Annotation).init(arena),
@@ -41,7 +41,7 @@ const Reading = struct {
         };
     }
 
-    fn file_add(reading: *Reading, path: []const u8, content: []const u8) !void {
+    pub fn file_add(reading: *Reading, path: []const u8, content: []const u8) !void {
         const errors = try scanner.file_scan(
             reading.arena,
             &reading.diagnostics,
@@ -55,7 +55,7 @@ const Reading = struct {
         try reading.codes.append(.{ .path = path, .code = content });
     }
 
-    fn folder_add(reading: *Reading, path: []const u8) !void {
+    pub fn folder_add(reading: *Reading, path: []const u8) !void {
         var errors: u32 = 0;
         const reader: annotation_folders.Reader = .{
             .allocator = reading.arena,
@@ -71,7 +71,7 @@ const Reading = struct {
     }
 
     /// What the scan then holds, of which no check refused a thing.
-    fn scan(reading: *Reading, zig: annotation_placement.ZigPlacement) !Scan {
+    pub fn scan(reading: *Reading, zig: annotation_placement.ZigPlacement) !Scan {
         const arena = reading.arena;
         const diagnostics = &reading.diagnostics;
         const annotations = reading.annotations.items;

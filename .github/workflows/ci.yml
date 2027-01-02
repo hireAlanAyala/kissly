@@ -121,6 +121,9 @@ jobs:
       # (src/handoff_tsan_test.zig); harmless where not needed (see
       # test-arm64).
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      # test-compile, in the first half, builds projects in Rust too.
+      - if: matrix.half == 'test-unit'
+        run: bash src/scripts/rust_toolchain.sh
       - run: ./zig/zig build ci -- ${{ matrix.half }}
       # That the hand-off's test under ThreadSanitizer can fail: its
       # controls must each show a race (src/scripts/handoff_checks.sh).

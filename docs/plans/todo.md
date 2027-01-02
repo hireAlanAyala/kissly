@@ -1003,6 +1003,28 @@ framework's, and mended there, never by an exception for the compiler.
 
 **The tools' beside it: `dev` and `check`**: "How long a developer waits", above, rows 1, 3, 4 and 6.
 
+**Two ways to build, compared** (`zig build test-compile`, 2027-01-01)
+
+- [ ] OWNER: `KISSLY_GENERATE_ONLY` and `KISSLY_COMPILE_WITH` are variables for that test alone: the
+  first ends `build` and `dev` before the server is compiled, the second says what makes the
+  files. Neither is in a help or the guide. Say if you want them another way.
+
+What its series found in today's build: three things a used `framework/` keeps that one
+from nothing does not have. Nothing reads any of them, so no build and no running site is
+wrong by them. Each is counted at every run (`FaultKnown`, `src/compile_compare.zig`), and
+its name goes from there when it is mended.
+
+- [ ] `framework/assets/` stays, empty, when the last file of `assets/` is deleted
+  (`assets_remove`, `src/annotation_files.zig`, removes the folders in it and not itself).
+- [ ] `framework/rust/src/` keeps the copy and the glue of a Rust file that is gone or
+  renamed: nothing removes one (`src/annotation_rust_glue.zig`). `main.rs` does not name
+  it, so it is not compiled, but a person who opens the folder reads code that does not run.
+- [ ] A killed build leaves the file it was writing under a name of random letters, for
+  ever (`std.fs.AtomicFile`; `package_write` in `cli.zig`, `src/project_guide.zig`,
+  `src/annotation_files.zig`). `dev` is stopped often, so they add up.
+- [ ] How long the whole form takes on GitHub is not measured: read it in the first run of
+  the job, and lower `series_builds` if it is the longest thing there.
+
 **Nobody's flaw: how an application is written.** A recipe, if a second one needs it.
 
 - Work that takes many saves is prepared in them and made real by one last save. The
@@ -1472,6 +1494,11 @@ would break a promise.
 - [ ] A server lives on when its `kissly dev` is killed.
 - [ ] Nobody can ask what a build that was refused or killed left behind.
 - [ ] Of 364 kinds of build error, building a project reaches only about 75: why not the rest?
+- [ ] **In the compiler's application, a wrong piece of a text stays for good**, and every later
+  save of that text is refused. With the step where the application reads sources itself: a
+  piece belongs to a build, and a saved file names the build whose pieces were right. That
+  step also has to hash a source of several pieces before anything reads it: nothing does
+  yet. Only our own build sends there.
 
 Found by writing the application itself (`packages/compiler/FINDINGS.md`). Mend in the
 next SDK batch; any project meets them:

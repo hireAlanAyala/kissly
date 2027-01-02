@@ -6,6 +6,27 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#288](https://github.com/hireAlanAyala/kissly/pull/288)
+
+  `kissly check` no longer says now and then, on a busy computer, that a worker sent nothing and
+  ran out of time. The first `fetch` of a process connects and then waits a moment for Node to
+  make its reader of HTTP ready. `check` took that for a worker that only waits, and moved its
+  clock to the timeout.
+
+- [#288](https://github.com/hireAlanAyala/kissly/pull/288)
+
+  Two builds of the same TypeScript project leave the same bytes again. The list of the
+  JavaScript a build made (`framework/run/compiled.json`) had its files in another order when
+  some were taken from the build before.
+
+- [#288](https://github.com/hireAlanAyala/kissly/pull/288)
+
+  Inside the build, and nothing you see changes: the first part of a compiler that is a Kissly
+  application itself (`packages/compiler`), which keeps what was read of each source file, and
+  the code that sends it only files it has not read. Nothing uses them yet. `zig build
+  test-compile` builds every project of the repository two ways and compares every file, then
+  changes, builds and kills builds over and over in one folder.
+
 - [#287](https://github.com/hireAlanAyala/kissly/pull/287)
 
   A save under `kissly dev` is on its page sooner in a large project: the process that runs the

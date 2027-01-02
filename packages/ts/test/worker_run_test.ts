@@ -6,9 +6,12 @@
 //
 // Run: npx tsx packages/ts/test/worker_run_test.ts
 
+import { connect, createServer, type AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { action } from "../src/action.ts";
-import { clockInstall, clockSet, runner, type Said } from "../src/worker_run.ts";
+import {
+  clockInstall, clockSet, runner, unsaid_looks_max, unsaidYet, type Said,
+} from "../src/worker_run.ts";
 
 const realNow = performance.now.bind(performance);
 // The clock's own timer keeps no process running (the workers' process is
@@ -335,6 +338,32 @@ for (const [what, rows] of [
     threw = String(e?.message);
   }
   check("what is no command is refused", /no command/.test(threw), threw);
+}
+
+// --- A connection that has carried nothing yet ---
+{
+  const server = createServer(() => {});
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const open = async () => {
+    const socket = connect(port, "127.0.0.1");
+    await new Promise<void>((resolve) => socket.once("connect", resolve));
+    return socket;
+  };
+  const quiet = await open();
+  const handles = [server, process.stdin, quiet];
+  let looks = 0;
+  while (looks <= unsaid_looks_max && unsaidYet(handles)) looks += 1;
+  check("a connection that carried nothing is work for so many looks, and then a wait",
+    looks === unsaid_looks_max && !unsaidYet(handles), String(looks));
+  const said = await open();
+  check("another has looks of its own", unsaidYet([quiet, said]));
+  said.write("x");
+  check("one that carried something only waits", !unsaidYet([server, process.stdin, quiet, said]));
+  check("nothing open is no work", !unsaidYet([server, process.stdin]));
+  quiet.destroy();
+  said.destroy();
+  server.close();
 }
 
 if (failed > 0) {

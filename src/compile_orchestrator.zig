@@ -1,0 +1,660 @@
+//! A build of a project by the compiler's own application
+//! (`packages/compiler`), from outside of it: every file's text is hashed
+//! and named, and what the application has not read yet is read here and
+//! sent. The application holds no file and no clock; what it is told comes
+//! from here.
+//!
+//! Nothing calls this but its tests yet. It stops before a build is sealed,
+//! because no action seals one: what it leaves is every file's facts, in
+//! the application's database, each with the hash the scanner gives them.
+//!
+//! - **The bytes hashed are the bytes sent.** A file's text is given once,
+//!   read by whoever calls. It is hashed, cut in pieces and read for its
+//!   facts from that one buffer, and hashed again before it is sent.
+//! - **A file is sent or is known**, and none is both.
+//! - **Every loop has a bound.** Each is a constant below, with its reason.
+//! - **An answer that is not known is an error**, and never taken for `ok`.
+
+const std = @import("std");
+const assert = std.debug.assert;
+
+const facts = @import("compile_facts");
+const limits = @import("compile_limits");
+
+/// The files sent at the same time. Their pieces do not hang on each
+/// other, and the server saves one at a time whatever we do, so more would
+/// win only the trips.
+pub const sending_max = 4;
+
+/// How often one file is sent. The application forgets no piece, so one
+/// that is missing after it was sent was lost on the way, once; twice is a
+/// fault that a third time does not mend.
+pub const file_tries_max = 2;
+
+/// How often a build is begun anew, when files that were sent are missing.
+pub const builds_max = 3;
+
+/// The bytes of one request's names. They are counted twice against the
+/// application's `body_max` of 16,384: as its body, and as the data its
+/// route gives, where the list is a text within JSON and each of a file's
+/// four quotes is escaped.
+const names_bytes_max = 16_000;
+
+/// What a file's name takes of that beside its path: the hash, four
+/// escaped quotes, two brackets and two commas.
+const name_bytes_beside = 32 + 4 * 2 + 2 + 2;
+
+/// The longest answer read: a build's page, which no request here asks for,
+/// is the longest the application has.
+pub const answer_bytes_max = 130_560;
+
+/// The longest request: a piece as base64, and its numbers.
+pub const request_bytes_max = 16_384;
+
+comptime {
+    assert(names_bytes_max < request_bytes_max);
+    assert(limits.piece_text_bytes + 256 < request_bytes_max);
+    // A request names one file at the least.
+    assert(limits.path_bytes_max + name_bytes_beside < names_bytes_max);
+}
+
+/// A file of the project: its path from the project's folder, and its text,
+/// which nobody changes until the build has ended.
+pub const Source = struct { path: []const u8, text: []const u8 };
+
+/// What reads the sources for their facts, asked at most once a build and
+/// not at all when every file is known.
+pub const Reader = struct {
+    context: *anyopaque,
+    read: *const fn (
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+    ) error{ ReadFailed, OutOfMemory }![]const facts.File,
+};
+
+pub const Method = enum { GET, POST };
+
+/// What carries a request to the application. It is called by
+/// `sending_max` threads at once.
+pub const Sender = struct {
+    context: *anyopaque,
+    send_fn: *const fn (
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        method: Method,
+        path: []const u8,
+        body: []const u8,
+    ) error{ SendFailed, OutOfMemory }![]const u8,
+
+    /// The body of the answer, of `arena`.
+    fn send(
+        sender: Sender,
+        arena: std.mem.Allocator,
+        method: Method,
+        path: []const u8,
+        body: []const u8,
+    ) error{ SendFailed, OutOfMemory }![]const u8 {
+        assert(path[0] == '/');
+        assert(body.len <= request_bytes_max);
+        const answer = try sender.send_fn(sender.context, arena, method, path, body);
+        assert(answer.len <= answer_bytes_max);
+        return answer;
+    }
+};
+
+pub const Options = struct {
+    /// In the order of their paths, none twice.
+    files: []const Source,
+    /// Where the project's Zig runs: some facts of a Zig file follow from
+    /// it, so it is part of a reading's name.
+    zig: @FieldType(facts.Options, "zig"),
+    reader: Reader,
+    sender: Sender,
+};
+
+pub const Result = struct {
+    /// The build's id, as it is in the application's addresses.
+    build: [32]u8,
+    named: u32,
+    sent: u32,
+    known: u32,
+};
+
+pub const Error = error{
+    OutOfMemory,
+    SendFailed,
+    ReadFailed,
+    ThreadsExhausted,
+    /// The application is of another Kissly: its facts are not ours.
+    MadeByOther,
+    /// These name a file, in `file_refused`: the scanner takes the project.
+    PathRefused,
+    FileTooLarge,
+    FactsTooLarge,
+    TextNotUtf8,
+    /// Sent `file_tries_max` times, and pieces of it are still missing.
+    PiecesMissing,
+    /// A piece is there under this text's hash, and is of another text. It
+    /// stays for good (`packages/compiler/RULES.md`, 2): the application's
+    /// database is thrown away, and the project built anew.
+    PieceDiffers,
+    /// The application made other facts of what it was sent.
+    FactsDiffer,
+    /// `builds_max` builds were begun, and each missed a file.
+    FilesMissing,
+    /// It said what this version does not know, or what cannot be.
+    AnswerUnknown,
+};
+
+/// A text and its name. Made by `of` alone.
+const Text = struct {
+    bytes: []const u8,
+    hash: [32]u8,
+
+    fn of(bytes: []const u8) Text {
+        return .{ .bytes = bytes, .hash = limits.hash_of(bytes) };
+    }
+
+    fn parts(text: *const Text) u32 {
+        return limits.parts_of(@intCast(text.bytes.len));
+    }
+
+    fn part(text: *const Text, index: u32) []const u8 {
+        assert(index < text.parts());
+        const start = index * limits.piece_bytes;
+        const end = @min(start + limits.piece_bytes, text.bytes.len);
+        // Every piece but the last is whole (the application's rule 3).
+        if (index + 1 < text.parts()) assert(end - start == limits.piece_bytes);
+        return text.bytes[start..end];
+    }
+};
+
+const File = struct {
+    path: []const u8,
+    text: Text,
+    state: enum { named, unread, known, sent } = .named,
+};
+
+/// Build the project: when this returns, the application holds the facts of
+/// every file. `gpa` is used by several threads at once. For an error that
+/// names a file, `file_refused` is its path.
+pub fn build(
+    gpa: std.mem.Allocator,
+    options: *const Options,
+    file_refused: *[]const u8,
+) Error!Result {
+    assert(options.files.len <= limits.files_max);
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const files = try arena.alloc(File, options.files.len);
+    for (options.files, files, 0..) |source, *file, index| {
+        if (index > 0) {
+            assert(std.mem.lessThan(u8, options.files[index - 1].path, source.path));
+        }
+        file_refused.* = source.path;
+        if (!limits.path_valid(source.path)) return error.PathRefused;
+        if (source.text.len > limits.source_bytes_max) return error.FileTooLarge;
+        file.* = .{ .path = source.path, .text = Text.of(source.text) };
+    }
+    file_refused.* = "";
+
+    var run: Run = .{
+        .gpa = gpa,
+        .arena = arena,
+        .options = options,
+        .files = files,
+        .file_refused = file_refused,
+    };
+    for (0..builds_max) |_| {
+        for (files) |*file| file.state = .named;
+        if (try run.build_once()) |result| return result;
+    }
+    return error.FilesMissing;
+}
+
+const Run = struct {
+    gpa: std.mem.Allocator,
+    arena: std.mem.Allocator,
+    options: *const Options,
+    files: []File,
+    file_refused: *[]const u8,
+    /// What the reader gave, once it was asked.
+    read: ?[]const facts.File = null,
+
+    /// One build, or null when a file it sent is missing at its end.
+    fn build_once(run: *Run) Error!?Result {
+        const id = std.fmt.bytesToHex(random: {
+            var bytes: [16]u8 = undefined;
+            std.crypto.random.bytes(&bytes);
+            break :random bytes;
+        }, .lower);
+        try run.start(&id);
+        try run.name(&id);
+
+        var unread = std.ArrayList(*File).init(run.arena);
+        for (run.files) |*file| switch (file.state) {
+            .unread => try unread.append(file),
+            .known => {},
+            .named, .sent => unreachable, // `name` was told of each.
+        };
+        if (unread.items.len > 0) {
+            if (run.read == null) run.read = try run.sources_read();
+            try run.files_send(&id, unread.items);
+        }
+
+        var result: Result = .{
+            .build = id,
+            .named = @intCast(run.files.len),
+            .sent = 0,
+            .known = 0,
+        };
+        for (run.files) |*file| switch (file.state) {
+            .sent => result.sent += 1,
+            .known => result.known += 1,
+            .named, .unread => unreachable,
+        };
+        // Every file was sent or known, once.
+        assert(result.sent + result.known == result.named);
+        assert(result.sent == unread.items.len);
+
+        // The same is asked of the application: it has read every file.
+        if (result.sent > 0) {
+            try run.name(&id);
+            for (run.files) |*file| if (file.state != .known) return null;
+        }
+        return result;
+    }
+
+    fn start(run: *Run, id: *const [32]u8) Error!void {
+        const body = try json(run.arena, .{
+            .files = run.files.len,
+            .zig = @as(u8, switch (run.options.zig) {
+                .server => 1,
+                .process => 2,
+            }),
+        });
+        const path = try std.fmt.allocPrint(run.arena, "/builds/{s}", .{id});
+        const answer = try Answer.read(
+            enum { ok, exists, made_by_other, other_build, malformed, too_many },
+            try run.options.sender.send(run.arena, .POST, path, body),
+        );
+        switch (answer.status) {
+            .ok => {},
+            .made_by_other => return error.MadeByOther,
+            // The id is 128 random bits, and the rest was checked.
+            .exists, .other_build, .malformed, .too_many => return error.AnswerUnknown,
+        }
+        const made_by = std.fmt.parseInt(u64, answer.rest, 10) catch return error.AnswerUnknown;
+        if (made_by != facts.made_by()) return error.MadeByOther;
+    }
+
+    /// Name every file, and learn which of them nobody has read.
+    fn name(run: *Run, id: *const [32]u8) Error!void {
+        const path = try std.fmt.allocPrint(run.arena, "/builds/{s}/names", .{id});
+        var from: usize = 0;
+        // Ends: each turn names one file at the least.
+        while (from < run.files.len) {
+            var to = from;
+            var bytes: usize = 0;
+            while (to < run.files.len and to - from < limits.names_max) : (to += 1) {
+                bytes += run.files[to].path.len + name_bytes_beside;
+                if (bytes > names_bytes_max) break;
+            }
+            assert(to > from);
+            try run.name_some(path, run.files[from..to]);
+            from = to;
+        }
+        assert(from == run.files.len);
+    }
+
+    fn name_some(run: *Run, path: []const u8, files: []File) Error!void {
+        assert(files.len > 0);
+        assert(files.len <= limits.names_max);
+        const list = try run.arena.alloc([2][]const u8, files.len);
+        for (files, list) |*file, *named| named.* = .{ file.path, &file.text.hash };
+        const answer = try Answer.read(
+            enum {
+                ok,
+                build_unknown,
+                build_sealed,
+                too_many,
+                malformed,
+                path_refused,
+                path_twice,
+                named_other,
+            },
+            try run.options.sender.send(
+                run.arena,
+                .POST,
+                path,
+                try json(run.arena, .{ .files = list }),
+            ),
+        );
+        switch (answer.status) {
+            .ok => {},
+            .path_refused => return error.AnswerUnknown, // `build` asked the same rule.
+            .build_unknown, .build_sealed, .too_many => return error.AnswerUnknown,
+            .malformed, .path_twice, .named_other => return error.AnswerUnknown,
+        }
+        for (files) |*file| file.state = .known;
+        var places = std.mem.tokenizeScalar(u8, answer.rest, ' ');
+        while (places.next()) |text| {
+            const place = std.fmt.parseInt(u32, text, 10) catch return error.AnswerUnknown;
+            if (place >= files.len) return error.AnswerUnknown;
+            if (files[place].state == .unread) return error.AnswerUnknown;
+            files[place].state = .unread;
+        }
+    }
+
+    fn sources_read(run: *Run) Error![]const facts.File {
+        assert(run.read == null);
+        const reader = run.options.reader;
+        const read = try reader.read(reader.context, run.arena);
+        // The reader read what we hashed, every file of it, and no other.
+        facts.files_check(read);
+        assert(read.len == run.files.len);
+        for (read, run.files) |*file, *ours| {
+            assert(std.mem.eql(u8, file.path, ours.path));
+            assert(file.bytes == ours.text.bytes.len);
+            assert(std.mem.eql(u8, &hash_text(file.text_hash), &ours.text.hash));
+        }
+        return read;
+    }
+
+    fn facts_of(run: *const Run, file: *const File) *const facts.File {
+        const index = (@intFromPtr(file) - @intFromPtr(run.files.ptr)) / @sizeOf(File);
+        assert(file == &run.files[index]);
+        const read = &run.read.?[index];
+        assert(std.mem.eql(u8, read.path, file.path));
+        return read;
+    }
+
+    /// Send the files, `sending_max` at once.
+    fn files_send(run: *Run, id: *const [32]u8, files: []const *File) Error!void {
+        var next = std.atomic.Value(u32).init(0);
+        var senders: [sending_max]FileSender = undefined;
+        for (&senders) |*sender| sender.* = .{
+            .run = run,
+            .id = id,
+            .files = files,
+            .next = &next,
+        };
+        var threads: [sending_max - 1]std.Thread = undefined;
+        var started: u32 = 0;
+        for (&threads, senders[1..]) |*thread, *sender| {
+            // With fewer threads the rest send the same files.
+            thread.* = std.Thread.spawn(.{}, FileSender.work, .{sender}) catch break;
+            started += 1;
+        }
+        assert(started <= threads.len);
+        senders[0].work();
+        for (threads[0..started]) |thread| thread.join();
+
+        for (&senders) |*sender| if (sender.failed) |failed| {
+            run.file_refused.* = failed.path;
+            return failed.cause;
+        };
+        for (files) |file| assert(file.state == .sent);
+    }
+};
+
+/// One of the threads that send files: it takes the next until there is
+/// none, or one could not be sent.
+const FileSender = struct {
+    run: *const Run,
+    id: *const [32]u8,
+    files: []const *File,
+    /// The next file nobody has taken, for all of the threads.
+    next: *std.atomic.Value(u32),
+    failed: ?struct { path: []const u8, cause: Error } = null,
+
+    fn work(sender: *FileSender) void {
+        var arena_state = std.heap.ArenaAllocator.init(sender.run.gpa);
+        defer arena_state.deinit();
+
+        // Ends: `next` only grows.
+        while (true) {
+            const index = sender.next.fetchAdd(1, .monotonic);
+            if (index >= sender.files.len) return;
+            const file = sender.files[index];
+            assert(file.state == .unread);
+            sender.file_send(arena_state.allocator(), file) catch |err| {
+                sender.failed = .{ .path = file.path, .cause = err };
+                // No thread takes another.
+                sender.next.store(@intCast(sender.files.len), .monotonic);
+                return;
+            };
+            file.state = .sent;
+            _ = arena_state.reset(.retain_capacity);
+        }
+    }
+
+    fn file_send(
+        sender: *const FileSender,
+        arena: std.mem.Allocator,
+        file: *const File,
+    ) Error!void {
+        const own = own: {
+            var own = sender.run.facts_of(file).*;
+            // What follows from another file is never kept under this one.
+            own.facts = facts.facts_own(own.facts);
+            break :own own;
+        };
+        const facts_text = Text.of(facts_text: {
+            const lists = facts.json_lists(arena, &own, facts_list_bytes_max) catch |err| {
+                return switch (err) {
+                    error.FactTooLong => error.FactsTooLarge,
+                    error.TextNotUtf8 => error.TextNotUtf8,
+                    error.OutOfMemory => error.OutOfMemory,
+                };
+            };
+            break :facts_text try std.mem.join(arena, "\n", lists);
+        });
+        if (facts_text.bytes.len > limits.facts_bytes_max) return error.FactsTooLarge;
+
+        for (0..file_tries_max) |_| {
+            try sender.text_send(arena, &file.text);
+            try sender.text_send(arena, &facts_text);
+            if (try sender.file_save(arena, file, &own, &facts_text)) return;
+        }
+        return error.PiecesMissing;
+    }
+
+    /// Send a text in its pieces. One that is there already is `known`.
+    fn text_send(
+        sender: *const FileSender,
+        arena: std.mem.Allocator,
+        text: *const Text,
+    ) Error!void {
+        // The bytes hashed are the bytes sent.
+        assert(std.mem.eql(u8, &limits.hash_of(text.bytes), &text.hash));
+        var sent: usize = 0;
+        for (0..text.parts()) |index| {
+            const piece = text.part(@intCast(index));
+            const size = std.base64.standard.Encoder.calcSize(piece.len);
+            const base64 = try arena.alloc(u8, size);
+            const answer = try Answer.read(
+                enum { ok, known, malformed, too_large, text_differs, piece_differs },
+                try sender.run.options.sender.send(arena, .POST, "/pieces", try json(arena, .{
+                    .text_hash = @as([]const u8, &text.hash),
+                    .part = index,
+                    .parts = text.parts(),
+                    .bytes = text.bytes.len,
+                    .text = std.base64.standard.Encoder.encode(base64, piece),
+                })),
+            );
+            switch (answer.status) {
+                .ok, .known => {},
+                .piece_differs => return error.PieceDiffers,
+                .malformed, .too_large, .text_differs => return error.AnswerUnknown,
+            }
+            sent += piece.len;
+        }
+        assert(sent == text.bytes.len);
+    }
+
+    /// Whether the file's facts are saved. Not when pieces are missing.
+    fn file_save(
+        sender: *const FileSender,
+        arena: std.mem.Allocator,
+        file: *const File,
+        own: *const facts.File,
+        facts_text: *const Text,
+    ) Error!bool {
+        const path = try std.fmt.allocPrint(arena, "/builds/{s}/files", .{sender.id});
+        const body = try json(arena, .{
+            .path = file.path,
+            .text_hash = @as([]const u8, &file.text.hash),
+            .bytes = file.text.bytes.len,
+            .parts = file.text.parts(),
+            .language = @intFromEnum(own.language),
+            .facts_text_hash = @as([]const u8, &facts_text.hash),
+            .facts_parts = facts_text.parts(),
+            .facts_bytes = facts_text.bytes.len,
+            .facts_hash = @as([]const u8, &hash_text(own.hash())),
+        });
+        const answer = try Answer.read(
+            enum {
+                ok,
+                known,
+                build_unknown,
+                build_sealed,
+                made_by_other,
+                pieces_missing,
+                facts_differ,
+                facts_damaged,
+                too_large,
+                malformed,
+                path_refused,
+            },
+            try sender.run.options.sender.send(arena, .POST, path, body),
+        );
+        switch (answer.status) {
+            // Another build at the same time may have been the first. What is
+            // saved has the hash that was sent, which the application worked
+            // out again from the facts it read.
+            .ok, .known => return true,
+            .pieces_missing => return false,
+            .made_by_other => return error.MadeByOther,
+            .too_large => return error.FactsTooLarge, // More lists than one action writes.
+            .facts_differ, .facts_damaged => return error.FactsDiffer,
+            .build_unknown, .build_sealed => return error.AnswerUnknown,
+            .malformed, .path_refused => return error.AnswerUnknown,
+        }
+    }
+};
+
+/// What one value of a write holds, in the application's database.
+const facts_list_bytes_max = 65_535;
+
+fn hash_text(hash: u128) [32]u8 {
+    return std.fmt.bytesToHex(std.mem.toBytes(std.mem.nativeToBig(u128, hash)), .lower);
+}
+
+fn json(arena: std.mem.Allocator, value: anytype) error{OutOfMemory}![]const u8 {
+    return std.json.stringifyAlloc(arena, value, .{});
+}
+
+/// What an action says: `<p id="answer">` holds its status, and after it
+/// what goes with it.
+const Answer = struct {
+    fn SaidType(comptime Status: type) type {
+        return struct { status: Status, rest: []const u8 };
+    }
+
+    fn read(comptime Status: type, page: []const u8) error{AnswerUnknown}!SaidType(Status) {
+        const mark = "<p id=\"answer\">";
+        const start = (std.mem.indexOf(u8, page, mark) orelse return error.AnswerUnknown) +
+            mark.len;
+        const end = std.mem.indexOfScalarPos(u8, page, start, '<') orelse
+            return error.AnswerUnknown;
+        const said = page[start..end];
+        const word = said[0 .. std.mem.indexOfScalar(u8, said, ' ') orelse said.len];
+        return .{
+            .status = std.meta.stringToEnum(Status, word) orelse return error.AnswerUnknown,
+            .rest = std.mem.trimLeft(u8, said[word.len..], " "),
+        };
+    }
+};
+
+/// The application at an address of this machine.
+pub const Http = struct {
+    client: std.http.Client,
+    port: u16,
+
+    /// How long one request is waited for. The application's server gives an
+    /// action's program five seconds, and a request may wait behind those of
+    /// the other threads.
+    const wait_seconds = 5 * sending_max + 10;
+
+    pub fn init(gpa: std.mem.Allocator, port: u16) Http {
+        assert(port > 0);
+        return .{ .client = .{ .allocator = gpa }, .port = port };
+    }
+
+    pub fn deinit(http: *Http) void {
+        http.client.deinit();
+    }
+
+    pub fn sender(http: *Http) Sender {
+        return .{ .context = http, .send_fn = send };
+    }
+
+    fn send(
+        context: *anyopaque,
+        arena: std.mem.Allocator,
+        method: Method,
+        path: []const u8,
+        body: []const u8,
+    ) error{ SendFailed, OutOfMemory }![]const u8 {
+        const http: *Http = @ptrCast(@alignCast(context));
+        return http.request(arena, method, path, body) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => error.SendFailed,
+        };
+    }
+
+    fn request(
+        http: *Http,
+        arena: std.mem.Allocator,
+        method: Method,
+        path: []const u8,
+        body: []const u8,
+    ) ![]const u8 {
+        const connection = try http.client.connectTcp("127.0.0.1", http.port, .plain);
+        const wait: std.posix.timeval = .{ .sec = wait_seconds, .usec = 0 };
+        for ([_]u32{ std.posix.SO.RCVTIMEO, std.posix.SO.SNDTIMEO }) |option| {
+            try std.posix.setsockopt(
+                connection.stream.handle,
+                std.posix.SOL.SOCKET,
+                option,
+                std.mem.asBytes(&wait),
+            );
+        }
+        var headers: [16 * 1024]u8 = undefined;
+        var sent = try http.client.open(switch (method) {
+            .GET => .GET,
+            .POST => .POST,
+        }, .{
+            .scheme = "http",
+            .host = .{ .raw = "127.0.0.1" },
+            .port = http.port,
+            .path = .{ .raw = path },
+        }, .{
+            .server_header_buffer = &headers,
+            .connection = connection,
+            .redirect_behavior = .not_allowed,
+        });
+        defer sent.deinit();
+
+        if (method == .POST) sent.transfer_encoding = .{ .content_length = body.len };
+        try sent.send();
+        if (method == .POST) try sent.writeAll(body);
+        try sent.finish();
+        try sent.wait();
+        if (sent.response.status != .ok) return error.StatusUnknown;
+        return sent.reader().readAllAlloc(arena, answer_bytes_max);
+    }
+};

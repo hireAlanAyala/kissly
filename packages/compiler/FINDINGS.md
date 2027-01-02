@@ -1,0 +1,114 @@
+# What this project found in Kissly, and in itself
+
+Each finding says where the guide was no help, and what showed it
+("Exposed by"). In doubt, it was not Kissly.
+
+## Kissly, and its guide
+
+1. **A body that fits can still be too much.** A request of 16,000 raw bytes
+   fits a `body_max` of 16,384. The route's data is then counted as JSON, with
+   its quotes and line ends escaped, against the same limit, and the request
+   fails at its route. `docs/guide/zig.md:126` ("The request's body") and
+   `docs/guide/reference-limits.md:21` name the limit of the body and not
+   that of the data; `docs/guide/build-dev-deploy.md:60` says "and of the data
+   a `route` returns" and not that it is counted as JSON. So a piece is sent as
+   base64, 12,000 bytes at a time.
+   Exposed by: reading Kissly's code.
+2. **Text that is cut at a fixed byte is no text.** A cut can fall inside a
+   character, and a text parameter must be UTF-8. The guide does not say so, nor
+   that bytes are given as `t.Blob`: no page names it. The column is a `BLOB`.
+   Exposed by: reading Kissly's code.
+3. **A test can send one JSON object and nothing else**
+   (`docs/guide/testing.md:61`). A body of raw bytes, a JSON list, and a body
+   that is no JSON at all are what other programs send, and no test can. So the
+   names are sent as an object that holds a list, and no test shows what a
+   malformed body gets.
+   Exposed by: nothing of Kissly's (reading the guide).
+4. **Nothing says where memory of more than a stack's size comes from.**
+   `AGENTS.md:158` says "Memory is a buffer of a size you chose, in the
+   function that needs it". The facts of one file are 200,000 bytes as text and
+   more when read. `save_file` has an arena over `std.heap.page_allocator`,
+   emptied when the action ends. Nothing refused it, and nothing says it is
+   right.
+   Exposed by: the shape of an action (decide: where does this live while I
+   decide?).
+5. **A list for `json_each` is JSON within JSON.** `name_files` reads a list
+   of files and gives it to SQL as one text, so its data holds the same list
+   again as a text, each quote escaped, against the limit of finding 1.
+   Whoever sends has to leave room for that.
+   Exposed by: the shape of an action (the route: what is the data?).
+
+6. **Part of a statement is taken for a statement.** SQL put together of two
+   texts with `++`, the second of which began with `SELECT`, was refused: "a
+   [handle]'s SQL is not an INSERT" (`handle_sql_not_write`), at the second
+   text. The whole was an `INSERT ... SELECT`. Where the line is broken decides
+   whether it builds. A fault of Kissly's, to be mended for every project.
+   Exposed by: the build refused it (`handle_sql_not_write`), wrongly.
+7. **A text in a plain unit test is held to a page's rules.** `"a<b"`, an
+   example of a bad path in a `test` block, was refused as markup cut inside a
+   tag. The example is `"a>b"` now.
+   Exposed by: the build refused it (`client_literal_ends_in_tag`), wrongly.
+8. **`audit.txt` says less of a Zig project**: none of its asserts is listed
+   (`docs/guide/zig.md`, "Not there yet", says so), and a search by the
+   primary key of a table `WITHOUT ROWID` is `NOT KNOWN`, though it is the best
+   there is.
+   Exposed by: nothing of Kissly's (reading `audit.txt`).
+
+## This project's design
+
+9. **A wrong piece stays.** A piece of a text of several is kept under the
+   whole text's hash before anybody can compare the two. Rows are never
+   changed, so a wrong one stays there for good: facts under that hash are
+   refused (`facts_differ`) at every later try.
+   Exposed by: the shape of an action (decide: what can I know of this piece
+   now?).
+10. **What a caller can cause is no assert.** The design had an assert that the
+   lists, written again, are the bytes that came. A caller chooses where the
+   lists are cut. It is the status `facts_damaged`.
+   Exposed by: nothing of Kissly's (its guide's rule, in `AGENTS.md:120`).
+11. **A reading depends on where Zig runs**, which no column said. `zig` is now
+   in both tables and in every query for a reading.
+   Exposed by: nothing of Kissly's (the builder, reading the scanner again).
+12. **The caller said which Kissly it was, and the app believed it.** The app
+   knows that itself. It now says its own in its answer, and the caller
+   compares. So no test holds a number that changes with each change of a
+   reader.
+   Exposed by: a reviewer (that it must be this one's), and writing its test.
+13. **`show_build` has nothing to show yet.** No action seals a build tonight,
+    so its `ok` is reached from rows written by hand (`tests/kept/`).
+    Exposed by: writing its test.
+
+## Mistakes in this project's code
+
+Counted also when small.
+
+14. A helper of `save_file` gave the handle its status. The list of an
+    action's statuses is read from its handle.
+    Exposed by: the build refused it (`status_not_literal`).
+15. `schema.sql` ended with a line of the page it was copied from.
+    Exposed by: the build refused it (`migration_failed`).
+16. Three tests said `NULL`, a text without quotes, and a number for a text.
+    Exposed by: `kissly check` refused them (`value_form`), and for the last a
+    test that failed.
+17. A test said that a page hides a text no page shows, so it held nothing.
+    Exposed by: `kissly check` refused it (`hides_unshown`).
+18. The number of facts in each list was asked of a function that was never
+    written.
+    Exposed by: nothing of Kissly's (reading the code again).
+19. The first `start_build` took any `made_by` above zero (number 12).
+    Exposed by: a reviewer.
+20. `save_file` refused facts with a plan and let in a query or a parameter,
+    which are not a file's own either.
+    Exposed by: a reviewer (the list of invariants).
+21. `save_file` asserted that the facts' pieces are parts 0 to n-1, and had
+    only counted them. A piece says itself how many parts its text has, so
+    part 1 can be there alone: one piece, one part asked, and the assert ended
+    the program. It is `pieces_missing` now, and for the source's pieces too,
+    where nothing asserted it and the wrong text was taken.
+    (`pieces_from_first.test`)
+    Exposed by: a reviewer. `kissly check`'s random requests do not find it:
+    it needs two requests that agree on a hash.
+
+`kissly check`'s 6,400 random requests found nothing, and running it by hand
+(a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes
+of facts) found nothing either.

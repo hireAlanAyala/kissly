@@ -1,0 +1,16 @@
+test: a build's file keeps the text it was named with
+
+kissly POST /builds/$build {"files": 2, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
+    -> name_files ok
+    shows "ok 0"
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
+    -> name_files ok
+    shows "ok 0"
+kissly POST /builds/$build/names {"files": [["src/a.zig", "e3b0c44298fc1c149afbf4c8996fb924"]]}
+    -> name_files named_other
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "e3b0c44298fc1c149afbf4c8996fb924"]]}
+    -> name_files named_other
+expect SELECT path, text_hash FROM named
+    -> src/a.zig, "b79b14bd2584dd52b0f0ef042a2a4f10"
