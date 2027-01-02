@@ -38,18 +38,30 @@ From GitHub's own records, 31 December to 2 January, for planning and not to be 
     "Faster not unsafe". The list is in the design.
   - `OWNER:` the option `--all` (play everything).
   - `OWNER:` whether `kissly build` says one line when no whole check of this exact code passed here.
-- [ ] **3. Count our tests again once linked tables are in.** The server is then compiled once and
+- [ ] **3. What a command prints is kept short** (owner, 2027-01-02: "help agents not over spend their
+  tokens as we are going to do a lot of agent looping"). In one long session of ours, 2,962 commands
+  gave 13 million characters, and a tenth of them gave 44% of it: the few large outputs cost. By gain:
+  - a limit for each command: the first problem whole, the others a line each, then how many more and
+    the file that has them;
+  - a line when nothing is wrong;
+  - what is new since the last run, and how many are as before;
+  - the size wherever a file is pointed at: "about 13,000 tokens: search it", told before the reading
+    (about, as each model counts in its own way);
+  - a test that holds each command to its limit, as `start.md` is held to 1,200 words. It is built
+    first: it shows which commands need the others.
+  No new command and no option. Nothing is left out without saying so. Medium.
+- [ ] **4. Count our tests again once linked tables are in.** The server is then compiled once and
   not for each project, so most of the 950 s should go. Then share the parts out again by their new
   times. Ask as well whether both versions of Node need all the tests, or one of them only those
   that reach Node. Small.
-- [ ] **4. One short file for agents.** `CLAUDE.md` is 57 KB and every agent reads it at every start.
+- [ ] **5. One short file for agents.** `CLAUDE.md` is 57 KB and every agent reads it at every start.
   A page of rules, with a link for each subject (`AGENTS.md`, `our-own-practice.md`, "The agent
   file"). Judged by giving the same three tasks to agents with the long file and the short one, and
   comparing what they broke. Small to medium.
-- [ ] **5. ARM before the landing.** A branch that is ready runs the ARM parts while it waits for its
+- [ ] **6. ARM before the landing.** A branch that is ready runs the ARM parts while it waits for its
   turn, and the landing is not begun before they pass. Small. Should stop about half of today's
   failed landings; a fault by chance still comes through.
-- [ ] **6. The hunt for rare cases is not part of a landing.** Two landings on 2 January stopped at a
+- [ ] **7. The hunt for rare cases is not part of a landing.** Two landings on 2 January stopped at a
   seed that a new random test met for the first time there; each time the test's own generator was
   wrong, not the product. TigerBeetle runs each fuzzer before a merge for a short time with one fixed
   seed (`main_smoke` in its `src/fuzz_tests.zig`: 123), and hunts with new seeds on other machines.
@@ -59,13 +71,13 @@ From GitHub's own records, 31 December to 2 January, for planning and not to be 
   - a seed that failed is kept beside its test and always tried again;
   - a new random test is run with 200 seeds before it is committed (the rule since that day).
   Small to medium.
-- [ ] **7. Ask Snag what to build next.** 131 things that went wrong are recorded in 30 days and none
+- [ ] **8. Ask Snag what to build next.** 131 things that went wrong are recorded in 30 days and none
   has been sorted by what would have prevented it. Sort them, and let the largest group name the next
   check. Medium; the reading waits for the owner's date, Wednesday 6 January, 1 PM.
 
 Measuring saves nothing itself and is first because nothing else can be judged without it. Then by
 gain, the most first (owner, 2027-01-02: "can we order the work in most gain to least?"): who gains,
-how often, and how much each time. An estimate until step 1's numbers are there. Step 3 needs linked
+how often, and how much each time. An estimate until step 1's numbers are there. Step 4 needs linked
 tables on main; no other step waits for one before it.
 
 ## Done when
