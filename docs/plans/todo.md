@@ -1549,6 +1549,16 @@ Found by reading every message of the owner's since 25 December.
 - [ ] **Does the compiler keep its facts in one SQLite file and read again only the files
   that changed?** The owner, 2027-01-01: wait for the experiment and the advisers, then
   settle it without asking. The result goes in `../internal/experiments.md`.
+- [ ] **Facts are made in one pass over the scan** (the facts' designer, 2027-01-01).
+  `project_of_scan` walks every annotation for each file, and every handle's statuses for
+  each handle; `scan_of_project` finds each file by comparing paths. That is the square
+  of the files, three times a build. The annotations come file by file, so one pass does
+  it, with an assert of that order.
+- [ ] **One small change more for the comparison of two builds** (the facts' designer, 2027-01-01):
+  an edit of a route's file alone that takes its action from one trip to two, built again from what
+  was read before. The prefetch is in another file, whose own facts must have the same hash as
+  before, while what the server runs for it is gone. The comparison itself is `test-compile`, when
+  it is there.
 - [ ] **The guide says where the state of one tab goes** (owner, 2026-12-31: "all tabs get
   their own id?"). A filter goes in the address, an open menu stays in the page, a
   half-finished order is a row with its own id. Never one "currently open" for each

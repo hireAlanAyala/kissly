@@ -220,6 +220,10 @@ error[flags_apart]: --actions-zig needs --project-zig and --zig=process
   = why: it is the table of a Zig sidecar, of one build with its server
   = help: give the three, or not this one
 
+error[command_failed]: the build could not keep what it read of {s}
+  = why: a string of it makes bytes that are not UTF-8 text, with an escape
+  = help: this is a fault of Kissly, not of your project: report it, with these lines. Until it is mended, write the string without the escape
+
 error[flags_apart]: --project-zig needs --registry
   = why: the actions' numbers in it are the registry's
   = help: give both

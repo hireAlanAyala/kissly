@@ -286,6 +286,20 @@ const Errors = struct {
         );
     }
 
+    pub fn add_emitter_source(errors: *Errors, file: SourceFile, offset: usize) void {
+        errors.emit(
+            "{s}:{d}: error: takes a source file's code; an emitter is given facts\n",
+            .{ file.path, file.line_number(offset) },
+        );
+    }
+
+    pub fn add_fact_field(errors: *Errors, file: SourceFile, offset: usize) void {
+        errors.emit(
+            "{s}:{d}: error: reads a fact's raw field; use its kind's two functions\n",
+            .{ file.path, file.line_number(offset) },
+        );
+    }
+
     pub fn add_vector_write(errors: *Errors, file: SourceFile, offset: usize) void {
         errors.emit(
             "{s}:{d}: error: writes a vector file; use dte/vectors.zig\n",
@@ -364,6 +378,8 @@ fn tidy_file(
         tidy_process_exit(file, errors);
         tidy_shared_paths(file, errors);
         tidy_vector_writes(file, errors);
+        tidy_fact_fields(file, errors);
+        tidy_emitter_source(file, errors);
         tidy_database_opens(file, errors);
         tidy_log_references(file, errors);
         tidy_assert_cost(file, errors);
@@ -1168,6 +1184,81 @@ test tidy_vector_writes {
             \\
         ),
     );
+}
+
+/// Our addition (no TB analog): `how` and `flags` of a fact mean another
+/// thing for each kind (`packages/compiler/src/compile_facts.zig`), so a
+/// file that takes the facts reads them through the kind's own functions.
+/// By the field's name: such a file has no other field of these names.
+fn tidy_fact_fields(file: SourceFile, errors: *Errors) void {
+    if (std.mem.eql(u8, file.path, "src/tidy.zig")) return;
+    // It makes damaged facts by hand, to see them refused.
+    if (std.mem.eql(u8, file.path, "src/compile_facts_test.zig")) return;
+    const module = std.mem.indexOf(u8, file.text, "@import(\"compile_facts\")");
+    // The compiler's own actions have the file beside them.
+    const beside = std.mem.indexOf(u8, file.text, "@import(\"compile_facts.zig\")");
+    if (module == null and beside == null) return;
+    for ([_][]const u8{ ".how", ".flags" }) |field| {
+        var start: usize = 0;
+        while (std.mem.indexOfPos(u8, file.text, start, field)) |offset| {
+            start = offset + field.len;
+            const after = if (start < file.text.len) file.text[start] else ' ';
+            // `.however` is another name.
+            if (std.ascii.isAlphanumeric(after) or after == '_') continue;
+            errors.add_fact_field(file, offset);
+        }
+    }
+}
+
+test tidy_fact_fields {
+    const text =
+        \\const facts = @import("compile_facts");
+        \\pub const list = .{ facts.query_of(one), one.however, one.how, one.flags_text };
+        \\pub const made = .{ .flags = 1 };
+    ;
+    try check_tidy_file("src/example.zig", text, snap(@src(),
+        \\src/example.zig:2: error: reads a fact's raw field; use its kind's two functions
+        \\src/example.zig:3: error: reads a fact's raw field; use its kind's two functions
+        \\
+    ));
+    const beside =
+        \\const facts = @import("compile_facts.zig");
+        \\pub const list = .{ facts.query_of(one), one.how };
+    ;
+    try check_tidy_file("packages/compiler/src/a.zig", beside, snap(@src(),
+        \\packages/compiler/src/a.zig:2: error: reads a fact's raw field; use its kind's two functions
+        \\
+    ));
+    // The same names in a file that takes no facts are its own.
+    const own = text[std.mem.indexOfScalar(u8, text, '\n').?..];
+    try check_tidy_file("src/example.zig", own, snap(@src(),
+        \\
+    ));
+}
+
+/// Our addition (no TB analog): what writes the generated files is given
+/// what came back from the facts' stored form, and no source text: a thing
+/// it read there would be missing from a build made of kept facts.
+fn tidy_emitter_source(file: SourceFile, errors: *Errors) void {
+    if (!std.mem.eql(u8, file.path, "src/annotation_emit.zig")) return;
+    for ([_][]const u8{ "CodeRecord", "FileRecord" }) |name| {
+        const offset = std.mem.indexOf(u8, file.text, name) orelse continue;
+        errors.add_emitter_source(file, offset);
+    }
+}
+
+test tidy_emitter_source {
+    const text =
+        \\const scanner = @import("annotation_scanner.zig");
+        \\pub const Code = scanner.CodeRecord;
+    ;
+    try check_tidy_file("src/annotation_emit.zig", text, snap(@src(),
+        \\src/annotation_emit.zig:2: error: takes a source file's code; an emitter is given facts
+        \\
+    ));
+    try check_tidy_file("src/annotation_sql.zig", text, snap(@src(),
+        \\
+    ));
 }
 
 /// Our addition (no TB analog): CLAUDE.md's cost discipline, for
@@ -2353,6 +2444,9 @@ const DeadFilesDetector = struct {
             // The root of the module that holds the browser engine's
             // sources (packages/client/), named by build.zig.
             "client_sources.zig",
+            // The facts of a compile (packages/compiler/), a module of its
+            // own, named by build.zig.
+            "compile_facts.zig",
             // The Zig half of the native addon (packages/ts/native/), beside
             // shm.c, named by build.zig.
             "markup.zig",
