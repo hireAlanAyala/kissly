@@ -197,6 +197,11 @@ Rust against TypeScript, read on main at `ae01978b`:
 - [ ] A worker's dispatch: `worker.refund_payment(id, data)` in
   TypeScript, `db.dispatch(worker::refund_payment, id, &data)` in Rust.
   How near Rust can come is the Rust work's to say.
+  With it, both calls that carry data take it the same way, by
+  reference, as `params!` and `page.sig` do:
+  `Named::action(action::priced, ctx.id, &Priced { cents })` beside
+  `db.dispatch`. Today `Named::action` takes its data by value. Ruled
+  for Rust, to be done with this item so that the call changes once.
 - [ ] Files too large for a request (`docs/plans/pack.md`):
   `page.pack(name, { download })` in a render, and a worker's
   `unpack(name, {})` and `pack(bytes, { type, public })`. In TypeScript

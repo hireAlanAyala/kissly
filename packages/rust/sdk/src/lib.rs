@@ -26,6 +26,7 @@
 //! And the loop that runs them: a request process's CALLs answered
 //! (`dispatch`: the capture and its check, the one-trip check, handle
 //! and render), a worker's runs (`worker_host`), replay's (`replay`),
+//! those of a test's steps (`worker_run`),
 //! each phase inside the failure boundary (`boundary`).
 //!
 //! And the program: what the `main` the build writes calls (`program`),
@@ -82,9 +83,11 @@ mod replay;
 pub mod route;
 pub mod rows;
 pub mod sha256;
+mod signal;
 pub mod value;
 pub mod worker;
 mod worker_host;
+mod worker_run;
 
 // Where a unit test reads the server's vectors from, as the tests of
 // tests/ do.
@@ -104,7 +107,7 @@ pub use items::Page;
 pub use outcome::{Outcome, Routed, Submitted, Worker};
 pub use random::Draws;
 pub use route::{Body, Request};
-pub use worker::{Action, Named, QueryError, Signal, WorkerCtx, WorkerDb};
+pub use worker::{Action, Named, QueryError, RunFailed, Signal, WorkerCtx, WorkerDb};
 
 /// What the build puts in scope of each of a project's files, before
 /// the file: the file needs no `use` of the SDK's.
@@ -113,8 +116,8 @@ pub mod prelude {
     pub use crate::{
         Action, Body, CallOrder, Draws, HandleCtx, Html, Id, LiveHandleCtx, LivePrefetchCtx,
         LiveRenderCtx, Method, Named, NoData, Outcome, Page, PrefetchCtx, PrefetchDb, QueryError,
-        RenderCtx, Request, Routed, Rows, Signal, Submitted, Worker, WorkerCtx, WorkerDb, WriteDb,
-        Written, html, params,
+        RenderCtx, Request, Routed, Rows, RunFailed, Signal, Submitted, Worker, WorkerCtx,
+        WorkerDb, WriteDb, Written, html, params,
     };
 }
 
@@ -141,5 +144,6 @@ pub mod __sdk_glue {
     pub use crate::replay::replay;
     pub use crate::route::Route;
     pub use crate::rows::{CellType, Cells};
-    pub use crate::worker_host::{Ended, Stopped, Turns, WorkerEntry, WorkerProcess, WorkerTable};
+    pub use crate::signal::signal_value;
+    pub use crate::worker_host::{Ended, Turns, Unserved, WorkerEntry, WorkerProcess, WorkerTable};
 }

@@ -82,7 +82,7 @@ fn render(ctx: &RenderCtx<AddTodo, Prefetched, Status>, page: &mut Page) {
         Status::Ok => html!["<p>Added ", ctx.data.title, ".</p>"],
         Status::Taken => html!["<p>Already on your list.</p>"],
     };
-    page.html(said, Place::default());
+    page.html(said, Place::Ids);
 }
 
 // Its glue, as the build writes it.
@@ -114,8 +114,8 @@ fn status(s: &Status) -> &'static str {
 const SQL: &str = "SELECT id FROM todos WHERE title = ?1";
 // The line of each prefetch's `query` in this file: the plan's.
 const ADD_TODO_LINE: u32 = 54;
-const COUNT_LINE: u32 = 420;
-const SWEEP_LINE: u32 = 479;
+const COUNT_LINE: u32 = 419;
+const SWEEP_LINE: u32 = 478;
 
 static ADD_TODO: Glue<AddTodo, Prefetched, Status> = Glue {
     action: "add_todo",
@@ -211,7 +211,6 @@ fn a_request_through_its_four_phases() {
     phases_of(add_todo, |phases| {
         let plan = phases.plan();
         assert!(plan.action == "add_todo" && plan.keys == ADD_TODO.keys);
-        assert!(plan.statuses == ["ok", "taken"]);
         assert!(plan.routes && plan.renders);
 
         let route = Route {
@@ -333,7 +332,7 @@ fn answers_render(ctx: &RenderCtx<AddTodo, Prefetched, Status>, page: &mut Page)
         !["write_refuse", "ok_keep"].contains(&title),
         "{title}: rendered"
     );
-    page.html(html!["<p>", title, "</p>"], Place::default());
+    page.html(html!["<p>", title, "</p>"], Place::Ids);
 }
 
 fn answers(call: &mut Call<'_>) {
@@ -432,7 +431,7 @@ fn live_render(ctx: &LiveRenderCtx<NoData, Counted, Status>, page: &mut Page) {
         .count
         .as_ref()
         .map_or(-1, |count| count.count);
-    page.html(html!["<p id=\"n\">", count, "</p>"], Place::default());
+    page.html(html!["<p id=\"n\">", count, "</p>"], Place::Ids);
 }
 impl Row for Count {
     fn read(c: &mut Cells<'_, '_>) -> Result<Count, ReadError> {

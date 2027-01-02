@@ -277,12 +277,24 @@ macro_rules! integer_cell {
 
 integer_cell!(i64, i32, u32, u16, u8);
 
+/// The most a whole number may be, either side of 0, to be read as a
+/// float: an `f64` has 53 bits for its digits, so up to here each whole
+/// number is itself, and past it some are not. One past it is refused.
+const FLOAT_INTEGER_MAX: u64 = 1 << 53;
+
 impl sealed::Sealed for f64 {}
 
+/// A whole number too: `COALESCE(AVG(stars), 0)` is the integer 0 when
+/// there is no row.
 impl CellType for f64 {
     fn from_cell(cell: Cell<'_>) -> Result<Self, String> {
         match cell {
             Cell::Float(value) => Ok(value),
+            Cell::Integer(value) if value.unsigned_abs() <= FLOAT_INTEGER_MAX => Ok(value as f64),
+            Cell::Integer(value) => Err(format!(
+                "{value} where a float is read, which holds whole numbers up to \
+                 {FLOAT_INTEGER_MAX} exactly"
+            )),
             _ => Err(not_of(cell, "a float")),
         }
     }
@@ -407,7 +419,7 @@ mod tests {
         assert!(unread.column == "b");
         let mut cells = rows.cells(0);
         assert!(cells.cell::<i64>("c").unwrap_err().why.contains("a, b"));
-        assert!(cells.cell::<f64>("a").is_err()); // An integer is not a float.
+        assert!(cells.cell::<f64>("b").is_err()); // Text is not a float.
     }
 
     #[test]
@@ -436,6 +448,18 @@ mod tests {
         assert!(i32::from_cell(Cell::Integer(i64::from(i32::MIN))).unwrap() == i32::MIN);
         assert!(u32::from_cell(Cell::Integer(-1)).is_err());
         assert!(i64::from_cell(Cell::Float(1.0)).is_err());
+        // `COALESCE(AVG(stars), 0)` of no row is the integer 0.
+        assert!(f64::from_cell(Cell::Integer(0)).unwrap() == 0.0);
+        for whole in [1i64 << 53, -(1 << 53)] {
+            let float = f64::from_cell(Cell::Integer(whole)).unwrap();
+            assert!(float.abs() == 9_007_199_254_740_992.0);
+            assert!(float.is_sign_negative() == (whole < 0));
+            let past = whole + whole.signum();
+            let why = f64::from_cell(Cell::Integer(past)).unwrap_err();
+            assert!(why.contains(&past.to_string()), "{why}");
+        }
+        assert!(f64::from_cell(Cell::Integer(i64::MIN)).is_err());
+        assert!(Option::<f64>::from_cell(Cell::Integer(3)).unwrap() == Some(3.0));
         assert!(String::from_cell(Cell::Text(&[0xc3])).is_err());
         assert!(Vec::<u8>::from_cell(Cell::Text(b"x")).is_err());
         assert!(Option::<i64>::from_cell(Cell::Null).unwrap().is_none());

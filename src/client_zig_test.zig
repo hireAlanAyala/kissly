@@ -624,6 +624,7 @@ test "client_zig: a worker's errors in a Zig file show Zig's calls" {
         .{ .worker_used_outside_handle, "`t.worker.charge_payment(ctx.id, data);`" },
         .{ .action_used_outside_worker, "`t.action.payment_done(ctx.id, data);`" },
         .{ .worker_calls_failure_action, "to fail, return an error" },
+        .{ .worker_names_no_action, "`t.action.{name}_done(ctx.id, .{});`" },
         .{ .worker_names_worker, "`t.worker.{name}(id, data)`" },
         .{ .worker_has_phase, "`t.action.<name>(id, data)`" },
         .{ .action_without_route, "`t.action.{name}(ctx.id, .{});`" },

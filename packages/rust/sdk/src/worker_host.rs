@@ -24,10 +24,10 @@ use crate::call::{QueryAnswered, query_result_read, worker_call_read};
 use crate::dispatch::assertions_check;
 use crate::failure::Refusal;
 use crate::glue::{self, RequestPhases, Runner};
-use crate::protocol_generated::{FRAME_MAX, QueryMode};
+use crate::protocol_generated::{FRAME_MAX, QueryMode, WORKER_QUERIES_MAX};
 use crate::rows::RowSet;
 use crate::value::Value;
-use crate::worker::{Named, Queries, QueryError, Signal, Unanswered, WorkerRun};
+use crate::worker::{Named, Queries, QueryError, Signal, Unanswered, WorkerRun, queries_spent};
 
 /// One worker of the workers crate's table: its name and the function
 /// that hands it over (`glue::worker`).
@@ -47,9 +47,19 @@ pub struct WorkerTable {
     pub assertions: &'static [Assertions],
 }
 
-/// The server stopped the run while a QUERY stood.
+// A query's id is what it is numbered by on the wire: a run's last fits.
+const _: () = assert!(WORKER_QUERIES_MAX < u16::MAX as usize);
+
+/// Why a QUERY has no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stopped;
+pub enum Unserved {
+    /// The server stopped the run before the QUERY or while it stood.
+    Stopped,
+    /// The run has made every query a run may (`WORKER_QUERIES_MAX`), by
+    /// the count of the core under it: the run fails at this query, and
+    /// the process goes on.
+    Spent,
+}
 
 /// A worker's slot, as the run sees it: the transport's.
 pub trait Turns {
@@ -57,8 +67,8 @@ pub trait Turns {
     /// the slot's `cancel`.
     fn signal(&self) -> Box<dyn Fn() -> bool + Send + Sync>;
     /// Hands the server `query` and waits for its QUERY_RESULT, copied
-    /// into `reply`, or for the stop.
-    fn query(&mut self, query: &[u8], reply: &mut Vec<u8>) -> Result<(), Stopped>;
+    /// into `reply`; or why there is none.
+    fn query(&mut self, query: &[u8], reply: &mut Vec<u8>) -> Result<(), Unserved>;
 }
 
 /// How a run ended.
@@ -92,13 +102,21 @@ impl Queries for Asked<'_> {
         if self.stopped {
             return Err(Unanswered::Error(QueryError::Stopped));
         }
+        // `WorkerDb` refuses it first; counted here too, as `next` is.
+        if usize::from(self.next) == WORKER_QUERIES_MAX {
+            return Err(Unanswered::Refused(queries_spent()));
+        }
         let id = self.next;
         answer::query(&mut self.query, self.request_id, id, mode, sql, parameters)
             .map_err(Unanswered::Refused)?;
         self.next += 1;
-        if self.turns.query(&self.query, &mut self.reply) == Err(Stopped) {
-            self.stopped = true;
-            return Err(Unanswered::Error(QueryError::Stopped));
+        match self.turns.query(&self.query, &mut self.reply) {
+            Ok(()) => {}
+            Err(Unserved::Stopped) => {
+                self.stopped = true;
+                return Err(Unanswered::Error(QueryError::Stopped));
+            }
+            Err(Unserved::Spent) => return Err(Unanswered::Refused(queries_spent())),
         }
         let unread = |why: String| {
             Unanswered::Refused(Refusal::unreadable(format!(
@@ -251,10 +269,7 @@ impl WorkerProcess {
     }
 
     fn result(&mut self, request_id: u64, named: &Named) -> Result<(), Refusal> {
-        let Some(action) = &named.action else {
-            answer::worker_none(&mut self.out, request_id);
-            return Ok(());
-        };
+        let action = &named.action;
         let table: &'static WorkerTable = self.table;
         let found = table.registry.iter().find(|(name, _)| *name == action.name);
         let Some(&(_, value)) = found else {

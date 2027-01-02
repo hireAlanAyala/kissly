@@ -1284,15 +1284,22 @@ const test_item_phases =
     \\
 ;
 
-/// The worker's function, exported: the first line of
-/// `test_failed_phases`, which then has its failure operation's phases.
-const test_charge_exported = "export async function charge(ctx) {}\n";
-comptime {
-    assert(std.mem.startsWith(u8, test_failed_phases, test_charge_exported));
-}
-const test_failed_phases =
-    \\export async function charge(ctx) {}
+/// The worker's function, which names the action of its one end, and
+/// that action's phases.
+const test_charge_phases =
+    "export async function charge(ctx) { action.charged(ctx.id, {}); }\n\n" ++
+    test_charged_phases;
+const test_charged_phases =
+    \\// [prefetch] .charged
+    \\export function charged_rows() { return {}; }
     \\
+    \\// [handle] .charged
+    \\export function charged_handle() { return "ok"; }
+    \\
+    \\
+;
+/// The phases of what runs when the worker fails.
+const test_failed_phases =
     \\// [prefetch] .charge_failed
     \\export function prefetch() { return {}; }
     \\
@@ -1328,7 +1335,7 @@ test "scan: a mistyped directive is one error, its annotation still the action's
     // A mistyped `// timeout`: the worker is not also said to have none.
     try test_scan_one_error(
         "// [worker] .charge\n// tiemout 30s\n// failed .charge_failed\n" ++
-            test_failed_phases,
+            test_charge_phases ++ test_failed_phases,
         .{ .kind = .comment_under_annotation, .line = 2, .column = 1 },
         "charge",
     );
@@ -1336,14 +1343,23 @@ test "scan: a mistyped directive is one error, its annotation still the action's
     // said to be a request with no route and no render.
     try test_scan_one_error(
         "// [worker] .charge\n// timeout 30s\n// failed charge_failed\n" ++
-            test_failed_phases,
+            test_charge_phases ++ test_failed_phases,
         .{ .kind = .worker_failed_names_nothing, .line = 3, .column = 11 },
+        "charge",
+    );
+    // A worker that names no action: the one it forgot is not said to
+    // be a request with no route.
+    try test_scan_one_error(
+        "// [worker] .charge\n// timeout 30s\n// failed .charge_failed\n" ++
+            "export async function charge(ctx) {}\n\n" ++
+            test_charged_phases ++ test_failed_phases,
+        .{ .kind = .worker_names_no_action, .line = 1, .column = 4 },
         "charge",
     );
     // A mistyped `// failed`, the same.
     try test_scan_one_error(
         "// [worker] .charge\n// timeout 30s\n// fialed .charge_failed\n" ++
-            test_failed_phases,
+            test_charge_phases ++ test_failed_phases,
         .{ .kind = .comment_under_annotation, .line = 3, .column = 1 },
         "charge",
     );
@@ -1386,7 +1402,7 @@ test "scan: a refused declaration is one error, its annotation still the action'
     // `// failed`, so its failure operation is not a request.
     try test_scan_one_error(
         "// [worker] .charge\n// timeout 30s\n// failed .charge_failed\n" ++
-            "async function charge(ctx) {}\n" ++ test_failed_phases[test_charge_exported.len..],
+            "async function charge(ctx) {}\n" ++ test_failed_phases,
         .{ .kind = .function_not_exported, .line = 4, .column = 16 },
         "charge",
     );

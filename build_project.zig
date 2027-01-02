@@ -100,6 +100,9 @@ pub const Options = struct {
     /// The project's actions are Zig, in a program of their own that is
     /// built beside the server (`build_actions.zig`), which starts it.
     actions_program: bool = false,
+    /// That program is written in Rust: the words that name a language's
+    /// own tools say Rust's.
+    actions_rust: bool = false,
 };
 
 /// Construct a build_options bundle: one constructor, so every binary's
@@ -118,6 +121,7 @@ pub fn options_add(b: *std.Build, options: Options) *std.Build.Step.Options {
     o.addOption([]const u8, "release", options.release);
     o.addOption([]const u8, "release_client_min", options.release_client_min);
     o.addOption(bool, "actions_program", options.actions_program);
+    o.addOption(bool, "actions_rust", options.actions_rust);
     return o;
 }
 
@@ -475,6 +479,7 @@ pub fn build(b: *std.Build) void {
         ) orelse release_default,
         .release_client_min = release_client_min_default,
         .actions_program = actions_folder != null or actions_rust != null,
+        .actions_rust = actions_rust != null,
     });
     const exe = server_add(b, .{
         .name = switch (program) {

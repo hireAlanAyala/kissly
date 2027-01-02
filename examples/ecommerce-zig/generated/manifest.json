@@ -1,5 +1,5 @@
 {
-  "build_digest": "67f8bae0c46b63b50e4c57aae94ce739",
+  "build_digest": "4c3b9992b05ddba1958055c39b98c20d",
   "annotations": [
     { "phase": "translate", "operation": "add_collection_member", "file": "examples/ecommerce-zig/handlers/add_collection_member.zig", "runtime": "native", "has_body": true, "function": "route", "route_match": { "method": "post", "pattern": "/collections/:id/products/:sub_id" }, "live": false },
     { "phase": "prefetch", "operation": "add_collection_member", "file": "examples/ecommerce-zig/handlers/add_collection_member.zig", "runtime": "native", "has_body": true, "function": "prefetch" },

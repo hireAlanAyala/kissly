@@ -296,7 +296,7 @@ pub const worker_failures = [30]?Operation{
 
 /// The operations each worker's body names, `action.<name>(`, in
 /// operation value order: the ones a run of it may submit. Indexed
-/// by operation value. Empty: not a worker, or one that names none.
+/// by operation value. Empty: not a worker.
 pub const worker_operations = [30][]const Operation{
     &.{}, // not a worker: .root
     &.{}, // not a worker: .create_product
@@ -641,4 +641,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0x67f8bae0c46b63b50e4c57aae94ce739;
+pub const build_digest: u128 = 0x4c3b9992b05ddba1958055c39b98c20d;

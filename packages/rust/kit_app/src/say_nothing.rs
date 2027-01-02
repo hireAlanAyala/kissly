@@ -71,7 +71,7 @@ pub fn render(ctx: &RenderCtx<Silence, Prefetched, Status>, page: &mut Page) {
             if ctx.data.at == "render" {
                 return;
             }
-            page.html(html!["<p>", ctx.data.text, "</p>"], Place::default());
+            page.html(html!["<p>", ctx.data.text, "</p>"], Place::Ids);
         }
     }
 }

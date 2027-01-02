@@ -75,8 +75,8 @@ pub fn handle(ctx: &HandleCtx<Sent, Prefetched>, db: &mut WriteDb) -> Outcome<St
 // [render] .sign_in
 pub fn render(ctx: &RenderCtx<Sent, Prefetched, Status>, page: &mut Page) {
     match ctx.status {
-        Status::Ok => page.run("location.assign(to)", &[("to", "/".into())]),
-        Status::CodeUnknown => page.sig(&[("message", "That code is not one we sent.".into())]),
-        Status::SignedInAlready => page.sig(&[("message", "You are signed in.".into())]),
+        Status::Ok => page.run("location.assign(to)", &[("to", &"/")]),
+        Status::CodeUnknown => page.sig(&[("message", &"That code is not one we sent.")]),
+        Status::SignedInAlready => page.sig(&[("message", &"You are signed in.")]),
     }
 }

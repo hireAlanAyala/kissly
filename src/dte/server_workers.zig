@@ -19,7 +19,6 @@ const marks = @import("marks.zig");
 const pd = @import("pending_dispatch.zig");
 const server_file = @import("server.zig");
 const protocol = @import("protocol.zig");
-const wal_file = @import("wal.zig");
 const json_check = @import("json_check.zig");
 const runs_file = @import("runs.zig");
 // The server's scope: these lines are the server's, wherever they are.
@@ -944,10 +943,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(dispatch.reference == entry.reference);
             const call_ticks = entry.answered_tick -% entry.dispatched_tick;
             switch (entry.run_failure) {
-                .none => switch (entry.result_kind) {
-                    .none => run_end(server, id, .none, "", null, "", call_ticks),
-                    .named => named_take(server, entry, call_ticks),
-                    .failed => unreachable,
+                .none => {
+                    // One that named none has failed (`handle_result`).
+                    assert(entry.result_kind == .named);
+                    named_take(server, entry, call_ticks);
                 },
                 .failed => {
                     assert(entry.result_kind == .failed);
@@ -1135,6 +1134,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             assert(text.len <= protocol.failure_text_max);
             assert((cause != null) == (end == .failed));
             if (cause == null) assert(text.len == 0);
+            assert(end != .none);
             assert((data.len > 0) == (end == .named));
             const dispatch = server.pending_index.find_mut(id).?;
             assert(dispatch.state == .running);
@@ -1149,19 +1149,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             }
             assert(dispatch.state == .ended);
             // Recorded as it is set: a restart submits what the run came
-            // to. A run that named none is resolved by entry 3 in the
-            // poll that took it (`submitted_start`).
-            if (end != .none) run_ended_append(server, dispatch);
+            // to.
+            run_ended_append(server, dispatch);
             const worker: App.Operation = @enumFromInt(dispatch.operation);
             assert(worker.is_worker());
             switch (end) {
-                .none => log.debug("ref={x:0>32}: worker .{s} (dispatch op={d} index={d}): " ++
-                    "ended, naming no action", .{
-                    dispatch.reference,
-                    @tagName(worker),
-                    id.op,
-                    id.index,
-                }),
+                .none => unreachable,
                 .named => |named| log.debug("ref={x:0>32}: worker .{s} (dispatch op={d} " ++
                     "index={d}): ended, naming .{s}", .{
                     dispatch.reference,
@@ -1339,9 +1332,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// is owed (`PendingDispatch.owed`: ended, in no slot, not
         /// held), oldest dispatched first, by its id
         /// (the op of the log entry that dispatched it, then its place
-        /// there: `submitted_next`), not by the index's order. Runs
-        /// that named none first: each is resolved by entry 3, and
-        /// nothing runs. Any other takes an idle pipeline slot and a ready request
+        /// there: `submitted_next`), not by the index's order. Each
+        /// takes an idle pipeline slot and a ready request
         /// process, and joins the mutations' queue with its time
         /// (`Mutations.join`), as a request over two round trips does.
         /// With either missing, or a cron that writes waiting for the
@@ -1359,27 +1351,11 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             if (log_off(server)) return;
             // Its operation saves, whatever it is (`server_saves.zig`).
             if (server.saves.refusal() != null) return;
-            // Runs that named none need neither a slot nor a process:
-            // resolved first, so that none waits behind an operation
-            // that does. Bounded: each pass resolves one, and the last
-            // finds none.
-            for (0..server.pending_index.entries.len + 1) |_| {
-                const dispatch = submitted_next(server, .none) orelse break;
-                log.debug("worker op={d} index={d}: named no action: resolved", .{
-                    dispatch.id.op,
-                    dispatch.id.index,
-                });
-                // A copy: `dispatch.id` is in the index, which the
-                // resolve reorders, and Zig may pass an argument by
-                // reference.
-                const id: pd.DispatchId = .{ .op = dispatch.id.op, .index = dispatch.id.index };
-                if (!dispatch_end(server, id, .run_named_none)) return;
-            } else unreachable;
             // Bounded: each pass puts one in a slot, which is not
             // looked at again.
             for (0..server.pending_index.entries.len) |_| {
                 if (submitted_held(server)) return;
-                const dispatch = submitted_next(server, .operation) orelse return;
+                const dispatch = submitted_next(server) orelse return;
                 assert(dispatch.owed());
                 assert(dispatch.end != .none);
                 if (!submitted_send(server, dispatch)) return;
@@ -1405,17 +1381,12 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             return server.mutation_waiting_owed and server.mutation_waiting_head != null;
         }
 
-        /// The oldest owed dispatch whose run named none, or the oldest
-        /// whose did not (or failed), or null.
-        fn submitted_next(
-            server: *Server,
-            comptime kind: enum { none, operation },
-        ) ?*pd.PendingDispatch {
+        /// The oldest owed dispatch, or null.
+        fn submitted_next(server: *Server) ?*pd.PendingDispatch {
             const index = server.pending_index;
             var oldest: ?*pd.PendingDispatch = null;
             for (index.entries[0..index.len]) |*dispatch| {
                 if (!dispatch.owed()) continue;
-                if ((dispatch.end == .none) != (kind == .none)) continue;
                 if (oldest) |other| {
                     if (!dispatch.id.older(other.id)) continue;
                 }
@@ -1804,49 +1775,11 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             } else return;
             if (log_off(server)) return;
             if (server.saves.refusal() != null) return;
-            assert(owed.end != .none); // Resolved by `submitted_start`.
+            assert(owed.end != .none);
             if (submitted_held(server)) return;
             const bus = &server.shm_bus;
             assert(server.acquire_idle_slot() == null or server.ready_channel() == null or
                 !bus.is_connection_ready(0) or !bus.can_send_to(0));
-        }
-
-        /// A dispatch resolved by an entry of its own, outside any
-        /// operation's transaction: entry 3 (its run named none).
-        /// Written in the log, so that a restart does not end it again,
-        /// and resolved (I1). When the log stops taking writes at this
-        /// one, it is not resolved: nothing worker-related takes effect
-        /// without its entry, and the next start ends it as one the log
-        /// left unfinished. Nor when the disk has no room for the entry:
-        /// it is owed still, and ended when saves are taken again. False
-        /// for either.
-        fn dispatch_end(server: *Server, id: pd.DispatchId, end: wal_file.DispatchEnd) bool {
-            assert(end == .run_named_none);
-            const dispatch = server.pending_index.find(id).?;
-            assert(dispatch.state == .ended);
-            assert(!dispatch.in_slot);
-            assert(dispatch.end == .none);
-            assert(!log_off(server));
-            const worker: App.Operation = @enumFromInt(dispatch.operation);
-            if (server.wal) |wal| {
-                // Not an operation's: the server's own record, at the
-                // server's time.
-                assert(server.state_machine.now_ms > 0);
-                const written = wal.append_dispatch_end(
-                    worker,
-                    @divFloor(server.state_machine.now_ms, std.time.ms_per_s),
-                    id,
-                    end,
-                    &server.wal_scratch,
-                );
-                if (!written) Server.Saving.log_found_full(server);
-                if (!written or wal.disabled) return false;
-            }
-            server.pending_index.resolve(id);
-            assert(server.pending_index.find(id) == null);
-            // The server's own `Packing`, which is not public there.
-            @import("server_packs.zig").ServerPacksType(App, Server).holds_end(server, id);
-            return true;
         }
 
         /// Start the cron that is due, if one is and it can run now:

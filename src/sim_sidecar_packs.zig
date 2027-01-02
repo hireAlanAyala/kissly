@@ -2122,7 +2122,8 @@ test "packs: a file that only a worker was given ends with the worker" {
     var args_buffer: [256]u8 = undefined;
     var sql_buffer: [sql_size_max]u8 = undefined;
 
-    // Its worker names nothing: the file is let go, and its bytes erased.
+    // Its worker's end saves no row that names it: the file is let go,
+    // and its bytes erased.
     const gone = File.init_stored(&h, .private, 7);
     h.sidecar.dispatch_args_override = args_with(&args_buffer, &gone);
     _ = try h.dispatch_worker();
@@ -2165,13 +2166,27 @@ test "packs: a file that only a worker was given ends with the worker" {
     try std.testing.expect(h.packs_store.has(&kept.object));
 }
 
-/// A worker that was given `file` and named no action has ended, and the
-/// database refused the write that lets its file go: the server is told
-/// so, and runs on with the file held.
+/// `file` is held for a worker whose dispatch the log does not have: of
+/// a log that was set aside, or a copy of the database put back.
+fn held_by_none(h: *TestHarness, file: *const File) !void {
+    h.storage.begin();
+    assert(storage_packs.hold(&h.storage, file.store_key(), 999, 0));
+    h.storage.commit();
+    try std.testing.expect(held(h, file));
+}
+
+/// The look a start makes at what workers hold (`holds_sweep`) finds
+/// `file`'s, and the database refuses the write that lets it go: the
+/// server is told so, and runs on with the file held.
 fn holds_end_refused(h: *TestHarness, file: *const File) !void {
     const owed = marks.check("are still held");
-    h.worker_answer(.none);
-    h.run_until(TestHarness.worker_lifecycle_settled);
+    try std.testing.expect(h.packs.holds_swept);
+    h.packs.holds_swept = false;
+    h.packs.holds_after = null;
+    for (0..8) |_| {
+        h.tick_all();
+        if (h.server.saves.refusal() != null) break;
+    } else return error.TestUnexpectedResult;
     try owed.expect_hit();
     try std.testing.expect(held(h, file));
     try std.testing.expect(deleted_state(h, file) == null);
@@ -2192,7 +2207,7 @@ fn holds_end_made(h: *TestHarness, file: *const File, ticks: usize) !void {
     try std.testing.expectEqual(null, h.server.saves.refusal());
 }
 
-test "packs: another program's lock at a worker's end: the server runs on, and lets go later" {
+test "packs: another program's lock as a hold is let go: the server runs on, and does it later" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
@@ -2212,14 +2227,10 @@ test "packs: another program's lock at a worker's end: the server runs on, and l
     h.packs_store.faults_stop();
     h.connect_sidecar();
     h.connect_http();
-    var args_buffer: [256]u8 = undefined;
     var sql_buffer: [sql_size_max]u8 = undefined;
 
     const gone = File.init_stored(&h, .private, 7);
-    h.sidecar.dispatch_args_override = args_with(&args_buffer, &gone);
-    _ = try h.dispatch_worker();
-    h.sidecar.dispatch_args_override = null;
-    try std.testing.expect(held(&h, &gone));
+    try held_by_none(&h, &gone);
 
     assert(c.sqlite3_exec(outside.?, "BEGIN IMMEDIATE;", null, null, null) == c.SQLITE_OK);
     try holds_end_refused(&h, &gone);
@@ -2244,7 +2255,7 @@ test "packs: another program's lock at a worker's end: the server runs on, and l
     try std.testing.expect(!h.packs_store.has(&gone.object));
 }
 
-test "packs: no room at a worker's end: the server runs on, and lets go when there is room" {
+test "packs: no room as a hold is let go: the server runs on, and does it when there is" {
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();
@@ -2252,14 +2263,10 @@ test "packs: no room at a worker's end: the server runs on, and lets go when the
     h.packs_store.faults_stop();
     h.connect_sidecar();
     h.connect_http();
-    var args_buffer: [256]u8 = undefined;
     var sql_buffer: [sql_size_max]u8 = undefined;
 
     const gone = File.init_stored(&h, .private, 7);
-    h.sidecar.dispatch_args_override = args_with(&args_buffer, &gone);
-    _ = try h.dispatch_worker();
-    h.sidecar.dispatch_args_override = null;
-    try std.testing.expect(held(&h, &gone));
+    try held_by_none(&h, &gone);
 
     // The database grows no further, and the page of the files that
     // left has no room: rows as small as they come, until one is refused.

@@ -11,10 +11,21 @@ use super::{Document, INPUT_MAX, Kind, Node, Place, ReadError, Refused, Shape, S
 /// The document `bytes` hold, read by the server's rules for `place`;
 /// or why it is refused.
 pub fn read(bytes: &[u8], place: Place) -> Result<Document, ReadError> {
-    if bytes.len() > INPUT_MAX {
+    read_sized(bytes, place, INPUT_MAX)
+}
+
+/// `read`, of at most `size_max` bytes: for what is no CALL's, and may be
+/// longer than a frame (`worker_run.rs`).
+pub(crate) fn read_sized(
+    bytes: &[u8],
+    place: Place,
+    size_max: usize,
+) -> Result<Document, ReadError> {
+    assert!(size_max <= u32::MAX as usize); // Offsets in a `Document`.
+    if bytes.len() > size_max {
         return Err(ReadError {
             refused: Refused::Size,
-            offset: INPUT_MAX,
+            offset: size_max,
         });
     }
     let source = std::str::from_utf8(bytes).map_err(|error| ReadError {

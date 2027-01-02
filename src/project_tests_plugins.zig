@@ -91,6 +91,17 @@ test "plugin: the build says which file to write, and where a mistake is" {
     try said(lines, "\nplugins/hello/see.zig:30:");
 
     try project_tests.handler_edit(shell, tmp.dir, path, ".{guest.name}", ".{guest.id}");
+    // A plugin's worker names an action as any worker does.
+    const worker = "plugins/hello/leave.zig";
+    const names = "t.action.hello_card_made(ctx.id, .{ .card = packed_card });";
+    try project_tests.handler_edit(shell, tmp.dir, worker, names, "_ = packed_card;");
+    const unsaid = try run(shell, project, &.{"build"});
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, unsaid.term);
+    try said(unsaid.stderr, "error[worker_names_no_action]");
+    try said(unsaid.stderr, " --> plugins/hello/leave.zig:71:");
+
+    try project_tests.handler_edit(shell, tmp.dir, worker, "_ = packed_card;", names);
+
     // What the build itself refuses, and the place a help names.
     const leave = "plugins/hello/leave.zig";
     const misspelt = [_][]const u8{ "= .name_missing }", "= .name_mising }" };

@@ -89,13 +89,13 @@ down: `decision-worker-api.md`.
 
 A handle records `worker.name(id, data)`. After the handle's commit the
 worker runs: one async function, outside the rules, the only place the
-application reaches another service. It may name one operation,
-`operation.x(id, data)`. When it returns, the server submits that
-operation, which runs as an ordinary operation from its prefetch on,
-with the id and data the worker gave and no visitor or user, and
-renders nothing. A run that returns having named none runs nothing.
-If it threw, ran past its `// timeout` or lost its process, the
-operation its `// failed` line names runs instead, given
+application reaches another service. Every run names one operation,
+`operation.x(id, data)`, on every path (the owner, 2027-01-01). When it
+returns, the server submits that operation, which runs as an ordinary
+operation from its prefetch on, with the id and data the worker gave and no visitor or user, and
+renders nothing. If it returned having named none, threw, ran past its
+`// timeout` or lost its process, the operation its `// failed` line names
+runs instead, given
 `{ worker, ended, reason, data }`: the worker's name, how the run ended, and
 the data that was dispatched; and, when the run named an operation
 that did not commit, `named`: that operation, its id and its data.
@@ -112,8 +112,8 @@ handle commits -> pending -> running -> ended -> submitted operation -> resolved
   runs first.
 - **Running**: one worker process runs it, until its `// timeout`
   counted from when it was sent.
-- **Ended**, exactly one of: it named an operation; it named none; or
-  it failed, with `ended` one of `"threw"`, `"no_answer"` (its
+- **Ended**, exactly one of: it named an operation; or it failed, with
+  `ended` one of `"threw"` (returned without naming one too), `"no_answer"` (its
   timeout passed or its process ended) and `"operation_failed"` (the
   operation it named did not commit). A named or failed end is
   written in the log when it is set (entry 5), so a restart submits
@@ -125,12 +125,11 @@ handle commits -> pending -> running -> ended -> submitted operation -> resolved
   or the server restarts; then it is ended (failed) again and its
   failure operation sent. It is logged as an error and counted at
   every metrics interval.
-- **Resolved** by exactly one log entry, of one of three kinds: the
-  named operation committed (1); the run named none (3); the failure
-  operation committed (4). Entries 1 and 4 are written in the
-  transaction of the operation's writes. Entry 2 (the dispatch ended
-  with nothing recorded) is read in logs of format 4 and is no longer
-  written.
+- **Resolved** by exactly one log entry, of one of two kinds: the
+  named operation committed (1); the failure operation committed (4).
+  Both are written in the transaction of the operation's writes. Entry 2 (the dispatch ended
+  with nothing recorded) and entry 3 (the run named none) are read in
+  older logs and are no longer written.
 
 What becomes of an operation submitted for a dispatch that does not
 commit depends on why (the cause its slot was let go with, and its
@@ -157,11 +156,9 @@ commit, a hold, or the restart.
 
 While the log takes no writes, no run starts and nothing is submitted
 or resolved: a worker entry that cannot be written (an operation's
-entry 1 or 4, a dispatching handle's, an entry 3) does not take
-effect, its transaction rolled back, and a run that ends then has its
-end in memory only, so it is `"no_answer"` after the restart. Runs
-that named none are resolved before any operation is sent, so none
-waits behind one.
+entry 1 or 4, a dispatching handle's) does not take effect, its
+transaction rolled back, and a run that ends then has its end in memory
+only, so it is `"no_answer"` after the restart.
 
 So a worker's function runs at most once for a dispatch, and nothing
 the server does runs it again; what is sent again is the operation
@@ -181,7 +178,8 @@ worker is not run again.
 Why:
 
 - **A worker is isolated.** The owner (2026-04-15, substance): a worker
-  may be ephemeral or trigger another operation through the inbox; it
+  may be ephemeral or trigger another operation through the inbox (the
+  first half reversed on 2027-01-01: every run names one); it
   never affects the pipeline that dispatched it except as a new input.
   And (2026-12-13): "a worker is already a side effect", so it carries
   no piece of the deterministic lifecycle. It has no handle of its

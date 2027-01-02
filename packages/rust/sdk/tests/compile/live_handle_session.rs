@@ -11,7 +11,7 @@ pub fn handle(_: &LiveHandleCtx<NoData, ()>) -> Outcome<()> {
     Outcome::new(()).sign_out()
 }
 pub fn render(_: &LiveRenderCtx<NoData, (), ()>, page: &mut Page) {
-    page.html(html!["<p>x</p>"], Place::default());
+    page.html(html!["<p>x</p>"], Place::Ids);
 }
 
 pub fn run(call: &mut Call, glue: &Glue<NoData, (), ()>) {

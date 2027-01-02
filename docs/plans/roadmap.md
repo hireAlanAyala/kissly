@@ -286,7 +286,7 @@ Found on the way. None has a place in the order; each is ours unless said.
 
 Syntax and words:
 
-- `ends returned` in a test, and what an `assert` at a worker's end is
+- What an `assert` at a worker's end is in a test
   (`../internal/decision-test-format.md`).
 - Another word for `operation_failed` (`../internal/decision-worker-api.md`).
 - What an empty id means: a record of a failure today, where any other bad id is declined

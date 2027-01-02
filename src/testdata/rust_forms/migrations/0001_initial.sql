@@ -1,0 +1,5 @@
+CREATE TABLE items (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  cents INTEGER NOT NULL
+);

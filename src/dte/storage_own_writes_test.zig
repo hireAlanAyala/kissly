@@ -31,8 +31,8 @@ const Write = enum {
     delete,
     hold,
     holds_end,
-    /// With no transaction round it, as the server ends a dispatch that
-    /// named no action.
+    /// With no transaction round it, as the server lets go what a
+    /// dispatch held that its log no longer has (`holds_sweep`).
     holds_end_alone,
 
     fn alone(write: Write) bool {

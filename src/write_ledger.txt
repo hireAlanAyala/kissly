@@ -54,7 +54,7 @@
 8464 memcpy x1 main.server_run  # startup: the supervision, returned by `init`
 8432 memset x1 dte.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log
 8416 memcpy x1 dte.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log
-8416 memcpy x1 dte.pending_dispatch.PendingIndexType.resolve  # worker: the last of the index moved into the place of the dispatch that is over
+8416 memcpy x1 dte.server.ServerType.commit_dispatch  # worker: the last of the index moved into the place of the dispatch that is over
 8416 memcpy x1 dte.wal.WalType.recover_entry_dispatches  # startup: a dispatch read from the log, into the index
 8416 memcpy x1 dte.wal.WalType.recover_resolve  # startup: a dispatch the log says is over, out of the index
 8328 memcpy x1 dte.supervision.SupervisionType.init  # startup: the supervisor, given to the supervision

@@ -997,11 +997,12 @@ fn phases_of(annotations: []const Annotation, operation: []const u8) std.EnumSet
 
 /// Whether the operation a worker's failure runs is not known: a
 /// worker's `// failed` was refused or left out, or a worker names an
-/// operation that is not there. Either is an error of its own, said
-/// when the worker was read.
+/// operation that is not there, or none: one with no address may be the
+/// one it forgot. Each is an error of its own, and the one to say.
 fn failure_unknown_in(annotations: []const Annotation, targets: []const WorkerTarget) bool {
     for (annotations) |ann| {
         if (ann.phase == .worker and ann.failed == null) return true;
+        if (worker_names_none(ann, targets)) return true;
     }
     return for (targets) |target| {
         const there = for (annotations) |ann| {
@@ -1118,6 +1119,33 @@ fn binding_need_check(
 // =====================================================================
 // What a worker may name
 // =====================================================================
+
+/// A worker whose body names no action is refused: every run of a worker
+/// ends by naming one, and no run of this one could. That a body names
+/// one says nothing of its other paths: the SDK and the server hold each
+/// run to that (`protocol.worker_named_none_text`).
+pub fn worker_names_check(
+    diagnostics: *Diagnostics,
+    annotations: []const Annotation,
+    targets: []const WorkerTarget,
+) void {
+    for (annotations) |ann| {
+        if (!worker_names_none(ann, targets)) continue;
+        diagnostics.add(scanner.annotation_diagnostic(.worker_names_no_action, ann, ann.operation));
+    }
+}
+
+/// Whether `ann` is a worker whose body was read and names no action.
+fn worker_names_none(ann: Annotation, targets: []const WorkerTarget) bool {
+    // One whose function was refused has no body that was read.
+    if (ann.phase != .worker or ann.binding != .function) return false;
+    assert(ann.operation.len > 0);
+    return for (targets) |target| {
+        // Its `// failed` is what runs when it fails: not an end.
+        if (target.failure) continue;
+        if (std.mem.eql(u8, target.worker, ann.operation)) break false;
+    } else true;
+}
 
 /// Every operation a worker names (`targets`: each `action.x(` of
 /// its body, and its `// failed`) against what the framework can submit

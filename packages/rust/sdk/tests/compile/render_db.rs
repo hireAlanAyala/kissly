@@ -10,7 +10,7 @@ pub fn prefetch(_: &PrefetchCtx<NoData>, _: &mut PrefetchDb) {}
 pub fn handle(_: &HandleCtx<NoData, ()>, _: &mut WriteDb) {}
 pub fn render(_: &RenderCtx<NoData, (), ()>, page: &mut Page, db: &mut WriteDb) {
     db.execute("DELETE FROM todos", params![], Written::default());
-    page.html(html!["<p>x</p>"], Place::default());
+    page.html(html!["<p>x</p>"], Place::Ids);
 }
 
 pub fn run(call: &mut Call, glue: &Glue<NoData, (), ()>) {

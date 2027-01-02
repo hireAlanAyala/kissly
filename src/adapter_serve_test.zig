@@ -18,6 +18,7 @@ const stdx = @import("stdx");
 
 const protocol = @import("dte/protocol.zig");
 const sidecar_dispatch = @import("dte/sidecar_dispatch.zig");
+const start_failure = @import("dte/start_failure.zig");
 const testing_paths = @import("dte/testing/paths.zig");
 
 const Bus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{ .slot_count = 2 });
@@ -245,6 +246,50 @@ test "serve: it answers, sleeps when idle, answers after a rest, and ends with t
 
     try testing.expectEqualStrings("", ended.printed);
     try testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, ended.term);
+}
+
+test "serve: why it cannot start is left in the server's file, when there is one" {
+    var path_buffer: [testing_paths.path_max]u8 = undefined;
+    const path = testing_paths.temporary(&path_buffer, "adapter_serve_start", ".said");
+    defer std.fs.cwd().deleteFile(path) catch {};
+
+    // No file: printed, and none is made.
+    const printed = try start_refused(path);
+    defer testing.allocator.free(printed);
+
+    try testing.expect(std.mem.startsWith(u8, printed, "serve: "));
+    try testing.expect(std.mem.indexOf(u8, printed, "SHM") != null);
+    try testing.expectError(error.FileNotFound, std.fs.cwd().access(path, .{}));
+
+    // The server's: the same words there, and nothing printed.
+    try std.fs.cwd().writeFile(.{ .sub_path = path, .data = "" });
+    const nothing = try start_refused(path);
+    defer testing.allocator.free(nothing);
+
+    var said_buffer: [start_failure.size_max]u8 = undefined;
+    try testing.expectEqualStrings("", nothing);
+    try testing.expectEqualStrings(printed, try std.fs.cwd().readFile(path, &said_buffer));
+}
+
+/// Start the program with no server to serve, and `path` named as the file
+/// for why it could not start. What it printed, which is the caller's to
+/// free.
+fn start_refused(path: []const u8) ![]const u8 {
+    var environment = std.process.EnvMap.init(testing.allocator);
+    defer environment.deinit();
+
+    try environment.put(start_failure.env_name, path);
+    const ran = try std.process.Child.run(.{
+        .allocator = testing.allocator,
+        .argv = &.{ program, "serve" },
+        .env_map = &environment,
+        .max_output_bytes = printed_max,
+    });
+    defer testing.allocator.free(ran.stdout);
+    errdefer testing.allocator.free(ran.stderr);
+
+    try testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, ran.term);
+    return ran.stderr;
 }
 
 test "serve: a panic ends the process, with its words and its stack and no answer" {

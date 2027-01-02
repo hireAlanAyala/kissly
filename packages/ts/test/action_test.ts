@@ -76,7 +76,7 @@ function thrown(fn: () => unknown): string {
   check("the scope is closed once the run is over", !scope.open);
 }
 
-// --- No data is an empty object; a run that names nothing named nothing.
+// --- No data is an empty object; a run that names nothing has failed.
 {
   console.log("no data, and no call:");
   const scope = scopeOf();
@@ -84,8 +84,16 @@ function thrown(fn: () => unknown): string {
   check("no data: {}", scope.call !== null && decoder.decode(scope.call.data) === "{}");
   const none = scopeOf();
   const refused = await runRefused(none, async () => {});
-  check("a run that names nothing resolves, and named nothing",
-    refused === "" && none.call === null, refused);
+  check("a run that returned and named none fails, in the server's words",
+    refused === "returned without naming an action" && none.call === null, refused);
+  const early = scopeOf();
+  const rows: unknown[] = [];
+  const one_path = await runRefused(early, async () => {
+    if (rows.length === 0) return;
+    action.payment_charged(id, {});
+  });
+  check("so does one that names one on another path",
+    one_path === "returned without naming an action", one_path);
 }
 
 // --- A worker returns nothing: one that returns its result fails, as
@@ -262,11 +270,13 @@ function thrown(fn: () => unknown): string {
   const refusedB = await runRefused(scopeB, async () => {
     emitter.emit("charged");
     await Promise.resolve();
+    action.payment_charged(id, {});
   });
   check("A's listener is refused: A has ended",
     fromA.startsWith("action.payment_charged: the worker .charge has already ended"), fromA);
   check("B is not failed by it", refusedB === "", refusedB);
-  check("B named nothing, and A named nothing", scopeB.call === null && scopeA.call === null);
+  check("B named its own, and A named nothing",
+    scopeB.call !== null && scopeA.call === null);
 }
 
 // --- `action` holds nothing and takes nothing; a scope serves one run.

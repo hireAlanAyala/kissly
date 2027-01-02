@@ -139,14 +139,13 @@ the random runs do that already, and a written test would fail for a reason that
 not in it. A note after each run: the same lines every time are not read. No rule:
 the second charge above would pass.
 
-*Two questions for the owner, neither built:*
+*Two questions for the owner:*
 
 1. A worker that names no action cannot be said to end well, and a test that asks
-   for one fails at its end. Developers gave such workers an action for the
-   test's sake. Recommended: `send_code $mail ends returned`, which is what the
-   function did, as `threw` is. It waits (`decision-new-primitives.md`).
-2. An action that a worker's end runs, and that fails an `assert`, cannot be a
-   step, since the `->` wants a status. Recommended: do not add it. It would make
+   for one fails at its end. Answered on 2027-01-01 by another rule: every run names
+   an action (`decision-worker-api.md`, section 6), so a test has a name to say.
+2. Not built: an action that a worker's end runs, and that fails an `assert`, cannot
+   be a step, since the `->` wants a status. Recommended: do not add it. It would make
    an `assert` a second kind of status, and a status with `keep: true` says it better.
 
 *Two things the shop's tests met, not mended:* two runs of one worker for one id

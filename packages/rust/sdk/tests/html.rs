@@ -42,6 +42,23 @@ fn literals_are_markup_and_the_rest_is_escaped() {
     assert!(trailing.as_str() == "<p></p>");
 }
 
+/// A list of markup is its items one after another, each as it was made:
+/// what an item escaped stays escaped, and nothing is escaped twice.
+#[test]
+fn a_list_of_markup_is_its_items_in_order() {
+    let names = ["a<b", "c&d"];
+    let items: Vec<Html> = names
+        .iter()
+        .map(|name| html!["<li>", name, "</li>"])
+        .collect();
+    let wanted = "<ul><li>a&lt;b</li><li>c&amp;d</li></ul>";
+    assert!(html!["<ul>", items, "</ul>"].as_str() == wanted);
+    let lent: &[Html] = &items;
+    assert!(html!["<ul>", lent, "</ul>"].as_str() == wanted);
+    let none: Vec<Html> = Vec::new();
+    assert!(html!["<ul>", none, "</ul>"].as_str() == "<ul></ul>");
+}
+
 /// An `html!` around one interpolation.
 type Build = fn(&str) -> Html;
 
@@ -56,6 +73,11 @@ fn refused(build: impl FnOnce() -> Html + panic::UnwindSafe) -> Option<String> {
             payload
                 .downcast_ref::<String>()
                 .cloned()
+                .or_else(|| {
+                    payload
+                        .downcast_ref::<&str>()
+                        .map(|text| (*text).to_owned())
+                })
                 .unwrap_or_default(),
         ),
     }
@@ -139,4 +161,35 @@ fn ends_and_starts_again() {
     assert!(refused(|| html!["\"<p>", 1]).is_none());
     assert!(refused(|| html!["<p a=\"\" b=\"", 1, "\">", 2]).is_none());
     assert!(refused(|| html!["<p a=\"/\" href=\"", 1, "\">"]).is_some());
+}
+
+/// What the build writes round a signal's first value is taken in a
+/// script, as the code it is, and nowhere else.
+#[test]
+fn a_signals_first_value_goes_in_a_script() {
+    use kissly::__sdk_glue::signal_value;
+
+    let name = "a</script>\"";
+    let page = html![
+        "<script type=\"k\">sig name = ",
+        signal_value(&(name), "name"),
+        ";</script><p>",
+        name,
+        "</p>"
+    ];
+    assert!(
+        page.as_str()
+            == "<script type=\"k\">sig name = \"a\\u003c/script>\\\"\";</script>\
+                <p>a&lt;/script&gt;&quot;</p>"
+    );
+    let places: [Build; 4] = [
+        |t| html!["<p>", signal_value(t, "a"), "</p>"],
+        |t| html!["<p title=\"", signal_value(t, "a"), "\">"],
+        |t| html!["<style>", signal_value(t, "a"), "</style>"],
+        |t| html!["<script ", signal_value(t, "a"), "></script>"],
+    ];
+    for build in places {
+        let message = refused(|| build("x")).expect("refused");
+        assert!(message.contains("inside a <script>"), "{message}");
+    }
 }

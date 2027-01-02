@@ -11,7 +11,8 @@
 //! - its payload the SDK's own `Refused` (a limit refused at a call):
 //!   the refusal's class and text, at the developer's line;
 //! - any other, on a line of the assertion table, of that file:
-//!   `assertion`, its place alone (an assertion has no message);
+//!   `assertion`, the panic's message and its line, unless the message is
+//!   Rust's own for another fault (`assertion_said`);
 //! - any other: `threw`, the panic's message and its place.
 //!
 //! The payload is downcast to the crate-private `Refused` alone: a phase
@@ -137,6 +138,12 @@ fn place_of(at: &Location<'_>, column: bool) -> Text<FAILURE_PLACE_MAX> {
     place
 }
 
+/// The place of an error a worker returned, as a panic's there is
+/// written: `file:line:column`.
+pub(crate) fn place_text(at: &Location<'_>) -> String {
+    place_of(at, true).as_str().to_owned()
+}
+
 /// A phase's first failure, as the hook recorded it.
 struct Record {
     class: FailureClass,
@@ -223,14 +230,17 @@ fn recorded(payload: &(dyn Any + Send), at: Option<&Location<'_>>, state: &State
             place: Text::new(),
         };
     };
+    let said = payload_text(payload);
     let (class, message, column) = if let Some(Refused(refusal)) = payload.downcast_ref::<Refused>()
     {
         (refusal.class, refusal.text.as_str(), false)
-    } else if assertion_at(state.assertions.get(), at) {
-        // Its message, if one got past the build's rule, is discarded.
-        (FailureClass::Assertion, "assertion failed", false)
+    } else if let Some(message) = said
+        && assertion_at(state.assertions.get(), at)
+        && assertion_said(message)
+    {
+        (FailureClass::Assertion, message, false)
     } else {
-        let message = payload_text(payload).unwrap_or("a panic whose payload is not text");
+        let message = said.unwrap_or("a panic whose payload is not text");
         (FailureClass::Threw, message, true)
     };
     _ = text.write_str(message);
@@ -248,7 +258,29 @@ fn payload_text(payload: &(dyn Any + Send)) -> Option<&str> {
     payload.downcast_ref::<String>().map(String::as_str)
 }
 
-/// Whether a panic at `at` is an `assert!` of the table's.
+/// How Rust's own message begins for a fault that an `assert!`'s condition
+/// can have before it is known: an `unwrap` of nothing, an index past the
+/// end, an overflow or a division by zero.
+const FAULTS: [&str; 4] = [
+    "called `Option::unwrap()`",
+    "called `Result::unwrap()`",
+    "index out of bounds",
+    "attempt to ",
+];
+
+/// Whether a panic on an `assert!`'s line, which said `message`, is taken
+/// as that assertion's. One that begins "assertion" is the macro's. But
+/// `assert!(c, "words")` panics with the words alone, which are like any
+/// other panic's: so all are taken as the assertion's but those that
+/// begin as Rust's own for another fault. The limit of it: another panic
+/// within the condition (an `expect`, a `panic!` on that line) is called an
+/// assertion, and a developer's message that begins as one of `FAULTS` is
+/// not. Either way the text is what the panic said.
+fn assertion_said(message: &str) -> bool {
+    !FAULTS.iter().any(|fault| message.starts_with(fault))
+}
+
+/// Whether a panic at `at` is on the line of an `assert!` of the table's.
 fn assertion_at(assertions: &[Assertions], at: &Location<'_>) -> bool {
     assertions
         .iter()

@@ -3,8 +3,8 @@
 //! Rebuilt from WAL on startup. Updated on dispatch commit, on the
 //! entry that says how its run ended (`run_ended`), and on the one
 //! terminal entry that resolves a dispatch (`wal.EntryFlags`: the
-//! named operation committed, the failure operation committed, or the
-//! run named none). Bounded by `entries_max` (in flight and held, of
+//! named operation committed, or the failure operation committed).
+//! Bounded by `entries_max` (in flight and held, of
 //! every worker of the project; comptime, one allocation at start).
 //!
 //! The WAL is the source of truth. This index is derived state — it can
@@ -82,14 +82,14 @@ pub const PendingDispatch = struct {
     /// Read from the log at start: its run, if it had one, ended with
     /// the server that started it. Never run here.
     recovered: bool = false,
-    /// Valid when `state == .ended`.
+    /// How its run ended: `none` until `state == .ended`, and never
+    /// after.
     end: End = .none,
     /// With an end that is `named`, or `failed` with `named`
     /// (`end_fail_named` keeps it): the data of the operation the run
     /// named. With any other that is `failed`: why, in words, for the
     /// failure operation's `reason`; empty when the end was read from a
-    /// log that did not hold it (`wal.format_version_reason`). With
-    /// `none`, empty.
+    /// log that did not hold it (`wal.format_version_reason`).
     end_data: [constants.worker_result_max]u8 = undefined,
     end_data_len: u16 = 0,
     /// A pipeline slot is running the operation submitted for it.
@@ -148,8 +148,9 @@ pub const PendingDispatch = struct {
         named: ?Named = null,
     };
 
-    /// What a run comes to: it returned having named one operation,
-    /// or none, or it failed. Exactly one per dispatch; only `named`
+    /// What a run comes to: it returned having named one operation, or
+    /// it failed, which one that returned and named none has. `none`:
+    /// it has not ended. Exactly one end per dispatch; only `named`
     /// is ever changed, to `failed(operation_failed)` with what it
     /// named kept, when the named operation does not commit
     /// (`end_fail_named`).
@@ -196,9 +197,8 @@ pub const PendingDispatch = struct {
     }
 
     /// Whether `end`, with `data`, is one a run can come to and the
-    /// log can say (entry 5): read from disk, so checked. `none` is
-    /// never in the log (entry 3 resolves it), and only a named end
-    /// that did not commit is `operation_failed`, carrying what it
+    /// log can say (entry 5): read from disk, so checked. Only a named
+    /// end that did not commit is `operation_failed`, carrying what it
     /// named.
     pub fn end_valid(end: End, data: []const u8) bool {
         switch (end) {
@@ -222,8 +222,8 @@ pub const PendingDispatch = struct {
     /// process's close; or, for a dispatch read from the log at start
     /// with no end there, the server that ran it stopping
     /// (`no_answer`). `data` is a named operation's, or why the run
-    /// failed (`end_data`), and empty for `none`. Set once (I3): only `end_fail_named` changes it
-    /// afterwards.
+    /// failed (`end_data`). Set once (I3): only `end_fail_named`
+    /// changes it afterwards.
     pub fn end_set(self: *PendingDispatch, end: End, data: []const u8) void {
         assert(!self.in_slot);
         assert(self.end_data_len == 0);
@@ -242,7 +242,7 @@ pub const PendingDispatch = struct {
                 assert(named.operation != 0);
                 assert(data.len > 0);
             },
-            .none => assert(data.len == 0),
+            .none => unreachable,
             .failed => |failed| {
                 assert(data.len > 0);
                 assert(data.len <= protocol.failure_text_max);
@@ -309,6 +309,7 @@ pub const PendingDispatch = struct {
 
     fn end_write(self: *PendingDispatch, end: End, data: []const u8) void {
         assert(data.len <= constants.worker_result_max);
+        assert(end != .none);
         self.state = .ended;
         self.end = end;
         self.lost = 0;
@@ -363,7 +364,7 @@ pub const PendingDispatch = struct {
     pub fn end_data_slice(self: *const PendingDispatch) []const u8 {
         assert(self.state == .ended);
         assert(self.end_data_len <= constants.worker_result_max);
-        if (self.end == .none) assert(self.end_data_len == 0);
+        assert(self.end != .none);
         return self.end_data[0..self.end_data_len];
     }
 
@@ -415,6 +416,7 @@ pub const PendingDispatch = struct {
             assert(!self.held);
         }
         if (self.recovered) assert(self.state != .running);
+        assert((self.state == .ended) == (self.end != .none));
         if (self.state != .ended) {
             assert(self.end_data_len == 0);
             assert(!self.in_slot);
@@ -423,9 +425,8 @@ pub const PendingDispatch = struct {
             return;
         }
         if (self.end_names()) assert(self.end_data_len > 0);
-        if (self.end == .none) assert(self.end_data_len == 0);
         switch (self.end) {
-            .none => assert(self.lost == 0),
+            .none => unreachable,
             .named => assert(self.lost < constants.submitted_lost_max),
             .failed => |failed| {
                 assert((failed.ended == .operation_failed) == (failed.named != null));
@@ -871,7 +872,7 @@ test "PendingIndex: resolve removes entry" {
     // Resolve the middle entry, once its run has ended.
     const middle = index.find_mut(.{ .op = 20, .index = 0 }).?;
     middle.state = .running;
-    middle.end_set(.none, "");
+    middle.end_set(.{ .named = .{ .operation = 7, .id = 42 } }, "{}");
     index.resolve(.{ .op = 20, .index = 0 });
     try std.testing.expectEqual(2, index.len);
     try std.testing.expect(index.find(.{ .op = 20, .index = 0 }) == null);
