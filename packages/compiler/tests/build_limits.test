@@ -1,0 +1,26 @@
+test: a build says how many files it is made of, and names no more
+
+kissly POST /builds/$build {"files": 65537, "zig": 2}
+    -> start_build too_many
+kissly POST /builds/$build {"files": 1, "zig": 3}
+    -> start_build malformed
+kissly POST /builds/$build/names {"files": [["a", "e3b0c44298fc1c149afbf4c8996fb924"]]}
+    -> name_files build_unknown
+kissly POST /builds/$build {"files": 1, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$build/names {"files": []}
+    -> name_files malformed
+kissly POST /builds/$build/names {"files": [["a", "e3b0c44298fc1c149afbf4c8996fb924"], ["b", "e3b0c44298fc1c149afbf4c8996fb924"]]}
+    -> name_files too_many
+kissly POST /builds/$build/names {"files": [["../a", "e3b0c44298fc1c149afbf4c8996fb924"]]}
+    -> name_files path_refused
+kissly POST /builds/$build/names {"files": [["a", "x"]]}
+    -> name_files malformed
+kissly POST /builds/$build/names {"files": [["a", "e3b0c44298fc1c149afbf4c8996fb924"], ["a", "e3b0c44298fc1c149afbf4c8996fb924"]]}
+    -> name_files path_twice
+expect SELECT count(*) FROM named
+    -> 0
+kissly POST /builds/$build/names {"files": [["a", "e3b0c44298fc1c149afbf4c8996fb924"]]}
+    -> name_files ok
+kissly POST /builds/$build/names {"files": [["b", "e3b0c44298fc1c149afbf4c8996fb924"]]}
+    -> name_files too_many

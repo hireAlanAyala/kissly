@@ -768,6 +768,10 @@ pub fn build(b: *std.Build) void {
             "test-adapter-replay",
             "Every CALL a TypeScript application answered, answered the same in another language",
         ),
+        .test_compile = b.step(
+            "test-compile",
+            "Build every project of the repository two ways, and compare every file",
+        ),
         .zig_adapter_app = b.step(
             "zig-adapter-app",
             "Build the program of an app's Zig actions, scanned already (-Dadapter-app)",
@@ -1050,6 +1054,15 @@ pub fn build(b: *std.Build) void {
             "adapter-app-scan",
             "For zig-adapter-app: the folder the scan wrote its files in, a whole path.",
         ),
+    });
+    build_compile_compare(b, .{
+        .cli = steps.cli,
+        .test_compile = steps.test_compile,
+    }, .{
+        .target = target,
+        .stdx_module = stdx_module,
+        .build_options = main_options,
+        .scanner = scanner,
     });
     build_rust_tests(b, .{ .test_rust = steps.test_rust }, .{
         .target = target,
@@ -2136,11 +2149,15 @@ fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
 
 /// The facts of a compile (`packages/compiler/src/compile_facts.zig`), a
 /// module of their own for the same reason. `compile_facts_source` is its
-/// text, which the test of `readers_digest` hashes.
+/// text, which the test of `readers_digest` hashes. `compile_limits` is how
+/// the compiler's application cuts and names a text, for who sends it one.
 fn compile_facts_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     const path = b.path("packages/compiler/src/compile_facts.zig");
     compile.root_module.addAnonymousImport("compile_facts", .{ .root_source_file = path });
     compile.root_module.addAnonymousImport("compile_facts_source", .{ .root_source_file = path });
+    compile.root_module.addAnonymousImport("compile_limits", .{
+        .root_source_file = b.path("packages/compiler/src/limits.zig"),
+    });
 }
 
 /// The guide's reference pages, written from the code (`main` of
@@ -2910,6 +2927,47 @@ fn build_adapter_replay(
     run.addArg("--time-limit-s=600");
     run.step.dependOn(steps.cli);
     steps.test_adapter_replay.dependOn(&run.step);
+}
+
+/// Each project of the repository built two ways, every file compared
+/// (`src/compile_compare.zig`).
+fn build_compile_compare(
+    b: *std.Build,
+    steps: struct { cli: *std.Build.Step, test_compile: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+        /// What scans the projects that are not built by the CLI.
+        scanner: *std.Build.Step.Compile,
+    },
+) void {
+    const compare = b.addExecutable(.{
+        .name = "compile-compare",
+        .root_source_file = b.path("src/compile_compare.zig"),
+        .target = options.target,
+        // With its checks: what takes long is what it starts.
+        .optimize = .Debug,
+    });
+    compare.root_module.addImport("stdx", options.stdx_module);
+    compare.root_module.addOptions("build_options", options.build_options);
+    // For the project tests it takes its mistakes and largest projects from.
+    const test_options = b.addOptions();
+    test_options.addOption([]const u8, "cli_exe", b.getInstallPath(cli_install_dir, "kissly"));
+    test_options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
+    compare.root_module.addOptions("test_options", test_options);
+    compare.linkLibC();
+
+    const run = b.addRunArtifact(compare);
+    run.setCwd(b.path("."));
+    run.addArg(b.fmt("--cli={s}", .{b.getInstallPath(cli_install_dir, "kissly")}));
+    run.addPrefixedFileArg("--scanner=", options.scanner.getEmittedBin());
+    run.addArg(b.fmt("--zig={s}", .{b.graph.zig_exe}));
+    if (b.args) |args| run.addArgs(args);
+    // It runs processes and reads folders no cache knows of.
+    run.has_side_effects = true;
+    run.step.dependOn(steps.cli);
+    steps.test_compile.dependOn(&run.step);
 }
 
 /// What SQL the compiler does not know is told, after the call's name
@@ -3783,6 +3841,11 @@ fn build_ci(
         // The core as a library, between separate processes
         // (`build_core`): the everyday count, and every planted fault.
         build_ci_step(b, step_ci, &.{"test-transfer"});
+        // Every project built two ways (`build_compile_compare`). Once: the
+        // files a build writes are the same on every processor.
+        if (b.graph.host.result.cpu.arch == .x86_64) {
+            build_ci_step(b, step_ci, &.{"test-compile"});
+        }
     }
 
     if (test_sim) {

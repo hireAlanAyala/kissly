@@ -1,0 +1,18 @@
+test: a build's number is greater than every earlier one
+
+from kept/0001_sealed.sql
+at 2027-01-02 12:00
+kissly POST /builds/$first {"files": 1, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$second {"files": 1, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$second {"files": 1, "zig": 2}
+    -> start_build exists
+kissly POST /builds/$second {"files": 2, "zig": 2}
+    -> start_build other_build
+kissly POST /builds/$second {"files": 1, "zig": 1}
+    -> start_build other_build
+expect SELECT build, sealed FROM builds ORDER BY build
+    -> 4, 1
+    -> 5, 0
+    -> 6, 0

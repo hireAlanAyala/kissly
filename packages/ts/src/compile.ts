@@ -150,7 +150,12 @@ export async function handlersCompile(options: {
   });
   await compile(esbuild, left, run, project, files, new Set(works.map(outputOf)), packages);
 
-  const { [registry_name]: registry, ...rest } = files;
+  // In the order of their paths, not of the work: what was taken from the
+  // last build comes first in `files`, and a build of the same sources has
+  // the same bytes whatever was there before it.
+  const { [registry_name]: registry, ...unordered } = files;
+  const rest = Object.fromEntries(
+    Object.keys(unordered).sort().map((path) => [path, unordered[path]!]));
   const list: CompiledList = { files: rest, registry, packages: package_modules };
   if (Object.keys(rest).length !== Object.keys(imports).length) {
     throw fault("a file of the copy was not compiled");

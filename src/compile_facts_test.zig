@@ -369,8 +369,18 @@ test "compile facts: JSON as others read it, in the columns' order" {
         .{ .lifecycle = .prefetch, .start = 3, .end = 20, .line = 1, .action = "get_order" },
         .{ .binds = .function, .comment_refused = false, .function = "prefetch" },
     );
+    const function = facts.function_fact(
+        .{ .lifecycle = .prefetch, .under = 0, .start = 21, .end = 90, .line = 2, .action = "a" },
+        .{
+            .name = "prefetch",
+            .body_start = 30,
+            .exported = true,
+            .asynchronous = false,
+            .expression = false,
+        },
+    );
     const query = facts.query_fact(
-        .{ .lifecycle = .prefetch, .start = 40, .end = 60, .line = 2, .action = "a" },
+        .{ .lifecycle = .prefetch, .under = 1, .start = 40, .end = 60, .line = 2, .action = "a" },
         .{
             .gives = .list,
             .sql = "SELECT \"é\"\n\x01",
@@ -380,23 +390,25 @@ test "compile facts: JSON as others read it, in the columns' order" {
         },
     );
     const parameter = facts.parameter_fact(
-        .{ .lifecycle = .prefetch, .under = 1, .start = 62, .end = 64, .line = 2, .action = "a" },
+        .{ .lifecycle = .prefetch, .under = 2, .start = 62, .end = 64, .line = 2, .action = "a" },
         .{ .source = .literal, .literal = -7 },
     );
-    file.facts = &.{ annotation, query, parameter };
+    file.facts = &.{ annotation, function, query, parameter };
     const text = try json_of(arena, &file);
     try testing.expectEqualStrings(
         \\[[0,1,2,1,0,null,3,20,1,0,"get_order","prefetch",""],
     ++
-        \\[1,5,2,2,3,null,40,60,2,2,"a","select","SELECT \"é\"\n\u0001"],
+        \\[1,3,2,0,1,0,21,90,2,30,"a","prefetch",""],
     ++
-        \\[2,6,2,3,0,1,62,64,2,-7,"a","",""]]
+        \\[2,5,2,2,3,1,40,60,2,2,"a","select","SELECT \"é\"\n\u0001"],
+    ++
+        \\[3,6,2,3,0,2,62,64,2,-7,"a","",""]]
     , text);
 
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
-    const second = parsed.array.items[1].array.items;
-    try testing.expectEqual(13, second.len);
-    try testing.expectEqualStrings(facts.query_of(&query).sql, second[12].string);
+    const third = parsed.array.items[2].array.items;
+    try testing.expectEqual(13, third.len);
+    try testing.expectEqualStrings(facts.query_of(&query).sql, third[12].string);
 }
 
 test "compile facts: a damaged text is refused, or is another's whole" {
@@ -444,9 +456,9 @@ test "compile facts: each thing a list may not hold" {
     const arena = arena_state.allocator();
     const good = "[[0,3,0,0,1,null,3,20,1,9,\"\",\"f\",\"\"]]";
     try testing.expectEqual(1, (try facts.json_read(arena, &.{good})).len);
-    const query = "[[0,5,2,1,0,null,3,20,1,1,\"a\",\"\",\"\"]";
-    const literal = query ++ ",[1,6,2,3,0,0,3,20,1,-7,\"a\",\"\",\"\"]]";
-    try testing.expectEqual(2, (try facts.json_read(arena, &.{literal})).len);
+    const query = good[0 .. good.len - 1] ++ ",[1,5,2,1,0,0,3,20,1,1,\"a\",\"\",\"\"]";
+    const literal = query ++ ",[2,6,2,3,0,1,3,20,1,-7,\"a\",\"\",\"\"]]";
+    try testing.expectEqual(3, (try facts.json_read(arena, &.{literal})).len);
     for ([_][]const u8{
         "",
         "[",
@@ -473,7 +485,9 @@ test "compile facts: each thing a list may not hold" {
         "[[0,32,2,1,0,null,3,20,1,0,\"\",\"\",\"\"]]",
         // A parameter under no query, and a number of one that is no literal.
         "[[0,6,2,1,0,null,3,20,1,0,\"a\",\"\",\"\"]]",
-        query ++ ",[1,6,2,1,0,0,3,20,1,7,\"a\",\"\",\"\"]]",
+        query ++ ",[2,6,2,1,0,1,3,20,1,7,\"a\",\"\",\"\"]]",
+        // A query under nothing.
+        "[[0,5,2,1,0,null,3,20,1,1,\"a\",\"\",\"\"]]",
         // A parameter and a function, each under a function.
         good[0 .. good.len - 1] ++ ",[1,6,2,3,0,0,3,20,1,-7,\"a\",\"\",\"\"]]",
         good[0 .. good.len - 1] ++ ",[1,3,0,0,1,0,3,20,1,9,\"\",\"g\",\"\"]]",

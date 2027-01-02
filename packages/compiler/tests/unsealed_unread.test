@@ -1,0 +1,12 @@
+test: nobody is shown a build that is not sealed
+
+kissly GET /builds/$build
+    -> show_build not_found
+kissly POST /builds/$build {"files": 1, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
+    -> name_files ok
+kissly GET /builds/$build
+    -> show_build not_sealed
+    hides "0 errors"
+    hides "src/a.zig"

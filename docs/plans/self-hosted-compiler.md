@@ -59,6 +59,19 @@ written in words where it holds and asserted there, and again where other data c
 An assert that never fires stays: it says the rule. What a caller can cause is a status. A piece
 of the rewrite is not done while one of its invariants has no assert.
 
+## It is benchmarked, and with our own tools
+
+The owner, 2027-01-02: "We need to make sure the new compiler is being benchmarked. Use as
+many framework tools as fit. Report of any missing tools or awkwardness in all agents".
+
+- [ ] The new compiler is held against today's scanner at every step that could slow it: a
+  build from nothing, a save of one file, a build with nothing changed, in small and large
+  projects. First with `kissly benchmark`, whose program is the part of the build that sends
+  the files. Speeds come from a rented machine of production's plan (`measuring.md`).
+- [ ] Every agent uses a tool of Kissly's before one of its own, and writes down at once what
+  was missing, awkward or wrong. What is worth mending goes to `todo.md`, sorted by whether
+  a user of Kissly meets it too.
+
 ## When we stop
 
 - A limit has to change for the compiler alone.

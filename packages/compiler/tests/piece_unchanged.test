@@ -1,0 +1,10 @@
+test: a piece that was saved is never changed
+
+kissly POST /pieces {"text_hash": "c0dd06092b27b485c9084662b82712f4", "part": 1, "parts": 2, "bytes": 12001, "text": "YQ=="}
+    -> put_piece ok
+kissly POST /pieces {"text_hash": "c0dd06092b27b485c9084662b82712f4", "part": 1, "parts": 2, "bytes": 12001, "text": "YQ=="}
+    -> put_piece known
+kissly POST /pieces {"text_hash": "c0dd06092b27b485c9084662b82712f4", "part": 1, "parts": 2, "bytes": 12001, "text": "Yg=="}
+    -> put_piece piece_differs
+expect SELECT part, hex(part_bytes) FROM pieces
+    -> 1, "61"

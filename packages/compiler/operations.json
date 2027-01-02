@@ -1,0 +1,8 @@
+{
+  "root": 0,
+  "name_files": 1,
+  "put_piece": 2,
+  "save_file": 3,
+  "show_build": 4,
+  "start_build": 5
+}

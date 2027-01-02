@@ -1,0 +1,20 @@
+test: a text has one way of being cut in pieces
+
+kissly POST /pieces {"text_hash": "c0dd06092b27b485c9084662b82712f4", "part": 0, "parts": 1, "bytes": 12001, "text": "YQ=="}
+    -> put_piece malformed
+kissly POST /pieces {"text_hash": "c0dd06092b27b485c9084662b82712f4", "part": 2, "parts": 3, "bytes": 12001, "text": "YQ=="}
+    -> put_piece malformed
+kissly POST /pieces {"text_hash": "c0dd06092b27b485c9084662b82712f4", "part": 0, "parts": 2, "bytes": 12001, "text": "YQ=="}
+    -> put_piece malformed
+kissly POST /pieces {"text_hash": "c0dd06092b27b485c9084662b82712f4", "part": 1, "parts": 2, "bytes": 12001, "text": "YWE="}
+    -> put_piece malformed
+kissly POST /pieces {"text_hash": "c0dd06092b27b485c9084662b82712f4", "part": 2, "parts": 2, "bytes": 12001, "text": "YQ=="}
+    -> put_piece malformed
+expect SELECT count(*) FROM pieces
+    -> 0
+kissly POST /pieces {"text_hash": "c0dd06092b27b485c9084662b82712f4", "part": 1, "parts": 2, "bytes": 12001, "text": "YQ=="}
+    -> put_piece ok
+kissly POST /pieces {"text_hash": "e3b0c44298fc1c149afbf4c8996fb924", "part": 0, "parts": 1, "bytes": 0, "text": ""}
+    -> put_piece ok
+expect SELECT count(*) FROM pieces
+    -> 2

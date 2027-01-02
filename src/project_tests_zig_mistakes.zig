@@ -14,7 +14,7 @@ const jobs = "src/jobs.zig";
 const sweep = "src/sweep.zig";
 
 /// `from` changed to `to`, where it is first, and what the error says.
-const Mistake = struct {
+pub const Mistake = struct {
     kind: diagnostic.Kind,
     path: []const u8 = jobs,
     from: []const u8,
@@ -22,7 +22,8 @@ const Mistake = struct {
     says: []const u8,
 };
 
-const mistakes = [_]Mistake{
+/// `compile_compare_samples.zig` builds each two ways.
+pub const mistakes = [_]Mistake{
     .{
         .kind = .function_not_exported,
         .from = "pub fn handle(",

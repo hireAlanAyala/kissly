@@ -11,8 +11,8 @@
 
 import { spawnSync } from "node:child_process";
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync,
-  unlinkSync, writeFileSync,
+  appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync,
+  statSync, symlinkSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -374,6 +374,12 @@ session.post("Debugger.enable");
     check("a file that changed is made again", value().includes('[2,"1.2.3"]'), value());
     check("one that did not is the last build's", inode("src/a.ts.mjs") === was.a &&
       inode("src/b.ts.mjs") !== was.b);
+
+    await again((next) => appendFileSync(join(next, "src/a.ts"), "// said\n"));
+    const listed = Object.keys(
+      JSON.parse(readFileSync(join(root, "framework/run/compiled.json"), "utf8")).files);
+    check("the list has one order, whichever file was made again",
+      listed.join() === "src/a.ts,src/b.ts", listed.join());
 
     writeFileSync(join(root, "framework/run/src/a.ts.mjs"), "export const value = 'spoiled';\n");
     await again(() => {});

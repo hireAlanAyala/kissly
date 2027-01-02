@@ -47,6 +47,13 @@ error[folder_unmade]: the folder {s} could not be made
 error[language_missing]: `new` needs the one language that the project is written in
   = help: write `kissly new --ts {s}`, or with another of <NewArgs.languages_named>: `kissly new --help` says what each is
 
+error[compile_with_unknown]: <product.env_compile_with> names no way to make a project's files
+  = help: set it to `scanner` or `app`, or leave it unset
+
+error[compile_with_unbuilt]: the application is not built
+  = why: <product.env_compile_with> is `app`
+  = help: leave it unset: the scanner makes the same files
+
 error[folder_not_writable]: the build cannot write in framework/, or operations.json
   = cause: {s}
   = help: framework/ may belong to another user, from a build as root or in a container: `ls -ld framework` says whose it is

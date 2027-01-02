@@ -269,6 +269,21 @@ fn schema_write(arena: std.mem.Allocator, project: std.fs.Dir) !void {
     try project.writeFile(.{ .sub_path = "migrations/0001_initial.sql", .data = schema.items });
 }
 
+/// The project in an empty folder, but for its `.framework`.
+/// `compile_compare_samples.zig` builds it two ways.
+pub fn project_write(arena: std.mem.Allocator, project: std.fs.Dir) !void {
+    try project.makeDir("src");
+    var writer: Writer = .{
+        .arena = arena,
+        .project = project,
+        .text = std.ArrayList(u8).init(arena),
+    };
+    try requests_write(&writer);
+    try background_write(&writer);
+    assert(writer.actions_count == actions_count);
+    try schema_write(arena, project);
+}
+
 test "zig project: one of 40 actions builds, starts and answers, its first at an action's limits" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -284,16 +299,7 @@ test "zig project: one of 40 actions builds, starts and answers, its first at an
     try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
     try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
 
-    try tmp.dir.makeDir("src");
-    var writer: Writer = .{
-        .arena = arena,
-        .project = tmp.dir,
-        .text = std.ArrayList(u8).init(arena),
-    };
-    try requests_write(&writer);
-    try background_write(&writer);
-    assert(writer.actions_count == actions_count);
-    try schema_write(arena, tmp.dir);
+    try project_write(arena, tmp.dir);
 
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
