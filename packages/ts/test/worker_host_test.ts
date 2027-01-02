@@ -479,7 +479,11 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     ["a CALL that ends at its id, cut short: not read, and not run with no data", 56n, "quiet",
       "", "call_unreadable", (text) => text.includes("the CALL of .quiet ends at its id")],
     ["data cut short: a CALL not read", 57n, "quiet", "{\"a\":", "call_unreadable",
-      (text) => text.includes("the CALL of .quiet has data that is not JSON")],
+      (text) => placed(text, "the CALL of .quiet has data that is not JSON: it ends too early, " +
+        "at byte 5")],
+    ["data that is no JSON: where it stops, and none of it", 79n, "quiet", "{\"a\":Ann}",
+      "call_unreadable", (text) => !text.includes("Ann") && placed(text,
+        "the CALL of .quiet has data that is not JSON: at byte 5 of 9")],
     ["data that is not an object: a CALL not read", 45n, "quiet", "[1]", "call_unreadable",
       (text) => placed(text, "the CALL of .quiet has data that is not an object")],
     ["a query given undefined: a failure, naming the value and the SQL", 49n, "misspelt",

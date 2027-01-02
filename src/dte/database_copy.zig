@@ -17,6 +17,7 @@ const posix = std.posix;
 const stdx = @import("stdx");
 
 const database_lock = @import("database_lock.zig");
+const migrations = @import("migrations.zig");
 const sqlite = @import("sqlite.zig");
 const storage_packs = @import("storage_packs.zig");
 const c = sqlite.c;
@@ -296,7 +297,10 @@ fn number_read(db: *c.sqlite3, sql: [*:0]const u8) ?u64 {
 fn target_open(path: [:0]const u8, failure: *Failure) error{CopyFailed}!*c.sqlite3 {
     var opened: ?*c.sqlite3 = null;
     const code = c.sqlite3_open_v2(path, &opened, c.SQLITE_OPEN_READWRITE, null);
-    if (code == c.SQLITE_OK) return opened.?;
+    if (code == c.SQLITE_OK) {
+        migrations.secure_delete_set(opened.?);
+        return opened.?;
+    }
     defer _ = c.sqlite3_close(opened);
 
     return failure.set(path, "could not be opened", std.mem.span(c.sqlite3_errstr(code)));

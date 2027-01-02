@@ -187,6 +187,7 @@ fn deletion_begin(work: *const Reset) Error!void {
         return kept_write(work, "cannot be opened", std.mem.span(c.sqlite3_errstr(code)));
     }
     const db = opened.?;
+    migrations.secure_delete_set(db);
     _ = c.sqlite3_busy_timeout(db, 1_000);
     // On the disk with the checkpoint below, which syncs both files: the
     // commit alone is not (`synchronous=NORMAL`).

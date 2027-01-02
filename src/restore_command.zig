@@ -472,6 +472,8 @@ fn copy_settle(
     };
     defer storage.deinit();
 
+    // Written below, by a connection that no start has set.
+    migrations.secure_delete_set(storage.db);
     if (!storage.log_table_exists()) {
         try command_error.write(work.errors, .backup_not_site, "{s} is not a database of a " ++
             "site: it was not made by `kissly create`\n" ++

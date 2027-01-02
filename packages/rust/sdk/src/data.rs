@@ -20,7 +20,9 @@ use crate::json::{self, Kind, Place, Value, WriteError, Writer};
 use crate::rows::id_parse;
 
 /// Why data or rows could not be read into the developer's types: where
-/// (a field's path, or a query's row and column), and why.
+/// (a field's path, or a query's row and column), and why. It goes to
+/// the server's log, and data is made of what a visitor sent: of data it
+/// says the field, the kind and the size, and never the value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadError {
     pub at: String,
@@ -277,17 +279,19 @@ macro_rules! integer_field {
                 let Some(number) = value.number() else {
                     return Err(not_of(value, "an integer"));
                 };
-                let refused = |why: &str| {
-                    Err(ReadError::new("", format!("{} {why}", number.text())))
-                };
+                let refused = |why: &str| Err(ReadError::new("", why));
                 let Some(integer) = number.i64() else {
                     if number.is_integer() && number.text() != "-0" {
-                        return refused("is out of i64's range");
+                        return refused("a number out of i64's range");
                     }
-                    return refused("is not an integer as JSON writes one (1, not 1.0, 1e0 or -0)");
+                    return refused(
+                        "a number that is not an integer as JSON writes one (1, not 1.0, \
+                         1e0 or -0)",
+                    );
                 };
-                <$Integer>::try_from(integer)
-                    .or_else(|_| refused(concat!("is out of ", stringify!($Integer), "'s range")))
+                <$Integer>::try_from(integer).or_else(|_| {
+                    refused(concat!("a number out of ", stringify!($Integer), "'s range"))
+                })
             }
 
             fn write(&self, out: &mut Out) {
@@ -310,10 +314,7 @@ impl Field for f64 {
         };
         let float = number.f64();
         if !float.is_finite() {
-            return Err(ReadError::new(
-                "",
-                format!("{} is out of f64's range", number.text()),
-            ));
+            return Err(ReadError::new("", "a number out of f64's range"));
         }
         Ok(float)
     }
@@ -368,10 +369,13 @@ impl Field for Id {
             return Err(not_of(value, "an id"));
         };
         id_parse(text.as_bytes()).ok_or_else(|| {
-            let shown = &text[..text.floor_char_boundary(40)];
+            let size = text.len();
             ReadError::new(
                 "",
-                format!("{shown:?} is not an id (32 lowercase hex digits, not all zero)"),
+                format!(
+                    "a text of {size} bytes that is not an id (32 lowercase hex digits, not all \
+                     zero)"
+                ),
             )
         })
     }
@@ -494,7 +498,8 @@ pub fn vec<T>(
     Ok(list)
 }
 
-/// An object of names to values `read` reads, each name once.
+/// An object of names to values `read` reads, each name once. A refusal
+/// says which member by its place: a map's names are data too.
 pub fn map<T>(
     value: Value<'_>,
     mut read: impl FnMut(Value<'_>) -> Result<T, ReadError>,
@@ -503,16 +508,16 @@ pub fn map<T>(
         return Err(not_of(value, "an object"));
     };
     let mut map = BTreeMap::new();
-    for (key, item) in members {
+    for (index, (key, item)) in members.enumerate() {
         let Some(name) = key.str() else {
             return Err(ReadError::new(
                 "",
                 "a name with a lone surrogate, which is no text",
             ));
         };
-        let read = read(item).map_err(|error| error.inside(name))?;
+        let read = read(item).map_err(|error| error.at_index(index))?;
         if map.insert(name.to_owned(), read).is_some() {
-            return Err(ReadError::new(name, "named twice"));
+            return Err(ReadError::new("", "a name for the second time").at_index(index));
         }
     }
     Ok(map)

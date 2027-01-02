@@ -33,6 +33,7 @@ import {
   type SessionAnswer, Write,
 } from "./answer.js";
 import { HandlerRandom } from "./random.js";
+import { jsonStop } from "./json_stop.js";
 import { packNamesRead, packsNone, packsOf } from "./packs.js";
 import { pageMake, pageSeal, type RenderItem } from "./items.js";
 import {
@@ -954,10 +955,11 @@ function dispatchHandleRender(
   } else if (bodyLen > 0) {
     try {
       body = JSON.parse(bodyStr);
-    } catch (e: any) {
-      console.error(`[1rt] JSON parse fail: bodyLen=${bodyLen} str=${JSON.stringify(bodyStr.slice(0, 80))} pos=${pos} argsLen=${args.length}`);
-      // The server's own body, after `route` ran: a CALL not read.
-      throw unreadableError(new Error(`${opName}: the CALL's body is not JSON: ${e?.message}`));
+    } catch {
+      // The server's own body, after `route` ran: a CALL not read. Said
+      // in numbers: the engine's words quote what a visitor sent.
+      throw unreadableError(
+        new Error(`${opName}: the CALL's body is not JSON: ${jsonStop(bodyStr)}`));
     }
   }
 
@@ -1030,12 +1032,13 @@ function dispatchSubmittedPrefetch(
       `submitted_prefetch of ${opName}: a body of ${bodyLen} bytes in ${args.length} bytes ` +
       "of args");
   }
+  const bodyStr = _decoder.decode(args.subarray(fixed));
   let body: unknown;
   try {
-    body = JSON.parse(_decoder.decode(args.subarray(fixed)));
-  } catch (e: any) {
+    body = JSON.parse(bodyStr);
+  } catch {
     return failureResult(requestId, `submitted_prefetch of ${opName}: the body is not JSON: ` +
-      `${e?.message}`);
+      `${jsonStop(bodyStr)}`);
   }
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return failureResult(requestId, `submitted_prefetch of ${opName}: the body is not an object`);

@@ -1115,15 +1115,28 @@ commit". In the order of what they can cost a user:
 ## A person who was deleted is not quite gone (found 2027-01-01)
 
 Found while the owner's question was thought about (`requests-in-a-bucket.md`, "A person's
-data"). All three hold today.
+data"). All three held that day.
 
-- [ ] **A deleted row stays in the database's file** until SQLite writes over it, and may be
-  copied into a backup. SQLite has a setting that wipes it (`secure_delete`), and we do
-  not set it. What it costs a save is measured first.
+- [x] **A deleted row stays in the database's file** until SQLite writes over it, and may be
+  copied into a backup. Since 2027-01-01 it is written over (`secure_delete=ON`,
+  `decision-database.md`, "A deleted row"), but for the stray copies below.
+- [ ] **SQLite leaves a stray copy of a few deleted rows, also with `secure_delete=ON`**: 1
+  to 87 of 15,000 deleted at random beside 10,000 that stay, found 2027-01-01. When it lays a
+  page out anew (`rebuildPage` in sqlite3.c) it moves the rows and does not clear where they
+  were; a row deleted later is cleared in its new place only. To do: report it to SQLite.
+  Nothing else is ours: a database engine's internals are its adapter maintainers' work
+  (owner, 2027-01-01).
+- [ ] **SQLite's own log (`site.db-wal`) keeps old pages** until it writes over them, which on a
+  quiet site may be never while the server runs. A stop ends the file. A
+  `wal_checkpoint(TRUNCATE)` at a quiet moment would too. What it costs is not measured.
+- [ ] **A database of before this keeps what was deleted from it before.** `VACUUM` clears it, and
+  the guide does not say so.
 - [ ] **The failure record has a number of records and no time.** With `--failures=inputs` a
   failed sign-up on a quiet site keeps what a person typed for years.
-- [ ] **The guide shows how to make a test of a recorded request**, and does not say beside it
-  that one from a live site holds a real person, and would be in git for ever.
+  OWNER: `failures_days = 30` in `.framework`, required when inputs are kept? The proposal:
+  `/mnt/ssd/precious/kissly-designs/deleted-person/FAILURE-TIME.md`.
+- [x] **The guide shows how to make a test of a recorded request**, and says beside it that one
+  from a live site holds a real person, and would be in git for ever (2027-01-01).
 
 Found when every feature was held against the owner's ruling (the same page):
 
@@ -1132,12 +1145,18 @@ Found when every feature was held against the owner's ruling (the same page):
 - [ ] **How long a sign-in lasts is a number of ours.** Ruled to be the developer's
   (`sign-out.md`). Ending one that was not used for a while needs the server to know when a
   page was last asked for.
-- [ ] **Two lines of our log print what a visitor sent**: the start of a body that is not
-  JSON (`packages/ts/src/dispatch.ts`), and the address of a request no action takes, with
-  its query (`server_failures.zig`). The storage's lines leave such data out already.
-  A third: the message of a thrown error is on the log line of its failure
-  (`error[...]`, `server_failures.zig`), on a server users reach too, and so are the
-  words of a Rust `assert_eq!`, which hold both values. Not changed now (2027-01-01).
+- [x] **Two lines of our log print what a visitor sent**: the start of a body that is not
+  JSON, and the query of a request no action takes. Both are said by their size since
+  2027-01-01 (`decision-failure-record.md`, "What the log prints").
+- [ ] A route's own `JSON.parse(req.body)` that throws puts a piece of the body in the log and
+  the record: the engine's words quote it. Found 2027-01-01; the guide's examples catch it.
+- [ ] **Two refusals still show a value**, found 2027-01-01 by reading, not changed: an id
+  that a route returned and is none is printed (`declined_id_write`, `failure_page.zig`), and a
+  route may take it from a body or a query; the Rust SDK quotes a cell that is not of its type
+  (`rows.rs`: a whole number, or up to 40 bytes of a text read as an id).
+- [ ] **The message of a thrown error is on the log line of its failure** (`error[...]`,
+  `server_failures.zig`), on a server users reach too, and so are the words of a Rust
+  `assert_eq!`, which hold both values. Not changed now (2027-01-01).
 - [ ] What an action throws is kept in the failure record and printed, whatever
   `--failures` says: the guide tells to throw ids and not people.
 - [ ] A page cannot ask that the browser does not keep it (`no-store`).
