@@ -21,6 +21,10 @@ const readers = [_]struct { path: []const u8, source: []const u8 }{
         .path = "packages/compiler/src/compile_facts.zig",
         .source = @embedFile("compile_facts_source"),
     },
+    .{
+        .path = "packages/compiler/src/compile_scan.zig",
+        .source = @embedFile("compile_scan_source"),
+    },
     .{ .path = "src/annotation_binding.zig", .source = @embedFile("annotation_binding.zig") },
     .{
         .path = "src/annotation_body_checks.zig",

@@ -24,6 +24,7 @@ note     `step` is about columns whose CHECK lists their values. No other column
 note     `NOT SEEN`, `NEVER ENTERED`, `NEVER LEFT`: no test saw the action change the column, or a row take or leave the value. It may still be possible
 note     src/check_text.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/compile_facts.zig is Zig: its asserts are not listed, nor whether a test ran them
+note     src/compile_scan.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/limits.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/name_files.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/put_piece.zig is Zig: its asserts are not listed, nor whether a test ran them

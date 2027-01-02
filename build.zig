@@ -1596,6 +1596,7 @@ fn build_project_tests(
         .optimize = options.optimize,
         .filters = if (options.project_filter) |*name| name[0..1] else &.{},
     });
+    compile_add(b, project_tests);
     project_tests.root_module.addImport("stdx", options.stdx_module);
     project_tests.root_module.addOptions("test_options", project_tests_options);
     // `constants.zig`, which a limit the tests read is worked out from.
@@ -2035,6 +2036,7 @@ fn build_build_errors(
         .target = options.target,
         .optimize = options.optimize,
     });
+    compile_add(b, exe);
     exe.root_module.addImport("stdx", options.stdx_module);
     const cmd = b.addRunArtifact(exe);
     cmd.setCwd(b.path("."));
@@ -2136,15 +2138,17 @@ fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
 
 /// What the build takes from the compiler's application
 /// (`packages/compiler/src/compile.zig`), a module of its own for the same
-/// reason. `compile_facts_source` is the text of its facts, which the test
-/// of `readers_digest` hashes.
+/// reason. `compile_facts_source` and the like are the text of its files
+/// that decide what a fact says, which the test of `readers_digest` hashes.
 fn compile_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     compile.root_module.addAnonymousImport("compile", .{
         .root_source_file = b.path("packages/compiler/src/compile.zig"),
     });
-    compile.root_module.addAnonymousImport("compile_facts_source", .{
-        .root_source_file = b.path("packages/compiler/src/compile_facts.zig"),
-    });
+    for ([_][]const u8{ "compile_facts", "compile_scan" }) |name| {
+        compile.root_module.addAnonymousImport(b.fmt("{s}_source", .{name}), .{
+            .root_source_file = b.path(b.fmt("packages/compiler/src/{s}.zig", .{name})),
+        });
+    }
 }
 
 /// The guide's reference pages, written from the code (`main` of
@@ -2382,7 +2386,8 @@ fn add_module_tests(
         t.root_module.addImport("stdx", options.stdx_module);
         t.root_module.addOptions("build_options", options.build_options);
         switch (linkage) {
-            .pure => {},
+            // `build_diagnostic.zig` names a place in a file as the lists do.
+            .pure => compile_add(b, t),
             .libc => t.linkLibC(),
             .sqlite => link_sqlite(t),
             .tree_sitter => {

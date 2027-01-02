@@ -6,3 +6,4 @@
 
 pub const facts = @import("compile_facts.zig");
 pub const limits = @import("limits.zig");
+pub const scan = @import("compile_scan.zig");

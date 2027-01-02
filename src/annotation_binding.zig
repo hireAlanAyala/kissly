@@ -20,6 +20,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const lists = @import("compile").scan;
 const scanner = @import("annotation_scanner.zig");
 const mistakes = @import("annotation_mistakes.zig");
 const body_checks = @import("annotation_body_checks.zig");
@@ -42,42 +43,11 @@ const skip_string_literal = body_checks.skip_string_literal;
 /// A part of a file's content, by byte offsets: the diagnostics' own.
 pub const Span = diagnostic.Span;
 
-pub const BodyKind = enum { block, expression };
+pub const BodyKind = lists.BodyKind;
 
-/// The function an annotation binds, as its declaration writes it.
-pub const Function = struct {
-    /// What the adapter imports it by: a slice of the content.
-    name: []const u8,
-    /// The line of the declaration's first byte, counted from 1.
-    line: u32,
-    /// From the declaration's first byte to the end of its body, and the
-    /// `;` that follows it, when one does.
-    declaration: Span,
-    /// From the declaration's first byte to where its body begins: its
-    /// name, parameters and return type (an arrow's `=>` too).
-    header: Span,
-    /// A block: past its `{`, through the `}` that closes it. An
-    /// expression: from its first byte after the `=>` to the `;` that
-    /// ends it.
-    body: Span,
-    body_kind: BodyKind,
-};
+pub const Function = lists.Function;
 
-/// What an annotation binds.
-pub const Binding = union(enum) {
-    /// A `[cron]`: it annotates no function of its own.
-    none,
-    /// A request's `[handle]` with no function: nothing to write.
-    skipped,
-    function: Function,
-    /// What is under the annotation was refused: a declaration the build
-    /// cannot bind, or nothing under a phase that needs a function
-    /// (`file_scan`). The annotation is registered all the same, so that
-    /// its operation is not also said to lack the phase, or to be of
-    /// another kind; nothing reads a body it does not have. The build
-    /// stops on the refusal before it writes anything.
-    refused,
-};
+pub const Binding = lists.Binding;
 
 /// Why the declaration under an annotation is not a function the build
 /// can bind.
