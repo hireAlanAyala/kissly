@@ -22,6 +22,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   `kissly replay --all` says that calls the server had no room to keep are not in the file. "skipped
   0" read as if every call was there.
 
+  The guide says why there is so little error handling, and why every page is answered with 200
+  (`few-errors-to-handle.md`).
+
   In our own repository, `gates.sh` runs `tidy` before all else, so a line too long is said in
   seconds.
 
