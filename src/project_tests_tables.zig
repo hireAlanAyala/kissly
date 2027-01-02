@@ -14,7 +14,6 @@ const std = @import("std");
 const assert = std.debug.assert;
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
-const benchmark_command = @import("benchmark_command.zig");
 const server_arguments = @import("server_arguments.zig");
 const Shell = @import("shell.zig");
 
@@ -64,6 +63,11 @@ const Compiler = struct {
         } else try std.fs.cwd().deleteFile(compiler.breaks);
     }
 };
+
+/// How `benchmark` ends with every refusal (`exit_refused` of
+/// `benchmark_command.zig`, which would bring the tests of the server's files
+/// into this binary).
+const benchmark_exit_refused = 2;
 
 /// A command of the CLI, or a program it built, ends with `exit` and says
 /// the rule that is broken.
@@ -115,7 +119,7 @@ test "scaffolded project: tables that break a rule are refused by build, and by 
     // The server `benchmark` measures is built as the one that ships is.
     try refused_expect(shell, &.{
         cli, "benchmark", "--against=none", "--rows=none", "--rounds=3", "--", "true",
-    }, benchmark_command.exit_refused, "error: " ++ sentence);
+    }, benchmark_exit_refused, "error: " ++ sentence);
 
     // `dev` starts its server to be told, and the programs of `check` and
     // `repl` are started here too.

@@ -665,6 +665,14 @@ how often it is met, times how long it is.
   - [ ] After such a refusal the compiler adds two lines about a function compiled into the
     tables' object, which are no mistake. They say so; better that they were not there
     (2027-01-02).
+  - [ ] `kissly benchmark` sometimes does not end in `test-project` ("a benchmark plays the
+    program's requests back for the three rates", ended after 600 s): twice in three whole runs
+    on 2027-01-02 beside other work, and on another branch on 2026-12-31, before this change.
+    Alone it passes each time. Find what it waits for: a person's `benchmark` may wait so too.
+  - [ ] The build of a Zig project ends with a crash on `const Name;`, a constant with no
+    value, where the type of a handler's context is looked up: the assertion in `constant_find`
+    (`src/annotation_zig_phases.zig`). A mistake of a person's must be refused at its line.
+    Found by the test of damaged files on 2027-01-02: `zig build unit-test --seed 0x13d9b503`.
 
   It stays one program, the same here and where it
   is deployed. A server of `dev`'s own is not built: it ends 0.2 s sooner and is another
