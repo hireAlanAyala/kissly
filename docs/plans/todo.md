@@ -633,8 +633,21 @@ how often it is met, times how long it is.
   | The compiler, without what a debugger reads | 9.2 s | 9.7 s | 11.1 s | 16.9 s |
   | The project's tables compiled apart, and linked with a framework compiled once | 0.95 s | 1.05 s | 1.74 s | 4.41 s |
 
-  Linked tables are the way, if a server that reads them answers as many requests a second:
-  one read is built so first, and measured. It stays one program, the same here and where it
+  Then one read was built so for real, on a rented machine: as many requests a second as today
+  (33,400 and 33,300 at 50 actions, 19,800 both at 900, no wrong answer in 16 million), and a
+  query saved to its page in 2.8 s in place of 14.0 at 50 actions, 7.9 in place of 22.8 at
+  900. Linked tables are the way. Not proved: writes, reads in two trips, and a load where the
+  server and not the handlers' process is the limit. In order:
+
+  - [ ] The tables compile without the server's whole binding: that is 3.9 of the 7.9 s, and
+    why it is not yet the stand-in's second. The aim (owner, 2027-01-01: "Lets aim for
+    that"): every save on its page in under 1 s at 50 actions, and under 2 s at 900.
+  - [ ] Writes and reads in two trips, measured the same way.
+  - [ ] A load where the server is the limit, before anything is said in public.
+  - [ ] The rest: workers, crons, live pages, packs, Zig's actions, the other commands, the
+    simulations and the fuzzers. Three to five times the work of the one read.
+
+  It stays one program, the same here and where it
   is deployed. A server of `dev`'s own is not built: it ends 0.2 s sooner and is another
   program. The compiler's setting for building only what changed loses every second save on
   Zig 0.14.1 while it says the build succeeded: never use it there.
@@ -669,6 +682,58 @@ how often it is met, times how long it is.
   carried out wastefully: 1, 2 and 5. Worth its price: 4 and 7.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
+
+## Attack the App (owner, 2027-01-01)
+
+"Make a section called Attack the App and it's a recipe for fuzzing and CFO patrol."
+
+- [ ] The recipe, with its app and test: a script makes up steps from a seed, `kissly repl`
+  plays them, a loop runs it with new seeds and keeps those that failed. With what is there,
+  and no new command. The app, its test and the script are on the branch `attack-the-app`.
+  The page waits for the owner's word on its draft, and the branch lands with the page.
+- [ ] **`kissly attack` and `kissly patrol`, to be built** (owner, 2027-01-01). Designed first.
+  Their words: "Imagine we have way more requests than 6k. I feel like the test tells us more is
+  revealing a gap in the framework. We should know these details without a test implicitly. We
+  won't wait on the patrol but we will make sure it's useful." And: "Don't consider the apps
+  with a gate at the front."
+  - `attack`: a new seed each time, or `--seed`; no test needed to know what an action is sent,
+    for the framework has the routes, the pages and the tables. It says what it reached.
+  - `patrol`: the same, until it is stopped, on the newest code, and it tells when it finds one.
+  - What TigerBeetle's reviewer and GPT said is in the design folder (`attack-the-app/`). Both:
+    an `assert` is not enough, a few rules over all the rows are needed (`expect` exists).
+- [ ] **The command line's tools, as the owner agreed** (2027-01-01: "make a to-do to fix the
+  CLI tools like we agreed"; then "Yes to all" to this list, which two advisers had read).
+
+  | A developer asks | Command | Today |
+  |---|---|---|
+  | Is it right? | `test`, `play a.test` | `check`, `repl` |
+  | What can break it? | `attack`, `attack a.test`, `patrol` | part of `check`; none |
+  | What went wrong? | `failures`, `replay <reference>` | the same |
+
+  - In this order: `attack` and `patrol`; then `check` is `test` and `repl` is `play`.
+  - A small tool takes a file of steps by name, a big one the project. The help is grouped by
+    what one asks, not by that.
+  - How much `attack` and `patrol` do stands in the settings (the owner's), and a flag wins.
+    `test` has a fixed amount, so that nobody lowers it to pass.
+  - Every result prints the command that repeats it, and what it holds with: the seed, the
+    settings, the version of the code. 0 held, 1 something is wrong, 2 it could not be done.
+  - `attack` always leaves only the steps that matter, and does by itself what the wrong
+    person, two people and a stop halfway do. None of these is a command.
+  - Not made: `diff` (play before, play after, and the ordinary `diff`), and `capture` (a
+    recorded request holds the rows it read, not the steps that made them).
+  - Later, and listed in the help only once they are there: `sabotage` (rules taken out one
+    at a time, on a copy), `rehearse` (new code on a copy of live data), and the rules asked
+    of the data there is. Not by the name `audit`: `audit.txt` is another thing.
+- [ ] **Telemetry, only for who turns it on, tells us when a gap we reported was fixed**
+  (owner, 2027-01-01: "opt in telemetry should tell us when we reported a gap and the user
+  fixed it in their code"). It is the proof that an attack finds what matters. After `attack`.
+  - How it is known: the steps of the failure, kept as a test, failed and now pass, with the
+    code changed in between. That the test was deleted, or the rule taken out, is no fix.
+  - What is sent: the kind of gap and that it was fixed. Never code, names, steps or rows.
+  - OWNER, when it is designed: where it is sent and kept, and how a developer turns it on.
+- [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
+  steps cannot end workers. Pass over such a step with a note.
+- `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
 
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
 
@@ -989,6 +1054,9 @@ Found when every feature was held against the owner's ruling (the same page):
 - [ ] **Two lines of our log print what a visitor sent**: the start of a body that is not
   JSON (`packages/ts/src/dispatch.ts`), and the address of a request no action takes, with
   its query (`server_failures.zig`). The storage's lines leave such data out already.
+  A third: the message of a thrown error is on the log line of its failure
+  (`error[...]`, `server_failures.zig`), on a server users reach too, and so are the
+  words of a Rust `assert_eq!`, which hold both values. Not changed now (2027-01-01).
 - [ ] What an action throws is kept in the failure record and printed, whatever
   `--failures` says: the guide tells to throw ids and not people.
 - [ ] A page cannot ask that the browser does not keep it (`no-store`).
@@ -1023,12 +1091,37 @@ server at any size.
   (`fingerprint_files_max`, `packages/ts/src/fingerprint.ts`).
 - [ ] **`kissly check` takes four times as long for twice the project** (500 to 1,000
   actions): "How long a developer waits", row 3.
-- [ ] **A page late among the routes is slower.** The same empty page gave 23,900 requests a
-  second at place 740 of 930 and 14,800 at place 928: the server tries the routes one by
-  one, three times a request (`src/dte/route_table.zig`, `find`). Look a route up by its
-  first part, and once.
-  Seen again the same day on another machine: 33,300 requests a second in a project of 50
-  actions, 19,800 in one of 900. With it, a test that holds the two near each other.
+- [x] **A page late among the routes is slower.** With 900 actions the last list page
+  gave 15,782 requests a second, and the page of the first `GET` route 48,479 (the first
+  row below). Every route was tried in turn, by the handlers' process (`routeFind`: 63% of
+  its time at the last list page) and by the server (34%). Both look a route up now
+  (`docs/internal/decision-annotation-routing.md`, "The table is looked up, not read
+  through").
+  - Requests a second, each an empty list page but for the first row: the middle of three
+    rounds (lowest to highest), before and after in turn. Rented machine (Vultr
+    voc-c-8c-16gb-150s-amd, 8 processors, Linux 6.8), ReleaseSafe, `wrk` with 32
+    connections, the server and one handler process on two processors; before is ffc5c673.
+    Every server gave the same pages.
+
+    | TypeScript, which page | Before | Server alone | SDK alone | Both |
+    |---|---|---|---|---|
+    | 900 actions, the first `GET` route: one item's page, the item not there | 48,479 (47,752 to 48,538) | 55,661 | 48,350 | 57,185 (55,032 to 57,614) |
+    | 900 actions, first list: the 181st of the 360 `GET` routes | 25,401 (25,215 to 25,446) | 25,084 | 32,952 | 57,869 (57,399 to 58,367) |
+    | 900 actions, middle list: the 270th | 19,168 (18,841 to 19,209) | 18,829 | 27,108 | 56,915 (54,932 to 57,471) |
+    | 900 actions, last list: the 359th | 15,782 (15,744 to 16,026) | 15,690 | 24,854 | 58,029 (56,100 to 58,161) |
+    | 50 actions, last list | 56,073 (54,658 to 56,674) | 57,724 | 56,723 | 57,241 (57,084 to 57,740) |
+
+    The server's lookup alone gains nothing on a list page of 900 actions, and is needed
+    once the SDK has its own.
+    A Zig project of 250 actions, last page: 50,032 (48,729 to 52,064) before, 62,468
+    (62,411 to 64,159) after.
+  - Seen on another machine the same day, before: 33,300 a second in a project of 50
+    actions, 19,800 in one of 900. What holds a late route near an early one is a test that
+    counts the work (`src/dte/route_table_test.zig`, `packages/ts/test/routing_test.ts`).
+  - [ ] Rust's SDK still tries each route in turn (`packages/rust/sdk/src/route.rs`,
+    `route_find`). Give it the index too, and measure it at 900 actions.
+  - Not measured: saves, pages of two trips, and an address no route has (its connection
+    is closed after each answer, which hid the lookup: 3,186 a second in every server).
 - [ ] **`check` makes up 6,400 requests whatever the project's size**: about 6 an action at
   1,000. Let the number grow with the actions, and say what it costs in time.
 - [ ] Not measured: Rust, Zig's `dev` and `check` at 1,000, the rate of writes.
@@ -1101,6 +1194,14 @@ that does not exist is found when the action runs:
   `worker_names_zig_action`, `action_in_two_languages`). Neutral names.
 - [ ] `annotation_audit.zig` says asserts are not listed for Zig only; Rust's are not
   either.
+- [ ] **In Rust and Zig, a render whose page is not named `page` loses its client
+  code.** With `render(ctx: .., p: &mut Page)`, the calls `p.run(..)` and `p.sig(..)`
+  are not read (`client_literals_rust.zig`, `method_read`; `client_literals_zig.zig`,
+  `call_read`), so the code is not compiled, the build says nothing, and the browser
+  refuses it. TypeScript refuses the name (`render_page_not_named`). Mend it by reading
+  the parameter by its place, not by its name, in every language: not by refusing the
+  name in two more. It waits for the same change to `db`, among the refusals that are
+  too wide. Asked 2027-01-01, from the review of the Rust adapter.
 - [ ] The page of build errors shows another language's "help" and not its "why".
 - [ ] **`sql_parameters_not_list` can show the wrong line to write.** For a list that
   comes from a function, `stock_values(a, b)`, it shows `[stock_values(a, b)]`, a

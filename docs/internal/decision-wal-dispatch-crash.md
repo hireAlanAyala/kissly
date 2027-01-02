@@ -288,7 +288,8 @@ Worker execution agrees with committed transactions:
 2. A dispatch counts as finished only when the transaction of the
    operation that resolved it is in the database (entry kinds 1 and
    4), or when it was resolved by an entry of no transaction: the run
-   named none (3), or neither operation committed (2).
+   named none (3, written until 2027-01-01), or neither operation
+   committed (2, until 2026-12-23). Both are still read.
 3. A committed worker transaction whose entry the log does not hold is
    reported at the next start, and at every start after it.
 4. A start on a database and a log that are not one history is
@@ -632,10 +633,11 @@ What follows is of copies made by hand.
 ## What the framework guarantees
 
 1. If the WAL entry survives and its transaction is in the database,
-   the dispatch resolves, by exactly one entry of one of three kinds:
-   the named operation committed (`completion`), the failure operation
-   committed (`completion_failure`), or the run named none
-   (`run_named_none`). A worker's failure is recorded in the
+   the dispatch resolves, by exactly one entry of one of two kinds:
+   the named operation committed (`completion`), or the failure
+   operation committed (`completion_failure`). A third, the run named
+   none (`run_named_none`), is read in logs written before 2027-01-01,
+   when such a run was done and not failed. A worker's failure is recorded in the
    application's state exactly once: by its failure operation's
    writes, in the transaction of entry 4.
 2. The pending index is rebuilt from the WAL at startup. A dispatch

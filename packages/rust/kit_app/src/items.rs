@@ -52,5 +52,5 @@ pub fn render(ctx: &RenderCtx<NoData, Prefetched, Status>, page: &mut Page) {
         (Status::Ok, _) => html!["<p>For sale</p>"],
         (Status::NotFound, _) => html!["<p>That item is not there.</p>"],
     };
-    page.html(markup, Place::default());
+    page.html(markup, Place::Ids);
 }

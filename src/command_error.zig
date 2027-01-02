@@ -52,6 +52,8 @@ pub const Name = enum {
     plugins_application,
     node_missing,
     node_old,
+    rust_missing,
+    rust_old,
     npm_missing,
     install_failed,
     packages_missing,

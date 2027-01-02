@@ -65,8 +65,8 @@
 //! code gives them:
 //!
 //! - I1: a dispatch is resolved by exactly one terminal entry
-//!   (completion, completion_failure, run_named_none; dead_dispatch is
-//!   never written), of the kind its end calls for, and the pending
+//!   (completion, completion_failure; dead_dispatch and run_named_none
+//!   are never written), of the kind its end calls for, and the pending
 //!   index holds exactly the dispatches the log has not resolved.
 //! - I2: a dispatch's worker runs at most once: never again after a
 //!   restart, and never one the restarted server read from its log.
@@ -388,7 +388,6 @@ const Stats = struct {
     submitted_failure: u64 = 0,
     committed_named: u64 = 0,
     committed_failure: u64 = 0,
-    named_none: u64 = 0,
     restarts: u64 = 0,
     kills: u64 = 0,
     /// Entries 5 seen, and restarts made right after one.
@@ -620,7 +619,7 @@ fn stats_print(env: *const Env) void {
         "runs_stopped={d} worker_kills={d} worker_deaths={d} worker_socket_breaks={d} " ++
         "request_process_deaths={d} " ++
         "submitted_named={d} submitted_failure={d} committed_named={d} " ++
-        "committed_failure={d} named_none={d} restarts={d} kills={d} " ++
+        "committed_failure={d} restarts={d} kills={d} " ++
         "runs_ended={d} restarts_after_run_ended={d}", .{
         stats.steps,
         stats.requests,
@@ -640,7 +639,6 @@ fn stats_print(env: *const Env) void {
         stats.submitted_failure,
         stats.committed_named,
         stats.committed_failure,
-        stats.named_none,
         stats.restarts,
         stats.kills,
         stats.runs_ended,
@@ -1473,7 +1471,11 @@ fn run_ended_seen(env: *Env, header: *const EntryHeader, body: []const u8) void 
                 assert(ended.end.named.operation == @intFromEnum(dispatch.named));
                 assert(ended.end.named.id == named_id);
             },
-            .none => unreachable,
+            // Failed, in the server's words.
+            .none => {
+                assert(ended.end == .failed and ended.end.failed.ended == .threw);
+                assert(std.mem.eql(u8, ended.data, protocol.worker_named_none_text));
+            },
         }
     }
     var buf: [64]u8 = undefined;
@@ -1543,18 +1545,7 @@ fn dispatch_resolved(env: *Env, header: *const EntryHeader) void {
     // A dispatch not read from the log at start ends only after its run.
     if (!dispatch.recovered) assert(dispatch.runs == 1);
     switch (header.entry_flags) {
-        .normal, .dead_dispatch, .run_ended => unreachable,
-        .run_named_none => {
-            // No entry 5: it is resolved as its end is set, maybe in the
-            // tick that set it.
-            assert(!dispatch.recovered);
-            assert(dispatch.answer == .none);
-            assert(dispatch.end_logged == null);
-            assert(dispatch.end == null or dispatch.end.? == .none);
-            assert(dispatch.submitted_named == 0);
-            assert(dispatch.submitted_failure == 0);
-            env.stats.named_none += 1;
-        },
+        .normal, .dead_dispatch, .run_named_none, .run_ended => unreachable,
         .completion => {
             // Submitted only once the log holds its end.
             const end = dispatch.end_logged.?;
@@ -1812,8 +1803,7 @@ fn end_check(dispatch: *Dispatch, end: pd.PendingDispatch.End) void {
     assert(dispatch.runs == 1);
     switch (dispatch.answer) {
         .unknown => assert(end == .failed and end.failed.ended == .no_answer),
-        .threw => assert(end == .failed and end.failed.ended == .threw),
-        .none => assert(end == .none),
+        .threw, .none => assert(end == .failed and end.failed.ended == .threw),
         .named => {
             assert(end == .named);
             assert(end.named.operation == @intFromEnum(dispatch.named));
@@ -1825,7 +1815,7 @@ fn end_check(dispatch: *Dispatch, end: pd.PendingDispatch.End) void {
 
 fn end_eql(a: pd.PendingDispatch.End, b: pd.PendingDispatch.End) bool {
     return switch (a) {
-        .none => b == .none,
+        .none => unreachable,
         .named => |named| b == .named and b.named.eql(named),
         .failed => |failed| b == .failed and b.failed.ended == failed.ended and
             (failed.named == null) == (b.failed.named == null) and

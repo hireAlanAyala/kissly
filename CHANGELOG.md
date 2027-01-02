@@ -21,6 +21,71 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     index on such a text was filled with the old digits: if you have one, run `REINDEX <index>` in a
     migration.
 
+- [#285](https://github.com/hireAlanAyala/kissly/pull/285)
+
+  The rest of the Rust adapter, for us and not yet for others: workers, crons and the actions a
+  worker names, `kissly new --rust`, `kissly check`, and the build's errors in Rust's words.
+
+  - What the Rust compiler says of your code is shown at your line, without our build's steps.
+  - A row or an action's data may be a struct of another file, brought in by its own name:
+    `use crate::list_items::ItemRow;`. Another way of naming it is refused by what is written.
+  - `html!` takes a list of markup, a page's values are lent (`page.sig(&[("name", &name)])`),
+    and `usize`, `u64` and `isize` are parameters, checked when given.
+  - A worker may return `Result<Named, RunFailed>`: an error that leaves by `?` fails the run
+    and says its file and line.
+  - A Zig project's process that cannot start leaves its reason with the server, as a
+    TypeScript project's does. In TypeScript, a worker written as an arrow function that named
+    no action is said at its own line.
+  - Under `kissly dev`, a save of browser code that does not compile leaves the handlers that
+    run able to start again. They were refused ("build mismatch") until a save compiled.
+  - Two rules of the adapter kit are still not met, and the report says which
+    (`packages/kit/reports/rust.txt`). Not yet: packed files.
+
+- [#285](https://github.com/hireAlanAyala/kissly/pull/285)
+
+  **Breaking: a worker must name an action when it is done.** That action is where you tell the
+  person that it worked or did not, and where you write in the database that it finished.
+
+  - The build refuses a worker that names no action (`worker_names_no_action`).
+  - A run that returns without naming one has failed. Its `// failed` action runs, with
+    `ended: "threw"` and the reason "returned without naming an action". It used to count as
+    done, and nothing ran. The outside work may have been done all the same.
+  - What to add: an action for each way the worker can end, "nothing to do" among them, and its
+    call before that `return`.
+
+    ```ts
+    if (!person) return action.reminder_not_wanted(ctx.id, {});
+    await mail.send({ to: person.email, key: ctx.data.key, signal: ctx.signal });
+    action.reminder_sent(ctx.id, {});
+    ```
+
+    ```ts
+    // [prefetch] .reminder_sent
+    export function prefetch(ctx: PrefetchContext, db: PrefetchDb) { return {}; }
+
+    // [handle] .reminder_sent
+    export function handle(ctx: HandleContext, db: WriteDb) {
+      db.execute("UPDATE reminders SET state = 'sent' WHERE id = ?1", [ctx.id], { rows: 1 });
+      return "ok";
+    }
+    ```
+
+    In Zig the call is `t.action.reminder_sent(ctx.id, .{});`.
+  - A failure action that asks for the worker again by itself can send a second mail. Save the
+    key in the row, and count the tries (`docs/guide/workers.md`).
+  - In Rust `Named::none()` is gone: a worker returns what an action makes.
+  - The adapter kit holds every language to it (`says-worker`).
+  - Log entries of runs that named none, written before this, are still read.
+
+- [#284](https://github.com/hireAlanAyala/kissly/pull/284)
+
+  A page of a large application is served as fast as one of a small application. The server and
+  the TypeScript handlers tried the routes one after another for every request, so with 900
+  actions the last list page gave a third of the requests a second that the page of the first
+  `GET` route gave (15,782 and 48,479). Now each looks the route up, and where it is among the
+  others makes no difference (58,029 and 57,185). Every address goes to the action it went to
+  before. Rust's handlers still try each in turn.
+
 - [#283](https://github.com/hireAlanAyala/kissly/pull/283)
 
   The build takes ordinary code it refused. Each of these is now yours to write:

@@ -258,8 +258,9 @@ export interface HandleContext<P = any> {
 // A worker is one function. What it did is the one action it names,
 // `action.<name>(id, data)`, which the server then runs: its
 // `[prefetch]` and its `[handle]`, as any action's, and no `render`
-// (nobody asked for a page). A worker that names none has done what
-// it was for, and nothing runs. One that throws, does not answer
+// (nobody asked for a page). Every run names one, on every path:
+// "nothing found" and "already done" are answers, with an action each.
+// One that returns without, throws, does not answer
 // within its timeout, or whose named action does not commit has its
 // `// failed` action run instead, given a `WorkerFailure`.
 

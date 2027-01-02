@@ -1,7 +1,8 @@
 //! Whether this machine and this folder have what runs a TypeScript
 //! project's handlers, asked before anything is built: node, new enough,
 //! and the project's packages. Without the check a missing one shows as a
-//! stack of node's own files, or as a syntax error in the SDK.
+//! stack of node's own files, or as a syntax error in the SDK. And whether
+//! it has what compiles a project's actions in Rust (`rust_check`).
 
 const std = @import("std");
 const product = @import("product.zig");
@@ -12,7 +13,15 @@ const assert = std.debug.assert;
 /// held to it where that file is carried (`cli.zig`, `package_files`).
 pub const node_major_min = 22;
 
+/// The oldest Rust the SDK compiles with, 1.`minor`: `rust-version` in
+/// packages/rust/sdk/Cargo.toml, held to it by a test below.
+const rust_minor_min = 97;
+
 pub const Missing = union(enum) {
+    /// No `cargo`, or no `rustc`, on the PATH: which.
+    rust: []const u8,
+    /// The version of `rustc --version`, older than `rust_minor_min`.
+    rust_old: []const u8,
     /// No `node` on the PATH.
     node,
     /// `node --version`, older than `node_major_min`.
@@ -49,6 +58,38 @@ pub fn check(arena: std.mem.Allocator) !?Missing {
 
 const package_size_max = 1024 * 1024;
 
+/// What is missing to compile a project's actions in Rust; null when
+/// nothing is. As `node_check`: what cannot be told is let through, and
+/// what runs next says it.
+pub fn rust_check(arena: std.mem.Allocator) !?Missing {
+    for ([_][]const u8{ "cargo", "rustc" }) |program| {
+        const said = program_version(arena, program, null, version_wait_ms) catch |err| {
+            switch (err) {
+                error.FileNotFound => return .{ .rust = program },
+                error.OutOfMemory => return error.OutOfMemory,
+                else => continue,
+            }
+        };
+        // The compiler's is the one that counts.
+        if (!std.mem.eql(u8, program, "rustc")) continue;
+        if (rust_old(said)) |version| return .{ .rust_old = version };
+    }
+    return null;
+}
+
+/// The version in "rustc 1.90.0 (1159e78c4 2025-09-14)" when it is too
+/// old. A text of another shape is not judged.
+fn rust_old(said: []const u8) ?[]const u8 {
+    var parts = std.mem.splitScalar(u8, said, ' ');
+    if (!std.mem.eql(u8, parts.first(), "rustc")) return null;
+    const version = parts.next() orelse return null;
+    var numbers = std.mem.splitScalar(u8, version, '.');
+    const major = std.fmt.parseInt(u32, numbers.first(), 10) catch return null;
+    const minor = std.fmt.parseInt(u32, numbers.next() orelse return null, 10) catch return null;
+    if (major != 1 or minor >= rust_minor_min) return null;
+    return version;
+}
+
 pub const NodeMissing = union(enum) {
     none,
     /// Its `--version`.
@@ -64,7 +105,7 @@ pub fn node_check(
     arena: std.mem.Allocator,
     environment: ?*const std.process.EnvMap,
 ) !?NodeMissing {
-    const version = node_version(arena, "node", environment, node_version_wait_ms) catch |err| {
+    const version = program_version(arena, "node", environment, version_wait_ms) catch |err| {
         switch (err) {
             error.FileNotFound => return .none,
             error.OutOfMemory => return error.OutOfMemory,
@@ -75,16 +116,16 @@ pub fn node_check(
     return null;
 }
 
-/// How long `node --version` may take. It bounds a build's or a start's
-/// wait for a `node` that is a program of somebody's own, and hangs: a
-/// start said nothing then, and never ended. Node answers in 0.05 s, or a
-/// second from a cold disk on a small machine. One that takes longer is
-/// not judged, and what comes of it is said where the handlers start.
-const node_version_wait_ms = 5_000;
+/// How long `node --version`, or Rust's, may take. It bounds a build's or a
+/// start's wait for a `node` that is a program of somebody's own, and
+/// hangs: a start said nothing then, and never ended. Node answers in
+/// 0.05 s, or a second from a cold disk on a small machine. One that takes
+/// longer is not judged, and what comes of it is said where it is run.
+const version_wait_ms = 5_000;
 
 /// The first line `<program> --version` writes. It is ended then: nothing
 /// more is asked of it, and what it started may hold its output open.
-fn node_version(
+fn program_version(
     arena: std.mem.Allocator,
     program: []const u8,
     environment: ?*const std.process.EnvMap,
@@ -127,7 +168,7 @@ fn node_version(
     return arena.dupe(u8, std.mem.trim(u8, buffer[0..end], " \r"));
 }
 
-test "node_version: its first line, and a program that never says one is not waited for" {
+test "program_version: its first line, and a program that never says one is not waited for" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
 
@@ -151,13 +192,13 @@ test "node_version: its first line, and a program that never says one is not wai
         const path = try std.fs.path.join(arena, &.{ folder, name });
         // Long enough for a shell on a busy machine, but for the last.
         const wait_ms: u32 = if (std.meta.isError(expected)) 100 else 20_000;
-        const actual = node_version(arena, path, null, wait_ms);
+        const actual = program_version(arena, path, null, wait_ms);
         if (expected) |line| {
             try std.testing.expectEqualStrings(line, try actual);
         } else |err| try std.testing.expectError(err, actual);
     }
     const gone = try std.fs.path.join(arena, &.{ folder, "gone" });
-    try std.testing.expectError(error.FileNotFound, node_version(arena, gone, null, 20_000));
+    try std.testing.expectError(error.FileNotFound, program_version(arena, gone, null, 20_000));
 }
 
 /// Whether npm has to install the project's packages: it never did, or
@@ -225,6 +266,17 @@ pub fn package_missing(directory: []const u8, name: []const u8) bool {
 
 pub fn write(writer: anytype, missing: Missing) !void {
     switch (missing) {
+        .rust => |program| try command_error.write(writer, .rust_missing, "there is no `{s}` " ++
+            "here to compile the project's actions with\n" ++
+            "  = why: a Rust project's actions are compiled by Rust's own compiler, which " ++
+            "`kissly` does not bring\n" ++
+            "  = help: install Rust 1.{d} or later (https://rustup.rs), or open the terminal " ++
+            "where it is installed\n", .{ program, rust_minor_min }),
+        .rust_old => |version| try command_error.write(writer, .rust_old, "Rust {s} is too " ++
+            "old\n" ++
+            "  = why: the project's actions are compiled by Rust 1.{d} or later\n" ++
+            "  = help: `rustup update stable`, or switch to a newer one: `rustc --version` " ++
+            "says which one this terminal has\n", .{ version, rust_minor_min }),
         .node => try command_error.write(writer, .node_missing, "there is no `node` here to " ++
             "run the handlers with\n" ++
             "  = why: a TypeScript project's handlers run in Node.js\n" ++
@@ -268,6 +320,28 @@ test "project tools: the versions of node that are refused" {
     }
 }
 
+test "project tools: the versions of Rust that are refused, and the SDK's own" {
+    try std.testing.expectEqualStrings("1.96.1", rust_old("rustc 1.96.1 (ab 2026-07-01)").?);
+    try std.testing.expectEqualStrings("1.60.0", rust_old("rustc 1.60.0").?);
+    // The last four are not judged.
+    for ([_][]const u8{
+        "rustc 1.97.0 (ab 2026-08-20)", "rustc 1.98.0-nightly (ab 2026-08-20)",
+        "rustc 2.0.0",                  "",
+        "rustc",                        "rustc nightly",
+        "error: no toolchain",
+    }) |said| try std.testing.expectEqual(null, rust_old(said));
+
+    const manifest = try std.fs.cwd().readFileAlloc(
+        std.testing.allocator,
+        "packages/rust/sdk/Cargo.toml",
+        package_size_max,
+    );
+    defer std.testing.allocator.free(manifest);
+
+    const line = std.fmt.comptimePrint("\nrust-version = \"1.{d}\"\n", .{rust_minor_min});
+    try std.testing.expect(std.mem.indexOf(u8, manifest, line) != null);
+}
+
 test "project tools: packages are looked for here and in the folders above" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
@@ -295,6 +369,7 @@ test "project tools: each says what is missing, why, and what to do" {
     const cases = [_]Missing{
         .node,                    .{ .node_old = "v18.20.8" }, .npm,
         .{ .install_failed = 1 }, .packages,                   .package_unnamed,
+        .{ .rust = "cargo" },     .{ .rust_old = "1.90.0" },
     };
     comptime assert(cases.len == std.meta.fields(Missing).len);
     for (cases) |missing| {

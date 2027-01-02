@@ -135,6 +135,8 @@ pub(crate) enum Asked {
     Answered,
     /// The server gave the run up.
     Stopped,
+    /// Not handed over: the run has made every query a run may.
+    Spent,
     /// The server is gone, or its answer is not the query's: the process
     /// is to end.
     Ended,
@@ -374,6 +376,8 @@ impl Core {
         match status {
             raw::OK => {}
             raw::STOPPED => return Asked::Stopped,
+            // The action's mistake, a query in a loop, and not this file's.
+            raw::QUERIES_SPENT => return Asked::Spent,
             other => mistake("sidecar_query", other),
         }
         // Each turn looks once for the answer, and sleeps as the core says.

@@ -16,7 +16,7 @@
 // server sends a route_prefetch CALL, the answer declares the queries,
 // the server runs them and sends a handle_render CALL.
 
-import { routeFind } from "./routing.js";
+import { routeFind, routeIndex } from "./routing.js";
 import {
   methodNames, routedBodyJson, routedId, runRoute,
   type RequestContext, type RouteDeclined, type RouteEntry, type RouteOutcome,
@@ -454,13 +454,16 @@ export type FailureReport = (reason: string, error: unknown) => void;
  *  refused. */
 export function sidecarDispatch(registry: SidecarRegistry, report: FailureReport): AnswerCall {
 
-const { phases, routeTable, prefetchKeyMap, prefetchParams, OperationValues } = registry;
+const { phases, prefetchKeyMap, prefetchParams, OperationValues } = registry;
 
 // Exactly the table the build generates for handlers it accepted: each
 // operation the phases of its kind, each a function. Before anything
 // else, so no check below reads a table that is not one, and every
 // lookup below finds what it looks for.
 registryCheck(registry);
+
+// Every request is looked up in it: made once.
+const routes = routeIndex(registry.routeTable);
 
 // Every phase is called with the machine's clock, randomness, the
 // outside and waiting withheld (ambient.ts). The bin installs the
@@ -719,7 +722,7 @@ function dispatchRoutePrefetch(
 function routePrefetch(
   requestId: bigint, context: RequestContext, methodStr: string, path: string, body: string,
 ): Uint8Array {
-  const route = routeFind(routeTable, methodStr, path);
+  const route = routeFind(routes, methodStr, path);
   if (route === null) return declinedResult(requestId);
   // A route names a request, which has a route (`registryCheck`).
   const routeFn = phases[route.operation].route;
@@ -918,7 +921,7 @@ function dispatchHandleRender(
     if (!routeMethod) return failureResult(requestId, `${opName}: unknown method in route`);
     // The server found the action by the address. This table must give
     // the same one: another is a server and handlers that do not agree.
-    const route = routeFind(routeTable, routeMethod, routePath);
+    const route = routeFind(routes, routeMethod, routePath);
     if (route === null || route.operation !== opName) {
       return failureResult(requestId, `${opName}: the server sent it a request that is ` +
         (route === null ? "no action's" : `${route.operation}'s`));

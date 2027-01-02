@@ -35,6 +35,7 @@ pub const NewArgs = struct {
             .about = "Or Zig: working, not official (framework/guide/zig.md)",
             .guide = "zig.md",
         },
+        .{ .flag = "rust", .about = "Or Rust: working, not official (needs cargo)" },
     };
 
     pub const Language = struct {
@@ -94,6 +95,7 @@ pub const NewArgs = struct {
 
     ts: bool = false,
     zig: bool = false,
+    rust: bool = false,
     /// Positional: project name
     @"--": void,
     name: []const u8,

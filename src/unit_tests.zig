@@ -68,6 +68,10 @@ comptime {
     _ = @import("annotation_zig_phases.zig");
     _ = @import("annotation_zig_plan.zig");
     _ = @import("annotation_rust.zig");
+    _ = @import("annotation_rust_glue.zig");
+    _ = @import("annotation_rust_project.zig");
+    _ = @import("annotation_rust_reads.zig");
+    _ = @import("annotation_rust_workers.zig");
     _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_mistakes.zig");
     _ = @import("annotation_row_as_list.zig");
@@ -85,6 +89,7 @@ comptime {
     _ = @import("tree_sitter.zig");
     _ = @import("client_html.zig");
     _ = @import("client_literals.zig");
+    _ = @import("client_rust_test.zig");
     _ = @import("client_zig_test.zig");
     _ = @import("client_selector.zig");
     _ = @import("client_closure.zig");
@@ -118,6 +123,7 @@ comptime {
     _ = @import("check_none.zig");
     _ = @import("check_folders.zig");
     _ = @import("compiler_said.zig");
+    _ = @import("compiler_said_rust.zig");
     _ = @import("command_error.zig");
     _ = @import("error_texts_test.zig");
     _ = @import("error_texts_unnamed_test.zig");
@@ -132,9 +138,11 @@ comptime {
     _ = @import("kit_forms.zig");
     _ = @import("kit_pipe.zig");
     _ = @import("kit_serve.zig");
+    _ = @import("kit_worker.zig");
     _ = @import("protocol_page_test.zig");
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");
+    _ = @import("build_diagnostic_rust.zig");
     _ = @import("build_diagnostic_zig.zig");
     _ = @import("database_guarantees.zig");
     _ = @import("database_guarantees_test.zig");
@@ -196,6 +204,7 @@ comptime {
     _ = @import("dte/multiversion.zig");
     _ = @import("dte/parse.zig");
     _ = @import("dte/route_table.zig");
+    _ = @import("dte/route_table_test.zig");
     _ = @import("dte/pending_dispatch.zig");
     _ = @import("dte/processor.zig");
     _ = @import("dte/json_check.zig");
@@ -528,6 +537,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_one_processor.zig",
     "src/project_tests_first_app.zig",
     "src/project_tests_zig_workers.zig",
+    "src/project_tests_rust.zig",
     "src/project_tests_repl.zig",
     "src/project_tests_zig.zig",
     "src/project_tests_plugins.zig",

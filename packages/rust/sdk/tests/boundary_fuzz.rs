@@ -539,7 +539,7 @@ impl PageCall {
     fn write(&self, page: &mut Page) {
         match self {
             PageCall::Html(markup) => {
-                page.html(Html::trusted(markup.clone()), Place::default());
+                page.html(Html::trusted(markup.clone()), Place::Ids);
             }
             PageCall::Placed(kind, selector, markup) => {
                 let place = match kind {
@@ -553,10 +553,10 @@ impl PageCall {
             }
             PageCall::Remove(selector) => page.remove(selector),
             PageCall::Sig(name, value, number) => {
-                page.sig(&[(name, value.into()), ("n", (*number).into())]);
+                page.sig(&[(name, value), ("n", number)]);
             }
             PageCall::Run(code, name, value) => {
-                page.run(code, &[(name, value.into()), ("z", None::<&str>.into())]);
+                page.run(code, &[(name, value), ("z", &None::<&str>)]);
             }
         }
     }
@@ -744,10 +744,6 @@ fn handle_answers_read_back() {
 fn worker_results_and_failures_read_back() {
     each_seed(|prng| {
         let mut out = Vec::new();
-        answer::worker_none(&mut out, 6);
-        let (_, flag, data) = wire::result_read(&out).unwrap();
-        assert!(wire::worker_result_read(flag, data) == Some(wire::WorkerResultRead::None));
-
         let data_written = data_made(prng);
         let operation = u16::try_from(prng.below(65_535) + 1).unwrap();
         let named = id(prng);

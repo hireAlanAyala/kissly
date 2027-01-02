@@ -275,7 +275,7 @@ that all fit, and the start says the number. A given N that does not fit is refu
 2. Its program starts when the project has routes that are not its own (Zig's adapter refuses
    to compile today when a route is missing from its table), and states the project's
    checksum and digest in READY, not its own table's.
-3. It has `serve`, `replay` and `worker-run`. Rust's program has no `worker-run` yet.
+3. It has `serve`, `replay` and `worker-run`.
 4. Its floor and version command are in `adapter.json` (there already), with what a serving
    machine needs.
 5. One kit run over an app of two adapters, with a worker that crosses each way. The Rust

@@ -7,6 +7,9 @@
 //! and is given no `now` and no `random` of an action's. Its queries
 //! really read, each one a trip to the server.
 
+use std::panic::Location;
+
+use crate::boundary::place_text;
 use crate::data::{Out, ReadError, data_json, data_read};
 use crate::db::refuse;
 use crate::failure::Refusal;
@@ -67,6 +70,8 @@ impl<D> WorkerCtx<D> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QueryError {
     /// The run was stopped (`ctx.signal`); every query after is refused.
+    /// The run is over for the server, which reads nothing it ends with:
+    /// `?` leaves it.
     Stopped,
     /// The query did not run (a name no table has, a write, a locked
     /// database): why, in the database's own words.
@@ -114,23 +119,33 @@ impl<'q> WorkerDb<'q> {
     /// # use kissly::prelude::*;
     /// # use kissly::__sdk_glue::{self as glue, Cells, ReadError};
     /// # pub struct Refund { order: Id }
+    /// # pub struct Sent { to: String }
+    /// # #[allow(non_upper_case_globals)]
+    /// # mod action {
+    /// #     fn write(_: &super::Sent, _: &mut kissly::__sdk_glue::Out) {}
+    /// #     pub const refund_sent: kissly::Action<super::Sent> =
+    /// #         kissly::__sdk_glue::action_name("refund_sent", write);
+    /// #     pub const nobody_to_tell: kissly::Action<super::Sent> =
+    /// #         kissly::__sdk_glue::action_name("nobody_to_tell", write);
+    /// # }
+    /// # fn main() {}
     /// # struct Customer { email: String }
     /// # impl glue::Row for Customer {
     /// #     fn read(c: &mut Cells) -> Result<Self, ReadError> {
     /// #         Ok(Customer { email: glue::cell(c, "email")? })
     /// #     }
     /// # }
-    /// pub fn refund(ctx: &WorkerCtx<Refund>, db: &mut WorkerDb) -> Named {
+    /// pub fn refund(ctx: &WorkerCtx<Refund>, db: &mut WorkerDb) -> Result<Named, RunFailed> {
+    ///     // A query that did not run, or a stopped run, fails the run here.
     ///     let customer = db.query::<Customer>(
     ///         "SELECT email FROM customers WHERE order_id = ?1",
     ///         params![ctx.data.order],
-    ///     );
-    ///     match customer {
-    ///         Ok(Some(customer)) => assert!(!customer.email.is_empty()),
-    ///         Ok(None) | Err(QueryError::Stopped) => return Named::none(),
-    ///         Err(QueryError::Failed(why)) => panic!("{why}"),
-    ///     }
-    ///     Named::none()
+    ///     )?;
+    ///     let Some(Customer { email }) = customer else {
+    ///         let nobody = Sent { to: String::new() };
+    ///         return Ok(Named::action(action::nobody_to_tell, ctx.id, nobody));
+    ///     };
+    ///     Ok(Named::action(action::refund_sent, ctx.id, Sent { to: email }))
     /// }
     /// ```
     #[track_caller]
@@ -185,9 +200,7 @@ impl<'q> WorkerDb<'q> {
         each: &mut dyn FnMut(&RowSet<'_>) -> Result<(), ReadError>,
     ) -> Result<(), QueryError> {
         if self.made == WORKER_QUERIES_MAX {
-            refuse(Refusal::limit(format!(
-                "a worker makes at most {WORKER_QUERIES_MAX} queries a run (worker_queries_max)"
-            )));
+            refuse(queries_spent());
         }
         if let Err(refusal) = statement_check(sql, parameters) {
             refuse(refusal);
@@ -213,6 +226,13 @@ impl<'q> WorkerDb<'q> {
     }
 }
 
+/// What a run that asks past its last query is told.
+pub(crate) fn queries_spent() -> Refusal {
+    Refusal::limit(format!(
+        "a worker makes at most {WORKER_QUERIES_MAX} queries a run (worker_queries_max)"
+    ))
+}
+
 fn cell_error(error: crate::rows::CellError) -> ReadError {
     if error.column.is_empty() {
         return ReadError::new("", error.why);
@@ -236,11 +256,12 @@ impl<D> Clone for Action<D> {
 impl<D> Copy for Action<D> {}
 
 /// What a worker's run did: the one action it names, which the server
-/// then runs, or none. It is the run's return value, so a second name,
-/// or a failure after one, cannot be written.
+/// then runs. It is the run's return value, so a run that names none, a
+/// second name, or a failure after one, cannot be written. "Nothing
+/// found" and "already done" are answers: name an action for them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {
-    pub(crate) action: Option<NamedAction>,
+    pub(crate) action: NamedAction,
 }
 
 /// The action a run named, its data written.
@@ -252,11 +273,6 @@ pub(crate) struct NamedAction {
 }
 
 impl Named {
-    /// The run did what it was for, and nothing runs after it.
-    pub fn none() -> Named {
-        Named { action: None }
-    }
-
     /// The server runs `action` (its prefetch and its handle) with `id`
     /// and `data`: at most `WORKER_RESULT_MAX` bytes of JSON. `action` is
     /// the build's `action::<name>`, whose type is the action's data
@@ -293,12 +309,91 @@ impl Named {
             )));
         }
         Named {
-            action: Some(NamedAction {
+            action: NamedAction {
                 name: action.name,
                 id,
                 data,
-            }),
+            },
         }
+    }
+}
+
+impl std::fmt::Display for QueryError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            QueryError::Stopped => formatter.write_str("the run was stopped"),
+            QueryError::Failed(why) => formatter.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for QueryError {}
+
+/// Why a run failed: the error a worker returns. `?` makes one from any
+/// error that can be shown, and it keeps the file and line of that `?`,
+/// so the failure says where, as a panic's does. The run's `// failed`
+/// action then runs, as for a panic.
+///
+/// ```
+/// # use kissly::prelude::*;
+/// # fn price(text: &str) -> Result<i64, RunFailed> {
+/// let cents: i64 = text.parse()?;
+/// if cents < 0 {
+///     return Err("a price below zero".into());
+/// }
+/// # Ok(cents)
+/// # }
+/// ```
+#[derive(Debug)]
+pub struct RunFailed {
+    text: String,
+    at: &'static Location<'static>,
+}
+
+impl<E: std::fmt::Display> From<E> for RunFailed {
+    #[track_caller]
+    fn from(error: E) -> RunFailed {
+        RunFailed {
+            text: error.to_string(),
+            at: Location::caller(),
+        }
+    }
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// What a worker returns: the action it names (`Named`), or a `Result`
+/// of it whose error is a `RunFailed`. An error of another type would
+/// fail the run with no line, so the compiler takes none.
+#[diagnostic::on_unimplemented(
+    message = "a worker cannot return `{Self}`",
+    note = "a worker returns Named, or Result<Named, RunFailed>: `?` makes a RunFailed of any \
+            error, and it keeps the line"
+)]
+pub trait WorkerReturn: sealed::Sealed {
+    #[doc(hidden)]
+    fn named(self) -> Result<Named, Refusal>;
+}
+
+impl sealed::Sealed for Named {}
+
+impl WorkerReturn for Named {
+    fn named(self) -> Result<Named, Refusal> {
+        Ok(self)
+    }
+}
+
+impl sealed::Sealed for Result<Named, RunFailed> {}
+
+impl WorkerReturn for Result<Named, RunFailed> {
+    fn named(self) -> Result<Named, Refusal> {
+        self.map_err(|failed| {
+            let mut refusal = Refusal::threw(failed.text);
+            refusal.place = place_text(failed.at);
+            refusal
+        })
     }
 }
 
@@ -314,12 +409,12 @@ pub(crate) trait WorkerRun {
     ) -> Result<Named, Refusal>;
 }
 
-pub(crate) struct TypedWorker<'g, D> {
+pub(crate) struct TypedWorker<'g, D, R> {
     pub glue: &'g WorkerGlue<D>,
-    pub run: fn(&WorkerCtx<D>, &mut WorkerDb<'_>) -> Named,
+    pub run: fn(&WorkerCtx<D>, &mut WorkerDb<'_>) -> R,
 }
 
-impl<D> WorkerRun for TypedWorker<'_, D> {
+impl<D, R: WorkerReturn> WorkerRun for TypedWorker<'_, D, R> {
     fn worker(&self) -> &'static str {
         self.glue.worker
     }
@@ -340,7 +435,7 @@ impl<D> WorkerRun for TypedWorker<'_, D> {
         let data = data_read(data, self.glue.data_read)?;
         let ctx = WorkerCtx::new(id, data, signal, self.glue.timeout_ms);
         let mut db = WorkerDb::new(queries);
-        Ok((self.run)(&ctx, &mut db))
+        (self.run)(&ctx, &mut db).named()
     }
 }
 

@@ -1,4 +1,5 @@
-//! What the compiler says of a developer's own code, without what it says
+//! What Zig's compiler says of a developer's own code (Rust's:
+//! `compiler_said_rust.zig`), without what it says
 //! of itself: the steps of our build, the command that it was, some 4 KiB
 //! of paths, and which functions of the framework called the developer's.
 //! They come after the error, so a terminal shows them in its place.
@@ -14,7 +15,7 @@ const stdx = @import("stdx");
 /// The most of what was left out that is kept to be said after all. What
 /// it bounds: this process's memory. Why this number: two commands and
 /// two trees are 16 KiB.
-const left_out_max = 256 * 1024;
+pub const left_out_max = 256 * 1024;
 
 pub const Filter = struct {
     arena: std.mem.Allocator,
@@ -103,7 +104,7 @@ fn error_placed(line: []const u8) bool {
 }
 
 /// `line` without the codes that colour it: `ESC [ ... m`.
-fn colours_removed(arena: std.mem.Allocator, line: []const u8) ![]const u8 {
+pub fn colours_removed(arena: std.mem.Allocator, line: []const u8) ![]const u8 {
     const plain = try arena.alloc(u8, line.len);
     var len: usize = 0;
     var at: usize = 0;

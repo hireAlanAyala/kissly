@@ -634,13 +634,6 @@
       {"name": "failure.place", "at": 13, "size": 0, "encoding": "bytes", "value": "", "text": ""},
       {"name": "failure.text_length", "at": 13, "size": 2, "encoding": "u16 BE", "value": 42},
       {"name": "failure.text", "at": 15, "size": 42, "encoding": "bytes", "value": "612043414c4c2773207365656420697320616c6c207a65726f733a206e6f206f7065726174696f6e2773", "text": "a CALL's seed is all zeros: no operation's"}]},
-    {"name": "a worker's RESULT: it named no action", "from": "process", "over": "workers", "answers": "worker", "length": 12, 
-     "hex": "110000000000000006000000",
-     "fields": [
-      {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
-      {"name": "request_id", "at": 1, "size": 8, "encoding": "u64 BE", "value": "6"},
-      {"name": "flag", "at": 9, "size": 1, "encoding": "u8", "value": 0},
-      {"name": "worker_result.operation", "at": 10, "size": 2, "encoding": "u16 BE", "value": 0}]},
     {"name": "a worker's RESULT: it named an action", "from": "process", "over": "workers", "answers": "worker", "length": 59, 
      "hex": "1100000000000000060000110102030405060708090a0b0c0d0e0f107b22636861726765223a2263685f31222c22616d6f756e74223a343939397d",
      "fields": [

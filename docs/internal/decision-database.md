@@ -206,13 +206,13 @@ disk is over.
 | A file's name (`pack_claim`) | Yes | The same |
 | A file deleted (`storage_packs.delete`), a file given to a worker (`hold`) | Yes | The same |
 | The end of a worker's holds (`storage_packs.holds_end`) | Yes, when the worker's action saves | The same |
-| The same end, for a worker that named no action | **No** | Below |
+| The same end, looked at again after a start or a refusal (`holds_sweep`) | **No** | Below |
 
 The last has no save round it and nobody to tell. Until 2026-12-31 its
 refusal was taken for a transaction that SQLite had ended, the word of
 that stayed, and the next save stopped the server: a site that packs
-files, a worker that names no action, and another program holding the
-lock for over a second (`sqlite3` with a transaction open, a long
+files, a worker that named no action (allowed until 2027-01-01), and
+another program holding the lock for over a second (`sqlite3` with a transaction open, a long
 import). Now `own_write_failed` is told whether its caller had a
 transaction open, and only such a one is marked as ended. The server
 says one line, ends saves as after a save that met the same, and looks
@@ -229,7 +229,7 @@ and are tried again by their own rounds. None marks a transaction.
 
 Tested at each write, for the lock and for a database that cannot grow
 (`src/dte/storage_own_writes_test.zig`), and through the server for the
-last (`sim_sidecar_packs.zig`, "at a worker's end"). With the old rule
+last (`sim_sidecar_packs.zig`, "as a hold is let go"). With the old rule
 put back, those fail at that one write and at no other.
 
 **The wait for another program's lock stays one second.** The plan said

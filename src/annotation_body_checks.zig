@@ -31,6 +31,8 @@ const PrefetchQuery = scanner.PrefetchQuery;
 const find_adapter = scanner.find_adapter;
 const diagnostic = @import("build_diagnostic.zig");
 const sql = @import("annotation_sql.zig");
+const annotation_rust = @import("annotation_rust.zig");
+const annotation_rust_workers = @import("annotation_rust_workers.zig");
 const zig_phases = @import("annotation_zig_phases.zig");
 const Diagnostics = diagnostic.List;
 const Span = diagnostic.Span;
@@ -2472,7 +2474,11 @@ pub fn worker_targets(
         } else unreachable; // Every annotation is from a file of the scan.
         const adapter = find_adapter(ann.file) orelse unreachable;
         if (ann.zig_in_process) {
-            for (try zig_phases.actions_named(arena, content, &ann)) |site| {
+            const names = if (annotation_rust.rust_file(ann.file))
+                try annotation_rust_workers.actions_named(arena, content, &ann)
+            else
+                try zig_phases.actions_named(arena, content, &ann);
+            for (names) |site| {
                 try targets.append(.{
                     .worker = ann.operation,
                     .operation = site.text(content),

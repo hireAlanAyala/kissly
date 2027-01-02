@@ -50,7 +50,8 @@ compile. An error the worker returns is a failed run, and its `// failed` action
   `Asking.end`). It says it is leaving before it gives the failure over (`sidecar_leave`),
   so the server gives it no run that would be lost with it. A second action named and an action the worker's body does not name are
   kept, what follows does nothing, and the run has failed when the function returns.
-- A run that names no action has ended and nothing more runs, as in TypeScript.
+- A run that returns and has named no action has failed, `returned without naming an
+  action`, as in TypeScript: every path of a worker names one.
 - The action a worker names, and its failed action, have a prefetch and a handle. No
   visitor asks for them, so their `ctx.visitor` is `?u128`; a request's stays `u128`. The
   build finds such a context by a public name in the action's file, `pub const Context =

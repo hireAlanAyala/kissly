@@ -32,9 +32,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
-const project_shapes = @import("project.zig");
 const http = @import("http.zig");
-const parse = @import("parse.zig");
 const marks = @import("marks.zig");
 // The server's scope: these lines are the server's, wherever they are.
 const log = marks.wrap_log(std.log.scoped(.server));
@@ -142,30 +140,7 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
                 }
                 return .two_trips;
             }
-            return if (path_may_write(method, path)) .two_trips else .read;
-        }
-
-        /// A route of the request's method that its path matches names a
-        /// mutation. Which routes are mutations is known when the server
-        /// is compiled: a GET, which the build lets no mutation have,
-        /// costs nothing here.
-        fn path_may_write(method: http.Method, path: []const u8) bool {
-            const query_at = std.mem.indexOfScalar(u8, path, '?') orelse path.len;
-            @setEvalBranchQuota(project_shapes.branches_max);
-            switch (method) {
-                inline else => |method_request| {
-                    inline for (App.routes) |route| {
-                        if (comptime route.method == method_request and
-                            route.operation.is_mutation())
-                        {
-                            if (parse.match_route(path[0..query_at], route.pattern) != null) {
-                                return true;
-                            }
-                        }
-                    }
-                },
-            }
-            return false;
+            return if (Server.Routes.may_write(method, path)) .two_trips else .read;
         }
 
         /// A request of this kind that has not waited may be given its

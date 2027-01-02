@@ -367,7 +367,9 @@ fn worker_process_run(harness: *WorkerHarness, process: u64, buf: []u8) void {
     var frame = shm_process.Frame.init(buf);
     var query_frame: [64]u8 = undefined;
     var sql_buf: [32]u8 = undefined;
-    var result_frame: [16]u8 = undefined;
+    // Flag, operation, id and data, after the frame's tag and number.
+    const result_size = 1 + 2 + 16 + "{}".len;
+    var result_frame: [1 + 8 + result_size]u8 = undefined;
     while (!harness.stop.load(.seq_cst)) {
         const call = switch (core.take(&frame)) {
             .none => {
@@ -434,9 +436,12 @@ fn worker_process_run(harness: *WorkerHarness, process: u64, buf: []u8) void {
             if (core.finish(ticket, &.{}) != .ok) _ = harness.process_bad.fetchAdd(1, .seq_cst);
             continue;
         }
-        // The RESULT: named nothing.
-        var result: [3]u8 = undefined;
-        const result_len = protocol.build_worker_result(&result, .none);
+        // The RESULT: an operation, and this run's number as its id.
+        var result: [result_size]u8 = undefined;
+        const result_len = protocol.build_worker_result(&result, .{
+            .named = .{ .operation = 1, .id = request_id, .data = "{}" },
+        });
+        assert(result_len == result_size);
         const tag = @intFromEnum(protocol.CallTag.result);
         const len = shm_process.frame_write(&result_frame, tag, request_id, result[0..result_len]);
         if (core.finish(ticket, result_frame[0..len]) != .ok) {
@@ -485,7 +490,8 @@ test "rule H on threads, worker region: the real server and worker sides, no rac
         }
         wd.poll_completions(&storage, tick);
         while (wd.take_completed()) |entry| {
-            if (entry.run_failure != .none or entry.result_kind != .none) harness.results_bad += 1;
+            if (entry.run_failure != .none or entry.result_kind != .named or
+                entry.result_id != entry.request_id) harness.results_bad += 1;
             // Every query of the run was answered before its RESULT.
             const queries = worker_queries(entry.request_id);
             if (entry.queries != queries) harness.queries_bad += 1;

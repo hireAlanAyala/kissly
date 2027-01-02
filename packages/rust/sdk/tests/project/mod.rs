@@ -100,6 +100,10 @@ pub mod case {
     pub const RENDER_NOTHING: i64 = 116;
     pub const RENDER_LIMIT: i64 = 117;
     pub const RENDER_SIGNAL: i64 = 118;
+    pub const ASSERT_SAID: i64 = 119;
+    pub const ASSERT_EQUAL: i64 = 120;
+    pub const ASSERT_UNWRAPS: i64 = 121;
+    pub const ASSERT_LONG: i64 = 122;
 }
 
 fn positive(quantity: i64) {
@@ -107,6 +111,19 @@ fn positive(quantity: i64) {
     assert!(quantity != case::ASSERTION);
 }
 pub const ASSERT_LINE: u32 = line!() - 3;
+
+/// An `assert!` with the developer's words, one of two values, one whose
+/// condition panics before it is known, and one with a long message.
+fn asserted(quantity: i64, products: &[Product]) {
+    let stock = case::ASSERT_SAID - quantity - 1;
+    let long = "é".repeat(LONG_MESSAGE / 2);
+    let taken = i64::from(quantity == case::ASSERT_EQUAL);
+    assert!(stock != -1, "stock is {stock}");
+    assert_eq!(taken, 0);
+    assert!(quantity != case::ASSERT_UNWRAPS || products.get(9).unwrap().price_cents > 0);
+    assert!(quantity != case::ASSERT_LONG, "{long}");
+}
+pub const ASSERTED_LINE: u32 = line!() - 5;
 
 /// An index out of range, on the line `THREW_LINE`.
 fn threw(products: &[Product]) -> i64 {
@@ -129,6 +146,7 @@ fn place_handle(ctx: &HandleCtx<PlaceOrder, Prefetched>, db: &mut WriteDb) -> Ou
     let quantity = ctx.data.items.first().map_or(0, |line| line.quantity);
     positive(quantity);
     let products = &ctx.prefetched.products;
+    asserted(quantity, products);
     let write = |db: &mut WriteDb| db.execute("DELETE FROM holds", params![], Written::default());
     match quantity {
         case::THREW => _ = threw(products),
@@ -186,7 +204,7 @@ fn place_render(ctx: &RenderCtx<PlaceOrder, Prefetched, Status>, page: &mut Page
             let selector = "s".repeat(257);
             _ = std::panic::catch_unwind(AssertUnwindSafe(|| page.remove(&selector)));
         }
-        case::RENDER_SIGNAL => page.sig(&[("kept", None::<i64>.into())]),
+        case::RENDER_SIGNAL => page.sig(&[("kept", &None::<i64>)]),
         _ => {}
     }
     let names: Vec<&str> = ctx
@@ -205,7 +223,7 @@ fn place_render(ctx: &RenderCtx<PlaceOrder, Prefetched, Status>, page: &mut Page
         ],
         Status::Taken => html!["<p>Taken.</p>"],
     };
-    page.html(said, Place::default());
+    page.html(said, Place::Ids);
 }
 
 fn line_read(o: &mut Object) -> Result<Line, ReadError> {
@@ -344,7 +362,7 @@ fn quote_handle(_: &HandleCtx<NoData, NoRows>, _: &mut WriteDb) -> Status {
     Status::Ok
 }
 fn quote_render(_: &RenderCtx<NoData, NoRows, Status>, page: &mut Page) {
-    page.html(html!["<p>A quote.</p>"], Place::default());
+    page.html(html!["<p>A quote.</p>"], Place::Ids);
 }
 pub struct NoRows;
 fn no_rows(_: &mut Sets) -> Result<NoRows, ReadError> {
@@ -462,7 +480,14 @@ static ASSERTIONS: &[Assertions] = &[
     },
     Assertions {
         file: FILE,
-        lines: &[ASSERT_LINE, ASSERT_LINE + 1],
+        lines: &[
+            ASSERT_LINE,
+            ASSERT_LINE + 1,
+            ASSERTED_LINE,
+            ASSERTED_LINE + 1,
+            ASSERTED_LINE + 2,
+            ASSERTED_LINE + 3,
+        ],
     },
 ];
 
@@ -560,9 +585,9 @@ pub mod action {
 pub const STOCK_SQL: &str = "SELECT id, inventory FROM products WHERE id = ?1 AND price_cents > ?2";
 pub const PRODUCT: u128 = 0x8f2c_1b0a_99e1_4d3f_8a7b_6c5d_4e3f_2a1b;
 
-/// By its amount: 4999 the vectors' run; 1 a run that queries once and
-/// names nothing; 64 and 65 that many queries; -1 a panic; -2 an
-/// action the registry has not; -3 a hook replaced and a panic caught;
+/// By its amount: 4999 the vectors' run; 1 a run that queries once; 64
+/// and 65 that many queries; -1 a panic; -2 an action the registry has
+/// not; -3 a hook replaced and a panic caught;
 /// -4 a hook replaced; -5 an assertion; -6 a panic of a long message.
 /// A query the server stops ends the run.
 fn charge(ctx: &WorkerCtx<Charge>, db: &mut WorkerDb) -> Named {
@@ -577,7 +602,8 @@ fn charge(ctx: &WorkerCtx<Charge>, db: &mut WorkerDb) -> Named {
         match db.query::<Stock>(STOCK_SQL, params![product, 12.5]) {
             Ok(Some(stock)) => assert!(stock.id == product && stock.inventory == 7),
             Ok(None) => {}
-            Err(QueryError::Stopped) => return Named::none(),
+            // Nothing a stopped run ends with is sent.
+            Err(QueryError::Stopped) => panic!("stopped"),
             Err(QueryError::Failed(why)) => panic!("{why}"),
         }
         asked += 1;
@@ -597,16 +623,15 @@ fn charge(ctx: &WorkerCtx<Charge>, db: &mut WorkerDb) -> Named {
         }
         -4 => {
             std::panic::set_hook(Box::new(|_| {}));
-            Named::none()
+            Named::action(action::charged, ctx.id, charged)
         }
         -5 => {
             positive(case::ASSERTION);
-            Named::none()
+            Named::action(action::charged, ctx.id, charged)
         }
         -6 => panic!("{}", "x".repeat(LONG_MESSAGE)),
         -2 => Named::action(action::unknown, ctx.id, charged),
-        4999 => Named::action(action::charged, ctx.id, charged),
-        _ => Named::none(),
+        _ => Named::action(action::charged, ctx.id, charged),
     }
 }
 

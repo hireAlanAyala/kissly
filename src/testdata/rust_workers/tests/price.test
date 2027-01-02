@@ -1,0 +1,7 @@
+test: an item is priced
+
+ann POST /prices/$item {"name": "Lamp"}
+    -> ask_price ok
+price_item $item ends priced {"cents": 12, "name": "Lamp"}
+    given {"per_letter": 3, "length": 4}
+    -> ok

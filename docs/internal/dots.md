@@ -60,7 +60,7 @@ When a sidecar crashes, or does not answer in five seconds, nothing was changed,
 so. The server ends the process and starts another.
 
 Slow work, such as charging a card or sending a mail, is done by a worker, outside every
-transaction. When it ends it can name an action, which goes through the same steps as any other. A
+transaction. When it is done it names an action, which goes through the same steps as any other. A
 schedule and an open page whose data has changed go through them too. There are four ways for
 something to begin, and one path.
 

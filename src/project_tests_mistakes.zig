@@ -42,7 +42,8 @@ const worker_file =
     \\
 ++ "export async function send_note(ctx: WorkerContext, db: ReadDb): Promise<void> {\n" ++
     \\  const item = await db.query("SELECT name FROM items WHERE id = ?1", [ctx.id]);
-    \\  if (item) action.note_sent(ctx.id, {});
+    \\  if (!item) throw new Error("no such item");
+    \\  action.note_sent(ctx.id, {});
     \\}
     \\
     \\// [prefetch] .note_ended
@@ -305,6 +306,13 @@ const mistakes_sdk = [_]Mistake{
         .from = "action.note_sent",
         .to = "action.note_snt",
         .at = "note_snt",
+    },
+    .{
+        .kind = .worker_names_no_action,
+        .path = note,
+        .from = "  action.note_sent(ctx.id, {});\n",
+        .to = "",
+        .at = "",
     },
 };
 
