@@ -3982,7 +3982,7 @@ fn build_ci(
         // The core as a library, between separate processes
         // (`build_core`): the everyday count, and every planted fault.
         build_ci_step(b, step_ci, &.{"test-transfer"});
-        }
+    }
 
     if (test_compile) {
         // Every project built two ways (`build_compile_compare`). Once: the

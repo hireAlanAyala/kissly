@@ -775,6 +775,7 @@ pub fn run(
 const testing = std.testing;
 const PRNG = stdx.PRNG;
 const time_module = @import("dte/time.zig");
+const ops = @import("project_names.zig").ops;
 
 fn operation_name_test(operation: u16) ?[]const u8 {
     return switch (operation) {
@@ -937,7 +938,7 @@ test "trace: a request answered while it is written leaves no line of the benchm
     traced.span(stage_event(.execute_writes, 0, 1), 5);
     traced.tracer.request_queries_stop(0);
     traced.span(stage_event(.render, 0, 1), 3);
-    traced.tracer.request_stop(0, .create_product, .ok, 7, 100);
+    traced.tracer.request_stop(0, ops.create_product, .ok, 7, 100);
     try testing.expectEqual(null, std.mem.indexOf(u8, traced.text.items, "request "));
 
     var summary: Summary = undefined;
