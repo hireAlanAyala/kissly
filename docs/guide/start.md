@@ -15,8 +15,8 @@ cd myapp
 kissly dev
 ```
 
-The first time on a computer takes a few minutes: it downloads a compiler and
-builds the framework. After that, changes take seconds. Leave
+The first time takes a few minutes: it downloads a compiler and builds the
+framework. Then seconds. Leave
 `dev` running: it builds at each save.
 
 | File | What it is |
@@ -157,16 +157,15 @@ bob POST /items/$milk/votes
     shows "Votes: 2"
 ```
 
-At the margin is what a person does. Under it: action, status, what the page
-says. `$milk` is an id the test makes.
+At the margin: what a person does. Under it: action, status, words shown. `$milk` is an id the test makes.
 
 ```
 kissly check tests/one_vote.test
 kissly check
 ```
 
-The second plays every test and sends its own requests: run it once, when
-the feature is whole. Then, unless `AGENTS.md` says `sketch`, break the rule
+The second plays every test and sends its own requests: run it when the
+feature is whole. Then, unless `AGENTS.md` says `sketch`, break the rule
 and see the test fail.
 
 ## When it goes wrong
@@ -176,11 +175,14 @@ and see the test fail.
 - **A request fails.** Under `dev` the page shows why, and a reference:
   `kissly replay <reference>` runs that request again.
 
-## What is done for you, and what is not
+## When it seems Kissly cannot
 
-A save is whole or did not happen, and one action writes at a time. Add no
-lock, queue, cache or state library. But nothing is retried, and nobody is
-signed in, until you write it.
+It can. A row says where things stand, an action moves it on, a page shows
+it. How: `seems-impossible.md` 400.
+
+A save is whole, and one action writes at a time. Add no lock, queue, cache
+or state library. Nothing is retried, and nobody is signed in, until you
+write it.
 
 ## Open next, only when
 
