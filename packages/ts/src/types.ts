@@ -183,8 +183,8 @@ export interface PrefetchQuery {
  *        return { order: db.query("SELECT ... WHERE id = ?1", [ctx.id]) };
  *      }
  *
- *  A prefetch is not `async`, and returns its queries in the order it
- *  makes them. */
+ *  A prefetch is not `async`, and returns every query it makes, each
+ *  under one name. */
 export interface PrefetchDb {
   /** Declare a query for one row, or null when there is none.
    *  `parameters` is one list, always given: `?1` is its first value,

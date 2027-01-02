@@ -121,8 +121,8 @@ export function capturePrefetch(
     if (keys[i] !== expected[i].key || queries[i].mode !== expected[i].mode) {
       throw new PrefetchCaptureError(
         `query ${i + 1} is "${keys[i]}" (${queries[i].mode}); the build read ` +
-        `"${expected[i].key}" (${expected[i].mode}) there. A prefetch returns its queries ` +
-        `in the order it makes them.`,
+        `"${expected[i].key}" (${expected[i].mode}) there. A prefetch makes its queries in ` +
+        `the order they are written.`,
       );
     }
   }

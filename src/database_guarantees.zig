@@ -2160,7 +2160,7 @@ pub const guarantees = [_]Guarantee{
                     },
                     .{
                         .file = build_handles,
-                        .name = "rows: a count not written out, refused at the count",
+                        .name = "rows: what is written out and is no count, refused at the count",
                     },
                     .{
                         .file = "src/annotation_call_shape_test.zig",

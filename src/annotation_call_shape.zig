@@ -51,7 +51,9 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const product = @import("product.zig");
+const annotation_code = @import("annotation_code.zig");
 const body_checks = @import("annotation_body_checks.zig");
+const database_use = @import("annotation_database_use.zig");
 const client_closure = @import("client_closure.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const scanner = @import("annotation_scanner.zig");
@@ -548,13 +550,29 @@ fn sdk_object(checker: *const Checker, node: ts.Node, object: []const u8) bool {
     const around = annotation_of(checker, node) orelse
         return eql(object, "db") and db_declared(checker.file.content, node);
     const phase = around.phase;
-    if (eql(object, body_checks.primitive_worker)) return phase == .execute;
-    if (eql(object, body_checks.primitive_operation)) return phase == .worker;
+    const worker = eql(object, body_checks.primitive_worker);
+    if (worker or eql(object, body_checks.primitive_operation)) {
+        if (phase != @as(scanner.Phase, if (worker) .execute else .worker)) return false;
+        return !declared_around(checker.file.content, node, object);
+    }
     assert(eql(object, "db"));
     return switch (phase) {
         .prefetch, .execute, .worker => true,
         .translate, .render, .cron => false,
     };
+}
+
+/// Whether a scope `node` is in declares `name`, or the file's top does:
+/// `rows.map((worker) => worker.label())` is no call of the SDK's.
+fn declared_around(content: []const u8, node: ts.Node, name: []const u8) bool {
+    var inner = node;
+    // Up to the root: a tree is no deeper than its file is long.
+    for (0..content.len + 1) |_| {
+        const scope = inner.parent() orelse
+            return annotation_code.top_declares(content, inner, name);
+        if (database_use.scope_declares(content, scope, name)) return true;
+        inner = scope;
+    } else unreachable;
 }
 
 /// Whether a function `node` is in takes a parameter `db` declared as one

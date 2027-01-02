@@ -3148,7 +3148,7 @@ pub fn module_check(
 
 /// The engine's file as the build writes it beside the project file
 /// (`annotation_files.zig`), which embeds it.
-pub const engine_file_name = "client.generated.js";
+pub const engine_file_name = @import("dte/server_dev_files.zig").engine_file_name;
 
 // =====================================================================
 // Tests

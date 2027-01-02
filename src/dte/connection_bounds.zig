@@ -100,6 +100,12 @@ pub const Bounds = struct {
     /// that its connection ends, and ends it, so that no proxy sends
     /// its next request on a connection about to be let go.
     stopping: bool = false,
+    /// The build of the browser's engine that the handlers' pages name, which
+    /// the server's answers are stamped with and a page's calls are held to:
+    /// zero when no page has one. The server's own (`App.engine_build`), for
+    /// its whole life; but under `kissly dev`, whose server is not compiled
+    /// for it, what the handlers that pair are of (`Server.Changes.build_learn`).
+    engine_build: u128 = 0,
 
     /// A tick of the server's passed.
     pub fn advance(bounds: *Bounds, connections: anytype) void {

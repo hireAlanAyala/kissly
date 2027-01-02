@@ -990,6 +990,8 @@ fn project_generate(
     options: struct {
         registry_check: bool,
         development: bool,
+        /// `dev` itself: `annotation_client.Options`.
+        build_learned: bool = false,
         /// As the scanner's (`ScanOptions`); its folder is made.
         audit_path: ?[]const u8 = null,
         /// Set, a wait for another command's lock ends: `Interrupted`.
@@ -1031,6 +1033,7 @@ fn project_generate(
 
     const generated = try Generated.init(allocator, options.into, .{
         .development = options.development,
+        .build_learned = options.build_learned,
         .zig = zig,
     });
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
@@ -1086,7 +1089,7 @@ const Generated = struct {
     fn init(
         arena: std.mem.Allocator,
         into: []const u8,
-        options: struct { development: bool, zig: bool },
+        options: struct { development: bool, build_learned: bool, zig: bool },
     ) !Generated {
         assert(!std.fs.path.isAbsolute(into));
         assert(std.mem.startsWith(u8, into, build_dir));
@@ -1102,6 +1105,7 @@ const Generated = struct {
                 .run_dir = try join(arena, &.{ into, "run" }),
                 .table_path = try join(arena, &.{ into, "project.generated.js" }),
                 .development = options.development,
+                .build_learned = options.build_learned,
                 .zig = options.zig,
             },
         };
@@ -1671,6 +1675,7 @@ fn benchmark_build(gpa: std.mem.Allocator, into: []const u8) !void {
     lock.release();
     const generated = try Generated.init(arena_state.allocator(), into, .{
         .development = false,
+        .build_learned = false,
         .zig = actions_zig(gpa),
     });
     const kind: toolchain.Kind = .{
@@ -2117,11 +2122,12 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     }
 
     var watcher: FileWatcher = undefined;
-    var build: [build_digest_len]u8 = undefined;
+    var build: u128 = undefined;
     {
         const lock = try project_generate(gpa, .{
             .registry_check = false,
             .development = true,
+            .build_learned = true,
         });
         defer lock.release();
 
@@ -2131,7 +2137,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
         // Before what takes the longest: with nothing said it looks stuck.
         try stdout.writeAll("building\n");
         try server_compile(gpa, .server, .Debug, .baseline);
-        build = manifest_digest() orelse return error.ManifestInvalid;
+        build = dev_build() orelse return error.BuildUnreadable;
         try stdout.print("built: {}\n", .{try manifest_counts(gpa)});
     }
 
@@ -2256,10 +2262,10 @@ const DevProcesses = struct {
     address: std.net.Address,
     /// `--address` as given, for each server that is started.
     address_given: ?[]const u8,
-    /// The digest of the build the server was compiled from. Kept here,
+    /// Of what the server was compiled from (`dev_build`). Kept here,
     /// not read from the files at a change: `check` may have written them
     /// again since.
-    build: [build_digest_len]u8,
+    build: u128,
     server: ?ServerChild,
     /// The handlers are starting: their process has not told the server
     /// that it is ready. A server that was just started holds who asks for
@@ -2793,17 +2799,25 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
     }) catch {};
 }
 
+/// The digest of what `dev`'s server is compiled from, as the last scan
+/// left it.
+fn dev_build() ?u128 {
+    const build = server_dev_files.Build.read(assets_path) orelse return null;
+    return build.server;
+}
+
 /// A source file changed. Rescan, and sort the change by what it did
-/// to the build's digest, which covers the project file the server is
-/// compiled with, and the manifest:
+/// to the digest of what the server is compiled from, the project file
+/// (`dev_build`):
 ///
 /// - the same: only handler bodies changed, which live in the
-///   sidecar. Restart the sidecar; Zig's is compiled first.
+///   sidecar, what the manifest alone says (a bound function's name, a
+///   handler's file), which the server does not read, and the pages' own
+///   code, which it reads beside it (`server_dev_files.zig`). Restart the
+///   sidecar; Zig's is compiled first.
 /// - another: an operation, status, route or prefetch query
 ///   changed, which are compiled into the server. Compile it, then
-///   restart both. A change the server does not read (a bound
-///   function's name, a handler's file) recompiles it too, so the
-///   server and the table are always of one build.
+///   restart both.
 ///
 /// The scanner is deterministic, so "the same digest" is the whole test.
 /// If the scan or the compile fails, nothing is restarted: the server
@@ -2819,13 +2833,14 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
     const lock = project_generate(gpa, .{
         .registry_check = false,
         .development = true,
+        .build_learned = true,
         .stop = &shutdown_requested,
     }) catch return error.ScanFailed;
     defer lock.release();
 
-    const build = manifest_digest() orelse return error.ManifestInvalid;
+    const build = dev_build() orelse return error.BuildUnreadable;
 
-    if (std.mem.eql(u8, &dev.build, &build) and dev.server != null) {
+    if (dev.build == build and dev.server != null) {
         // Zig's bodies are compiled too: their program, beside a server that
         // stays as it is.
         if (actions_program(gpa)) try server_compile(gpa, .server, .Debug, .baseline);

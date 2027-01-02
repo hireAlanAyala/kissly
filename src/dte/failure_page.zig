@@ -1385,18 +1385,18 @@ fn thousands(comptime number: u32) []const u8 {
     }
 }
 
-/// `engine_build`: the build of the browser engine the server's pages
-/// use, zero for none.
-pub fn TooLargeType(comptime request_body_max: u32, comptime engine_build: u128) type {
+/// `engine`: whether the server's pages use the browser's engine.
+pub fn TooLargeType(comptime request_body_max: u32, comptime engine: bool) type {
     return struct {
         /// Write the whole answer to a request over `limit` into
         /// `buffer`: a document, its headers alone for a `head`; or, when
-        /// the engine asked, its notice. Returns the length. The caller
-        /// sends it and ends the connection after it.
+        /// the engine asked, its notice, of `engine_build`. Returns the
+        /// length. The caller sends it and ends the connection after it.
         pub fn write(
             buffer: []u8,
             limit: http.TooLarge.Limit,
             client: enum { navigation, navigation_head, engine },
+            engine_build: u128,
         ) u32 {
             assert(buffer.len >= engine_response_size_max);
             switch (limit) {
@@ -1416,7 +1416,8 @@ pub fn TooLargeType(comptime request_body_max: u32, comptime engine_build: u128)
                         .navigation => document,
                         .navigation_head => document[0..comptime response_head_len(document) + 2],
                         .engine => {
-                            if (engine_build == 0) unreachable;
+                            if (!engine) unreachable;
+                            assert(engine_build != 0);
                             const pos = sse.encode_headers(buffer, null, null);
                             const event_len =
                                 engine_element_event_write(buffer[pos..], element, engine_build);
@@ -1512,7 +1513,7 @@ test "failure page: navigation is a complete response with its Content-Length" {
 
 test "failure page: a request over a limit is told which, in each form" {
     const build: u128 = 0xabc;
-    const Page = TooLargeType(20_000, build);
+    const Page = TooLargeType(20_000, true);
     const Case = struct { limit: http.TooLarge.Limit, heading: []const u8, most: []const u8 };
     const cases = [_]Case{
         .{ .limit = .body, .heading = "What was sent is too large", .most = "20,000 bytes" },
@@ -1521,7 +1522,7 @@ test "failure page: a request over a limit is told which, in each form" {
     };
     for (cases) |case| {
         var buffer: [http.send_buf_max]u8 = undefined;
-        const parsed = try parse(buffer[0..Page.write(&buffer, case.limit, .navigation)]);
+        const parsed = try parse(buffer[0..Page.write(&buffer, case.limit, .navigation, build)]);
         const content_length = header(parsed.head, "Content-Length").?;
         try testing.expectEqual(parsed.body.len, try std.fmt.parseInt(usize, content_length, 10));
         try testing.expectEqualStrings("close", header(parsed.head, "Connection").?);
@@ -1530,7 +1531,7 @@ test "failure page: a request over a limit is told which, in each form" {
         try testing.expectEqual(@as(?Outcome, .failed), outcome_of(parsed.body));
 
         var event_buffer: [http.send_buf_max]u8 = undefined;
-        const event_bytes = event_buffer[0..Page.write(&event_buffer, case.limit, .engine)];
+        const event_bytes = event_buffer[0..Page.write(&event_buffer, case.limit, .engine, build)];
         const event = try parse(event_bytes);
         const content_type = header(event.head, "Content-Type").?;
         try testing.expectEqualStrings("text/event-stream", content_type);
@@ -1546,7 +1547,7 @@ test "failure page: a request over a limit is told which, in each form" {
 
         // A HEAD's is the document's headers, and no byte after.
         var head_buffer: [http.send_buf_max]u8 = undefined;
-        const head_len = Page.write(&head_buffer, case.limit, .navigation_head);
+        const head_len = Page.write(&head_buffer, case.limit, .navigation_head, build);
         try testing.expect(std.mem.startsWith(u8, buffer[0..], head_buffer[0..head_len]));
         const headers_end = std.mem.indexOf(u8, head_buffer[0..head_len], "\r\n\r\n").? + 4;
         try testing.expectEqual(head_len, @as(u32, @intCast(headers_end)));

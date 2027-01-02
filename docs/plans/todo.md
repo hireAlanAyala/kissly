@@ -624,17 +624,49 @@ how often it is met, times how long it is.
 | 7 | 65 s to 78 s | `build`, when the server is compiled for a deployment | The framework's part compiled once for a version |
 
 - The guide said "a few seconds" for the first. It says what was measured now.
-- [ ] 1 and 2: tried beside each other. A server of `dev` that is not the one that is
-  deployed is a real cost: every project compiles its own
-  (`../internal/decision-project-compile.md`), so that what runs here is what runs there.
-- [ ] 3: being mended. 94% of the time is migrations run again; whether an ordinary project
-  pays it, or only one whose tests begin from kept rows, is being looked up.
-- [ ] 6 is free to start. A save made while the server compiles waits until that ends
-  (`cli.zig`, `dev_watch_loop`): that is worse than the pause, and is mended with it.
+- [ ] 1: tried on 2027-01-01 (a stand-in for the third row). A query changed, from the save to the
+  page, in a TypeScript project:
+
+  | Actions | 10 | 50 | 250 | 900 |
+  |---|---|---|---|---|
+  | Today | 13.5 s | 14.0 s | 15.7 s | 22.6 s |
+  | The compiler, without what a debugger reads | 9.2 s | 9.7 s | 11.1 s | 16.9 s |
+  | The project's tables compiled apart, and linked with a framework compiled once | 0.95 s | 1.05 s | 1.74 s | 4.41 s |
+
+  Linked tables are the way, if a server that reads them answers as many requests a second:
+  one read is built so first, and measured. It stays one program, the same here and where it
+  is deployed. A server of `dev`'s own is not built: it ends 0.2 s sooner and is another
+  program. The compiler's setting for building only what changed loses every second save on
+  Zig 0.14.1 while it says the build succeeded: never use it there.
+- [ ] `check` compiles a server of its own after a query changed: 21 s, and 4 s with nothing changed.
+- [ ] Each save that compiles leaves 44 MB in the cache, and nothing removes it.
+- [ ] 2: linked tables do not help it: the actions themselves are what is compiled, 9 s at 10 and
+  33 s at 250. Their program must be split, or Zig be newer.
+- [x] 3: mended, #276: the database is made once for a command, and each test begins with a
+  copy. Measured again on the day: 215 s and then 92 s at 1,000 actions, 57 and 36 at 500, 8.3
+  and 7.7 at 100. Every project paid it, with kept rows or none.
+- [ ] 3, what is left: Node starts again for each test, and that is most of the 92 s. It needs a
+  design, since no test may see what another left in memory.
+- [x] A save of a page's own code, and another name for an action's file or for a bound function,
+  compile no server (2027-01-01).
+- 6 was looked at and left as it is (2027-01-01).
+  - The pause. One save is several events over some milliseconds: an editor writes and renames, a
+    `git checkout` changes many files. To begin at once is to scan half of it, and a scan is not
+    without effect: it numbers a new action in `operations.json`, which is committed, and prints
+    what it refuses. Half a save could leave a number for an action that never was.
+  - A save made while the server compiles. Ending that compile and beginning again loses what it
+    did. That is a gain only when the second save needs a compile too; for the common one, an
+    action added and then its body edited, it is a loss, where today the compile ends and the body
+    takes a restart of the handlers. And saves closer together than a compile would never see one
+    end. Which of the two a save is, only a scan says, and the scan writes the files that the
+    compiler is reading.
+- [ ] To end a compile that a later save made useless: the scan writes into a folder that the
+  compiler does not read, the two digests are compared (`annotation_scanner.server_digest`), and
+  only another one ends the compile. Worth it only if two such saves in a row are met often.
 - [ ] 5 by `self-hosted-compiler.md`. 4: the restart stays, as no old code is left running; only
   what grows with the project goes.
-- What TigerBeetle's adviser called plain waste: 3 and 6. A sound decision, carried out
-  wastefully: 1, 2 and 5. Worth its price: 4 and 7.
+- What TigerBeetle's adviser called plain waste: 3 and 6 (6 is not: above). A sound decision,
+  carried out wastefully: 1, 2 and 5. Worth its price: 4 and 7.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
@@ -764,6 +796,33 @@ this is the writing and the proof.
   - `ctx.prefetched` becomes `ctx.rows`: proposed, and not ruled.
   - An old name is refused by the build, which says the new one.
 
+## The seam between Kissly and a language: each check on its right side (owner, 2027-01-01)
+
+The owner asked for it: checks "on the right side of the responsibility", and "as light or
+strong as they need to be". Two sections below hold what was found so far: "Written again for
+each language" (a check is on the wrong side) and "Refusals held against the adapter rule" (a
+check is too strong, or missing). All of it before Blood, so that it starts with the least to
+write.
+
+| What can show the mistake | Who catches it | How strong |
+|---|---|---|
+| The answer's bytes | The server, once | It refuses the whole answer. No adapter can get round it |
+| The source | The build, by one rule for every language; or the language's compiler | It refuses only what breaks a promise, and says which |
+| Only the run of the code (the clock, something kept between requests) | The language's own guard | As strong as the language allows. The kit's report says what it does not hold |
+| Nothing: a habit, a style | Nobody | No check |
+
+- [ ] **Walk every check once, and write for each: where it is, where it belongs, and whether it
+  is too strong, right, too weak or missing.** Over the server (`src/dte/sidecar_answer.zig`), the
+  build (`src/annotation_*.zig`), the core, the kit's rules (`packages/kit/rules.json`) and the
+  three adapters. A check that is in two places has one that decides; the other only says it
+  sooner, at the developer's line.
+- [ ] Move them, the ones that guard a promise first: an empty page, and a worker that names
+  nothing, to the server. Then SQL in a helper (Zig, Rust) and the clock (Rust).
+- [ ] Take each moved check out of `packages/kit/rules.json` and the adapters' duties in
+  `ADAPTER.md`, where the server now holds it. The kit then asks less of a new language.
+- [ ] It is done when an adapter that leaves out every check of its own cannot make the server
+  save or show something wrong. That is a test: such an adapter, in the simulation.
+
 ## Written again for each language, and belongs to Kissly (owner, 2027-01-01)
 
 Kissly works out some things again in every language's adapter. Each belongs on
@@ -785,6 +844,17 @@ decided in `../internal/decision-adapter-core.md`; this is what is left of it.
   for the other languages.
 - [ ] **SHA-256 and HMAC are offered by the core** to a language that has none.
   Rust keeps its own.
+
+- [ ] **What can be judged from an answer's bytes is judged by the server, once.** An
+  adapter may say it sooner, at the developer's line, and is never the only check. The kit
+  tests that an adapter carries faithfully, and not how a handler is written. Against it
+  today, from reading the code:
+  - a render that writes nothing, and a worker that names no action, are found only by each
+    adapter: the server takes an answer of no items;
+  - a query with a raw byte over 0x7F is read by the adapter (`sidecar-protocol.md`).
+- [ ] What no byte shows (the clock, something kept between requests) each language guards
+  itself, and the kit's report says plainly which does not. Rust does not.
+- [ ] OWNER: this rule in `packages/kit/ADAPTER.md` too?
 
 What stays with the language: how `db`, `page`, `worker` and an action are
 written in it, its types, its own compiler's errors, and its packaging.
@@ -859,6 +929,26 @@ commit". In the order of what they can cost a user:
 - [ ] **A save and the worker it asks for stand or fall together**: the worker is a
   row, and its start waits for the disk (`workers-places-and-lost-work.md`).
 - [ ] **A query that runs too long is stopped.** The cost of looking is measured first.
+  Asked by the owner, 2027-01-01: "syntax that tells us how long a query should take and
+  it's mandatory on all queries? All must have a limit". Settled the same day, "Do both":
+  - [ ] Every query has a limit, and nobody writes it. It counts SQLite's steps and not
+    time, so the same query on the same rows is stopped at the same place on every
+    computer and in a test.
+  - [ ] The build refuses a query that reads a whole table, unless the query says it is
+    meant. That is the usual cause, and `audit.txt` only lists it today (`reads all of`).
+  Designed the same day. The limit: 1,000,000 steps for the reads of one prefetch, for the
+  writes of one handle, and for one read of a worker; about 60,000 reads by a key. What goes
+  over it fails alone, with nothing saved. Looking costs about 10 ns a statement, measured
+  on SQLite by itself: 0.3% of the smallest read, nothing to be seen on a page of 50 rows.
+  The whole server is measured before it lands. Two single steps that nothing can stop are
+  closed beside it: emptying a table, and counting one.
+  The mark: `{ whole: "staff" }`, naming the table. Of about 440 of our own statements the
+  rule refuses 47: about 37 are better with an index, about 10 need the mark.
+  - [ ] Every read takes options, `{}` when it says nothing, as every write does now (owner,
+    the same day: "Yes every query should take options"). 337 calls in our own code change.
+- [ ] **SQLite is brought to one version.** The code we compile is 3.49.2 and the header
+  beside it says 3.53.0, both since they were put there. Before the limit is built: its
+  tests hold exact counts of steps, which a new version may change.
 - [ ] **No other program writes while the server runs.** Needs a design.
 - [ ] **Damage in the database file is found.** Not designed. First question: what a
   checksum for each page costs, and when to look.
@@ -867,6 +957,35 @@ commit". In the order of what they can cost a user:
   that comes twice runs twice; reads run beside writes.
 - [ ] **The rest of `decision-divergences.md` is brought up to date**: it still
   describes a server with its data in memory.
+
+## A person who was deleted is not quite gone (found 2027-01-01)
+
+Found while the owner's question was thought about (`requests-in-a-bucket.md`, "A person's
+data"). All three hold today.
+
+- [ ] **A deleted row stays in the database's file** until SQLite writes over it, and may be
+  copied into a backup. SQLite has a setting that wipes it (`secure_delete`), and we do
+  not set it. What it costs a save is measured first.
+- [ ] **The failure record has a number of records and no time.** With `--failures=inputs` a
+  failed sign-up on a quiet site keeps what a person typed for years.
+- [ ] **The guide shows how to make a test of a recorded request**, and does not say beside it
+  that one from a live site holds a real person, and would be in git for ever.
+
+Found when every feature was held against the owner's ruling (the same page):
+
+- [ ] **What is kept of a failure is a flag of `start`**, the same for every action. It
+  belongs in code: an action that is given a password cannot say that it is not kept.
+- [ ] **How long a sign-in lasts is a number of ours.** Ruled to be the developer's
+  (`sign-out.md`). Ending one that was not used for a while needs the server to know when a
+  page was last asked for.
+- [ ] **Two lines of our log print what a visitor sent**: the start of a body that is not
+  JSON (`packages/ts/src/dispatch.ts`), and the address of a request no action takes, with
+  its query (`server_failures.zig`). The storage's lines leave such data out already.
+- [ ] What an action throws is kept in the failure record and printed, whatever
+  `--failures` says: the guide tells to throw ids and not people.
+- [ ] A page cannot ask that the browser does not keep it (`no-store`).
+- [ ] A start says which old copies lie in its data folder, and how old they are: the
+  folders `restore` replaced, and what was rescued or set aside. Nothing ends them.
 
 ## Worker mocks: `// [worker-mock] .name` (ruled by the owner, 2027-01-01)
 
@@ -883,14 +1002,61 @@ This is the answer to "A worker that runs during a test", above.
 
 ## Found by making projects as large as the limits allow (2027-01-01)
 
-On rented machines, generated projects up to 1,000 actions. First findings:
+On a rented machine, generated projects of 10 to 10,000 actions. TypeScript is pleasant up
+to about 100 actions (a save on the page within a second), works up to the limit of 1,000,
+and stops compiling between 1,000 and 2,000. No wrong answer and no crash of a running
+server at any size.
 
-- [ ] **A Zig project of 1,000 actions does not build**, though the limit allows it:
-  1,190 lines of the compiler's own errors, from loops in `packages/zig/src`
-  (`action_check.zig`, `adapter.zig`, `worker.zig`) that do not raise the compiler's
-  allowance. The test of the limits uses a TypeScript project only: add Zig and Rust.
-- [ ] **`kissly check` slows with tests times actions.** At 1,000 actions 200 tests take
-  185 seconds, in the check program itself. Profile it, then mend it.
+- [ ] **A Zig project of about 40 ordinary actions does not build**: loops in
+  `packages/zig/src` do not raise the compiler's allowance. Mended in #273, which builds
+  1,000; ticked off when it lands. The test of the limits needs Rust too.
+- [ ] **A TypeScript project of more than 4,096 files builds and then does not start.** The
+  guide promises 65,536 files, and the help says to build again, which changes nothing
+  (`fingerprint_files_max`, `packages/ts/src/fingerprint.ts`).
+- [ ] **`kissly check` takes four times as long for twice the project** (500 to 1,000
+  actions): "How long a developer waits", row 3.
+- [ ] **A page late among the routes is slower.** The same empty page gave 23,900 requests a
+  second at place 740 of 930 and 14,800 at place 928: the server tries the routes one by
+  one, three times a request (`src/dte/route_table.zig`, `find`). Look a route up by its
+  first part, and once.
+  Seen again the same day on another machine: 33,300 requests a second in a project of 50
+  actions, 19,800 in one of 900. With it, a test that holds the two near each other.
+- [ ] **`check` makes up 6,400 requests whatever the project's size**: about 6 an action at
+  1,000. Let the number grow with the actions, and say what it costs in time.
+- [ ] Not measured: Rust, Zig's `dev` and `check` at 1,000, the rate of writes.
+
+## Refusals held against the adapter rule (owner, 2027-01-01)
+
+`packages/kit/ADAPTER.md`, "whose code it is": a way of writing is refused only when it
+would break a promise.
+
+- [x] Ask the rule's three questions of every refusal the three languages give for how a
+  handler is written. Found: 38 that are too wide, nearly always because the build reads
+  only one way of writing. TypeScript is refused most.
+- **What should be refused and is not comes first:**
+  - [x] **Zig: a handle could build SQL from what a visitor typed.** Such code no longer
+    compiles (#277).
+  - [ ] Zig and Rust: SQL in a helper is not checked against the tables.
+  - [ ] Rust: a handler may read the clock or a file, or sleep, so a request replayed may
+    answer something else. Nothing refuses it and no page says so.
+- [ ] The small ones that protect nothing: a plain comment between an annotation and its
+  function; a parameter only called `worker`; a call written over two lines; `while (true)`
+  that returns; the order of a prefetch's names; a number of rows from a variable; type
+  parameters; `import type * as`; the file's own function called `fetch`.
+- [ ] The middle ones: `db` by its place and not its name, a list of values in a constant,
+  Rust's file layout, `render` in a file of its own, markup that is joined.
+- [ ] The messages that stay each say which promise is at stake.
+- SQL in a constant stays refused in TypeScript (as ruled 2026-12-22). The owner, 2027-01-01:
+  "I'm afraid of allowing the constant because that would create extra work on all the
+  scanning ... Are we opening ourselves up to bugs from our compiler?" The build would have
+  to trace a name back, and one traced wrongly checks another SQL than the one that runs.
+  Looked at again only if the server itself refuses SQL the build did not read.
+- [ ] To settle with the advisers: whether a catch-all in `render` answers a status (Rust
+  says yes, the others no), and whether `db` may be handed to a helper in every language.
+- [ ] Rust: a row's type from another file, signals lent with `&`, a list in `html!`, any
+  whole number as a query's value (checked when given), and `?` in a worker with
+  `RunFailed`, which says the line. Later, with the change those calls are already owed:
+  data handed over the same way in both of a worker's calls.
 
 ## Zig: SQL that no one file writes out is not held to the tables (2027-01-01)
 
@@ -1513,12 +1679,20 @@ Fixed in that round: `src/client_build_review_test.zig`. Left:
   - ``// it`s`` in a hole, the same in a line comment:
     `handle_return_missing`.
   - `a: for (;;) break a;`, a label: `handle_return_missing`.
-  - `{ fetch(a) { ... } }`, a method of one's own: `outside_reached`.
-  - `#fetch() { ... }`, a private one: `outside_reached`.
-  - `{ worker(a) { ... } }`, the same: `worker_not_called`.
   - `éfetch(1)`, a letter that is not ASCII before a word they look
     for: `outside_reached`.
   - `édb.execute(s)`, the same: `sql_not_literal`.
+
+  - `new Date()` where the file has a class `Date` of its own:
+    `outside_reached`. A call of an own function is known, a `new` is
+    not.
+  - `db` and its `.query(` on two lines with a comment between them, or
+    with the second indented by less than three columns:
+    `db_call_not_read`.
+  - type parameters that hold a `(`, `<F extends (a: string) => void>`:
+    `function_type_parameters`.
+  - `const jobs = t.worker;` in Zig, `worker` under another name: a
+    writing handle is found by the word. The same name is followed.
 
   Not seen by the build, and stopped at run time, in a handle under
   `kissly check` (the guard, `ambient.ts`, in the build's words):
@@ -3445,3 +3619,11 @@ on the disk. For later: after the first outside person.
   copy it, read the copy back, write one record that says "in the bucket", and only then
   delete it here. Stopped before the record, it lives on the disk and the copy is waste;
   after it, in the bucket and the file here is waste. No moment needs a person.
+
+## Far ahead (owner, 2027-01-01)
+
+Nothing waits for these, and they wait for everything above.
+
+- [ ] Every request in a bucket, with copies of the database: `requests-in-a-bucket.md`.
+- [ ] One person deleted from the past, and the rest still replayed: `delete-from-history.md`.
+  The simple way first: delete, make a new copy, end the older files.

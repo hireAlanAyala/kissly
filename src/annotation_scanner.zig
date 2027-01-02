@@ -75,7 +75,6 @@ const is_identifier_char = body_checks.is_identifier_char;
 const nondeterminism_check = body_checks.nondeterminism_check;
 const prefetch_contract_kind = body_checks.prefetch_contract_kind;
 const prefetch_declared = body_checks.prefetch_declared;
-const prefetch_keys_agree = body_checks.prefetch_keys_agree;
 const skip_string_literal = body_checks.skip_string_literal;
 const synchronous_kind = body_checks.synchronous_kind;
 const PrimitiveCallIterator = body_checks.PrimitiveCallIterator;
@@ -93,6 +92,7 @@ const sdk_imports_check = body_checks.sdk_imports_check;
 // What an annotation binds, read once (`annotation_binding.zig` says
 // how), and the phases an operation needs.
 const annotation_binding = @import("annotation_binding.zig");
+const annotation_comment = @import("annotation_comment.zig");
 const annotation_code = @import("annotation_code.zig");
 const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_database_use = @import("annotation_database_use.zig");
@@ -1411,7 +1411,7 @@ pub fn file_scan(
         const offset = line_start;
         line_start += line.len + 1;
         const code = std.mem.trimLeft(u8, line, &std.ascii.whitespace);
-        if (code.len == 0) continue;
+        if (code.len == 0 or offset < walk.comment_end) continue;
         if (parse_annotation(line, adapter.comment_prefix)) |found| {
             try walk.annotation_take(found.phase, line, found.operation, line_number, offset);
             walk.name_ends_check(line, found.operation);
@@ -1423,6 +1423,8 @@ pub fn file_scan(
             walk.annotation_meant_refuse(meant);
         } else if (is_comment(line, adapter.comment_prefix)) {
             try walk.comment_take(line, offset);
+        } else if (walk.pending != null and std.mem.startsWith(u8, code, "/*")) {
+            try walk.block_take(line_number, offset + (line.len - code.len));
         } else {
             try walk.code_take(line_number, offset + (line.len - code.len));
         }
@@ -1478,6 +1480,8 @@ const Walk = struct {
     /// function.
     bound_end: u32 = 0,
     bound_index: ?usize = null,
+    /// Past the last `/* ... */` read under an annotation.
+    comment_end: usize = 0,
 
     /// A diagnostic in this file, under the pending annotation if any.
     fn refuse(walk: *Walk, kind: Kind, span: Span, name: []const u8) void {
@@ -1556,9 +1560,10 @@ const Walk = struct {
         };
     }
 
-    /// A comment under an annotation is one of its directives, or it is
-    /// refused (the annotation is not). Anywhere else it is the file's
-    /// own, but for a `// match`, which is a route's.
+    /// A comment under an annotation is one of its directives or any
+    /// comment; one that was meant as a directive is refused (the
+    /// annotation is not). Anywhere else it is the file's own, but for a
+    /// `// match`, which is a route's.
     fn comment_take(walk: *Walk, line: []const u8, offset: usize) !void {
         const prefix = walk.adapter.comment_prefix;
         const pending = if (walk.pending) |*pending| pending else {
@@ -1577,8 +1582,33 @@ const Walk = struct {
         }
         // The annotation stays: what follows it is read as if the comment
         // were not there, so that the one mistake is the one error.
+        if (annotation_comment.directive_meant(line, pending.phase) == null) return;
         walk.refuse(.comment_under_annotation, walk.comment_span(line), "");
         pending.directive_refused = true;
+    }
+
+    /// A `/* ... */` under an annotation, from `start`, and the code after
+    /// it on its last line. No directive is written in one: a line that
+    /// was meant as one is refused.
+    fn block_take(walk: *Walk, line_number: u32, start: usize) !void {
+        const close = std.mem.indexOfPos(u8, walk.content, start + 2, "*/") orelse
+            return walk.code_take(line_number, start);
+        walk.comment_end = close + 2;
+        const said = walk.content[start + 2 .. close];
+        var lines = std.mem.splitScalar(u8, said, '\n');
+        while (lines.next()) |line| {
+            const pending = &walk.pending.?;
+            if (annotation_comment.directive_meant(line, pending.phase) == null) continue;
+            walk.refuse(.comment_under_annotation, walk.comment_span(line), "");
+            pending.directive_refused = true;
+        }
+        const line_last = line_number + @as(u32, @intCast(std.mem.count(u8, said, "\n")));
+        const line_end = std.mem.indexOfScalarPos(u8, walk.content, close, '\n') orelse
+            walk.content.len;
+        const after = walk.content[walk.comment_end..line_end];
+        const code = std.mem.trimLeft(u8, after, &std.ascii.whitespace);
+        if (code.len == 0 or is_comment(code, walk.adapter.comment_prefix)) return;
+        try walk.code_take(line_last, line_end - code.len);
     }
 
     /// A directive of the pending annotation's phase, read strictly:
@@ -2589,9 +2619,11 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 // sidecar will name their rows, or the server does not
                 // run them.
                 if (plan == .one_trip and declared_ok) {
-                    if (!prefetch_keys_agree(plan.one_trip, declared_keys)) {
-                        plan = .{ .two_trips = .keys };
-                    }
+                    plan = if (try body_checks.prefetch_queries_named(
+                        allocator,
+                        plan.one_trip,
+                        declared_keys,
+                    )) |named| .{ .one_trip = named } else .{ .two_trips = .keys };
                 }
                 for (annotations.items) |*a| {
                     const same_op = std.mem.eql(u8, a.operation, ann.operation);
@@ -2811,6 +2843,8 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         // The files the server serves, written beside the project file,
         // which embeds them (`annotation_files.zig`).
         var served_text: []const u8 = "";
+        var served_text_learned: ?[]const u8 = null;
+        var engine_build: u128 = 0;
         if (client) |result| {
             const served = try annotation_files.built(allocator, result, &assets.table);
             const served_dir = std.fs.path.dirname(out_path) orelse ".";
@@ -2822,16 +2856,25 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 served,
                 if (opts.client.?.development) served_dir else null,
             );
+            engine_build = served.engine_build;
+            if (opts.client.?.development) {
+                served_text_learned = try annotation_files.project_text_learned(
+                    allocator,
+                    annotations.items,
+                    registry.items,
+                    served,
+                    served_dir,
+                );
+            }
         }
         // So are its tables (`annotation_migrations.zig`).
         const out_dir = std.fs.path.dirname(out_path) orelse ".";
         try annotation_migrations.write(allocator, out_dir, schema);
         const embedded_text = try std.mem.concat(allocator, u8, &.{
-            served_text,
             try annotation_migrations.project_text(allocator, schema),
             pack_text(uses_pack, pack_deletes.len > 0),
         });
-        try generated_write(
+        const digests = try generated_write(
             allocator,
             out_path,
             manifest_path.?,
@@ -2842,7 +2885,17 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             op_statuses.items,
             opts.body_max,
             run_dir,
-            embedded_text,
+            .{
+                .served = served_text,
+                .served_learned = served_text_learned,
+                .learned = opts.client != null and opts.client.?.build_learned,
+                .rest = embedded_text,
+            },
+        );
+        if (digests.learned) |learned| try annotation_client.build_write(
+            allocator,
+            opts.client.?,
+            .{ .server = learned, .handlers = digests.build, .engine = engine_build },
         );
         if (opts.actions_zig_path) |path| try annotation_placement.actions_write(
             allocator,
@@ -2852,11 +2905,12 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             codes.items,
             registry.items,
             targets,
+            digests.build,
         );
         if (opts.actions_rust_path) |path| try annotation_rust_glue.write(allocator, .{
             .out_dir = path,
             .scan_dir = scan_dir,
-            .project_path = out_path,
+            .build_digest = digests.build,
             .body_max = opts.body_max,
             .client = client,
         }, annotations.items, codes.items, files.items, registry.items, targets);
@@ -5502,17 +5556,31 @@ fn generated_write(
     op_statuses: []const OperationStatuses,
     body_max: ?u32,
     run_dir: ?[]const u8,
-    /// The project file's text for the files it embeds: those the server
-    /// serves (`annotation_files.project_text`) and the project's tables
-    /// (`annotation_migrations.project_text`); empty when there is none.
-    embedded_text: []const u8,
-) !void {
+    embedded: struct {
+        /// The project file's text for the files the server serves
+        /// (`annotation_files.project_text`); empty when there is none.
+        served: []const u8,
+        /// The same as `dev`'s server is compiled with
+        /// (`project_text_learned`): given in development.
+        served_learned: ?[]const u8,
+        /// Write the project file with that one.
+        learned: bool,
+        /// For the project's tables (`annotation_migrations.project_text`),
+        /// and what it packs.
+        rest: []const u8,
+    },
+) !struct {
+    /// Of the build: what its handlers state in READY.
+    build: u128,
+    /// Of the project file as `dev`'s server is compiled with it.
+    learned: ?u128,
+} {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
     const out_dir = std.fs.path.dirname(project_zig_path) orelse ".";
-    const project_text = try std.mem.concat(arena, u8, &.{
+    const tables = try std.mem.concat(arena, u8, &.{
         try project_zig_text(
             arena,
             annotations,
@@ -5523,7 +5591,9 @@ fn generated_write(
             out_dir,
         ),
         try annotation_statuses.project_text(arena, op_statuses, registry),
-        embedded_text,
+    });
+    const project_text = try std.mem.concat(arena, u8, &.{
+        tables, embedded.served, embedded.rest,
     });
     const manifest = try annotation_client.manifest_run_add(
         arena,
@@ -5531,15 +5601,24 @@ fn generated_write(
         run_dir,
     );
     const digest = build_digest(project_text, manifest);
+    const learned_text: ?[]const u8 = if (embedded.served_learned) |served|
+        try std.mem.concat(arena, u8, &.{ tables, served, embedded.rest })
+    else
+        null;
+    const learned = if (learned_text) |text| server_digest(text) else null;
 
+    const written_text = if (embedded.learned) learned_text.? else project_text;
     var project_file = std.ArrayList(u8).init(arena);
-    try project_file.appendSlice(project_text);
-    try project_zig_digest_write(project_file.writer(), digest);
+    try project_file.appendSlice(written_text);
+    try project_zig_digest_write(
+        project_file.writer(),
+        if (embedded.learned) learned.? else digest,
+    );
     const manifest_file = try manifest_file_text(arena, manifest, digest);
 
     // Pair assertions: each file is the text hashed and the digest, the
     // project file's after its text, the manifest's on its second line.
-    assert(std.mem.startsWith(u8, project_file.items, project_text));
+    assert(std.mem.startsWith(u8, project_file.items, written_text));
     const digest_line_end = std.mem.indexOfScalarPos(u8, manifest_file, 2, '\n').? + 1;
     assert(std.mem.eql(u8, manifest_file[0..2], manifest[0..2]));
     assert(std.mem.eql(u8, manifest_file[digest_line_end..], manifest[2..]));
@@ -5556,6 +5635,7 @@ fn generated_write(
 
         try file.writeAll(manifest_file);
     }
+    return .{ .build = digest, .learned = learned };
 }
 
 const build_digest_domain = "framework build digest 1\n";
@@ -5580,6 +5660,13 @@ pub fn build_digest(project_text: []const u8, manifest: []const u8) u128 {
     var hash: [32]u8 = undefined;
     hasher.final(&hash);
     return std.mem.readInt(u128, hash[0..16], .big);
+}
+
+/// The digest of what `dev`'s server is compiled from: the project file's
+/// text alone. The server reads no manifest, so what only that says, a bound
+/// function's name or an action's file, compiles none.
+pub fn server_digest(project_text: []const u8) u128 {
+    return build_digest(project_text, "{\n}\n");
 }
 
 /// The end of the project file, after its text: the build's digest.

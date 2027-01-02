@@ -9,7 +9,7 @@
 //! `server_workers.zig`'s do.
 //!
 //! A project's pages use the engine when its build says so
-//! (`App.engine_build`, `App.engine_page`: the seam the build fills).
+//! (`Bounds.engine_build`, `App.engine_page`: the seam the build fills).
 //! A server whose build is zero has no engine: every request is
 //! answered as before it, `Engine-Request` only giving the order of
 //! dispatch.
@@ -88,7 +88,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             switch (conn.client()) {
                 .engine_call, .engine_stream => {
                     comptime assert(@TypeOf(App.engine_build) == u128);
-                    assert(App.engine_build != 0);
+                    assert(conn.bounds.engine_build != 0);
                     return .engine_event;
                 },
                 .navigation => {
@@ -138,8 +138,10 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// sum the sidecar's list was read with
         /// (`handle_items_checksum`), the same as `client_wire.sum`.
         pub fn stamp(slot: *const PipelineSlot) client_wire.Stamp {
-            assert(App.engine_build != 0);
-            return .{ .build = App.engine_build, .sum = slot.sidecar.handle_items_checksum };
+            // An engine's form has who asked (`items_kept`).
+            const build = slot.connection.?.bounds.engine_build;
+            assert(build != 0);
+            return .{ .build = build, .sum = slot.sidecar.handle_items_checksum };
         }
 
         /// The bytes of the answer of `slot` in `form_value`, in the
@@ -358,12 +360,39 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             if (constants.verify) assert(native_fits(html));
             const list = [_]client_wire.Item{.{ .kind = .html, .bytes = html }};
             const stamp_value: client_wire.Stamp = .{
-                .build = App.engine_build,
+                .build = conn.bounds.engine_build,
                 .sum = client_wire.sum(&list),
             };
             var pos = sse.encode_headers(&conn.send_buf, set_cookie, retry_ms);
             pos += client_wire.event_write(conn.send_buf[pos..], stamp_value, &list);
             return .{ .offset = 0, .len = @intCast(pos), .after = .close };
+        }
+
+        /// Tell the page whose call is on `conn`, when it is of another
+        /// build than the server's pages, that it is out of date. False, and
+        /// nothing done: its own build's, or a request of no page's code.
+        pub fn other_build_respond(server: *Server, conn: *Connection) bool {
+            const engine = conn.client().engine() orelse return false;
+            if (engine.build == server.bounds.engine_build) return false;
+            log.mark.debug("engine: a call of another build fd={d}", .{conn.fd});
+            notice_respond(server, conn, .out_of_date);
+            return true;
+        }
+
+        /// The same of a request that was admitted and waited, under `kissly
+        /// dev`, where another build may have come meanwhile
+        /// (`Server.Changes.build_learn`). A stream holds a place by now: it is
+        /// told to ask again, and is told then.
+        pub fn build_learned_respond(server: *Server, conn: *Connection) bool {
+            if (comptime !App.build_learned) return false;
+            const engine = conn.client().engine() orelse return false;
+            if (engine.build == server.bounds.engine_build) return false;
+            if (server.live.place_of(server.connections, conn) == .none) {
+                return other_build_respond(server, conn);
+            }
+            server.tracer.count(.{ .requests_by_failure = .{ .outcome = .nothing_applied } }, 1);
+            Server.StreamRenders.stream_first_render_failed(server, conn, .nothing_applied, null);
+            return true;
         }
 
         /// Answer the engine's call on `conn` with one of its notices
@@ -384,7 +413,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             const len = failure_page.write_engine(
                 &conn.send_buf,
                 notice,
-                App.engine_build,
+                server.bounds.engine_build,
                 if (cookie_header.len > 0) cookie_header.slice() else null,
                 Server.StreamRenders.poll_retry(server, conn),
                 null,
@@ -448,7 +477,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                 );
                 const len = failure_page.write_engine_declined_development(
                     &conn.send_buf,
-                    App.engine_build,
+                    server.bounds.engine_build,
                     if (cookie_header.len > 0) cookie_header.slice() else null,
                     Server.StreamRenders.poll_retry(server, conn),
                     one.action,

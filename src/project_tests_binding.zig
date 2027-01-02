@@ -110,6 +110,63 @@ const pair_source =
     \\
 ;
 
+/// Ordinary code the build once refused. The page shows that each name has
+/// its own rows, whatever the order they are returned in; that the item is
+/// there, that the server took a count worked out when the handle ran.
+const own_words_source =
+    \\import type * as Kissly from "kissly";
+    \\import { worker } from "kissly";
+    \\
+    \\type Ctx = import("kissly").HandleContext;
+    \\
+    \\/** The file's own, and nothing of the network. */
+    \\function fetch(names: string[]): string {
+    \\  return names.join("-");
+    \\}
+    \\
+    \\// [route] .own_words
+    \\// Takes an item.
+    \\// match POST /own
+    \\/**
+    \\ * Reads the request.
+    \\ */
+    \\export function own_accept(req: Kissly.RouteRequest): Kissly.RouteResult | null {
+    \\  const id = String(JSON.parse(req.body || "{}").id || "");
+    \\  return { id, data: {} };
+    \\}
+    \\
+    \\// [prefetch] .own_words
+    \\export function own_reads(ctx: Kissly.PrefetchContext, db: Kissly.PrefetchDb) {
+    \\  const first = db.query("SELECT 'first' AS said", []);
+    \\  const second = db.query("SELECT 'second' AS said", []);
+    \\  return { second, first };
+    \\}
+    \\
+    \\// [handle] .own_words
+    \\// Writes the item.
+    \\export function own_save<T extends Ctx>(ctx: T, db: Kissly.WriteDb): string {
+    \\  const names = [{ worker: "by" }, { worker: "own" }].map(({ worker }) => worker);
+    \\  let tries = 0;
+    \\  while (true) {
+    \\    tries += 1;
+    \\    if (tries < 2) continue;
+    \\    db
+    \\      .execute("UPDATE items SET name = ?2 WHERE id = ?1", [ctx.id, "?"], { rows: tries - 2 });
+    \\    db
+    \\      .execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)",
+    \\        [ctx.id, fetch(names)], { rows: names.length - 1 });
+    \\    return "ok";
+    \\  }
+    \\}
+    \\
+    \\// [render] .own_words
+    \\export function own_page(ctx: Kissly.RenderContext, page: Kissly.Page): void {
+    \\  const { first, second } = ctx.prefetched as Record<string, { said: string }>;
+    \\  page.html(`<p>${[first, second].map((worker) => worker.said).join(" ")}</p>`, {});
+    \\}
+    \\
+;
+
 /// One operation across two files, its phases under the usual names:
 /// `split_b.ts` exports a `handle` and a `render`, as the scaffold's
 /// `create_item.ts` does for another operation.
@@ -155,6 +212,7 @@ const bound_files = [_]SourceFile{
     .{ .path = "src/pair.ts", .source = pair_source },
     .{ .path = "src/split_a.ts", .source = split_a_source },
     .{ .path = "src/split_b.ts", .source = split_b_source },
+    .{ .path = "src/own_words.ts", .source = own_words_source },
 };
 
 const BoundOperation = struct {
@@ -193,6 +251,12 @@ const bound_operations = [_]BoundOperation{
         .page = "<p>split page</p>",
         .written = "<li>by-split</li>",
     },
+    .{
+        .path = "/own",
+        .body = "{\"id\":\"000000000000000000000000000000b5\"}",
+        .page = "<p>first second</p>",
+        .written = "<li>by-own</li>",
+    },
 };
 
 /// Handlers the build refuses, each for one reason, and what it says
@@ -223,7 +287,7 @@ const refused_export_said: Said = .{
 
 const refused_comment_source =
     \\// [handle] .refused_comment
-    \\// saves nothing
+    \\// live
     \\export function handle(): string {
     \\  return "ok";
     \\}
@@ -234,11 +298,11 @@ const refused_comment_said: Said = .{
     .place = "src/refused_comment.ts:2:1",
 };
 
-/// A comment under a route's directives that is none of them.
+/// A directive under a route that is a worker's.
 const refused_route_comment_source =
     \\// [route] .refused_route_comment
     \\// match POST /refused
-    \\// the route
+    \\// failed .refused
     \\export function route(): null {
     \\  return null;
     \\}

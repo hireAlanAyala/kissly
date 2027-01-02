@@ -159,6 +159,7 @@ pub fn actions_write(
     files: []const scanner.CodeRecord,
     registry: []const scanner.OperationEntry,
     targets: []const scanner.WorkerTarget,
+    build_digest: u128,
 ) !void {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
@@ -175,6 +176,15 @@ pub fn actions_write(
     defer file.close();
 
     try file.writeAll(text);
+    // Here, and not read from the project file: the one `kissly dev`'s server
+    // is compiled with is not of one build (`project_text_learned`).
+    try file.writer().print(
+        \\
+        \\/// The digest of this build, which the program states in READY: a server
+        \\/// of another build refuses it.
+        \\pub const build_digest: u128 = 0x{x:0>32};
+        \\
+    , .{build_digest});
 }
 
 /// The table's text, as `zig fmt` would write it, in registry order.

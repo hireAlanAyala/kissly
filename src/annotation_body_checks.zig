@@ -348,6 +348,9 @@ pub const SdkImport = enum {
     dynamic,
     /// `export ... from`: another module hands it on.
     reexport,
+    /// `import type * as sdk from`, `export type ... from`: types, which
+    /// are not there when the file runs.
+    types_only,
     /// The module's name, a slash and a path into it.
     subpath,
     /// Anything else: the name compared, held in a variable, logged.
@@ -385,7 +388,9 @@ pub fn sdk_imports_check(diagnostics: *Diagnostics, file_index: u16, file: CodeR
             .subpath
         else
             sdk_import_shape(content, adapter.comment_prefix, token, seen);
-        if (shape == .named) continue;
+        if (shape == .named or shape == .types_only) continue;
+        // `import("kissly").Page`, a type.
+        if (shape == .dynamic and file.is_own(token.start)) continue;
         diagnostics.add(diagnostic.make(sdk_import_kind(shape), file_index, token_span(token), .{
             .annotation = null,
         }));
@@ -394,7 +399,7 @@ pub fn sdk_imports_check(diagnostics: *Diagnostics, file_index: u16, file: CodeR
 
 pub fn sdk_import_kind(shape: SdkImport) diagnostic.Kind {
     return switch (shape) {
-        .named => unreachable,
+        .named, .types_only => unreachable,
         .namespace => .sdk_imported_as_namespace,
         .default => .sdk_imported_by_default,
         .require => .sdk_required,
@@ -436,7 +441,10 @@ fn sdk_import_shape(
         // `... from "<module>"`: the statement the last `import` or
         // `export` starts.
         if (seen.@"export") |exported| {
-            if (seen.import == null or exported.start > seen.import.?.start) return .reexport;
+            if (seen.import == null or exported.start > seen.import.?.start) {
+                const pos = skip_space_and_comments(content, exported.end, line_comment);
+                return if (word_at(content, pos, "type")) .types_only else .reexport;
+            }
         }
         const import = seen.import orelse return .other;
         if (named_import(content, import.end, line_comment)) |named| {
@@ -445,6 +453,8 @@ fn sdk_import_shape(
         var pos = skip_space_and_comments(content, import.end, line_comment);
         if (word_at(content, pos, "type")) {
             pos = skip_space_and_comments(content, pos + "type".len, line_comment);
+            // `import type from "kissly"`: a default import named `type`.
+            if (pos != source.start and pos != previous.start) return .types_only;
         }
         if (pos < content.len and content[pos] == '*') return .namespace;
         if (pos < content.len and is_identifier_char(content[pos])) return .default;
@@ -726,7 +736,7 @@ pub fn worker_uses_check(
             if (!template_calls(text, primitive_worker)) continue;
             break :use .in_template;
         } else use: {
-            if (!std.mem.eql(u8, text, primitive_worker)) continue;
+            if (!std.mem.eql(u8, text, primitive_worker) or file.is_own(token.start)) continue;
             if (sidecar and token.member) continue;
             if (sidecar and property_name(content, token, adapter.comment_prefix)) continue;
             const use = worker_use(file, annotations, adapter, token, seen);
@@ -882,6 +892,7 @@ pub fn operation_uses_check(
                 continue;
             }
             if (!std.mem.eql(u8, text, primitive_operation) or token.member) continue;
+            if (file.is_own(token.start)) continue;
             if (property_name(content, token, adapter.comment_prefix)) continue;
             const use = operation_use(file, annotations, adapter, token, seen);
             break :use if (use == .call and !imported) .not_imported else use;
@@ -1191,7 +1202,7 @@ pub fn handle_may_write(
     line_comment: []const u8,
 ) bool {
     if (second_parameter(header, line_comment) == .unreadable) return true;
-    return handle_write_word(header, body, line_comment) != null;
+    return handle_write_word(header, body, line_comment, true) != null;
 }
 
 /// What a handle calls its second parameter, by the words of its header:
@@ -1213,16 +1224,19 @@ fn handle_db_name(header: []const u8, line_comment: []const u8) []const u8 {
 }
 
 /// The first word of `body` for which it may write (`handle_may_write`).
+/// The word `worker` is one with `starts`; without, its dispatches were
+/// read already, and what is left is a name of the file's own.
 pub fn handle_write_word(
     header: []const u8,
     body: []const u8,
     line_comment: []const u8,
+    starts: bool,
 ) ?CodeTokenIterator.Token {
     const db_name = handle_db_name(header, line_comment);
     var tokens = CodeTokenIterator{ .body = body, .line_comment = line_comment };
     while (tokens.next()) |token| {
         const name = body[token.start..token.end];
-        if (std.mem.eql(u8, name, "worker")) return token;
+        if (starts and std.mem.eql(u8, name, "worker")) return token;
         if (std.mem.eql(u8, name, "revoke")) return token;
         if (std.mem.eql(u8, name, "revoke_sign_in")) return token;
         if (!std.mem.eql(u8, name, db_name)) continue;
@@ -1676,9 +1690,9 @@ fn nondeterministic_end(body: []const u8, pos: usize) usize {
 // It is not `async` and waits for nothing: an `await` on a query reads
 // as "run this, then go on with its rows", which is not what happens
 // (docs/internal/decision-multi-language-sidecar.md, "Prefetch
-// declaration"). The names are returned in the order the queries are
-// made, each once, so that the i-th name is the i-th query for the
-// build, the server and the sidecar alike.
+// declaration"). Each query is returned once, in any order: the i-th name
+// is the i-th query made, for the build, the server and the sidecar
+// alike.
 // =====================================================================
 
 /// The most queries one prefetch may declare: the protocol's limit,
@@ -1706,7 +1720,7 @@ pub const PrefetchContractError = error{
     ValueNotAQuery,
     KeyNotAName,
     QueryNotReturned,
-    OrderDiffers,
+    QueryReturnedTwice,
     TooManyQueries,
 };
 
@@ -1735,7 +1749,7 @@ pub fn prefetch_contract_kind(err: PrefetchContractError) diagnostic.Kind {
         error.ValueNotAQuery => .prefetch_value_not_query,
         error.KeyNotAName => .prefetch_key_not_name,
         error.QueryNotReturned => .prefetch_query_not_returned,
-        error.OrderDiffers => .prefetch_order_differs,
+        error.QueryReturnedTwice => .prefetch_query_twice,
         error.TooManyQueries => .prefetch_too_many_queries,
     };
 }
@@ -1793,7 +1807,9 @@ pub fn prefetch_declared(
     return prefetch_match(body, sites[0..sites_count], entries[0..entries_count], refused);
 }
 
-/// Each query made is returned, once, in the order they are made.
+/// Each query made is returned, once: the names, in the order the
+/// queries are made, whatever the order they are returned in. The SDK
+/// puts them in that order too (`prefetch_capture.ts`, `namesOf`).
 fn prefetch_match(
     body: []const u8,
     sites: []const PrefetchCallSite,
@@ -1810,13 +1826,21 @@ fn prefetch_match(
         return error.QueryNotReturned;
     }
     assert(entries.len >= sites.len);
-    var declared: PrefetchDeclared = .{};
     for (entries, 0..) |entry, index| {
-        if (index == sites.len or sites[index].pos != entry.site_pos) {
+        for (entries[0..index]) |before| {
+            if (before.site_pos != entry.site_pos) continue;
             refused.at(entry.start, entry.start + entry.key.len);
-            return error.OrderDiffers;
+            return error.QueryReturnedTwice;
         }
-        declared.keys[declared.count] = .{ .key = entry.key, .mode = sites[index].mode };
+    }
+    // Every query is returned, and none twice.
+    assert(entries.len == sites.len);
+    var declared: PrefetchDeclared = .{};
+    for (sites) |site| {
+        const entry = for (entries) |entry| {
+            if (entry.site_pos == site.pos) break entry;
+        } else unreachable;
+        declared.keys[declared.count] = .{ .key = entry.key, .mode = site.mode };
         declared.count += 1;
     }
     assert(declared.count == sites.len);
@@ -1908,15 +1932,26 @@ fn parameter_end(header: []const u8, start: usize) usize {
     return header.len;
 }
 
-/// The queries read for the server carry the names read for the
-/// sidecar, in the same order.
-pub fn prefetch_keys_agree(queries: []const PrefetchQuery, keys: []const PrefetchKey) bool {
-    if (queries.len != keys.len) return false;
-    for (queries, keys) |query, key| {
-        if (query.mode != key.mode) return false;
-        if (!std.mem.eql(u8, query.key, key.key)) return false;
+/// The queries read for the server under the names read for the
+/// sidecar: both are in the order the queries are made. Null when the two
+/// did not read the same queries.
+pub fn prefetch_queries_named(
+    allocator: std.mem.Allocator,
+    queries: []const PrefetchQuery,
+    keys: []const PrefetchKey,
+) error{OutOfMemory}!?[]const PrefetchQuery {
+    if (queries.len != keys.len) return null;
+    const named = try allocator.dupe(PrefetchQuery, queries);
+    for (named, keys) |*query, key| {
+        if (query.mode != key.mode) return null;
+        // What the server read as returned is among the names, in any
+        // order.
+        for (keys) |other| {
+            if (std.mem.eql(u8, query.key, other.key)) break;
+        } else return null;
+        query.key = key.key;
     }
-    return true;
+    return named;
 }
 
 /// A `db.query(` or `db.queryAll(` that starts at `pos`, written so:

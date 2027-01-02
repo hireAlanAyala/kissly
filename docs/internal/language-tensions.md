@@ -28,6 +28,8 @@ far, and every language is a framework of its own.
    ([one call shape](decision-one-call-shape.md)).
 3. **What is the language's own stays its own**: reading JSON, putting text
    together, memory, assertions, errors. Kissly adds no helper for them.
+   A way of writing is refused only when it would break a promise
+   ([the adapter rules](../../packages/kit/ADAPTER.md), "whose code it is").
 4. **A name must be writable in every language.** If one cannot write it, the
    name is changed for all, not bent for one.
 5. **What the developer may count on is the same**, even where the code is not. A

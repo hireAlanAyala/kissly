@@ -142,7 +142,8 @@ fn example_annotation_a(kind: Kind) ?Example {
         },
         .function_type_parameters => .{
             .path = ts,
-            .source = "// [handle] .place_order\nexport function handle<T>(ctx: T) {\n",
+            .source = "// [handle] .place_order\n" ++
+                "export function handle<T extends () => string>(ctx: T) {\n",
             .at = "handle",
             .after = "\n",
             .in = "[handle] .place_order",
@@ -1146,7 +1147,7 @@ fn example_code_b(kind: Kind) ?Example {
         .prefetch_returns_twice,
         .prefetch_value_not_query,
         .prefetch_query_not_returned,
-        .prefetch_order_differs,
+        .prefetch_query_twice,
         .prefetch_too_many_queries,
         => .{
             .path = ts,
