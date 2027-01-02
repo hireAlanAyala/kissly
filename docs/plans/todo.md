@@ -764,8 +764,10 @@ no license. Taking a file out hides it from now on; it stays in the history.
     the part all languages share is handed out compiled, and the SDK in front of it stays
     thin. Being designed: what is readable on a developer's computer today, what can be
     compiled, and what taking out our comments alone would do.
-  - OWNER: do the guide for writing one (`ADAPTER.md`) and its tests stay public? Advised:
-    yes, with one small example adapter, or nobody outside can add a language.
+  - The guide for writing one (`ADAPTER.md`) stays public (ruled by the owner, 2027-01-01:
+    "Yes the guide stays public but we keep some secret sauce"). Advised for the line:
+    public are the contract, the tests an author must pass and one small example; private
+    are our own adapters, the long and attacking runs, and why we chose what we chose.
 - `cloud-offerings.md` has an older line between open and private (the scanner private too).
   The scanner is carried by the same program, and the same is true of it.
 
