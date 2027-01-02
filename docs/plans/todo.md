@@ -1585,19 +1585,24 @@ database as part of a software update or a migration. Do we have a clean way to 
 "where the entire framework sees what happened as well?". What SQL can say goes in a
 migration today. What needs code is a cron that takes a few rows a run until none is left.
 
-- [ ] The guide says both in one place (`changing-a-live-site.md`): which to take, a cron that
-  ends by itself, how one sees how far it is, and that the cron is deleted in a later version.
-  Nothing says it today. Try it first on a copy with many rows, with people saving meanwhile.
-- [ ] Only if that turns out awkward: a run-once action of the framework's own, which starts
-  with a version, says how far it is, and is recorded as done. New syntax: the owner's.
-  What it would be (owner: "Is there a potential new primitive hiding in these questions?"):
-  **an action that goes through every row once, and ends.** The server keeps its place, in
-  the same save as the rows it changed. So a crash repeats nothing and skips nothing, it
-  knows when it is done, and it can be stopped and watched. Filling a new column, making a
-  table again from kept events and writing to every customer are all this. What a cron does
-  not give: the place, the end, and a word when the code changed half way. The bar: much
-  better and more correct than a cron with a column for what is done. To judge it, write
-  three of these as crons first and count what went wrong.
+Judged the same night by a designer, who ran three cases with a kill, restarts and saves
+arriving: **no new primitive is needed.** A cron that marks its rows in the same save repeats
+nothing and skips nothing already.
+
+- [ ] OWNER: agreed that there is none, and a guide section instead? Advised: yes.
+- [ ] The section, in `changing-a-live-site.md` with a link from `cron.md` (drafted):
+  - the migration makes the list of what was there, as nobody else writes at that moment;
+    a cron works it off, a few rows in one save, and says "cannot" of a row it cannot do;
+  - one write with `json_each` changes 500 rows, where a write a row does 20 a second;
+  - a place in a table is its `rowid` or a number that only grows, never a time;
+  - when the rule changed half way, a next migration puts the rows back on the list;
+  - a later version deletes the cron and the list.
+- [ ] Nothing says that the code changed half way: some rows are by the old rule and some by
+  the new. Found by running it; only the guide's sentence guards it.
+- [ ] A cron whose workers have no place writes two warnings each run. For one that mails
+  thousands that is the normal state. Say it once, then count.
+- [ ] Nothing shows a cron that goes well: its last run, how many, whether it waits longer.
+  A line in something that exists; a new command would be the owner's.
 - [ ] A recipe, **"keep what happened beside what is"**: one action saves the event and its
   result together, and a migration can make the results again from the events. For totals and
   reports, not for what a person was already told. Offered to the owner, not ruled.
