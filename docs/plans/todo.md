@@ -944,6 +944,22 @@ write.
 - [ ] It is done when an adapter that leaves out every check of its own cannot make the server
   save or show something wrong. That is a test: such an adapter, in the simulation.
 
+**So that the next one is refused, and not found by chance** (owner, 2027-01-01: "Is there any
+way the SDK can prevent us missing the mark on this?"):
+
+- [ ] **An SDK may reach only what its job needs.** A list in the repository says what each
+  SDK's source may use of the world outside: its socket to the server, standard input and
+  output, and a few files. The network, TLS and waiting timers are not on it. Our gates read each
+  SDK's source and refuse the rest by file and line, and the kit does so for an adapter
+  from outside. Looked at that day: in Zig the only network is `store.zig`, in Rust there is
+  none, in TypeScript it is `pack.ts` beside the socket. So the check would have refused files as
+  they were built, and nothing else. A place on the list is the owner's to give.
+- [ ] **A feature that reaches an SDK is in the kit's app in the same change**, as it is in the
+  one list of names. A feature written for two languages with no test for a third is refused. Files,
+  crons and live pages are owed (`packages/kit/rules.json`, `everything`).
+- [ ] `ADAPTER.md` opens with the whole job in four lines: read the bytes, run the action, write
+  the bytes, guard what only the language can. What is none of these is Kissly's.
+
 ## Written again for each language, and belongs to Kissly (owner, 2027-01-01)
 
 Kissly works out some things again in every language's adapter. Each belongs on
