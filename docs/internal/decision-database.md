@@ -407,7 +407,8 @@ step leaves:
    to move SQLite's `-wal` into the database when it closes.
 3. **The port.** A taken one stops here, with nothing changed.
 4. **SQLite's settings** (`settings` in `migrations.zig`:
-   `synchronous`, `foreign_keys`, `ignore_check_constraints`, and
+   `synchronous`, `foreign_keys`, `ignore_check_constraints`,
+   `secure_delete`, and
    `journal_mode` last, the only one that writes to the file), each set
    and then read back: SQLite answers a `journal_mode` it does not take
    with the mode it kept, and says nothing of the others. A database
@@ -536,8 +537,62 @@ table either: there it reads no clock.
 `authorizer_test.zig` asks SQLite for its functions that are not
 deterministic, and fails on one that nobody has looked at.
 
+## A deleted row (2027-01-01)
+
+A row that an application deletes, and a text that an update replaces,
+is written over with zeros in the database's file: `secure_delete=ON`,
+one of `settings`, and set as well on the connections of `backup`,
+`restore` and `reset` that write. Without it the bytes stay until SQLite
+puts something else there, and a backup copies them, because it copies
+pages and not rows. It is no promise for every row: SQLite can leave a
+stray copy of a few in the file, and so in a backup (below). Held by `src/deleted_row_test.zig`, which searches
+the files' bytes.
+
+Read in sqlite3.c, 3.49.2:
+
+| | A row on a page that stays (`freeSpace`) | A page that is freed whole (`freePage2`): a long text, the last row of a page |
+|---|---|---|
+| `OFF` | Left | Left, and mostly not written at all |
+| `FAST` | Zeros | Left, as with `OFF` |
+| `ON` | Zeros | Zeros, and the page is written |
+
+`FAST` costs no more writing because it leaves what would. A text of
+more than about a page is what it leaves, so it does not do.
+
+**What is still left**, and none of it is the setting's to end:
+
+- **The server's log of saves, `site.db.wal`**: every value written, for
+  ever. It is ruled to go (`docs/plans/one-durable-thing.md`).
+- **SQLite's own log, `site.db-wal`**: a checkpoint copies its pages and
+  does not clear them. They stay until later saves write over them,
+  which on a quiet site may be never, or until the server stops, which
+  ends the file. A server that is killed leaves it.
+- **Backups made before**, and the folders a restore set aside. One that
+  is put back brings the row back.
+- **What was deleted before this setting**: `VACUUM` clears it.
+- **A stray copy of a few rows.** When SQLite lays a page out anew
+  (`rebuildPage`) it does not clear where the rows were, so a row
+  deleted after it was moved may be left in its old place. Of 15,000
+  rows deleted at random beside 10,000 that stay, 1 to 87 had left some
+  of their bytes (without the setting, about 8,000). It is SQLite's to
+  mend: what is inside a database engine is the work of who maintains
+  it, and we carry no change of it (owner, 2027-01-01).
+
 ## Costs
 
+- **Writing over what is deleted**: nothing that could be seen on a
+  save, an update or the delete of a short row; the delete of a 20 kB
+  text takes 73% longer, because its five pages are written. SQLite
+  alone, one save a transaction, 100,000 rows with an index, microseconds,
+  the median of 7 rounds with the range, off against on in turn: save
+  41.5 (39.8-41.7) and 40.0 (39.8-41.6); update 26.5 (25.9-26.9) and 26.1
+  (25.9-26.6); delete 38.1 (36.9-38.4) and 37.4 (36.9-38.9); the delete
+  of 20 kB 68.7 (66.3-69.0) and 119.0 (118.2-124.7). Through the server,
+  the reference shop in Zig, 128 connections creating products: 20,652
+  saves a second (20,401-20,964) and 20,738 (20,343-21,413), the server's
+  one thread 87% busy. Rows were counted after each. A rented
+  Vultr voc-c-8c-16gb-150s-amd (AMD EPYC Genoa, 8 cores tested, Linux
+  6.8, 2027-01-02); not production's plan.
 - **The clock's watch**: two stores as a statement begins, one as it
   ends, one comparison at each step. The shortest statement (`SELECT 1`,
   prepared before) went from 110 ns to between 111 and 114; one by its

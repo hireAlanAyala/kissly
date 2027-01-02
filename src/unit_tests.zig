@@ -177,6 +177,7 @@ comptime {
     _ = @import("create_command.zig");
     _ = @import("backup_command.zig");
     _ = @import("restore_command.zig");
+    _ = @import("deleted_row_test.zig");
     _ = @import("server_arguments.zig");
     _ = @import("rescue.zig");
     _ = @import("reset_command.zig");

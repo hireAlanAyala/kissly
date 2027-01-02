@@ -320,6 +320,14 @@ const Text = struct {
         }
         return false;
     }
+
+    fn orders(text: *const Text) bool {
+        for (text.tokens, 0..) |token, index| {
+            if (index == 0 or !token.is(text.sql, "BY")) continue;
+            if (text.tokens[index - 1].is(text.sql, "ORDER")) return true;
+        }
+        return false;
+    }
 };
 
 /// The SQL that made something, by the name a statement has for it.
@@ -485,8 +493,15 @@ pub const Planner = struct {
     ) ![]const []const u8 {
         const arena = planner.arena;
         var lines: std.ArrayListUnmanaged([]const u8) = .empty;
+        // `UNION`, `EXCEPT` and `INTERSECT` sort the rows of each side, and
+        // SQLite calls that an ORDER BY where nobody wrote one.
+        const ordered = for (texts) |*text| {
+            if (text.orders()) break true;
+        } else false;
+        var merged: ?[]const u8 = null;
         for (steps) |step| {
-            const line = planner.step_read(texts, step) catch |err| switch (err) {
+            if (merge_operator(step)) |operator| merged = operator;
+            const line_said = planner.step_read(texts, step) catch |err| switch (err) {
                 error.StepUnknown => return one_line(arena, try std.fmt.allocPrint(
                     arena,
                     unknown_prefix ++ "SQLite says `{s}` of it, which is not read here",
@@ -494,6 +509,11 @@ pub const Planner = struct {
                 )),
                 else => return err,
             } orelse continue;
+            const sorts_side = merged != null and !ordered and eql(line_said, sorts_order_by);
+            const line = if (sorts_side)
+                try line_make(arena, "sorts for {s}", .{merged.?})
+            else
+                line_said;
             const said = for (lines.items) |other| {
                 if (eql(other, line)) break true;
             } else false;
@@ -991,17 +1011,21 @@ fn step_heading(step: []const u8) bool {
     return false;
 }
 
+const sorts_order_by = "sorts for ORDER BY";
+
+/// The operator of `MERGE (UNION)`: two sorted sides read as one.
+fn merge_operator(step: []const u8) ?[]const u8 {
+    for ([_][]const u8{ "UNION", "EXCEPT", "INTERSECT" }) |operator| {
+        if (std.mem.startsWith(u8, step, "MERGE (") and
+            std.mem.endsWith(u8, step, ")") and
+            eql(step["MERGE (".len .. step.len - 1], operator)) return operator;
+    }
+    return null;
+}
+
 /// `USE TEMP B-TREE FOR ORDER BY`: the rows found are kept and sorted
 /// before the first is answered. Null for a step that sorts nothing.
 fn sort_read(arena: std.mem.Allocator, step: []const u8) !?[]const u8 {
-    const compound = " USING TEMP B-TREE";
-    if (std.mem.endsWith(u8, step, compound)) {
-        const operator = step[0 .. step.len - compound.len];
-        for ([_][]const u8{ "UNION", "EXCEPT", "INTERSECT" }) |known| {
-            if (eql(operator, known)) return try line_make(arena, "sorts for {s}", .{known});
-        }
-        return error.StepUnknown;
-    }
     const start = "USE TEMP B-TREE FOR ";
     if (!std.mem.startsWith(u8, step, start)) return null;
     const what = step[start.len..];

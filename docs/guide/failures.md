@@ -675,6 +675,10 @@ be read, or there was none. A file that is not a text is left out, and
 named. When a difference is what you meant, write the text again from a
 new request.
 
+A request from a live site holds a real person, and a file you commit
+stays in git for ever, also after you delete it. For a test, make the
+request yourself under `dev`.
+
 This tests your handlers alone: the rows are the ones in the text, and
 no SQL runs. `kissly check` tests an action with its database.
 
