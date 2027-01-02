@@ -75,6 +75,7 @@ const closure_reader = @import("client_closure.zig");
 const client_assets = @import("client_assets.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const write_places = @import("dte/write_places.zig");
+const Build = @import("dte/server_dev_files.zig").Build;
 
 const Annotation = scanner.Annotation;
 const FileRecord = scanner.FileRecord;
@@ -86,6 +87,10 @@ pub const Options = struct {
     table_path: []const u8 = table_path_default,
     /// `dev`: the engine says more when a page breaks a rule.
     development: bool,
+    /// `dev` itself: the project file is written as its server is compiled,
+    /// without what a save changes and no server is compiled for
+    /// (`annotation_files.project_text_learned`).
+    build_learned: bool = false,
     /// The project's own files, which the scan reads before the client's
     /// checks (`annotation_files.zig`): the paths that name them are
     /// rewritten in the copy.
@@ -325,6 +330,7 @@ pub fn write(
     const table_next_path = try next_path_of(arena, options.table_path);
     try cwd.deleteTree(next_path);
     try cwd.deleteTree(table_next_path);
+    try cwd.deleteTree(try build_path_of(arena, options, ".next"));
     const scan_path = result.scan_path orelse return;
     try cwd.makePath(next_path);
     var next = try cwd.openDir(next_path, .{});
@@ -350,7 +356,36 @@ pub fn write(
 /// system has it (Linux's `renameat2` with `RENAME_EXCHANGE`), so that
 /// `framework/run/` is at no moment absent or half of each; elsewhere
 /// the old one is moved aside first.
+///
+/// And last, in development, which build that is, for the server of `dev`
+/// (`dte/server_dev_files.zig`, `Build`): whoever reads it finds the files it
+/// names. Handlers that start before it does are of a build the server does
+/// not take yet, and are refused.
 pub fn swap(arena: std.mem.Allocator, options: Options) !void {
+    try copy_swap(arena, options);
+    const cwd = std.fs.cwd();
+    const path = try build_path_of(arena, options, "");
+    cwd.rename(try build_path_of(arena, options, ".next"), path) catch |err| switch (err) {
+        // No build in development: no server of `dev` is to take it.
+        error.FileNotFound => try cwd.deleteTree(path),
+        else => return err,
+    };
+}
+
+/// Write what `swap` puts in place last.
+pub fn build_write(arena: std.mem.Allocator, options: Options, build: Build) !void {
+    assert(options.development);
+    const path = try build_path_of(arena, options, ".next");
+    try std.fs.cwd().writeFile(.{ .sub_path = path, .data = &build.text() });
+}
+
+/// Beside the copy's directory, as `assets/` and the engine's file are.
+fn build_path_of(arena: std.mem.Allocator, options: Options, ending: []const u8) ![]const u8 {
+    const folder = std.fs.path.dirname(options.run_dir) orelse ".";
+    return std.fmt.allocPrint(arena, "{s}/{s}{s}", .{ folder, Build.file_name, ending });
+}
+
+fn copy_swap(arena: std.mem.Allocator, options: Options) !void {
     const cwd = std.fs.cwd();
     const next_path = try next_path_of(arena, options.run_dir);
     const table_next_path = try next_path_of(arena, options.table_path);

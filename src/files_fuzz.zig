@@ -937,9 +937,14 @@ fn take(env: *Env, client: *Client, bytes: []const u8) usize {
             return taken;
         },
         .too_large => |owed| {
-            const Page = failure_page.TooLargeType(App.request_body_max, App.engine_build);
+            const Page = failure_page.TooLargeType(App.request_body_max, App.engine);
             var buffer: [http.send_buf_max]u8 = undefined;
-            const len = Page.write(&buffer, owed.limit, if (owed.engine) .engine else .navigation);
+            const len = Page.write(
+                &buffer,
+                owed.limit,
+                if (owed.engine) .engine else .navigation,
+                App.engine_build,
+            );
             const want = buffer[0..len];
             const taken = @min(bytes.len, want.len - client.expected_pos);
             assert(std.mem.eql(u8, bytes[0..taken], want[client.expected_pos..][0..taken]));

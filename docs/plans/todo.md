@@ -638,8 +638,6 @@ how often it is met, times how long it is.
   is deployed. A server of `dev`'s own is not built: it ends 0.2 s sooner and is another
   program. The compiler's setting for building only what changed loses every second save on
   Zig 0.14.1 while it says the build succeeded: never use it there.
-- [ ] 1, what is compiled for nothing: a save of client script in a page compiles the server,
-  14 s for two numbers in its tables; so does a new name for a function or for an action's file.
 - [ ] `check` compiles a server of its own after a query changed: 21 s, and 4 s with nothing changed.
 - [ ] Each save that compiles leaves 44 MB in the cache, and nothing removes it.
 - [ ] 2: linked tables do not help it: the actions themselves are what is compiled, 9 s at 10 and
@@ -649,12 +647,26 @@ how often it is met, times how long it is.
   and 7.7 at 100. Every project paid it, with kept rows or none.
 - [ ] 3, what is left: Node starts again for each test, and that is most of the 92 s. It needs a
   design, since no test may see what another left in memory.
-- [ ] 6 is free to start. A save made while the server compiles waits until that ends
-  (`cli.zig`, `dev_watch_loop`): that is worse than the pause, and is mended with it.
+- [x] A save of a page's own code, and another name for an action's file or for a bound function,
+  compile no server (2027-01-01).
+- 6 was looked at and left as it is (2027-01-01).
+  - The pause. One save is several events over some milliseconds: an editor writes and renames, a
+    `git checkout` changes many files. To begin at once is to scan half of it, and a scan is not
+    without effect: it numbers a new action in `operations.json`, which is committed, and prints
+    what it refuses. Half a save could leave a number for an action that never was.
+  - A save made while the server compiles. Ending that compile and beginning again loses what it
+    did. That is a gain only when the second save needs a compile too; for the common one, an
+    action added and then its body edited, it is a loss, where today the compile ends and the body
+    takes a restart of the handlers. And saves closer together than a compile would never see one
+    end. Which of the two a save is, only a scan says, and the scan writes the files that the
+    compiler is reading.
+- [ ] To end a compile that a later save made useless: the scan writes into a folder that the
+  compiler does not read, the two digests are compared (`annotation_scanner.server_digest`), and
+  only another one ends the compile. Worth it only if two such saves in a row are met often.
 - [ ] 5 by `self-hosted-compiler.md`. 4: the restart stays, as no old code is left running; only
   what grows with the project goes.
-- What TigerBeetle's adviser called plain waste: 3 and 6. A sound decision, carried out
-  wastefully: 1, 2 and 5. Worth its price: 4 and 7.
+- What TigerBeetle's adviser called plain waste: 3 and 6 (6 is not: above). A sound decision,
+  carried out wastefully: 1, 2 and 5. Worth its price: 4 and 7.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
@@ -932,8 +944,8 @@ commit". In the order of what they can cost a user:
   closed beside it: emptying a table, and counting one.
   The mark: `{ whole: "staff" }`, naming the table. Of about 440 of our own statements the
   rule refuses 47: about 37 are better with an index, about 10 need the mark.
-  - [ ] `OWNER:` every read takes options, `{}` when it says nothing, as every write does now?
-    337 calls in our own code change. Recommended now, before anybody else has code.
+  - [ ] Every read takes options, `{}` when it says nothing, as every write does now (owner,
+    the same day: "Yes every query should take options"). 337 calls in our own code change.
 - [ ] **SQLite is brought to one version.** The code we compile is 3.49.2 and the header
   beside it says 3.53.0, both since they were put there. Before the limit is built: its
   tests hold exact counts of steps, which a new version may change.
@@ -958,6 +970,22 @@ data"). All three hold today.
   failed sign-up on a quiet site keeps what a person typed for years.
 - [ ] **The guide shows how to make a test of a recorded request**, and does not say beside it
   that one from a live site holds a real person, and would be in git for ever.
+
+Found when every feature was held against the owner's ruling (the same page):
+
+- [ ] **What is kept of a failure is a flag of `start`**, the same for every action. It
+  belongs in code: an action that is given a password cannot say that it is not kept.
+- [ ] **How long a sign-in lasts is a number of ours.** Ruled to be the developer's
+  (`sign-out.md`). Ending one that was not used for a while needs the server to know when a
+  page was last asked for.
+- [ ] **Two lines of our log print what a visitor sent**: the start of a body that is not
+  JSON (`packages/ts/src/dispatch.ts`), and the address of a request no action takes, with
+  its query (`server_failures.zig`). The storage's lines leave such data out already.
+- [ ] What an action throws is kept in the failure record and printed, whatever
+  `--failures` says: the guide tells to throw ids and not people.
+- [ ] A page cannot ask that the browser does not keep it (`no-store`).
+- [ ] A start says which old copies lie in its data folder, and how old they are: the
+  folders `restore` replaced, and what was rescued or set aside. Nothing ends them.
 
 ## Worker mocks: `// [worker-mock] .name` (ruled by the owner, 2027-01-01)
 
@@ -1011,6 +1039,9 @@ server at any size.
     once the SDK has its own.
     A Zig project of 250 actions, last page: 50,032 (48,729 to 52,064) before, 62,468
     (62,411 to 64,159) after.
+  - Seen on another machine the same day, before: 33,300 a second in a project of 50
+    actions, 19,800 in one of 900. What holds a late route near an early one is a test that
+    counts the work (`src/dte/route_table_test.zig`, `packages/ts/test/routing_test.ts`).
   - [ ] Rust's SDK still tries each route in turn (`packages/rust/sdk/src/route.rs`,
     `route_find`). Give it the index too, and measure it at 900 actions.
   - Not measured: saves, pages of two trips, and an address no route has (its connection
@@ -1665,12 +1696,20 @@ Fixed in that round: `src/client_build_review_test.zig`. Left:
   - ``// it`s`` in a hole, the same in a line comment:
     `handle_return_missing`.
   - `a: for (;;) break a;`, a label: `handle_return_missing`.
-  - `{ fetch(a) { ... } }`, a method of one's own: `outside_reached`.
-  - `#fetch() { ... }`, a private one: `outside_reached`.
-  - `{ worker(a) { ... } }`, the same: `worker_not_called`.
   - `éfetch(1)`, a letter that is not ASCII before a word they look
     for: `outside_reached`.
   - `édb.execute(s)`, the same: `sql_not_literal`.
+
+  - `new Date()` where the file has a class `Date` of its own:
+    `outside_reached`. A call of an own function is known, a `new` is
+    not.
+  - `db` and its `.query(` on two lines with a comment between them, or
+    with the second indented by less than three columns:
+    `db_call_not_read`.
+  - type parameters that hold a `(`, `<F extends (a: string) => void>`:
+    `function_type_parameters`.
+  - `const jobs = t.worker;` in Zig, `worker` under another name: a
+    writing handle is found by the word. The same name is followed.
 
   Not seen by the build, and stopped at run time, in a handle under
   `kissly check` (the guard, `ambient.ts`, in the build's words):
@@ -3597,3 +3636,11 @@ on the disk. For later: after the first outside person.
   copy it, read the copy back, write one record that says "in the bucket", and only then
   delete it here. Stopped before the record, it lives on the disk and the copy is waste;
   after it, in the bucket and the file here is waste. No moment needs a person.
+
+## Far ahead (owner, 2027-01-01)
+
+Nothing waits for these, and they wait for everything above.
+
+- [ ] Every request in a bucket, with copies of the database: `requests-in-a-bucket.md`.
+- [ ] One person deleted from the past, and the rest still replayed: `delete-from-history.md`.
+  The simple way first: delete, make a new copy, end the older files.

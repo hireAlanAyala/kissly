@@ -70,7 +70,25 @@ So:
 - No feature may need data that a developer is obliged to delete or hide. One that loses
   such data says so, and everything else goes on working.
 
-- [ ] Each feature held against that: what happens to it when its data is deleted, ends
-  early, is encrypted, or must be kept for years. Being looked at.
-- [ ] A line for who looked at what: only the server can write it, since a read saves
-  nothing. Room for it is kept; not designed.
+Each feature was held against that the same day. One is a corner today: **the server's
+log of writes**, which keeps every value for ever and cannot be cut. It is ruled to go
+(`one-durable-thing.md`), and this plan must not bring it back. What keeps the way open:
+
+- The saves since a copy are files that end, with no chain from one to the next. They are
+  not today's log. The saves of one action cannot end before those of another, or no past
+  moment can be brought back: the feature says how far back it reaches.
+- Nothing may be right only when the time is short: a developer may keep a year.
+- **Every view of a page reaches the server.** A client that shows a person's page from
+  what it kept would make "who looked" impossible for good.
+- A line for who looked at what: only the server can write it, since a read saves nothing.
+  Not designed.
+- A table of ours that holds the developer's data has an end their code can cause: the
+  rows of workers that wait, when they are built, too.
+- When handlers can no longer read the environment, a key for encrypting a field still
+  reaches them, as a named input; a record never holds it, and says which key it needs.
+- The record of who changed what: no handler alters it, and it ends at a time the
+  developer writes.
+- A tool that would use the live site's data (a test from real requests, a migration tried
+  on a copy) works without it too, and says what it did not look at.
+
+**Taking one person out of the past**: [its own plan](delete-from-history.md), far ahead too.

@@ -166,7 +166,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         assert(@hasDecl(App.Operation, "is_mutation"));
     }
 
-    const Connection = ConnectionType(IO, App.request_body_max, App.engine_build);
+    const Connection = ConnectionType(IO, App.request_body_max, App.engine);
     const ServerStreams = ServerStreamsType(Connection, App.live_operations.len);
     const HandleRender = @import("sidecar_dispatch.zig").HandleRenderType(App.body_max);
     // Resolved Handlers — native or sidecar, selected at comptime.
@@ -599,7 +599,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Requests a route turned away: their lines (`declines.zig`).
         declines: @import("declines.zig").DeclinesType(App.Operation) = .{},
         /// The connections' bounds in time, and refusals in progress.
-        bounds: @import("connection_bounds.zig").Bounds = .{},
+        bounds: @import("connection_bounds.zig").Bounds = .{ .engine_build = App.engine_build },
         /// Assembly scratch — used by wal.append_writes to build the entry
         /// (header + writes) before writing to disk.
         wal_scratch: [@import("wal.zig").entry_max]u8 = undefined,
@@ -1120,16 +1120,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // its cookie will name.
             conn.identity = Failures.identity_resolve(server, conn);
             conn.dispatched_tick = server.tick_count;
-            // A call of a page of another build, or of none: told so
-            // before any route runs, so that an old page's call is
+            // Before any route runs, so that an old page's call is
             // never run as the operation its address names now.
-            if (request.client.engine()) |engine| {
-                if (engine.build != App.engine_build) {
-                    log.mark.debug("engine: a call of another build fd={d}", .{conn.fd});
-                    Answers.notice_respond(server, conn, .out_of_date);
-                    return .answered;
-                }
-            }
+            if (Answers.other_build_respond(server, conn)) return .answered;
             // The framework's own address: no route of the project's sees it.
             if (Packing.request_take(server, conn)) return .answered;
             // Its route, and a stream's place, before any handler runs.
@@ -1211,6 +1204,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         );
                         return;
                     }
+                    if (Answers.build_learned_respond(server, conn)) return;
                     server.dispatch_sidecar(conn, &route_result, turn == .waited);
                     return;
                 }

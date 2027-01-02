@@ -131,13 +131,25 @@ test "db use: a call whose SQL is not found" {
     const cases = .{
         "db?.execute(ctx.sql, [], {});",
         "db.execute?.(ctx.sql, [], {});",
-        "db\n    .execute(ctx.sql, [], {});",
-        "db. execute(ctx.sql, [], {});",
+        "db\n.execute(ctx.sql, [], {});",
         "db /* it */ .execute(ctx.sql, [], {});",
         "db.execute`${ctx.sql}`;",
     };
     inline for (cases) |case| {
         try test_body(case, &.{.{ .kind = .db_call_not_read, .at = "db" }});
+    }
+    // Broken before its method, as a formatter writes a chain, or with its
+    // type arguments: the call is read.
+    const read = .{
+        "db\n    .execute(ctx.sql, [], {});",
+        "db.\n    execute(ctx.sql, [], {});",
+        "db. execute(ctx.sql, [], {});",
+        "db.execute<Item>(ctx.sql, [], {});",
+        "db.execute<{\n  a: () => string;\n}>(ctx.sql, [], {});",
+        "db\n    .execute<A<B>> (ctx.sql, [], {});",
+    };
+    inline for (read) |case| {
+        try test_body(case, &.{.{ .kind = .sql_not_literal, .at = "ctx.sql" }});
     }
     // A quote in a regular expression hides nothing: the call is read.
     try test_body(

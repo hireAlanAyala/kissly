@@ -859,7 +859,7 @@ pub const Kind = enum(u16) {
     prefetch_returns_twice,
     prefetch_value_not_query,
     prefetch_query_not_returned,
-    prefetch_order_differs,
+    prefetch_query_twice,
     prefetch_too_many_queries,
     // SQL.
     prefetch_sql_not_select,
@@ -1250,13 +1250,14 @@ const texts_annotation = .{
             "top level of the file",
     ),
     .comment_under_annotation = error_text(
-        "a comment stands between an annotation and its function",
+        "a comment under an annotation reads as a directive and is none of this annotation's",
         "not a directive of this annotation",
-        "under an annotation come only its directives and then its function, so that a " ++
-            "mistyped directive is refused and not taken as a comment",
-        "write the comment above the annotation; if it is a directive, check its " ++
-            "spelling: `// match`, `// query`, `// live` (a [route]), `// timeout`, " ++
-            "`// failed` (a [worker]), `// every` (a [cron]), `// @param` (a [prefetch])",
+        "a directive that is mistyped, or under an annotation that does not take it, would " ++
+            "be lost with no word of it",
+        "check its spelling and its place: `// match`, `// query`, `// live` (a [route]), " ++
+            "`// timeout`, `// failed` (a [worker]), `// every` (a [cron]), `// @param` (a " ++
+            "[prefetch]), each in a `//` comment; if it is a comment, begin it with another " ++
+            "word",
     ),
     .declaration_not_a_function = error_text(
         "the code under an annotation is not a function the build can name",
@@ -1273,9 +1274,10 @@ const texts_annotation = .{
     .function_type_parameters = error_text(
         "the function under an annotation takes type parameters",
         "`{name}` takes type parameters",
-        "the framework calls a phase's function with one type of argument, which it " ++
-            "chooses",
-        "remove the type parameters: `export function {name}(ctx: HandleContext)`",
+        "the build finds a function's parameters at the first `(` after its name, and these " ++
+            "type parameters hold one or do not end",
+        "give the type that holds the `(` a name of its own above, or remove the type " ++
+            "parameters: `export function {name}(ctx: HandleContext)`",
     ),
     .function_without_body = error_text(
         "the declaration under an annotation has no body",
@@ -1831,8 +1833,9 @@ const texts_status = .{
         "the status a handle returns is its answer; without one the action fails and " ++
             "nothing it wrote is saved",
         "end it with a return: `return \"ok\";`; or return in every branch: an `if` and " ++
-            "its `else`, a `switch` with a `default`, a `try` and its `catch` (a return " ++
-            "inside a loop does not count: the loop may not run)",
+            "its `else`, a `switch` with a `default`, a `try` and its `catch` (a " ++
+            "return inside a loop does not count, as the loop may not run, unless it is a " ++
+            "`while (true)` with no `break`)",
     ),
     .get_writes = related_text(
         "a GET's [handle] writes",
@@ -1878,8 +1881,7 @@ const texts_status = .{
             "fails; any other write can change no row, or more than one; the server " ++
             "compares the rows the write says with the rows SQLite changed (not those " ++
             "a trigger or a foreign key's action changed), and fails the action, " ++
-            "nothing saved, when they differ; the count is a whole number written out, " ++
-            "or \"any\"",
+            "nothing saved, when they differ; the count is a whole number, or \"any\"",
         "end the call with `{ rows: 1 }`, or with `{ rows: \"any\" }` when it may rightly " ++
             "change any number:",
     ),
@@ -2307,12 +2309,12 @@ const texts_phase_code = .{
         "the rows of a query are given to the [handle] under the name it is returned by",
         "return every query under a name, or remove the one not needed",
     ),
-    .prefetch_order_differs = error_text(
-        "a [prefetch] returns its queries in another order than it makes them",
-        "out of order",
-        "the server matches a query to its name by position, so the order is the same " ++
-            "for the build, the server and the sidecar",
-        "return the queries in the order they are made, each once",
+    .prefetch_query_twice = error_text(
+        "a [prefetch] returns one query under two names",
+        "returned already",
+        "a query's rows are given to the [handle] once, under the one name it is returned by",
+        "return it under one name; to read the rows under another, name them in the " ++
+            "[handle]: `const other = ctx.prefetched.order;`",
     ),
     .prefetch_too_many_queries = error_text(
         std.fmt.comptimePrint("a [prefetch] declares more than {d} queries", .{

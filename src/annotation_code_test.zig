@@ -266,3 +266,150 @@ test "code: an arrow that is a regular expression ends with its line" {
     const read = try handle_checks.render_read(arena.allocator(), code, function, "//", "ctx");
     try testing.expectEqual(@as(usize, 1), read.status_tests.items.len);
 }
+
+test "code: a call of `db` is put together where its method stands" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+
+    const cases = [_][2][]const u8{
+        .{ "db.query<Item>(a);", "db.query(      a);" },
+        .{ "db.query<A<\nB>> (a);", "db.query(  \n     a);" },
+        .{ "return db\n    .queryAll(a);", "return   \n  db.queryAll(a);" },
+        .{ "db.\n   execute(a);", "   \ndb.execute(a);" },
+        // Too near the line's start, a comment between, another's.
+        .{ "db\n.query(a);", "db\n.query(a);" },
+        .{ "db /* a */ .query(a);", "db /* a */ .query(a);" },
+        .{ "db?.query(a);", "db?.query(a);" },
+        .{ "my\n    .query<Item>(a);", "my\n    .query<Item>(a);" },
+        .{ "db\n    .close(a);", "db\n    .close(a);" },
+    };
+    for (cases) |case| {
+        const read = try annotation_code.code_read(arena.allocator(), "a.ts", case[0]);
+        try testing.expectEqualStrings(case[1], read.code);
+    }
+}
+
+test "code: a name of the file's own is marked, and called is no call of ours" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+
+    const Case = struct { []const u8, []const u8, usize };
+    const cases = [_]Case{
+        // A parameter, taken apart or not; a `const`, a loop, a `catch`.
+        .{ "a.map((worker) => worker.label());", "a.map((worker) => _orker.label());", 2 },
+        .{ "a.map(worker => worker.name);", "a.map(worker => worker.name);", 2 },
+        .{ "a.map(({ action }) => f({ action }));", "a.map(({ action }) => f({ action }));", 2 },
+        .{ "{ const fetch = f; fetch(a); }", "{ const fetch = f; _etch(a); }", 2 },
+        .{ "for (const worker of a) worker.b();", "for (const worker of a) _orker.b();", 2 },
+        // The file's own function, before it is declared and after.
+        .{ "fetch(a); function fetch(a) {}", "_etch(a); function fetch(a) {}", 2 },
+        .{ "export const fetch = a => a; fetch();", "export const fetch = a => a; _etch();", 2 },
+        // A method's name, and a private one's call.
+        .{ "a = { fetch(a) { } };", "a = { _etch(a) { } };", 1 },
+        .{
+            "class A { #fetch() { } b() { this.#fetch(); } }",
+            "class A { #_etch() { } b() { this.#_etch(); } }",
+            2,
+        },
+        // Inside a template's `${}`.
+        .{ "`${a.map((worker) => worker.b())}`;", "`${a.map((worker) => _orker.b())}`;", 2 },
+
+        // Not the file's: nothing declares it there.
+        .{ "worker.charge(a); fetch(a);", "worker.charge(a); fetch(a);", 0 },
+        .{ "{ const worker = a; } worker.b();", "{ const worker = a; } worker.b();", 1 },
+        .{ "a.map((worker) => a); worker.b();", "a.map((worker) => a); worker.b();", 1 },
+        .{ "import { fetch } from \"u\"; fetch(a);", "import { fetch } from \"u\"; fetch(a);", 0 },
+        .{ "a.fetch(b); f({ fetch: b });", "a.fetch(b); f({ fetch: b });", 0 },
+        .{ "a.map((w = worker.b()) => w);", "a.map((w = worker.b()) => w);", 0 },
+        // What a phase is given holds none of them.
+        .{
+            "// [handle] .t\nexport function h(ctx, db, worker) { worker.b(); }",
+            "// [handle] .t\nexport function h(ctx, db, worker) { worker.b(); }",
+            0,
+        },
+        .{
+            "// [handle] .t\n/** It. */\nexport const h = ({ fetch }) => fetch(a);",
+            "// [handle] .t\n/** It. */\nexport const h = ({ fetch }) => fetch(a);",
+            0,
+        },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        const read = try annotation_code.code_read(arena.allocator(), "a.ts", case[0]);
+        try testing.expectEqualStrings(case[1], read.code);
+        try testing.expectEqual(case[2], read.own.len);
+        for (read.own) |at| try testing.expect(read.is_own(at));
+    }
+}
+
+test "code: a module named in a type is marked, and one imported when it runs is not" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+
+    const types = [_][]const u8{
+        "let a: import(\"kissly\").Page;",
+        "type A = import('kissly').Page;",
+        "let a: import(\"kissly\").Page[] | null;",
+        "let a: Map<string, import(\"kissly\").a.Page>;",
+        "function f(a: import(\"kissly\").Page): void {}",
+        "let a: typeof import(\"kissly\");",
+        "b(a as import(\"kissly\").Page);",
+    };
+    for (types) |content| {
+        errdefer std.debug.print("{s}\n", .{content});
+        const read = try annotation_code.code_read(arena.allocator(), "a.ts", content);
+        try testing.expectEqualStrings(content, read.code);
+        try testing.expectEqual(1, read.own.len);
+        try testing.expect(read.is_own(std.mem.indexOfAny(u8, content, "\"'").?));
+    }
+    const values = [_][]const u8{
+        "const a = import(\"kissly\");",
+        "const a = import(\"kissly\").worker;",
+        "const a = (await import(\"kissly\")).worker;",
+        "import(\"kissly\").then(a);",
+        "const a = import(\"kissly\") as Page;",
+        "const a = typeof import(\"kissly\");",
+        "const a = [import(\"kissly\").a];",
+        "const a = require(\"kissly\").Page;",
+    };
+    for (values) |content| {
+        errdefer std.debug.print("{s}\n", .{content});
+        const read = try annotation_code.code_read(arena.allocator(), "a.ts", content);
+        try testing.expectEqual(0, read.own.len);
+    }
+}
+
+/// A handle of `body` and a render of it, in a file that imports `worker`.
+fn test_own(comptime body: []const u8, expected: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+
+    const content = "import { worker } from \"kissly\";\n// [handle] .t\n" ++
+        "export function handle(ctx, db) {\n  " ++ body ++ "\n  return \"ok\";\n}\n";
+    errdefer std.debug.print("{s}", .{content});
+    try testing.expectEqualStrings(expected, try test_refusals(arena.allocator(), content));
+}
+
+test "code: a name of the file's own is refused nothing, and ours stays ours beside it" {
+    try test_own("ctx.data.a.map((worker) => worker.name);", "");
+    try test_own("ctx.data.a.map(({ worker }) => ({ worker, a: worker.label() }));", "");
+    try test_own("const s = `${ctx.data.a.map((worker) => worker.label())}`;", "");
+    try test_own("for (const worker of ctx.data.a) { f(worker); worker.label(); }", "");
+    try test_own("const fetch = (a) => a; fetch(ctx.id);", "");
+    try test_own("const f = { fetch(a) { return a; } }; f.fetch(ctx.id);", "");
+    try test_own("const Math = ctx.data.sums; Math.random();", "");
+    // Given ours under that name, each is refused where it is given.
+    const passed = "worker_not_called worker\n";
+    try test_own("((worker) => worker.charge(ctx.id, {}))(worker);", passed);
+    try test_own("[worker].map((worker) => worker.charge(ctx.id, {}));", passed);
+    try test_own("const f = (w = worker) => w;", passed);
+    try test_own("{ const worker = 1; } f(worker);", passed);
+    try test_own(
+        "const s = `${ctx.data.a.map((worker) => worker.b())}${worker.charge(ctx.id, {})}`;",
+        "worker_call_in_template `${ctx.data.a.map((worker) => worker.b())}" ++
+            "${worker.charge(ctx.id, {})}`\n",
+    );
+    try test_own("{ const fetch = f; } fetch(ctx.id);", "outside_reached fetch(ctx.id)\n");
+    try test_own("f.map((fetch) => 1); fetch(ctx.id);", "outside_reached fetch(ctx.id)\n");
+    try test_own("const Date = 1; Math.random();", "randomness_unseeded Math.random()\n");
+}

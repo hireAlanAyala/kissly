@@ -26,7 +26,7 @@ const client_wire = @import("dte/client_wire.zig");
 const sse = @import("dte/sse.zig");
 const marks = @import("dte/marks.zig");
 
-const Connection = ConnectionType(SimIO, App.request_body_max, build);
+const Connection = ConnectionType(SimIO, App.request_body_max, true);
 
 /// The browser engine's build these tests' requests state and their
 /// events are stamped with. The connection reads it, and compares it
@@ -67,7 +67,7 @@ const Harness = struct {
             &h.pool,
             &h.bounds,
         );
-        h.bounds = .{};
+        h.bounds = .{ .engine_build = build };
         h.fd = 0;
         h.ready = 0;
         h.sent = 0;

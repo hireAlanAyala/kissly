@@ -15,6 +15,36 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   others makes no difference (58,029 and 57,185). Every address goes to the action it went to
   before. Rust's handlers still try each in turn.
 
+- [#283](https://github.com/hireAlanAyala/kissly/pull/283)
+
+  The build takes ordinary code it refused. Each of these is now yours to write:
+
+  - any comment under an annotation. A misspelt directive (`// mtach POST /orders`) is still
+    an error.
+  - a function of your own called `fetch`, `worker` or `action`, and calls of it.
+  - `import type` and `export type` from `kissly`, in any form.
+  - a prefetch that returns its queries in another order than it makes them. One query returned
+    under two names is still an error, now `prefetch_query_twice` (it was
+    `prefetch_order_differs`).
+  - type parameters on an action's function, unless they hold a `(`.
+  - `while (true)` or `for (;;)` with no `break` as the end of a handle.
+  - `db.query<Item>(...)`, and `db` and `.execute(...)` on two lines.
+  - a count that is computed: `{ rows: ids.length }`, in Zig `.{ .rows = n }`. It must still be
+    said, and a number that can be no count is still an error.
+  - in Zig, `const worker = t.worker;` and `const action = t.action;` at the top of a file.
+
+- [#282](https://github.com/hireAlanAyala/kissly/pull/282)
+
+  Under `kissly dev`, a save of a page's own code (`on…`, `{{ }}`, a `<script type="kissly">`)
+  compiles no server: it takes what a save of a page's text takes. Each such save compiled the
+  whole server, for two numbers in it. A deployed server is as it was: what it serves is compiled
+  into it.
+
+- [#282](https://github.com/hireAlanAyala/kissly/pull/282)
+
+  Under `kissly dev`, another name for an action's file, or for the function under an annotation,
+  compiles no server: the server reads neither.
+
 - [#279](https://github.com/hireAlanAyala/kissly/pull/279)
 
   What a handler or a worker answered is kept when its process ends right after. On a busy

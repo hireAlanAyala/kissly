@@ -464,6 +464,13 @@ test "return missing: a handle that returns or throws at its end, or in every br
         "  switch (ctx.id) { case 1: case 2: return \"a\"; default: return \"ok\"; }\n",
         "  switch (ctx.id) { default: return \"ok\"; case 1: { return \"a\"; } }\n",
         "  switch (ctx.id) { case 1: ctx.now; default: throw 1; }\n",
+        // A loop with no end: what leaves it returns. A `break` in it
+        // may be another's.
+        "  while (true) { if (ctx.id) return \"ok\"; }\n",
+        "  while ( true ) { switch (ctx.id) { case 1: break; } return \"ok\"; }\n",
+        "  for (;;) return \"ok\";\n",
+        "  for ( ; ; ) { for (const a of ctx.data) { break; } }\n",
+        "  do { if (ctx.id) return \"ok\"; } while (true);\n",
         // A `try`: with its `catch`, or by its `finally` alone.
         "  try { return \"ok\"; } catch (e) { return \"a\"; }\n",
         "  try { return \"ok\"; } catch { throw 1; } finally { ctx.now; }\n",
@@ -504,11 +511,16 @@ test "return missing: a handle with a path to its end is refused at its last bra
         "  switch (ctx.id) { case 1: return \"a\"; default: ctx.now; }\n",
         "  try { return \"ok\"; } catch (e) { ctx.now; }\n",
         "  try { ctx.now; } catch (e) { return \"ok\"; }\n",
-        // A loop never counts: it may not run.
+        // A loop does not count: it may not run, or may be left.
         "  for (const a of ctx.data) { return \"ok\"; }\n",
-        "  while (true) { return \"ok\"; }\n",
-        "  do { return \"ok\"; } while (true);\n",
-        "  for (;;) return \"ok\";\n",
+        "  while (ctx.id) { return \"ok\"; }\n",
+        "  while (true && ctx.id) { return \"ok\"; }\n",
+        "  for (; ctx.id;) return \"ok\";\n",
+        "  while (true) { if (ctx.id) break; return \"ok\"; }\n",
+        "  for (;;) { if (ctx.id) break; return \"ok\"; }\n",
+        "  do { if (ctx.id) break; return \"ok\"; } while (true);\n",
+        "  do { return \"ok\"; } while (ctx.id);\n",
+        "  a: while (true) { for (;;) { break a; } }\n",
         // Out of a block by its label.
         "  out: { if (ctx.id) break out; return \"ok\"; }\n",
         // A return of a function written inside is not the handle's.
@@ -611,7 +623,7 @@ test "rows: options that do not say them, refused at the options" {
         \\  );
         \\  db.execute("UPDATE a SET b = 1", [], { row: 1 });
         \\  db.execute("UPDATE a SET b = 2", [], options);
-        \\  db.execute("UPDATE a SET b = 3", [], { rows });
+        \\  db.execute("UPDATE a SET b = 3", [], { row });
         \\  db.execute("UPDATE a SET b = 4", [], { ...options });
         \\  db.execute('UPDATE a SET b = \'5\'', [], {});
         \\  db.execute(`
@@ -647,18 +659,38 @@ test "rows: options that do not say them, refused at the options" {
     });
 }
 
-test "rows: a count not written out, refused at the count" {
+test "rows: a count that is not written out is the server's to compare" {
     try test_rows_refused(test_wrap(
         \\  db.execute("UPDATE a SET b = 1", [], { rows: count });
+        \\  db.execute("UPDATE a SET b = 2", [], { rows: ctx.data.ids.length /* 1 */ });
+        \\  db.execute("UPDATE a SET b = 3", [], { rows });
+        \\  db.execute("UPDATE a SET b = 4", [], { rows, });
+        \\  db.execute("UPDATE a SET b = 5", [], { rows: -n });
+        \\  db.execute("UPDATE a SET b = 6", [], { rows: 1 + n });
+        \\  db.execute("UPDATE a SET b = 7", [], { rows: a ? 1 : "any" });
+        \\  db.execute("UPDATE a SET b = 8", [], { rows: `any` });
+        \\  db.execute("UPDATE a SET b = 9", [], { rows: 1_000 });
+        \\  db.execute("UPDATE a SET b = 8", [], {
+        \\    rows: // one
+        \\      one(1, 2),
+        \\  });
+        \\  return "ok";
+        \\
+    ), &.{});
+}
+
+test "rows: what is written out and is no count, refused at the count" {
+    try test_rows_refused(test_wrap(
+        \\  db.execute("UPDATE a SET b = 1", [], { rows: "1" });
         \\  db.execute("UPDATE a SET b = 2", [], { rows: -1 });
         \\  db.execute("UPDATE a SET b = 3", [], { rows: 4294967296 });
         \\  db.execute("UPDATE a SET b = 4", [], { rows: "all" });
         \\  db.execute("UPDATE a SET b = 5", [], { rows: 1.5, });
-        \\  db.execute("UPDATE a SET b = 6", [], { rows: ctx.data.n /* 1 */ });
-        \\  db.execute("UPDATE a SET b = 7", [], { rows: `any` });
+        \\  db.execute("UPDATE a SET b = 6", [], { rows: 1e3 /* 1 */ });
+        \\  db.execute("UPDATE a SET b = 7", [], { rows: `all` });
         \\  db.execute("UPDATE a SET b = 8", [], {
         \\    rows: // one
-        \\      one(1, 2),
+        \\      'one',
         \\  });
         \\  return "ok";
         \\

@@ -34,13 +34,13 @@ const log = marks.wrap_log(std.log.scoped(.connection));
 /// binding's): the parser refuses a longer body, and the receive buffer
 /// holds a request's headers and a body of that size whole.
 ///
-/// `engine_build`: the build of the browser's engine the project's pages
-/// use, zero for none, which decides which client a request is
-/// (`http.Client.of`) and stamps what a refusal tells the engine.
+/// `engine`: whether the project's pages use the browser's engine, which
+/// decides which client a request is (`http.Client.of`). Its build, which
+/// stamps what a refusal tells the engine, is `Bounds.engine_build`.
 pub fn ConnectionType(
     comptime IO: type,
     comptime request_body_max: u32,
-    comptime engine_build: u128,
+    comptime engine: bool,
 ) type {
     return struct {
         const Connection = @This();
@@ -90,7 +90,7 @@ pub fn ConnectionType(
         pub const refusal_of = connection_refusal.RefusalType(
             Connection,
             request_body_max,
-            engine_build,
+            engine,
         );
 
         /// The upload of a packed file to a development server
@@ -540,7 +540,7 @@ pub fn ConnectionType(
                     assert(parsed.total_len > 0);
                     assert(parsed.total_len <= conn.recv_pos);
                     assert(conn.request == null);
-                    conn.request = http.Request.of(&parsed, engine_build != 0);
+                    conn.request = http.Request.of(&parsed, engine);
                     conn.request_consumed = parsed.total_len;
                     conn.state = .ready;
                 },

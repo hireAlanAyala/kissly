@@ -110,6 +110,26 @@ test "declaration_parse: a TypeScript function, its header and its body" {
             .header = "export const save = function (ctx) ",
             .body = "\n  return \"ok\";\n}",
         },
+        // Type parameters, which are gone when it runs.
+        .{
+            .content = "export function handle<T extends C<{ id: string }>, U = A[]>(ctx: T) {\n" ++
+                "}\n",
+            .name = "handle",
+            .header = "export function handle<T extends C<{ id: string }>, U = A[]>(ctx: T) ",
+            .body = "\n}",
+        },
+        .{
+            .content = "export const save = async <T,>(ctx: T): Promise<T> => {\n};\n",
+            .name = "save",
+            .header = "export const save = async <T,>(ctx: T): Promise<T> => ",
+            .body = "\n}",
+        },
+        .{
+            .content = "export const save = function <T>(ctx: T) {\n};\n",
+            .name = "save",
+            .header = "export const save = function <T>(ctx: T) ",
+            .body = "\n}",
+        },
         // An object type among the parameters, and as the return type.
         .{
             .content = "export function handle(ctx: Ctx<{ id: string }>, db: WriteDb): " ++
@@ -254,8 +274,18 @@ test "declaration_parse: what it refuses, one case at least for each refusal" {
             .content = "export const handle = (a) => (b) => {\n  return a + b;\n};\n",
             .refusal = .arrow_nested,
         },
-        .{ .content = "export function handle<T>(ctx: T) {\n}\n", .refusal = .type_parameters },
-        .{ .content = "export const handle = <T>(ctx: T) => {\n};\n", .refusal = .type_parameters },
+        .{
+            .content = "export function handle<T = () => A>(ctx: T) {}\n",
+            .refusal = .type_parameters,
+        },
+        .{
+            .content = "export const handle = <T, (ctx: T) => {\n};\n",
+            .refusal = .type_parameters,
+        },
+        .{
+            .content = "export function handle<T extends (A)>(ctx: T) {}\n",
+            .refusal = .type_parameters,
+        },
         .{ .content = "export default function (ctx) {\n}\n", .refusal = .default_export },
         .{ .content = "export default async function a() {\n}\n", .refusal = .default_export },
         .{ .content = "export default (ctx) => {\n};\n", .refusal = .not_function },
@@ -545,7 +575,9 @@ test "walk: each refusal of a declaration, at the name it declares, under its an
             .name = "save",
         },
         .{
-            .content = "// [handle] .save\nexport function save<T>(ctx: T) {\n}\n",
+            .content = "// [handle] .save\n" ++
+                "export function save<T extends () => void>(ctx: T) {\n" ++
+                "}\n",
             .kind = .function_type_parameters,
             .column = 17,
             .name = "save",
@@ -643,35 +675,29 @@ test "walk: each refusal of a declaration, at the name it declares, under its an
 
 // --- What may stand between an annotation and its function ---
 
-test "walk: a comment between an annotation and its function is refused, at its line" {
+test "walk: a directive lost between an annotation and its function is refused, at its line" {
     // At the comment, under the annotation it stands under.
     const cases = [_]struct {
         content: []const u8,
         path: []const u8,
         line: u32,
+        column: u32 = 1,
         operation: []const u8,
     }{
-        .{
-            .content = "// [handle] .save\n// saves the note\nexport function handle() {\n" ++
-                "  return \"ok\";\n}\n",
-            .path = "t.ts",
-            .line = 2,
-            .operation = "save",
-        },
-        .{
-            .content = "// [route] .get\n// match GET /a\n/// Reads it.\npub fn route() void {}\n",
-            .path = "test.zig",
-            .line = 3,
-            .operation = "get",
-        },
-        // A mistyped directive.
+        // Mistyped.
         .{
             .content = "// [worker] .send\n// tiemout 2m\nexport async function send() {}\n",
             .path = "t.ts",
             .line = 2,
             .operation = "send",
         },
-        // Another phase's directive.
+        .{
+            .content = "// [route] .get\n// match GET /a\n/// live\npub fn route() void {}\n",
+            .path = "test.zig",
+            .line = 3,
+            .operation = "get",
+        },
+        // Another phase's.
         .{
             .content = "// [route] .get\n// match GET /a\n// every 5m\n" ++
                 "export function route() {}\n",
@@ -679,39 +705,101 @@ test "walk: a comment between an annotation and its function is refused, at its 
             .line = 3,
             .operation = "get",
         },
+        // In a comment of another form, whose function is bound after it.
         .{
-            .content = "// [cron] .purge\n// every 1m\n// what follows\n",
+            .content = "// [route] .get\n// match GET /a\n/* live */ export function route() {}\n",
             .path = "t.ts",
             .line = 3,
-            .operation = "purge",
+            .column = 4,
+            .operation = "get",
+        },
+        .{
+            .content = "// [route] .get\n// match GET /a\n/**\n * Reads it.\n * live\n */\n" ++
+                "export function route() {}\n",
+            .path = "t.ts",
+            .line = 5,
+            .column = 2,
+            .operation = "get",
         },
     };
     for (cases) |case| {
+        errdefer std.debug.print("{s}\n", .{case.content});
         try test_walk_refused(case.content, case.path, .{
             .kind = .comment_under_annotation,
             .path = case.path,
             .line = case.line,
-            .column = 1,
+            .column = case.column,
             .operation = case.operation,
         }, "", 1);
     }
+}
 
-    // A comment under a handle with nothing to write: the render after
-    // it is bound all the same.
-    try test_walk_refused(
-        "// [handle] .list\n// nothing to write\n\n// [render] .list\n" ++
-            "export function render() {}\n",
-        "t.ts",
+test "walk: a comment between an annotation and its function is a comment" {
+    const cases = [_]struct {
+        content: []const u8,
+        path: []const u8 = "t.ts",
+        line: u32,
+    }{
         .{
-            .kind = .comment_under_annotation,
-            .path = "t.ts",
-            .line = 2,
-            .column = 1,
-            .operation = "list",
+            .content = "// [handle] .save\n// saves the note\nexport function save() {}\n",
+            .line = 3,
         },
-        "",
-        2,
-    );
+        .{
+            .content = "// [route] .get\n// match GET /a\n/// Reads it.\npub fn save() void {}\n",
+            .path = "test.zig",
+            .line = 4,
+        },
+        // A directive after a comment is read, and so is one before.
+        .{
+            .content = "// [route] .get\n// Reads it.\n// match GET /a\n// Once.\n" ++
+                "export function save() {}\n",
+            .line = 5,
+        },
+        .{
+            .content = "// [handle] .save\n/**\n * Saves the note.\n * @param ctx the action\n" ++
+                " */\nexport function save() {}\n",
+            .line = 6,
+        },
+        .{ .content = "// [handle] .save\n/* it */ export function save() {}\n", .line = 2 },
+        .{ .content = "// [handle] .save\n/* a\n b */ export function save() {}\n", .line = 3 },
+        .{ .content = "// [handle] .save\n/* a */ // b\nexport function save() {}\n", .line = 3 },
+        // What is commented out is no annotation.
+        .{
+            .content = "// [handle] .save\n/*\n// [render] .save\nexport function old() {}\n*/\n" ++
+                "export function save() {}\n",
+            .line = 6,
+        },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("{s}\n", .{case.content});
+        var result = try test_walk(case.content, case.path);
+        defer result.deinit();
+
+        try build_diagnostic.expect_errors(&result.files, &result.diagnostics, &.{});
+        try std.testing.expectEqual(@as(usize, 1), result.annotations.items.len);
+        const ann = result.annotations.items[0];
+        try std.testing.expectEqualStrings("save", ann.binding.function.name);
+        try std.testing.expectEqual(case.line, ann.binding.function.line);
+        try std.testing.expectEqual(ann.phase == .translate, ann.route_match != null);
+    }
+
+    // Under a [cron], and under a handle with nothing to write: what
+    // comes after it is read all the same.
+    const unbound = [_]struct { []const u8, usize }{
+        .{ "// [cron] .purge\n// every 1m\n// what follows\n", 1 },
+        .{
+            "// [handle] .list\n// nothing to write\n\n// [render] .list\n" ++
+                "export function render() {}\n",
+            2,
+        },
+    };
+    for (unbound) |case| {
+        var result = try test_walk(case[0], "t.ts");
+        defer result.deinit();
+
+        try build_diagnostic.expect_errors(&result.files, &result.diagnostics, &.{});
+        try std.testing.expectEqual(case[1], result.annotations.items.len);
+    }
 }
 
 test "walk: a comment above the annotation, and directives under it, bind the function" {
