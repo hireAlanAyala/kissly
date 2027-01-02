@@ -44,9 +44,22 @@ the ones more than one agent met first.
   actions is composition of actions and they're supposed to feel like piping in unix."
   Designed the same day. Advice: no new primitive in an action. In Unix the pipe is in the shell,
   and our only shell is the page: a caller that is a program has no place in `check`.
-- [ ] OWNER: `kissly check` runs a program that calls the application, as `benchmark` does, and
-  writes down what it sent as steps of a test. By a line `callers` in `.framework` (advised), by
-  `kissly check -- <program>`, or not now.
+- [ ] **Kept input is printed as steps** (owner, 2027-01-02: "the right peimtiice having a way to use
+  the terminal and CLI to send pieces of my saved server input straight into check"). `repl` reads
+  steps from a pipe already, and a file of them is a test. Missing is what prints them:
+  `kissly failures --steps | kissly repl empty`. OWNER: that word, and that it prints the answer
+  each step got (advised: yes to both; a person still writes the rule the test is for).
+- [ ] First for it: under `dev` no call is dropped (8 a tick are kept now), and the printer says how
+  many are missing. A value the server made with `random` breaks a later step, loudly.
+- [ ] OWNER asked: "Is history a better word?" Advised: yes. `kissly history | kissly repl empty`:
+  `failures` is what went wrong, `history` all that came in, and it takes the place of
+  `failures --calls`. On a live site, which keeps only failures, it says so and prints nothing.
+  With the owner, the same day: `--from` and `--to`, each a time or a request's reference, both
+  included; left out, they mean all. Each step is printed with its time and reference. It warns
+  when a step uses an id that no printed step made. No search, no editing, no watching.
+- [ ] Owner: "Imagine compositing this with our other tools. Then have a fable designer feel this out.
+  Have it ready our primtiives essay and work on the cli tools design." Being designed.
+- [ ] Set aside for it: `kissly check` runs a program that calls the application.
 - [ ] OWNER: an action that names the next one from its handle waits, with `again` (advised): a cron
   over the rows that are owed does it, and it invites cutting one save in two.
 - [ ] OWNER: a guide recipe: a whole is made in parts, each part is rows, one last small write makes
