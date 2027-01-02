@@ -769,10 +769,21 @@ no license. Taking a file out hides it from now on; it stays in the history.
   - What it cannot hide: the program Kissly hands out holds each adapter's SDK, because a
     developer's computer builds with it. Rust and Zig are compiled there from source, and the
     TypeScript one is JavaScript. So whoever installs Kissly can read those.
-  - [ ] To make that less (ruled by the owner the same day: "Yes do the how to hide more"):
-    the part all languages share is handed out compiled, and the SDK in front of it stays
-    thin. Being designed: what is readable on a developer's computer today, what can be
-    compiled, and what taking out our comments alone would do.
+  - [ ] To make that less (ruled by the owner the same day: "Yes do the how to hide more").
+    Designed, with trials. An installed Kissly puts 10.3 MB of our source on a developer's
+    disk: a quarter is comments, a quarter is tests. In this order:
+    1. Comments are taken out of what is handed out. Lines stay where they are, so an
+       error still leads to ours; the program made was the same, byte for byte. The notices
+       of TigerBeetle and SQLite stay, and what an editor shows of a name a developer uses.
+    2. Our tests are taken out too.
+    3. The part all languages share is carried compiled. It works, costs about a day, and
+       hides 3 in 100 parts of the source, so it comes last. `kissly check` reads its source
+       today, which has to end first.
+    - One tool does it for this and for the public repository's copy, by the marks on
+      comments above. One test holds it: each file handed out is on a list, or is refused.
+    - Not done: a compiled server (it means one server for every project), and TypeScript
+      made short (a developer's error would say `at be (3:19)`).
+    - OWNER: are the server, the scanner and `check` public? If so, 1 and 2 are nearly all.
   - The guide for writing one (`ADAPTER.md`) stays public (ruled by the owner, 2027-01-01:
     "Yes the guide stays public but we keep some secret sauce"). Advised for the line:
     public are the contract, the tests an author must pass and one small example; private
