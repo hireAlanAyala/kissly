@@ -2,7 +2,7 @@ test: a generated file too long for one page comes page after page
 
 kissly POST /builds/$build {"files": 0, "zig": 2, "plans": 0}
     -> start_build ok
-kissly POST /builds/$build/names {"files": [[":operations", "f8b3fc4d822ba47de44f6d5c983ca915"]]}
+kissly POST /builds/$build/names {"files": [[":operations", "f8b3fc4d822ba47de44f6d5c983ca915"], [":options", "d3e930dc9cf80a14cd731ebfad4bb45f"]]}
     -> name_files ok
 kissly POST /builds/$build/files {"path": ":operations", "text_hash": "f8b3fc4d822ba47de44f6d5c983ca915", "bytes": 32, "parts": 1, "language": 0, "facts_text_hash": "909181783c1d71d557b786bef241e9b5", "facts_parts": 1, "facts_bytes": 81, "facts_hash": "ae5c3d459764168389e20cfa4df68f2c", "source": "YWU1YzNkNDU5NzY0MTY4Mzg5ZTIwY2ZhNGRmNjhmMmM=", "facts": "W1swLDE0LDAsMCwwLG51bGwsMCwwLDEsMCwiIiwicm9vdCIsIiJdLFsxLDE0LDAsMCwwLG51bGwsMCwwLDEsNDAwLCIiLCJsYXN0IiwiIl1d"}
     -> save_file ok
@@ -10,7 +10,9 @@ kissly POST /builds/$build/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45
     -> put_piece ok
 kissly POST /builds/$build/texts {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "bytes": 38, "parts": 1}
     -> check_text ok
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$build/parts/0
+    -> make_part ok
+kissly POST /builds/$build/seal {}
     -> seal_build ok
 kissly GET /builds/$build/outputs/project/0
     -> get_output ok

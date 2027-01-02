@@ -238,7 +238,7 @@ pub const Fault = enum {
     /// the same project, as it would be if the application remembered wrong.
     /// Planted in a series of small changes.
     output_stale,
-    /// It says of a project it takes that it is too large.
+    /// It says of an action it takes that it is too large.
     project_not_taken,
     /// It is gone when the build is to be sealed.
     gone_at_seal,
@@ -399,6 +399,8 @@ pub const Fetched = struct {
 /// application is asked another way, it is this that changes, and until then
 /// the run fails: no build would have fetched its files.
 const Asked = union(enum) {
+    /// That a part of its lines is made.
+    part,
     seal,
     /// The first part of the build's generated file.
     project: Id,
@@ -417,6 +419,7 @@ const Asked = union(enum) {
         if (rest.len <= @sizeOf(Id) or rest[@sizeOf(Id)] != '/') return .other;
         const id: Id = rest[0..@sizeOf(Id)].*;
         const what = rest[@sizeOf(Id)..];
+        if (std.mem.startsWith(u8, what, "/parts/")) return .part;
         if (std.mem.eql(u8, what, "/seal")) return .seal;
         if (std.mem.eql(u8, what, "/outputs/project/0")) return .{ .project = id };
         if (std.mem.eql(u8, what, "/outputs/manifest/0")) return .{ .manifest = id };
@@ -614,7 +617,7 @@ pub const Between = struct {
     fn fetched_add(between: *Between, asked: Asked) !void {
         const id = switch (asked) {
             .project, .manifest => |id| id,
-            .seal, .other => return,
+            .part, .seal, .other => return,
         };
         between.mutex.lock();
         defer between.mutex.unlock();
@@ -623,7 +626,7 @@ pub const Between = struct {
         switch (asked) {
             .project => entry.value_ptr.project += 1,
             .manifest => entry.value_ptr.manifest += 1,
-            .seal, .other => unreachable, // Returned above.
+            .part, .seal, .other => unreachable, // Returned above.
         }
     }
 
@@ -650,10 +653,11 @@ pub const Between = struct {
                 }
             },
             .manifest => if (fault == .manifest_changed) try answer.text_change(),
-            .seal => if (fault == .project_not_taken) {
-                answer.* = try Message.answer_make(arena, "<p id=\"answer\">too_large</p>");
+            .part => if (fault == .project_not_taken) {
+                const too_large = "<p id=\"answer\">action_too_large</p>";
+                answer.* = try Message.answer_make(arena, too_large);
             },
-            .other => {},
+            .seal, .other => {},
         }
     }
 };
@@ -750,14 +754,14 @@ test "compile compare app: what a build says, and what is no word of it" {
 
 test "compile compare app: what each sample is, and that none is left out" {
     const made: Said = .{ .made = .{ .build = "", .named = 1, .sent = 1, .known = 0 } };
-    const large: Said = .{ .not_yet = .{ .why = "ProjectTooLarge", .file = "" } };
+    const large: Said = .{ .not_yet = .{ .why = "ActionTooLarge", .file = "" } };
     const gone: Said = .{ .failed = .{ .why = "SendFailed", .file = "" } };
 
     for ([_]struct { given: Verdict.Given, verdict: Verdict }{
         .{ .given = given_of(made, null), .verdict = .same },
         .{
-            .given = given_of(large, "ProjectTooLarge"),
-            .verdict = .{ .not_yet = "ProjectTooLarge" },
+            .given = given_of(large, "ActionTooLarge"),
+            .verdict = .{ .not_yet = "ActionTooLarge" },
         },
         .{ .given = given_of(large, null), .verdict = .{ .fault = .not_taken } },
         .{ .given = given_of(large, "FileTooLarge"), .verdict = .{ .fault = .expected_otherwise } },
@@ -808,8 +812,8 @@ test "compile compare app: the list of what is not taken names a sample once" {
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
-    const expected = try Expected.parse(arena, "a FileTooLarge\nb/c ProjectTooLarge\n");
-    try testing.expectEqualStrings("ProjectTooLarge", expected.why("b/c").?);
+    const expected = try Expected.parse(arena, "a FileTooLarge\nb/c ActionTooLarge\n");
+    try testing.expectEqualStrings("ActionTooLarge", expected.why("b/c").?);
     try testing.expect(expected.why("b") == null);
     try testing.expectError(error.ExpectedTwice, Expected.parse(arena, "a X\na Y\n"));
     try testing.expectError(error.ExpectedUnread, Expected.parse(arena, "a\n"));
@@ -822,6 +826,7 @@ test "compile compare app: a request is told by its path, with the build it is o
     const manifest = Asked.of("GET /builds/" ++ id ++ "/outputs/manifest/0 HTTP/1.1");
     try testing.expectEqualStrings(id, &manifest.manifest);
     try testing.expect(Asked.of("POST /builds/" ++ id ++ "/seal HTTP/1.1") == .seal);
+    try testing.expect(Asked.of("POST /builds/" ++ id ++ "/parts/0 HTTP/1.1") == .part);
     for ([_][]const u8{
         "",
         "GET",

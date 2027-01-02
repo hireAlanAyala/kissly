@@ -124,11 +124,12 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     // A step is taken of a longer text only, so this request says another
     // size of it than one before.
     if (done >= data.parts) return .{ .status = .text_differs };
+    var run = parts.Run.from(cut, done);
     var hasher = if (ctx.prefetched.hashing) |*row|
-        parts.hash_resume(row.state.bytes, @as(u64, done) * limits.piece_bytes)
+        parts.hash_resume(row.state.bytes, run.bytes())
     else
         std.crypto.hash.sha2.Sha256.init(.{});
-    const run = step_hash(&hasher, cut, done, ctx.prefetched.pieces) catch
+    step_hash(&hasher, &run, ctx.prefetched.pieces) catch
         return .{ .status = .pieces_missing };
 
     if (!run.whole()) {
@@ -172,12 +173,11 @@ fn hashing_check(row: *const HashingRow) void {
 /// requests need not give the same.
 fn step_hash(
     hasher: *std.crypto.hash.sha2.Sha256,
-    cut: parts.Cut,
-    done: u32,
+    run: *parts.Run,
     pieces: []const PieceRow,
-) !parts.Run {
-    assert(done < cut.count());
-    var run = parts.Run.from(cut, done);
+) !void {
+    assert(!run.whole());
+    const done = run.next;
     for (pieces, 0..) |*piece, index| {
         // After a step there is the next one's first, and after the text's
         // last there is none: asked for, it is refused.
@@ -186,7 +186,6 @@ fn step_hash(
         hasher.update(piece.part_bytes.bytes);
     }
     if (!run.whole() and run.next - done < limits.hash_step_parts) return error.PartMissing;
-    return run;
 }
 
 // [render] .check_text

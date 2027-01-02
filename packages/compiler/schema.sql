@@ -64,6 +64,11 @@ CREATE TABLE facts (
   PRIMARY KEY (version, seq)
 ) WITHOUT ROWID;
 
+-- A part asks for the facts of its own actions, and for who names them: it
+-- reads no other's, or each part would read the whole project.
+CREATE INDEX facts_of_action ON facts (version, action);
+CREATE INDEX facts_of_kind ON facts (version, kind, name);
+
 CREATE TABLE reading_parts (         -- a part of a file's facts, which are too long for one action
   build INTEGER NOT NULL, path TEXT NOT NULL, text_hash TEXT NOT NULL,
   part INTEGER NOT NULL,             -- each after the one before it; the last has no row here
@@ -103,4 +108,13 @@ CREATE TABLE build_lines (           -- of which lines a build's files are
   number INTEGER NOT NULL,           -- the action's; -1: of the whole build
   lines_hash TEXT NOT NULL,
   PRIMARY KEY (build, number)
+) WITHOUT ROWID;
+
+CREATE TABLE parts_made (            -- a part of the lines that are not of the whole build
+  build INTEGER NOT NULL,
+  part INTEGER NOT NULL,             -- each after the one before it
+  made_to INTEGER NOT NULL,          -- the actions that have their lines, up to and with this part's
+  checksum INTEGER NOT NULL,         -- of the registry of these (`emit.registry_checksum`)
+  statuses_to INTEGER NOT NULL,      -- the project's own statuses that have theirs, by name
+  PRIMARY KEY (build, part)
 ) WITHOUT ROWID;

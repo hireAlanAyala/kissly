@@ -117,7 +117,7 @@ pub fn taken_not(err: orchestrator.Error) bool {
         error.FileTooLarge,
         error.FactsTooLarge,
         error.TextNotUtf8,
-        error.ProjectTooLarge,
+        error.ActionTooLarge,
         => true,
         error.OutOfMemory => unreachable, // Returned above.
         // The scan refused nothing in the project, so both files can be

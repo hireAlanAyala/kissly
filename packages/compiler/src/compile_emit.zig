@@ -121,6 +121,10 @@ pub fn input_of_scan(
 
 /// Why no file can be written from an input. Each is a condition that the
 /// scan's rules have held a project to, and that an emitter counts on.
+///
+/// The application makes the lines of each action with no more of the others at
+/// hand than they follow from (`make_part`). There it asks all of these, and
+/// the seal asks the two that no action has by itself, each marked so.
 pub const Unemittable = enum {
     /// Not the server's (`limits`).
     body_max,
@@ -128,11 +132,11 @@ pub const Unemittable = enum {
     registry_root,
     /// Its numbers are not in order, or one is twice or too high.
     registry_order,
-    /// A name that is no action's, or is there twice.
+    /// A name that is no action's, or is there twice: this the seal asks.
     registry_name,
     /// A status that cannot be one, or more than a project has.
     status,
-    /// An annotation's action has no number.
+    /// An annotation's action has no number: the seal asks it.
     action_unnumbered,
     /// Its file is of no language that has handlers.
     file_language,
@@ -153,7 +157,8 @@ pub const Unemittable = enum {
     worker_scheduled,
     /// A page is sent again of a worker, or of an action that writes.
     live_writes,
-    /// A worker names what is no action, or another worker.
+    /// A worker names what has no number, which its own part finds, or another
+    /// worker, which that one's does: it is told that it is named.
     worker_names_other,
     /// It names one twice, or more than it may.
     worker_names_many,
@@ -366,18 +371,27 @@ pub fn worker_declared(annotations: []const Annotation, name: []const u8) bool {
 /// The server's own is `registry_checksum_entries` (`src/dte/protocol.zig`).
 pub fn registry_checksum(registry: []const OperationEntry) u32 {
     assert(registry.len > 0);
-    var crc = std.hash.Crc32.init();
+    var checksum: u32 = 0;
     for (registry, 0..) |*entry, index| {
         // In the order of their numbers, none twice.
         if (index > 0) assert(entry.value > registry[index - 1].value);
-        assert(entry.name.len > 0);
-        assert(entry.name.len <= std.math.maxInt(u8));
-        var value: [2]u8 = undefined;
-        std.mem.writeInt(u16, &value, entry.value, .big);
-        crc.update(&value);
-        crc.update(&.{@intCast(entry.name.len)});
-        crc.update(entry.name);
+        checksum = registry_checksum_add(checksum, entry.value, entry.name);
     }
+    return checksum;
+}
+
+/// The checksum of a registry that goes on with one action more: `before` is
+/// the one of those before it, 0 of none.
+pub fn registry_checksum_add(before: u32, number: u16, name: []const u8) u32 {
+    assert(name.len > 0);
+    assert(name.len <= std.math.maxInt(u8));
+    // A CRC32 is its state with every bit turned, which is how it goes on.
+    var crc: std.hash.Crc32 = .{ .crc = ~before };
+    var value: [2]u8 = undefined;
+    std.mem.writeInt(u16, &value, number, .big);
+    crc.update(&value);
+    crc.update(&.{@intCast(name.len)});
+    crc.update(name);
     return crc.final();
 }
 
@@ -607,6 +621,10 @@ pub fn operations_end(w: anytype) !void {
 }
 
 pub fn emit_registry_checksum(w: anytype, registry: []const OperationEntry) !void {
+    try checksum_row(w, registry_checksum(registry));
+}
+
+pub fn checksum_row(w: anytype, checksum: u32) !void {
     try w.writeAll(
         \\/// Checksum of the registry above, as the scanner computed it from
         \\/// operations.json. A sidecar reports the checksum of its registry
@@ -616,7 +634,7 @@ pub fn emit_registry_checksum(w: anytype, registry: []const OperationEntry) !voi
     );
     try w.print(
         "pub const registry_checksum: u32 = 0x{x:0>8};\n",
-        .{registry_checksum(registry)},
+        .{checksum},
     );
 }
 

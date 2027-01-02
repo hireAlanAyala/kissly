@@ -30,7 +30,7 @@ kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd258
     -> save_file too_large
 expect SELECT (SELECT count(*) FROM files), (SELECT count(*) FROM facts), (SELECT count(*) FROM reading_parts)
     -> 0, 10, 2
-kissly POST /builds/$build/names {"files": [[":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"]]}
+kissly POST /builds/$build/names {"files": [[":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"], [":options", "d3e930dc9cf80a14cd731ebfad4bb45f"]]}
     -> name_files ok
 kissly POST /builds/$build/files {"path": ":operations", "text_hash": "b78d7ea226d8b1f2e4a7ffda8dd6ec08", "bytes": 32, "parts": 1, "language": 0, "facts_text_hash": "17d1dda762643831545d1d00a6835ced", "facts_parts": 1, "facts_bytes": 40, "facts_hash": "b77015dde00ce782a5b14748ccef66cb", "source": "Yjc3MDE1ZGRlMDBjZTc4MmE1YjE0NzQ4Y2NlZjY2Y2I=", "facts": "W1swLDE0LDAsMCwwLG51bGwsMCwwLDEsMCwiIiwicm9vdCIsIiJdXQ=="}
     -> save_file ok
@@ -38,7 +38,7 @@ kissly POST /builds/$build/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45
     -> put_piece ok
 kissly POST /builds/$build/texts {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "bytes": 38, "parts": 1}
     -> check_text ok
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$build/seal {}
     -> seal_build files_missing
 kissly POST /builds/$tree {"files": 1, "zig": 2}
     -> start_build ok
@@ -70,7 +70,9 @@ expect SELECT count(*), (SELECT count(*) FROM facts JOIN files USING (version)) 
     -> 2, 18
 kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "4ffd322a0c971b96ce83ca215ba46f1a", "facts_parts": 1, "facts_bytes": 335, "facts_hash": "193cb4254ee7473d9bf2c03462e29970", "facts": "W1sxMCwxLDMsMSwwLG51bGwsMCwzLDEsMCwiZ2V0X29yZGVyIiwiaGFuZGxlIiwiIl0sWzExLDMsMywwLDEsMTAsMCwzLDIsMiwiZ2V0X29yZGVyIiwiaGFuZGxlIiwiIl0sWzEyLDM0LDMsMiwwLDEwLDAsMywxLDAsImdldF9vcmRlciIsIiIsIiJdLFsxMyw3LDMsMCwwLDExLDAsMywxLDAsImdldF9vcmRlciIsIm5vdF9mb3VuZCIsIiJdLFsxNCw3LDMsMCwwLDExLDAsMywxLDAsImdldF9vcmRlciIsIm9rIiwiIl0sWzE1LDEsNCwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyZW5kZXIiLCIiXSxbMTYsMyw0LDAsMSwxNSwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyZW5kZXIiLCIiXV0=", "facts_part": 2, "facts_last": true}
     -> save_file known
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$build/parts/0
+    -> make_part ok
+kissly POST /builds/$build/seal {}
     -> seal_build not_emittable
 kissly POST /builds/$none/files {"path": "src/none.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "facts_parts": 1, "facts_bytes": 2, "facts_hash": "e3b0c44298fc1c149afbf4c8996fb924", "source": "Y29uc3QgYSA9IDE7Cg==", "facts": "W10=", "facts_part": 0, "facts_last": true}
     -> save_file ok

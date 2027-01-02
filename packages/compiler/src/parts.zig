@@ -120,6 +120,12 @@ pub const Run = struct {
         assert(run.next <= run.cut.count());
         return run.next == run.cut.count();
     }
+
+    /// The bytes of every part that was taken, by this run and those before it.
+    pub fn bytes(run: *const Run) u64 {
+        assert(run.next <= run.cut.count());
+        return @min(@as(u64, run.next) * run.cut.part_bytes, run.cut.bytes);
+    }
 };
 
 /// The most that `hash_save` gives: eight words, and a block not full.
@@ -282,8 +288,14 @@ test "run: it goes on where the last one ended" {
         for (first..first + count) |part| try run.take(@intCast(part), 1);
         try testing.expectEqual(step == 3, run.whole());
         first = run.next;
+        try testing.expectEqual(first, run.bytes());
     }
     try testing.expect(Run.from(cut, 49).whole());
+    // The last is shorter.
+    const short: Cut = .{ .bytes = 50, .part_bytes = 20 };
+    for ([_]u64{ 0, 20, 40, 50 }, 0..) |bytes, part| {
+        try testing.expectEqual(bytes, Run.from(short, @intCast(part)).bytes());
+    }
     var late = Run.from(cut, 16);
     try testing.expectError(error.PartMissing, late.take(17, 1));
 }
