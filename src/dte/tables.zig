@@ -71,7 +71,34 @@ pub fn verify_source(tables: *const Tables) SourceError!void {
 
 /// An operation, by its number in `operations.json`. Every project has
 /// `root`, which stands for no operation.
-pub const Operation = enum(protocol.OperationValue) { root = 0, _ };
+pub const Operation = enum(protocol.OperationValue) {
+    root = 0,
+    _,
+
+    /// The operation may write. An operation with no handler in the scan is
+    /// taken for one that does.
+    pub fn is_mutation(operation: Operation) bool {
+        return operation.said().mutation;
+    }
+
+    /// The operation is a worker: it is run for a dispatch, never for a
+    /// request.
+    pub fn is_worker(operation: Operation) bool {
+        return operation.said().worker;
+    }
+
+    /// What the linked tables say of the operation. The compiler takes any
+    /// number for an operation, so a number that is none's is caught here: a
+    /// number that was read from a frame, a log or a file is asked for first
+    /// (`operation_from_value` in `src/app.zig`).
+    pub fn said(operation: Operation) *const OperationSaid {
+        const operations = get().operations;
+        const value = @intFromEnum(operation);
+        assert(value < operations.len);
+        assert(operations[value].exists);
+        return &operations[value];
+    }
+};
 
 /// A status, by its number in the project file. Every project has `ok`, and
 /// the scanner gives it 1. The number is on no wire and no disk.

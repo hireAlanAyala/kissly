@@ -11,6 +11,7 @@ const testing = std.testing;
 
 const App = @import("app.zig");
 const files = @import("dte/files.zig");
+const native = @import("native.zig");
 /// The project file, whose enums the numbers and names came from.
 const given = @import("project");
 const project = @import("dte/project.zig");
@@ -131,7 +132,7 @@ fn expect_operations(operations: []const tables_file.OperationSaid) !void {
     try testing.expectEqual(std.enums.values(given.Operation).len, count);
     try testing.expect(operations[operations.len - 1].exists);
     inline for (comptime std.enums.values(given.Operation)) |operation| {
-        const sidecar = comptime App.handler_dispatch.is_sidecar_operation(operation);
+        const sidecar = comptime native.dispatch.is_sidecar_operation(operation);
         try testing.expectEqual(sidecar, !operations[@intFromEnum(operation)].native);
     }
 }
@@ -151,7 +152,8 @@ fn expect_status_names(names: []const []const u8) !void {
 
 fn expect_routes(routes: []const tables_file.Route) !void {
     try testing.expectEqual(App.routes.len, routes.len);
-    for (App.routes, routes) |*route, *said| {
+    for (App.routes, App.routes_mutations, routes) |*route, mutation, *said| {
+        try testing.expectEqual(said.operation.is_mutation(), mutation);
         try testing.expectEqual(@intFromEnum(route.operation), @intFromEnum(said.operation));
         try testing.expectEqual(route.method, said.method);
         try testing.expectEqualStrings(route.pattern, said.pattern);

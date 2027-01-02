@@ -421,7 +421,7 @@ comptime {
 
 /// The request as the pipeline carries it: the framework's `Message`,
 /// bound to this app's operations and its largest body.
-pub const Message = dte.app.Message;
+pub const Message = dte.native.Message;
 
 /// Maximum number of items returned in a single list response.
 /// Constrained by send_buf_max — the rendered HTML for list_max items

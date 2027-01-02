@@ -39,6 +39,7 @@ pub const Name = enum {
     /// The tables the program is linked with (`tables_refusal.zig`).
     tables_other,
     tables_refused,
+    handlers_other,
     setting_form,
     setting_unknown,
     setting_gone,

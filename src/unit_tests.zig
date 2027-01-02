@@ -184,6 +184,7 @@ comptime {
     _ = @import("reset_power_test.zig");
     _ = @import("replay.zig");
     _ = @import("state_machine_test.zig");
+    _ = @import("native.zig");
     _ = @import("project_names.zig");
     _ = @import("tables_check_test.zig");
     _ = @import("tables_linked_test.zig");

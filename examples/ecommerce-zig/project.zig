@@ -94,10 +94,10 @@ test "duplicate insert returns false" {
 test "project file: the reference app's handlers are all native" {
     try std.testing.expect(App.routes.len > 0);
     for (App.routes) |route| try std.testing.expect(!route.operation.is_worker());
-    try std.testing.expect(!App.handler_dispatch.is_sidecar_operation(.get_product));
+    try std.testing.expect(!dte.native.dispatch.is_sidecar_operation(.get_product));
     // Its worker operations have handlers only in the TypeScript
     // example, so here they are the sidecar's.
-    try std.testing.expect(App.handler_dispatch.is_sidecar_operation(.charge_payment));
+    try std.testing.expect(dte.native.dispatch.is_sidecar_operation(.charge_payment));
     // A native handler prefetches for itself: the server runs no
     // queries on its behalf.
     try std.testing.expect(App.prefetch_specs[@intFromEnum(Operation.get_product)] == null);

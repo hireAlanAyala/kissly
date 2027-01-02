@@ -9,6 +9,7 @@ const testing = std.testing;
 
 const App = @import("app.zig");
 const files = @import("dte/files.zig");
+const native = @import("native.zig");
 /// The project file, whose enums the numbers and names came from.
 const given = @import("project");
 const http = @import("dte/http.zig");
@@ -54,7 +55,7 @@ test "app: what is asked of an operation and a status is what the enums say" {
     try testing.expectEqual(null, operations_asked.next());
     try testing.expectEqual(null, operations_asked.next());
     inline for (comptime std.enums.values(given.Operation)) |named| {
-        const sidecar = comptime App.handler_dispatch.is_sidecar_operation(named);
+        const sidecar = comptime native.dispatch.is_sidecar_operation(named);
         const operation: App.Operation = @enumFromInt(@intFromEnum(named));
         try testing.expectEqual(sidecar, App.operation_is_sidecar(operation));
     }

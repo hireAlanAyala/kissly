@@ -25,7 +25,7 @@ const assert = std.debug.assert;
 const message = @import("project").message;
 const auth = @import("dte/auth.zig");
 const App = @import("app.zig");
-const state_machine = @import("state_machine.zig");
+const native = @import("native.zig");
 const framework_worker = @import("dte/worker.zig");
 const TestStateMachine = App.SM;
 const PRNG = @import("stdx").PRNG;
@@ -69,8 +69,9 @@ fn test_execute(sm: *TestStateMachine, msg: message.Message) message.PipelineRes
     if (sm.now_ms == 0) sm.now_ms = 1_700_000_000_000;
 
     var handler: App.HandlersType(App.Storage) = .{};
+    const numbered = native.message_numbered(&msg).*;
     const identity = sm.resolve_identity(null);
-    const cache = handler.handler_prefetch(sm.storage, &msg) orelse unreachable;
+    const cache = handler.handler_prefetch(sm.storage, &numbered) orelse unreachable;
 
     sm.begin_batch();
     var write_view = App.Storage.WriteView.init(sm.storage);
@@ -85,14 +86,14 @@ fn test_execute(sm: *TestStateMachine, msg: message.Message) message.PipelineRes
     // path does not go through.
     var dispatches_buf: [framework_worker.section_max]u8 = undefined;
     var dispatches = framework_worker.DispatchScope.init(&dispatches_buf);
-    const handle_result = handler.handler_execute(cache, msg, fw, &write_view, &dispatches);
+    const handle_result = handler.handler_execute(cache, numbered, fw, &write_view, &dispatches);
     // The shop's handlers keep to the write limits; the server's
     // refusal of a handler that does not is tested in `sim_sidecar_native.zig`.
     assert(write_view.refused == null);
     sm.commit_batch();
 
     return .{
-        .status = handle_result.status,
+        .status = native.status_typed(handle_result.status),
         .session = handle_result.session,
     };
 }
@@ -481,7 +482,7 @@ test "create order — the most items an order holds keeps to the write limit" {
 
     // One item more is not an order: the request is invalid.
     order.items_len = message.order_items_max + 1;
-    try std.testing.expect(!state_machine.input_valid(
+    try std.testing.expect(!native.input_valid(
         message.Message.init(.create_order, order.id, order),
     ));
 }

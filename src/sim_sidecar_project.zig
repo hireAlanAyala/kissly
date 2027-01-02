@@ -446,8 +446,8 @@ pub const native_dispatch_id: u128 = 0x0f0e0d0c0b0a09080706050403020100;
 pub const native_amount: u32 = 1299;
 
 const native_handler = struct {
-    const Message = dte.app.Message;
-    const worker = dte.app.worker;
+    const Message = dte.native.Message;
+    const worker = dte.native.worker;
 
     /// Empty but in the read-modify-write mode.
     pub const Prefetch = struct {
@@ -495,7 +495,7 @@ const native_handler = struct {
 
     /// The version read, plus one, and the request's tag as who wrote
     /// it: the new value is a function of the value read.
-    fn handle_read_modify_write(ctx: Context, db: anytype) dte.state_machine.HandleResult {
+    fn handle_read_modify_write(ctx: Context, db: anytype) dte.native.HandleResult {
         assert(native_script.dispatch_count == 0);
         const rmw = ctx.prefetched.rmw.?;
         const row = rmw.row orelse return .{};
@@ -529,7 +529,7 @@ const native_handler = struct {
         return page;
     }
 
-    pub fn cancel_commit(ctx: Context, db: anytype) dte.state_machine.HandleResult {
+    pub fn cancel_commit(ctx: Context, db: anytype) dte.native.HandleResult {
         if (native_script.read_modify_write) return handle_read_modify_write(ctx, db);
         // One row per run: the write the dispatches are committed with.
         native_run += 1;
@@ -590,7 +590,7 @@ const native_handler = struct {
     /// A decoy: named as the phase, and bound to nothing (`handlers`
     /// binds `cancel_commit`). The framework calls the function the
     /// table binds, never one by its name.
-    pub fn handle(ctx: Context, db: anytype) dte.state_machine.HandleResult {
+    pub fn handle(ctx: Context, db: anytype) dte.native.HandleResult {
         _ = ctx;
         _ = db;
         @panic("native_handler.handle is bound to no phase, and was called");

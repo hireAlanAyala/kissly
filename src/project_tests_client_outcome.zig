@@ -179,7 +179,7 @@ const native_source =
     \\};
     \\
     \\const big = struct {
-    \\    const Message = dte.app.Message;
+    \\    const Message = dte.native.Message;
     \\
     \\    pub const Prefetch = struct {};
     \\
@@ -203,7 +203,7 @@ const native_source =
     \\        return .{};
     \\    }
     \\
-    \\    pub fn handle(ctx: Context, db: anytype) dte.state_machine.HandleResult {
+    \\    pub fn handle(ctx: Context, db: anytype) dte.native.HandleResult {
     \\        const id = ctx.fw.random.id("big");
     \\        const name: []const u8 = "big";
     \\        db.execute("INSERT INTO items (id, name) VALUES (?1, ?2);", .{ id, name });

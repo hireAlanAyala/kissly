@@ -29,11 +29,16 @@ const framework_files = @import("dte/files.zig");
 const migrations = @import("dte/migrations.zig");
 const fw_message = @import("dte/message.zig");
 const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
-const HandlerDispatchType = @import("dte/handler_dispatch.zig").HandlerDispatchType;
 const fw_worker = @import("dte/worker.zig");
+const native = @import("native.zig");
 
-pub const Operation = project.Operation;
-pub const Status = project.Status;
+/// An operation and a status are numbers, in every program and for every
+/// project. What they are called and which kind they are is in the linked
+/// tables. The project's own enums are met in two places: below, where the
+/// compiler reads the project file, and in `native.zig`, where a Zig handler
+/// is called.
+pub const Operation = tables_file.Operation;
+pub const Status = tables_file.Status;
 
 /// The project's tables as data, which this program is linked with. Nothing
 /// may be read of them before they are checked (`tables_refusal.zig`), which
@@ -44,26 +49,25 @@ pub fn tables() *const tables_file.Tables {
 
 // Until the framework is compiled with no project, only the names and the
 // kinds of the operations and statuses are read from the linked tables. What
-// else is below is read from the project file by the compiler, and is the same
-// as the tables have (`tables_check_test.zig`).
+// else is below is read from the project file by the compiler, turned into
+// numbers, and is the same as the tables have (`tables_linked_test.zig`).
 
 // =====================================================================
 // The operations and statuses, as data
 //
 // The framework asks these, and never the compiler, what an operation or
-// a status is called, which there are, and how many: the types are to be
+// a status is called, which there are, and how many: the types are
 // numbers, which a server compiled for no project can hold, and the
 // answers are in the project's tables. A module that knows no `App` is
 // given one, or whatever else answers the same questions
 // (`project_shapes.EnumOperationsType`, for a test's own operations).
-// Only what is compiled with a project's Zig handlers asks the types.
+// Only what is compiled with a project's Zig handlers asks the project's
+// types (`native.zig`).
 // =====================================================================
 
 /// An operation's name, as `operations.json` has it.
 pub fn operation_name(operation: Operation) []const u8 {
-    const said = &tables().operations[@intFromEnum(operation)];
-    assert(said.exists);
-    return said.name;
+    return operation.said().name;
 }
 
 /// A status's name, which is what crosses the wire.
@@ -144,15 +148,38 @@ pub fn status_values_end() u32 {
 
 /// Whether the operation has a Zig handler, compiled into the server.
 pub fn operation_is_native(operation: Operation) bool {
-    const said = &tables().operations[@intFromEnum(operation)];
-    assert(said.exists);
-    return said.native;
+    return operation.said().native;
 }
 
 /// Whether the operation is a sidecar's: every one that is not native,
 /// `root` among them.
 pub fn operation_is_sidecar(operation: Operation) bool {
     return !operation_is_native(operation);
+}
+
+/// A list of the project's operations or statuses as the framework's
+/// numbers, made by the compiler.
+fn numbers(comptime Number: type, comptime list: anytype) []const Number {
+    comptime {
+        @setEvalBranchQuota(project_shapes.branches_max);
+        var made: [list.len]Number = undefined;
+        for (list, &made) |item, *target| target.* = @enumFromInt(@intFromEnum(item));
+        const final = made;
+        return &final;
+    }
+}
+
+/// `numbers`, of a table that has such a list for each operation.
+fn numbers_by_operation(
+    comptime Number: type,
+    comptime table: anytype,
+) [table.len][]const Number {
+    comptime {
+        @setEvalBranchQuota(project_shapes.branches_max);
+        var made: [table.len][]const Number = undefined;
+        for (table, &made) |list, *target| target.* = numbers(Number, list);
+        return made;
+    }
 }
 
 /// The most bytes of an HTTP request's body the server reads. A longer
@@ -227,8 +254,8 @@ comptime {
     // project that routes a request to a sidecar handler has a message
     // body at least as long as a request's.
     @setEvalBranchQuota(project_shapes.branches_max);
-    for (routes) |route| {
-        if (handler_dispatch.is_sidecar_operation(route.operation) and
+    for (routes_said) |route| {
+        if (native.dispatch.is_sidecar_operation(route.operation) and
             body_max < request_body_max)
         {
             @compileError(std.fmt.comptimePrint(
@@ -240,57 +267,79 @@ comptime {
     }
 }
 
-pub const Message = fw_message.MessageType(Operation, body_max, project.handlers);
+/// The request as the framework carries it. What type its body has is the
+/// project's Zig handlers' to know, and nobody else reads one: `native.zig`
+/// has the message they are given.
+pub const Message = fw_message.MessageType(Operation, body_max, struct {});
 pub const SessionChange = fw_message.SessionChange;
 pub const Identity = fw_message.Identity;
 pub const PipelineResponse = fw_message.PipelineResponseType(Status);
 
-/// Handler dispatch — PrefetchCache, dispatch functions,
-/// is_sidecar_operation: the framework's, derived from the scanner's
-/// table of the project's native handlers.
-pub const handler_dispatch = HandlerDispatchType(
-    Operation,
-    Message,
-    Status,
-    state_machine.HandleResult,
-    project.handlers,
-);
-pub const PrefetchCache = handler_dispatch.PrefetchCache;
-
-/// What a native handle dispatches workers through:
-/// `worker.<name>(id, body)`, one name per worker operation.
-pub const worker: fw_worker.WorkerType(Operation) = .{};
+pub const PrefetchCache = native.PrefetchCache;
 
 pub const Route = project_shapes.RouteType(Operation);
 
 /// The route table: method and pattern to operation, most specific
 /// first (the first match is the winner).
-pub const routes: []const Route = project.routes(Route);
+pub const routes: []const Route = routes: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var made: [routes_said.len]Route = undefined;
+    for (routes_said, &made) |route, *target| target.* = .{
+        .operation = @enumFromInt(@intFromEnum(route.operation)),
+        .method = route.method,
+        .pattern = route.pattern,
+        .query_params = route.query_params,
+    };
+    const final = made;
+    break :routes &final;
+};
+
+/// The route table as the project file has it, for what the compiler checks.
+const routes_said = project.routes(project_shapes.RouteType(project.Operation));
+
+/// By a route's place: whether its operation is a mutation. Read by the
+/// compiler, for as long as the routes are: a method no mutation has then
+/// costs a request nothing (`may_write` in `dte/server_routes.zig`).
+pub const routes_mutations: [routes_said.len]bool = made: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var made: [routes_said.len]bool = undefined;
+    for (routes_said, &made) |route, *mutation| mutation.* = route.operation.is_mutation();
+    break :made made;
+};
 
 /// Whether a request can need the handlers' process: false when every
 /// route's handler is in Zig, in the server itself.
 pub const routes_need_sidecar: bool = need: {
     @setEvalBranchQuota(project_shapes.branches_max);
-    for (routes) |route| {
-        if (handler_dispatch.is_sidecar_operation(route.operation)) break :need true;
+    for (routes_said) |route| {
+        if (native.dispatch.is_sidecar_operation(route.operation)) break :need true;
     }
     break :need false;
 };
 
 comptime {
     @setEvalBranchQuota(project_shapes.branches_max);
-    project_shapes.size_check(Operation, Status);
+    project_shapes.size_check(project.Operation, project.Status);
     // What a name is written into is sized by this, for any project.
-    for (@typeInfo(Operation).@"enum".fields) |field| {
+    for (@typeInfo(project.Operation).@"enum".fields) |field| {
         assert(field.name.len <= protocol.operation_name_max);
     }
-    project_shapes.routes_check(routes);
+    project_shapes.routes_check(routes_said);
+    for (routes_said) |route| {
+        // Pair with the scanner, which refuses a [route] on a
+        // worker: a request never runs a worker's completion
+        // handler, whose input is the worker's result.
+        if (route.operation.is_worker()) {
+            @compileError("route " ++ route.pattern ++ " names ." ++
+                @tagName(route.operation) ++ ", a worker action");
+        }
+    }
 
     // Pair assertion across the two paths: the scanner hashed
     // operations.json at runtime and wrote the result next to the enum;
     // here the enum itself is hashed at comptime. A registry edited
     // without re-running the scanner fails to compile.
-    assert(project.registry_checksum == protocol.registry_checksum(Operation));
+    assert(project.registry_checksum == protocol.registry_checksum(project.Operation));
 }
 
 /// The checksum of the operations' numbers and names, which a sidecar
@@ -315,7 +364,7 @@ comptime {
 pub const worker_timeouts_ms = project.worker_timeouts_ms;
 
 comptime {
-    project_shapes.worker_timeouts_check(Operation, &worker_timeouts_ms);
+    project_shapes.worker_timeouts_check(project.Operation, &worker_timeouts_ms);
 }
 
 /// A worker's timeout in ticks, as its run is counted
@@ -330,23 +379,30 @@ pub fn worker_timeout_ticks(operation: Operation) u32 {
 /// Each worker's failure operation, by operation value: its `// failed`
 /// directive's, what the framework submits when a run of it fails; null
 /// for what is not a worker (see `dte/project.zig`).
-pub const worker_failures = project.worker_failures;
+pub const worker_failures: [project.worker_failures.len]?Operation = failures: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var made: [project.worker_failures.len]?Operation = undefined;
+    for (project.worker_failures, &made) |failure_maybe, *target| {
+        target.* = if (failure_maybe) |failure| @enumFromInt(@intFromEnum(failure)) else null;
+    }
+    break :failures made;
+};
 
 /// The operations each worker's body names, by operation value, in
 /// value order: what a run of it may submit; empty for what is not a
 /// worker (see `dte/project.zig`).
-pub const worker_operations = project.worker_operations;
+pub const worker_operations = numbers_by_operation(Operation, project.worker_operations);
 
 comptime {
     project_shapes.worker_failures_check(
-        Operation,
-        &worker_failures,
+        project.Operation,
+        &project.worker_failures,
         &cron_intervals_ms,
         &live_operations,
     );
     project_shapes.worker_operations_check(
-        Operation,
-        &worker_operations,
+        project.Operation,
+        &project.worker_operations,
         &cron_intervals_ms,
         &live_operations,
     );
@@ -372,7 +428,7 @@ comptime {
     // to fail, a worker throws, and the framework submits that one. So
     // the operation a run named and the one its failure runs are never
     // the same, and the log's entries for each say which it was.
-    for (worker_operations) |named| {
+    for (project.worker_operations) |named| {
         for (named) |target| {
             if (failure_operations[@intFromEnum(target)]) {
                 @compileError("action " ++ @tagName(target) ++ " is named by a worker " ++
@@ -389,9 +445,9 @@ comptime {
 pub const handlers_outside: bool = has: {
     @setEvalBranchQuota(project_shapes.branches_max);
     if (has_workers) break :has true;
-    for (std.enums.values(Operation)) |operation| {
+    for (std.enums.values(project.Operation)) |operation| {
         if (operation == .root) continue;
-        if (!handler_dispatch.is_sidecar_operation(operation)) continue;
+        if (!native.dispatch.is_sidecar_operation(operation)) continue;
         if (operation_statuses[@intFromEnum(operation)].len > 0) break :has true;
     }
     break :has false;
@@ -471,7 +527,7 @@ comptime {
     // each it says yes of is one the framework can submit.
     for (submitted_operations, 0..) |submitted, value| {
         if (!submitted) continue;
-        const operation: Operation = @enumFromInt(value);
+        const operation: project.Operation = @enumFromInt(value);
         assert(!operation.is_worker());
         assert(operation.is_mutation());
     }
@@ -485,7 +541,12 @@ comptime {
 pub const cron_intervals_ms = project.cron_intervals_ms;
 
 comptime {
-    project_shapes.cron_intervals_check(Operation, &cron_intervals_ms, prefetch_specs, routes);
+    project_shapes.cron_intervals_check(
+        project.Operation,
+        &cron_intervals_ms,
+        prefetch_specs,
+        routes_said,
+    );
 }
 
 /// The project's crons, in operation value order: the schedule's index
@@ -522,7 +583,12 @@ pub fn is_cron(operation: Operation) bool {
 pub const live_operations = project.live_operations;
 
 comptime {
-    project_shapes.live_operations_check(Operation, &live_operations, &cron_intervals_ms, routes);
+    project_shapes.live_operations_check(
+        project.Operation,
+        &live_operations,
+        &cron_intervals_ms,
+        routes_said,
+    );
 }
 
 /// The names each operation's prefetch returns its queries under, by
@@ -532,16 +598,20 @@ comptime {
 pub const prefetch_keys = project.prefetch_keys;
 
 comptime {
-    project_shapes.prefetch_keys_check(Operation, &prefetch_keys, prefetch_specs);
+    project_shapes.prefetch_keys_check(project.Operation, &prefetch_keys, prefetch_specs);
 }
 
 /// The statuses each operation's handle may return, by operation value:
 /// a sidecar's answer that names another fails
 /// (`dte/sidecar_answer.zig`).
-pub const operation_statuses = project.operation_statuses;
+pub const operation_statuses = numbers_by_operation(Status, project.operation_statuses);
 
 comptime {
-    project_shapes.operation_statuses_check(Operation, Status, &operation_statuses);
+    project_shapes.operation_statuses_check(
+        project.Operation,
+        project.Status,
+        &project.operation_statuses,
+    );
 }
 
 /// Whether a request routed to `operation` may open a stream.
@@ -601,15 +671,15 @@ comptime {
     @setEvalBranchQuota(project_shapes.branches_max);
     if (build_learned) assert(engine_build == 0);
     if (build_learned) assert(development_assets != null);
-    project_shapes.engine_pages_check(Operation, engine, &engine_pages, routes);
+    project_shapes.engine_pages_check(project.Operation, engine, &engine_pages, routes_said);
     // A page of the engine is a sidecar's operation: its answer is a
     // render's list, which a Zig handler's render does not make (Open 4
     // of the plan). A Zig handler still answers the engine's call, its
     // page the list's one html item (`Answers.native_write`).
     for (engine_pages, 0..) |page, value| {
         if (!page) continue;
-        const operation: Operation = @enumFromInt(value);
-        if (!handler_dispatch.is_sidecar_operation(operation)) {
+        const operation: project.Operation = @enumFromInt(value);
+        if (!native.dispatch.is_sidecar_operation(operation)) {
             @compileError("action " ++ @tagName(operation) ++ " is a page of the engine " ++
                 "and has a Zig handler: only a sidecar's action renders a list");
         }
@@ -653,8 +723,8 @@ comptime {
     @setEvalBranchQuota(project_shapes.branches_max);
     for (live_operations, 0..) |live, value| {
         if (!live) continue;
-        const operation: Operation = @enumFromInt(value);
-        if (!handler_dispatch.is_sidecar_operation(operation)) {
+        const operation: project.Operation = @enumFromInt(value);
+        if (!native.dispatch.is_sidecar_operation(operation)) {
             @compileError("action " ++ @tagName(operation) ++ " is live and has a Zig " ++
                 "handler: only a sidecar's action can be live");
         }
@@ -728,7 +798,7 @@ pub fn HandlersType(comptime StorageParam: type) type {
                 }
             }
             const ro = StorageParam.ReadView.init(storage);
-            return handler_dispatch.dispatch_prefetch(ro, msg);
+            return native.prefetch(ro, msg);
         }
 
         pub fn query_dispatch_fn(
@@ -752,7 +822,7 @@ pub fn HandlersType(comptime StorageParam: type) type {
             db: anytype,
             dispatches: *fw_worker.DispatchScope,
         ) state_machine.HandleResult {
-            return handler_dispatch.dispatch_execute(cache, msg, fw, db, dispatches);
+            return native.execute(cache, &msg, fw, db, dispatches);
         }
 
         pub fn handler_route(
@@ -764,33 +834,7 @@ pub fn HandlersType(comptime StorageParam: type) type {
             raw_path: []const u8,
             body: []const u8,
         ) ?Message {
-            const parse = @import("dte/parse.zig");
-
-            const query_sep = std.mem.indexOfScalar(u8, raw_path, '?');
-            const query_string = if (query_sep) |q| raw_path[q + 1 ..] else "";
-
-            @setEvalBranchQuota(project_shapes.branches_max);
-            inline for (routes, 0..) |route, index| {
-                // A route is data; the native handler, if the operation
-                // has one, is found through the dispatch table: its
-                // `route` is the function under the operation's
-                // `[route]`. A sidecar operation's route function runs
-                // in the sidecar, not here.
-                const Handler = handler_dispatch.HandlerType(route.operation);
-                if (Handler == void) continue;
-                if (found.index == index) {
-                    var params = found.params;
-                    inline for (route.query_params) |qname| {
-                        if (parse.query_param(query_string, qname)) |qval| {
-                            params.keys[params.len] = qname;
-                            params.values[params.len] = qval;
-                            params.len += 1;
-                        }
-                    }
-                    return Handler.route(params, body);
-                }
-            }
-            return null;
+            return native.route(found, raw_path, body);
         }
 
         pub fn handler_render(
@@ -802,7 +846,7 @@ pub fn HandlersType(comptime StorageParam: type) type {
             render_buf: []u8,
             storage: anytype,
         ) ?[]const u8 {
-            return handler_dispatch.dispatch_render(
+            return native.render(
                 cache,
                 operation,
                 status,
@@ -874,7 +918,7 @@ comptime {
     // Keep `has_sidecar_handlers` reachable so a future binary with no
     // sidecar handlers AND no workers can reintroduce a comptime gate
     // and dead-strip the SHM machinery.
-    _ = handler_dispatch.has_sidecar_handlers;
+    _ = native.dispatch.has_sidecar_handlers;
 }
 /// Resolve the Handlers type. Always returns the native
 /// `HandlersType(StorageParam)`. A project with no native handlers

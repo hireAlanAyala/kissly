@@ -1691,6 +1691,11 @@ error[tables_refused]: the project's tables are refused: {s}
   = why: the tables are what the build made of the project's actions, and no command runs on tables that break a rule
   = help: build the project again, `kissly build`. If that changes nothing, it is a fault of Kissly, not of your project: report it, with these lines
 
+error[handlers_other]: {s} {s}
+  = saved: nothing was changed
+  = why: a Zig handler is compiled into the server and called by its action's number, which is in the project's tables. The two are not of one project
+  = help: build the server again with the project it is for, so that its handlers and its tables are made together
+
 # src/toolchain.zig
 
 error[compiler_download]: the compiler that builds your server could not be downloaded

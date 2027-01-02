@@ -11,8 +11,8 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const message = @import("project").message;
-const state_machine = @import("state_machine.zig");
 const App = @import("app.zig");
+const native = @import("native.zig");
 const framework_worker = @import("dte/worker.zig");
 const handler_random = @import("dte/handler_random.zig");
 const auth = @import("dte/auth.zig");
@@ -32,8 +32,9 @@ const Handlers = App.HandlersType(App.Storage);
 /// Returns null if prefetch was busy (fault injection).
 fn pipeline_execute(sm: *StateMachine, msg: message.Message) ?message.Status {
     var handler: Handlers = .{};
+    const numbered = native.message_numbered(&msg).*;
     const identity = sm.resolve_identity(null);
-    const cache = handler.handler_prefetch(sm.storage, &msg) orelse return null;
+    const cache = handler.handler_prefetch(sm.storage, &numbered) orelse return null;
     sm.begin_batch();
     var write_view = App.Storage.WriteView.init(sm.storage);
     const fw = Handlers.FwCtx{
@@ -47,12 +48,12 @@ fn pipeline_execute(sm: *StateMachine, msg: message.Message) ?message.Status {
     // path does not go through.
     var dispatches_buf: [framework_worker.section_max]u8 = undefined;
     var dispatches = framework_worker.DispatchScope.init(&dispatches_buf);
-    const result = handler.handler_execute(cache, msg, fw, &write_view, &dispatches);
+    const result = handler.handler_execute(cache, numbered, fw, &write_view, &dispatches);
     // The shop's handlers keep to the write limits; the server's
     // refusal of a handler that does not is tested in `sim_sidecar_native.zig`.
     assert(write_view.refused == null);
     sm.commit_batch();
-    return result.status;
+    return native.status_typed(result.status);
 }
 
 pub const id_pool_capacity = 64;
@@ -97,7 +98,7 @@ pub fn main(_: std.mem.Allocator, args: FuzzArgs) !void {
     op_weights.root = 0; // .root is a WAL sentinel, not an application operation.
 
     // Exclude sidecar-only operations — void bodies, no native handler.
-    const handlers = @import("app.zig").handler_dispatch;
+    const handlers = native.dispatch;
     inline for (@typeInfo(message.Operation).@"enum".fields) |f| {
         const op: message.Operation = @enumFromInt(f.value);
         if (comptime handlers.is_sidecar_operation(op)) {
@@ -159,7 +160,7 @@ pub fn main(_: std.mem.Allocator, args: FuzzArgs) !void {
         const msg = gen_message(&prng, operation, tracker.pools()) orelse continue;
 
         // Gate: skip invalid inputs — matches TB's input_valid pattern.
-        if (!state_machine.input_valid(msg)) continue;
+        if (!native.input_valid(msg)) continue;
 
         // Prefetch + commit — may fail with busy (fault injection), skip.
         const status = pipeline_execute(&sm, msg) orelse continue;
@@ -470,9 +471,9 @@ pub const IdPools = fuzz_messages.IdPools;
 // that reads a typed one.
 comptime {
     @setEvalBranchQuota(10_000);
-    const handlers = App.handler_dispatch;
-    for (@typeInfo(App.Operation).@"enum".fields) |field| {
-        const operation: App.Operation = @enumFromInt(field.value);
+    const handlers = native.dispatch;
+    for (@typeInfo(message.Operation).@"enum".fields) |field| {
+        const operation: message.Operation = @enumFromInt(field.value);
         if (handlers.is_sidecar_operation(operation)) continue;
         if (!@hasDecl(fuzz_messages.fuzz_hooks, field.name)) {
             @compileError("fuzz_hooks has no entry for ." ++ field.name);
@@ -481,7 +482,7 @@ comptime {
         if (!@hasDecl(hooks, "gen")) {
             @compileError("fuzz_hooks." ++ field.name ++ " has no gen");
         }
-        const Body = App.Message.BodyType(operation);
+        const Body = message.Message.BodyType(operation);
         if (@typeInfo(Body) == .@"struct" and !@hasDecl(hooks, "input_valid")) {
             @compileError("fuzz_hooks." ++ field.name ++
                 " has a struct body and no input_valid");
@@ -489,10 +490,10 @@ comptime {
     }
     // And no entry for an operation the fuzzer never asks it of.
     for (@typeInfo(fuzz_messages.fuzz_hooks).@"struct".decls) |declaration| {
-        if (!@hasField(App.Operation, declaration.name)) {
+        if (!@hasField(message.Operation, declaration.name)) {
             @compileError("fuzz_hooks." ++ declaration.name ++ " is not an operation");
         }
-        if (handlers.is_sidecar_operation(@field(App.Operation, declaration.name))) {
+        if (handlers.is_sidecar_operation(@field(message.Operation, declaration.name))) {
             @compileError("fuzz_hooks." ++ declaration.name ++ " has no native handlers");
         }
     }
@@ -510,7 +511,7 @@ pub fn gen_message(prng: *PRNG, operation: message.Operation, pools: IdPools) ?m
         return fuzz_messages.gen_random_message(prng, operation);
     }
 
-    const handlers = App.handler_dispatch;
+    const handlers = native.dispatch;
     return switch (operation) {
         .root => unreachable,
         inline else => |comptime_op| {

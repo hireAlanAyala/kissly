@@ -416,7 +416,7 @@ pub fn handle(ctx: Context, db: anytype) t.HandleResult {
 The same name, the same two arguments, nothing returned, nothing
 passed in to `handle` (decided 2026-12-05, built the same day:
 `src/dte/worker.zig`). `worker` is the project's
-(`dte.app.worker`; a prelude passes it on): one name per worker
+(`dte.native.worker`; a prelude passes it on): one name per worker
 operation, so a name that is no worker's does not compile. The body is
 a struct with named fields, written as JSON, or `.{}` for none.
 

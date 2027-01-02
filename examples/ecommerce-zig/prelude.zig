@@ -9,7 +9,6 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const dte = @import("host").dte;
-const sm = dte.state_machine;
 const fw_parse = dte.parse;
 const fw_handler = dte.handler;
 
@@ -92,7 +91,7 @@ pub const Storage = dte.app.Storage;
 //
 // `const worker = t.worker;` in a handler file, then
 // `worker.<name>(id, .{ ... })` in its handle.
-pub const worker = dte.app.worker;
+pub const worker = dte.native.worker;
 pub const BoundedListType = stdx.BoundedListType;
 
 // --- Query row types ---
@@ -239,7 +238,7 @@ pub fn collectionFromRow(row: CollectionRow) ProductCollection {
 }
 
 // --- State machine types (for handle phase) ---
-pub const HandleResult = sm.HandleResult;
+pub const HandleResult = dte.native.HandleResult;
 
 // --- SQL ---
 pub const sql = @import("sql.zig");

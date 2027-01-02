@@ -9,6 +9,7 @@ const Crc32 = std.hash.crc.Crc32;
 const protocol = @import("dte/protocol.zig");
 const failure_record = @import("dte/failure_record.zig");
 const App = @import("app.zig");
+const native = @import("native.zig");
 const project_names = @import("project_names.zig");
 const ops = project_names.ops;
 const operation_named = @import("project_names.zig").operation_named;
@@ -40,7 +41,7 @@ test "project: the server under test is a TypeScript project's" {
     // the tests below would go on passing while some of them stopped
     // touching the sidecar. The one is the simulation's own
     // (`sim_sidecar_project.zig`), for the "native worker" tests.
-    const dispatch = App.handler_dispatch;
+    const dispatch = native.dispatch;
     try std.testing.expect(dispatch.has_sidecar_handlers);
     try std.testing.expect(App.routes.len > 0);
     try std.testing.expect(!App.operation_is_sidecar(native_operation));

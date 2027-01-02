@@ -1451,7 +1451,10 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             const body: []const u8 = switch (dispatch.end) {
                 .none => unreachable,
                 .named => |named| body: {
-                    operation = @enumFromInt(named.operation);
+                    // The run may have ended under a server before this one, and
+                    // its end then came from the log: any number is an operation
+                    // to the compiler, so the tables are asked.
+                    operation = App.operation_from_value(named.operation).?;
                     id = named.id;
                     break :body dispatch.end_data_slice();
                 },

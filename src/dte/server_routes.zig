@@ -102,17 +102,9 @@ pub fn ServerRoutesType(comptime App: type, comptime Server: type) type {
             return if (conn.route) |*route| route else null;
         }
 
-        /// By a route's place: whether its operation is a mutation.
-        const mutations: [App.routes.len]bool = made: {
-            @setEvalBranchQuota(project_shapes.branches_max);
-            var made: [App.routes.len]bool = undefined;
-            for (App.routes, &made) |route, *mutation| mutation.* = route.operation.is_mutation();
-            break :made made;
-        };
-
         fn method_may_write(comptime method: http.Method) bool {
             @setEvalBranchQuota(project_shapes.branches_max);
-            for (App.routes, mutations) |route, mutation| {
+            for (App.routes, App.routes_mutations) |route, mutation| {
                 if (mutation and route.method == method) return true;
             }
             return false;
@@ -129,7 +121,7 @@ pub fn ServerRoutesType(comptime App: type, comptime Server: type) type {
             var matches: route_table.Matches = undefined;
             matches.start(comptime route_table.index_of(App.routes), method, path_clean(path));
             while (matches.next()) |route| {
-                if (mutations[route]) return true;
+                if (App.routes_mutations[route]) return true;
             }
             return false;
         }
@@ -139,15 +131,6 @@ pub fn ServerRoutesType(comptime App: type, comptime Server: type) type {
             // refused where the table's index is made.
             @setEvalBranchQuota(project_shapes.branches_max);
             assert(App.routes.len <= protocol.operations_max);
-            for (App.routes) |route| {
-                // Pair with the scanner, which refuses a [route] on a
-                // worker: a request never runs a worker's completion
-                // handler, whose input is the worker's result.
-                if (route.operation.is_worker()) {
-                    @compileError("route " ++ route.pattern ++ " names ." ++
-                        App.operation_name(route.operation) ++ ", a worker action");
-                }
-            }
         }
     };
 }
