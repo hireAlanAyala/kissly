@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- #0
+- [#287](https://github.com/hireAlanAyala/kissly/pull/287)
 
   A save under `kissly dev` is on its page sooner in a large project: the process that runs the
   handlers starts on JavaScript the build made, where it compiled every TypeScript file at each
@@ -21,7 +21,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     run. An `include` of `src/` had kept them from it.
   - Errors and stacks name your own file and line, as before.
 
-- #0
+- [#287](https://github.com/hireAlanAyala/kissly/pull/287)
 
   A save under `kissly dev`, and a `kissly build`, writes the generated files 0.2 s sooner: the
   generator is started as plain JavaScript, made once from the framework's own TypeScript, where
