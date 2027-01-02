@@ -61,7 +61,10 @@ line in the agents' instructions, or a tool with a bad option. Then it becomes a
 
 **Snag is a plugin** (owner, 2027-01-01: "Say that snag should be a plugin"). What users get in
 stage 5 is not built into Kissly: who wants it copies it into their project as any other plugin,
-reads its code, and owns its rows. Kissly keeps only what a plugin cannot do for itself: saying each
+reads its code, and owns its rows. The reason is the owner's: "Because we don't want to promise
+compatibility." A copy is the user's from that day on: we may change Snag, its tables and its report
+without breaking anybody. The names of refusals are no promise either: they change between versions,
+so Snag counts a name it does not know as it is, and never fails on one. Kissly keeps only what a plugin cannot do for itself: saying each
 refusal by its name, in a shape that code can read. To find out when it is designed: a plugin is
 part of an application that runs, and a build's refusal comes before any application does, so how the
 count gets from the one to the other.
