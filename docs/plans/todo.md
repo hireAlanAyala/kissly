@@ -689,7 +689,17 @@ how often it is met, times how long it is.
 
 - [ ] The recipe, with its app and test: a script makes up steps from a seed, `kissly repl`
   plays them, a loop runs it with new seeds and keeps those that failed. With what is there,
-  and no new command. Being written.
+  and no new command. The app, its test and the script are on the branch `attack-the-app`.
+  The page waits for the owner's word on its draft, and the branch lands with the page.
+- OWNER: the names of the attack commands, and whether the one that attacks until it is
+  stopped is built. They called "a small tool takes a file, a big one takes the project and
+  its settings" sensible (2027-01-01). Until they choose, `check` is not renamed.
+- [ ] **That command needs a place for a question about all the rows**, asked when a run ends.
+  Without it, and without an `assert`, no seed finds a refund that is paid twice: each row is
+  allowed, and only their sum is wrong. Checking the rules against a live site's data needs
+  the same place. Where the question is written is new syntax: design it, then the owner.
+- [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
+  steps cannot end workers. Pass over such a step with a note.
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
 
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
