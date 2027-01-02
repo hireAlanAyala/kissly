@@ -683,6 +683,32 @@ how often it is met, times how long it is.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
+## Ready to be open source (owner, 2027-01-01)
+
+"Add a todo get this open source ready. Hide tests and cloud stuff and clo" (the message
+ended there).
+
+**Everything is public today**: the whole repository, with its tests, plans and history, and
+no license. Taking a file out hides it from now on; it stays in the history.
+
+- [ ] OWNER: what came after "and clo"?
+- [ ] OWNER: which tests are hidden? Advised: hide the attackers (fuzzers, simulations and
+  the round-the-clock runner) and keep in the open the unit tests beside the code, the tests
+  for a new language's adapter, which an outsider needs to write one, and the tests the
+  guide and the examples show.
+- [ ] How hidden tests still hold every change: they move to a private repository that runs
+  them against each public commit. A change from outside is told "passed" or "failed", with
+  enough words to mend it. Designed before a file moves.
+- [ ] The plans for hosting leave the public repository: `cloud-offerings.md`,
+  `cfo-as-service.md`, and the lines in other plans that speak of them. The hosting code is
+  in a private repository already. Code that keeps files in a bucket stays: it is a feature.
+- [ ] A fresh public history, so that what is hidden is not in the old one: the public
+  repository starts again from one commit, and today's is made private and kept.
+- [ ] A license, the README and how a change from outside is taken: needed for this, and
+  parked by the owner until they say so.
+- `cloud-offerings.md` has an older line between open and private (the adapters and the
+  scanner private too). A project cannot be built without those, so they are open.
+
 ## Attack the App (owner, 2027-01-01)
 
 "Make a section called Attack the App and it's a recipe for fuzzing and CFO patrol."
