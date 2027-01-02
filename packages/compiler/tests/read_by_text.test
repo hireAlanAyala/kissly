@@ -10,21 +10,21 @@ kissly POST /builds/$build {"files": 1, "zig": 2}
     -> start_build ok
 kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
     -> name_files ok
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file ok
 kissly POST /builds/$changed {"files": 1, "zig": 2}
     -> start_build ok
 kissly POST /builds/$changed/names {"files": [["src/a.zig", "83f6ad638d897015a0a884539277d9b8"]]}
     -> name_files ok
     shows "ok 0"
-kissly POST /builds/$changed/files {"path": "src/a.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$changed/files {"path": "src/a.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file ok
 kissly POST /builds/$back {"files": 1, "zig": 2}
     -> start_build ok
 kissly POST /builds/$back/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
     -> name_files ok
     shows "ok"
-kissly POST /builds/$back/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$back/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file known
 expect SELECT count(*) FROM files
     -> 2

@@ -34,7 +34,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0xf6c1c5e334a09196;
+pub const readers_digest: u64 = 0xbd192936f9182388;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.
@@ -909,8 +909,9 @@ fn number_valid(fact: *const Fact) bool {
 /// another, it would be read as no one's, or as what it is not.
 pub fn under_allows(kind: Kind, under: ?Kind) bool {
     const over = under orelse return switch (kind) {
-        .annotation, .function, .call, .query, .import, .use, .declared => true,
-        .table, .migration => true,
+        .annotation, .function, .import, .use, .declared, .table, .migration => true,
+        // No reader gives a call outside a function.
+        .call, .query => false,
         .directive, .parameter, .status, .key, .mutation, .plan => false,
         .server_parameter, .column, .constraint, .index => false,
     };

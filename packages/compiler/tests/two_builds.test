@@ -14,17 +14,17 @@ kissly POST /pieces {"text_hash": "83f6ad638d897015a0a884539277d9b8", "part": 0,
     -> put_piece ok
 kissly POST /pieces {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "part": 0, "parts": 1, "bytes": 13, "text": "Y29uc3QgYSA9IDE7Cg=="}
     -> put_piece ok
-kissly POST /builds/$two/files {"path": "src/a.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$two/files {"path": "src/a.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file ok
-kissly POST /builds/$one/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$one/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file ok
 kissly POST /builds/$two/names {"files": [["src/b.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
     -> name_files ok
 kissly POST /builds/$one/names {"files": [["src/b.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
     -> name_files ok
-kissly POST /builds/$one/files {"path": "src/b.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$one/files {"path": "src/b.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file ok
-kissly POST /builds/$two/files {"path": "src/b.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$two/files {"path": "src/b.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file known
 expect SELECT named.build, named.path, files.text_hash FROM named JOIN files ON files.path = named.path AND files.text_hash = named.text_hash ORDER BY 1, 2
     -> 1, src/a.zig, "b79b14bd2584dd52b0f0ef042a2a4f10"

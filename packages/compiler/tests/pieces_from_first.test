@@ -8,13 +8,13 @@ kissly POST /pieces {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "part": 0,
     -> put_piece ok
 kissly POST /pieces {"text_hash": "5d7e6ee0166b8d2fa9aaaaa56bcf9bed", "part": 1, "parts": 2, "bytes": 12001, "text": "eA=="}
     -> put_piece ok
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "5d7e6ee0166b8d2fa9aaaaa56bcf9bed", "facts_parts": 1, "facts_bytes": 1}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "5d7e6ee0166b8d2fa9aaaaa56bcf9bed", "facts_parts": 1, "facts_bytes": 1, "facts_hash": "00000000000000000000000000000000"}
     -> save_file pieces_missing
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "5d7e6ee0166b8d2fa9aaaaa56bcf9bed", "bytes": 1, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "5d7e6ee0166b8d2fa9aaaaa56bcf9bed", "bytes": 1, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file pieces_missing
 kissly POST /pieces {"text_hash": "dba152f916d2e7be8804123f0bd582ce", "part": 0, "parts": 1, "bytes": 95, "text": "W1swLDEwLDMsMCwwLG51bGwsMCwzLDEsMCwiYWRkX3ZvdGUiLCJEYXRlIiwiIl0sWzEsMTAsMywwLDAsbnVsbCwwLDMsMSwwLCJhZGRfdm90ZSIsIk1hdGgiLCIiXV0="}
     -> put_piece ok
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "5d7e6ee0166b8d2fa9aaaaa56bcf9bed", "bytes": 1, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "5d7e6ee0166b8d2fa9aaaaa56bcf9bed", "bytes": 1, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file pieces_missing
 expect SELECT count(*) FROM files
     -> 0

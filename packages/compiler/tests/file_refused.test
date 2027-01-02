@@ -1,26 +1,28 @@
 test: a file that no build could hold is refused
 
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file build_unknown
 kissly POST /builds/$build {"files": 1, "zig": 2}
     -> start_build ok
 kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
     -> name_files ok
-kissly POST /builds/$build/files {"path": "/etc/a", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "/etc/a", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file path_refused
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 9, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 9, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file malformed
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "x", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "x", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file malformed
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "x", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "x", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file malformed
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 2, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "x"}
     -> save_file malformed
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 2, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 2, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file malformed
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 131073, "parts": 11, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 2, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
+    -> save_file malformed
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 131073, "parts": 11, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file too_large
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 17, "facts_bytes": 200001}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 17, "facts_bytes": 200001, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file too_large
 expect SELECT count(*) FROM files
     -> 0

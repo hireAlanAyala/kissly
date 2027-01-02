@@ -2136,11 +2136,15 @@ fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
 
 /// The facts of a compile (`packages/compiler/src/compile_facts.zig`), a
 /// module of their own for the same reason. `compile_facts_source` is its
-/// text, which the test of `readers_digest` hashes.
+/// text, which the test of `readers_digest` hashes. `compile_limits` is how
+/// the compiler's application cuts and names a text, for who sends it one.
 fn compile_facts_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     const path = b.path("packages/compiler/src/compile_facts.zig");
     compile.root_module.addAnonymousImport("compile_facts", .{ .root_source_file = path });
     compile.root_module.addAnonymousImport("compile_facts_source", .{ .root_source_file = path });
+    compile.root_module.addAnonymousImport("compile_limits", .{
+        .root_source_file = b.path("packages/compiler/src/limits.zig"),
+    });
 }
 
 /// The guide's reference pages, written from the code (`main` of

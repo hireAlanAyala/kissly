@@ -27,7 +27,7 @@ const BuildRow = struct { made_by: i64, zig: u8, sealed: bool, version_highest: 
 const PieceRow = struct { part: u32, part_bytes: t.Blob };
 /// `part_last` is -1 when there is no piece.
 const SourceRow = struct { parts: u32, part_last: i64, bytes: u32 };
-const ReadingRow = struct { version: i64 };
+const ReadingRow = struct { version: i64, facts_hash: []const u8 };
 
 pub const Prefetch = struct {
     build: ?BuildRow,
@@ -48,12 +48,14 @@ pub const Data = struct {
     facts_text_hash: []const u8,
     facts_parts: u32,
     facts_bytes: u32,
+    /// What whoever read the source found, to be held to what is saved.
+    facts_hash: []const u8,
 };
 
 pub const Request = t.RequestContext(Data);
 pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
-/// Room to read a request's body in: a path, two hashes and five numbers.
+/// Room to read a request's body in: a path, three hashes and five numbers.
 const body_memory = 4096;
 
 /// The most bytes of one list: what one value of a write holds.
@@ -106,13 +108,28 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
         ),
         .reading = storage.query(
             ReadingRow,
-            "SELECT files.version FROM files, builds WHERE builds.id = ?1 AND files.path = ?2 " ++
-                "AND files.text_hash = ?3 AND files.made_by = builds.made_by " ++
+            "SELECT files.version, files.facts_hash FROM files, builds " ++
+                "WHERE builds.id = ?1 AND files.path = ?2 AND files.text_hash = ?3 " ++
+                "AND files.made_by = builds.made_by " ++
                 "AND files.zig = builds.zig",
             .{ ctx.id, ctx.data.path, ctx.data.text_hash },
         ),
     };
 }
+
+/// What `start_build` let in.
+fn build_check(build: *const BuildRow) void {
+    assert(build.version_highest >= 0);
+    assert(build.zig >= 1);
+    assert(build.zig <= 2);
+}
+
+/// One list of facts, each a row.
+const facts_insert =
+    "INSERT INTO facts (version, seq, kind, lifecycle, how, flags, under, start, " ++
+    "\"end\", line, number, action, name, text) SELECT ?1, value->>0, value->>1, " ++
+    "value->>2, value->>3, value->>4, value->>5, value->>6, value->>7, value->>8, " ++
+    "value->>9, value->>10, value->>11, value->>12 FROM json_each(?2)";
 
 // [handle] .save_file
 pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
@@ -128,11 +145,13 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
         .malformed => return .{ .status = .malformed },
         .too_large => return .{ .status = .too_large },
     }
-    assert(build.version_highest >= 0);
-    assert(build.zig == 1 or build.zig == 2); // `start_build` lets in no other.
+    build_check(&build);
     // Rule 6: a reading is never made twice.
     if (ctx.prefetched.reading) |reading| {
         assert(reading.version <= build.version_highest);
+        if (!std.mem.eql(u8, reading.facts_hash, data.facts_hash)) {
+            return .{ .status = .facts_differ };
+        }
         return .{ .status = .known };
     }
     if (!pieces_there(&ctx.prefetched, &data)) return .{ .status = .pieces_missing };
@@ -142,10 +161,10 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     var memory = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer memory.deinit();
 
-    const text = pieces_join(memory.allocator(), ctx.prefetched.pieces);
-    if (!text_is(text, &data)) return .{ .status = .facts_differ };
-    const read = facts_read(memory.allocator(), text, &data) catch |err| switch (err) {
+    const pieces = ctx.prefetched.pieces;
+    const read = facts_given(memory.allocator(), pieces, &data) catch |err| switch (err) {
         error.OutOfMemory => @panic("no memory for the facts of one file"),
+        error.FactsDiffer => return .{ .status = .facts_differ },
         error.FactsDamaged => return .{ .status = .facts_damaged },
         error.TooManyLists => return .{ .status = .too_large },
     };
@@ -173,10 +192,7 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
             continue;
         }
         db.execute(
-            "INSERT INTO facts (version, seq, kind, lifecycle, how, flags, under, start, " ++
-                "\"end\", line, number, action, name, text) SELECT ?1, value->>0, value->>1, " ++
-                "value->>2, value->>3, value->>4, value->>5, value->>6, value->>7, value->>8, " ++
-                "value->>9, value->>10, value->>11, value->>12 FROM json_each(?2)",
+            facts_insert,
             .{ version, list },
             .{ .rows = count },
         );
@@ -191,6 +207,7 @@ fn request_read(data: *const Data) enum { good, path_refused, malformed, too_lar
     if (!limits.path_valid(data.path)) return .path_refused;
     if (!limits.hash_valid(data.text_hash)) return .malformed;
     if (!limits.hash_valid(data.facts_text_hash)) return .malformed;
+    if (!limits.hash_valid(data.facts_hash)) return .malformed;
     // The numbers of `facts.Language`.
     _ = std.meta.intToEnum(facts.Language, data.language) catch return .malformed;
     if (data.bytes > limits.source_bytes_max) return .too_large;
@@ -218,10 +235,21 @@ fn pieces_there(given: *const Prefetch, data: *const Data) bool {
     return true;
 }
 
-/// Whether the facts' text is the one it was said to be.
-fn text_is(text: []const u8, data: *const Data) bool {
-    if (text.len != data.facts_bytes) return false;
-    return std.mem.eql(u8, &limits.hash_of(text), data.facts_text_hash);
+/// The facts in the pieces, when they are the ones they were said to be.
+fn facts_given(
+    memory: std.mem.Allocator,
+    pieces: []const PieceRow,
+    data: *const Data,
+) error{ OutOfMemory, FactsDiffer, FactsDamaged, TooManyLists }!Read {
+    const text = pieces_join(memory, pieces);
+    if (text.len != data.facts_bytes) return error.FactsDiffer;
+    const text_hash = limits.hash_of(text);
+    if (!std.mem.eql(u8, &text_hash, data.facts_text_hash)) return error.FactsDiffer;
+    const read = try facts_read(memory, text, data);
+    // The hash kept is of the facts that are saved, and never the one that
+    // came.
+    if (!std.mem.eql(u8, &read.hash, data.facts_hash)) return error.FactsDiffer;
+    return read;
 }
 
 /// The pieces as the one text they are of. There are as many as the text

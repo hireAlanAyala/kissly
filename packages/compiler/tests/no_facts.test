@@ -8,9 +8,9 @@ kissly POST /pieces {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "part": 0,
     -> put_piece ok
 kissly POST /pieces {"text_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "part": 0, "parts": 1, "bytes": 2, "text": "W10="}
     -> put_piece ok
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "facts_parts": 1, "facts_bytes": 2}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "facts_parts": 1, "facts_bytes": 2, "facts_hash": "e3b0c44298fc1c149afbf4c8996fb924"}
     -> save_file ok
-kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "facts_parts": 1, "facts_bytes": 2}
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "facts_parts": 1, "facts_bytes": 2, "facts_hash": "e3b0c44298fc1c149afbf4c8996fb924"}
     -> save_file known
 kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
     -> name_files ok
