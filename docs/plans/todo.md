@@ -1553,6 +1553,31 @@ that does not exist is found when the action runs:
 - [ ] A write in a Zig helper that can miss and says no rows, `.{}`, is not refused
   (`write_rows_unstated`), nor is a refusal after such a write. An action's own is.
 
+## Kissly as one service in a large company's system (owner, 2027-01-02)
+
+Asked: "Make sure in the to-do there's a spot for a stress testing if Kissly can be a
+microservice to a large enterprise system". Nobody has tried it. Kissly was made for pages
+that people open; here other programs call it, all day, and it calls them.
+
+- [ ] **Write down first what such a service must do that Kissly does not.** Known already: it
+  answers in HTML only (`decision-build-rules.md` has the idea of answers in JSON, with no
+  form chosen); a failure is told with the status 200; a caller is a visitor with a cookie,
+  not a program with a key (`webhooks.md`); one machine holds the data, so the service stops
+  while that machine is updated or lost.
+- [ ] **Then the stress test**, on rented machines by the measuring rules, never here. A
+  stand-in for the company's system calls it, and it calls slow and broken services:
+  - many callers on connections they keep, a steady load for a day, then ten times of it;
+  - the same request sent twice, late, and in another order: nothing is done twice;
+  - a service it depends on slow for an hour, then gone: pages and other saves go on, and
+    the work that waits is bounded and is done in the end;
+  - an update, a kill and a full disk under load: no save that was told "done" is lost, and
+    how long callers wait is said;
+  - what their tools ask for: is it alive, its logs and numbers, a trace across services.
+- [ ] The end is a page that says plainly when Kissly fits there, when it does not, and with
+  which numbers. What is missing becomes an entry of its own, for the owner to rule on.
+
+After Kissly compiles itself and the first outside person, unless the owner says sooner.
+
 ## Work done once on the data that is there (owner's questions, 2027-01-02)
 
 Asked: "Sometimes applications need to process data as a one-time thing and save it into the
