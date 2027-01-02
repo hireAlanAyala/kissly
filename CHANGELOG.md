@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#NEXT](https://github.com/hireAlanAyala/kissly/pull/NEXT)
+- [#297](https://github.com/hireAlanAyala/kissly/pull/297)
 
   A `kissly dev` that is killed leaves nothing running. Its server and the processes of the
   handlers went on, and the next `kissly dev` was refused the database (`database_in_use`) until
