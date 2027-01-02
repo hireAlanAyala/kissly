@@ -20,6 +20,9 @@ the ones more than one agent met first.
 
 ## Missing: a developer has no way to do it
 
+The first, third, fourth and fifth were tried with what exists on 2027-01-02. The verdicts and what to
+do: `gaps-an-application-meets.md`.
+
 - [ ] **A test cannot use what an earlier step answered, nor a value it works out** (a hash,
   base64, a long text). Five agents wrote a script that writes the tests.
 - [ ] **A test cannot send a body that is no JSON object**, which any caller can.
@@ -60,12 +63,12 @@ the ones more than one agent met first.
 - [ ] Owner: "Imagine compositing this with our other tools. Then have a fable designer feel this out.
   Have it ready our primtiives essay and work on the cli tools design." Designed
   the same day (`cli-tools/` in the design folder). Seven commands: the six, and `history`.
-  - OWNER: `history` as a seventh command (advised: yes).
-  - OWNER: what it prints is one JSON object a line, the real calls, not steps ("we can have
+  - Ruled yes, 2027-01-02: `history` as a seventh command.
+  - Ruled: what it prints is one JSON object a line, the real calls, not steps ("we can have
     history files that are closer to" standard, "no dsl. Or use our real hsitory"). `play` and
     `attack -` read those lines; `play --steps` prints them as steps, with the answers, for a
-    person who makes a test of them (advised: yes).
-  - OWNER: a test may start from a kept history file (advised: yes).
+    person who makes a test of them. Ruled yes, 2027-01-02; the saved file is named first, steps second.
+  - Ruled yes, 2027-01-02: a test may start from a kept history file.
   - Order: `dev` drops no call; `history`; `play` reads its lines; `play --steps`; `attack -`;
     a test that starts from a file; a line with the rows it read; `benchmark`.
 - [ ] Set aside for it: `kissly check` runs a program that calls the application.

@@ -36,8 +36,8 @@ lands", and "Make sure our current Todo has the speed loop next. And add a step 
     (`todo.md`);
   - the compiler: the old builds removed, its memory limited (`self-hosted-compiler.md`);
   - `kissly history`, then `check --breaks` (`tools-missed.md`);
-  - a large file into rows, and the other gaps an application meets (`todo.md`, "What the compiler's
-    trial found");
+  - the gaps an application meets, a large file into rows among them: the verdicts, the to-do and five
+    questions for the owner (`gaps-an-application-meets.md`);
   - the large files of our own repository split up, `CLAUDE.md` first;
   - the next batch for the SDKs (`adapter-kit.md`), and the numbered list below.
 
