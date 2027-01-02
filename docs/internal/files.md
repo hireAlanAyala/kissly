@@ -741,6 +741,7 @@ plan and what is built are in `docs/plans/adapter-kit.md`.
 |---|---|
 | `src/scripts/cfo.zig` | Continuous Fuzzing Orchestrator — picks fuzzers from `Fuzzer` enum (cross-checked against `src/fuzzers.zig` at comptime), runs continuously, reports seeds |
 | `src/scripts/devhub.zig` | Per-commit metrics uploader to `kissly-devhubdb` |
+| `src/scripts/loop_metrics.zig` | Three of those metrics: how long `kissly check` takes after an edit in the TypeScript example, how long the commit's landing took, and how many landings failed before it |
 | `src/scripts/coverage.zig` | `zig build scripts -- coverage`: the unit tests and every fuzzer of `src/fuzzers.zig` under kcov, side by side, merged into one report (`coverage/`; CI's `coverage` job). Each fuzzer's events (`events_max`) and the one seed are here. `--skip-kcov`: the fuzzers alone, unmeasured (a gate) |
 | `src/scripts/seeds.zig` | The seeded tests (`test`, `test-sidecar`, `unit-test`) from many seeds: `zig build scripts -- seeds [--budget=30m] [--runs=<n>] [--only=sim]`. Prints each seed that failed with the command that runs it again. Run every night by `.github/workflows/seeds.yml`, which is what finds a failure one seed in a thousand meets; a gate run draws one seed |
 | `src/scripts/guarantees.zig` | `zig build scripts -- guarantees`: makes each break of `src/database_guarantees.zig` in a copy of the tree (`.zig-cache/guarantees`), and holds that the named test passes before it and fails after it by its own check, not by a compile error or a crash. `--page` writes the page |

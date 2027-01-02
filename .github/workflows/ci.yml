@@ -362,6 +362,11 @@ jobs:
     # As `devhub` and `coverage`.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    # `actions: read`: how long the last landing took, and how many failed
+    # before it (src/scripts/loop_metrics.zig).
+    permissions:
+      actions: read
+      contents: read
     steps:
       # Full history: as in `devhub`.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -377,6 +382,8 @@ jobs:
         uses: ./.github/actions/apt
         with: { packages: valgrind }
       - if: matrix.of == 'devhub'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./zig/zig build scripts -- devhub --sha="$GITHUB_SHA" --dry-run
 
   # Phase F of docs/plans/benchmark-tracking.md: on main, a MetricBatch
@@ -398,9 +405,11 @@ jobs:
     # `.github/workflows/ci.yml:133`); `ubuntu-latest` drifts runner
     # versions from under our budgets silently.
     runs-on: ubuntu-22.04
-    # Pushes to main take turns here, since each one uploads to devhubdb.
+    # `actions: read`: as in `dry-run`.
     permissions:
+      actions: read
       contents: read
+    # Pushes to main take turns here, since each one uploads to devhubdb.
     concurrency:
       group: devhub-main
       cancel-in-progress: false
@@ -451,6 +460,7 @@ jobs:
         env:
           DEVHUBDB_PAT: ${{ secrets.DEVHUBDB_PAT }}
           NYRKIO_TOKEN: ${{ secrets.NYRKIO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           SHA="${{ github.sha }}"
           # `sudo -E` matches TigerBeetle's devhub CI pattern: preserves

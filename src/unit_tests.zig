@@ -356,6 +356,7 @@ comptime {
     _ = @import("scripts/bridge_compare.zig");
     _ = @import("scripts/compare.zig");
     _ = @import("scripts/guarantees.zig");
+    _ = @import("scripts/loop_metrics.zig");
     _ = @import("scripts/release.zig");
 
     // What the CLI builds a user's server with.

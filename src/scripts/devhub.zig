@@ -60,12 +60,10 @@
 //!   - `tigerbeetle inspect integrity` / `format` / `start` + manual
 //!     `Header.PingClient` TCP ping (TB lines 180–309) — tigerbeetle-
 //!     CLI-specific.
-//!   - `ci_pipeline_duration_s` query (TB lines 311–332).
-//!     **Revisit after `workflow_run` split** — TB uses `merge_group`
-//!     (a completed prior workflow); our `push` trigger runs devhub
-//!     inside the workflow it would measure, so `updatedAt -
-//!     startedAt` is a partial duration that doesn't match the
-//!     metric's name. See `devhub_metrics` body for full context.
+//!   - `ci_pipeline_duration_s` query (TB lines 311–332): replaced by
+//!     `landing_duration_s` (`loop_metrics.zig`). TB reads the run of its
+//!     merge queue, which has ended when devhub runs; ours is the run on
+//!     `landing`, which has too.
 //!
 //! **Surgical edits on transplanted structures:**
 //!
@@ -105,6 +103,7 @@ const posix = std.posix;
 const stdx = @import("stdx");
 const Shell = @import("../shell.zig");
 const bridge_compare = @import("bridge_compare.zig");
+const loop_metrics = @import("loop_metrics.zig");
 
 const log = std.log;
 
@@ -203,12 +202,8 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     // defer even on parse error.
     const sla = try run_sla_benchmark(shell);
 
-    // `ci_pipeline_duration_s` deliberately not emitted here — see
-    // file header "Deletions" entry for full context. Short version:
-    // our `push` trigger runs devhub inside the workflow it would
-    // measure, so `gh run list`'s `updatedAt - startedAt` is a
-    // partial duration that doesn't match the metric's name.
-    // Revisit after `workflow_run` split (tracked follow-up).
+    // How long a change waits for its answer, here and on GitHub.
+    const loop = try loop_metrics_read(shell, cli_args);
 
     var batch = MetricBatch{
         .timestamp = commit_timestamp,
@@ -247,8 +242,6 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
             // Build signals + log-volume. Audit 2026-04-23 retrofit
             // (H.2). TB emits these; we dropped them at E ship time
             // and re-added under the "don't omit what TB has" bias.
-            // `ci_pipeline_duration_s` intentionally omitted — see
-            // the note in `devhub_metrics` above.
             //
             // `bench_log_lines` baseline is tight: the current
             // `benchmark_load` emits exactly two lines (`log.info`
@@ -265,7 +258,7 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     batch.metrics = try std.mem.concat(
         shell.arena.allocator(),
         Metric,
-        &.{ batch.metrics, bridge_metrics },
+        &.{ batch.metrics, bridge_metrics, loop },
     );
 
     if (cli_args.dry_run) {
@@ -315,6 +308,30 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     for (batch.metrics) |metric| {
         std.log.info("{s} = {} {s}", .{ metric.name, metric.value, metric.unit });
     }
+}
+
+/// The three of `loop_metrics.zig`; the first alone for a commit that
+/// did not come by a landing.
+fn loop_metrics_read(shell: *Shell, cli_args: CLIArgs) ![]const Metric {
+    var metrics: std.ArrayListUnmanaged(Metric) = .empty;
+    const arena = shell.arena.allocator();
+    // Asked first: it takes a second, and `check` minutes.
+    const landing = try loop_metrics.landing(shell, if (cli_args.dry_run)
+        .newest_passed
+    else
+        .{ .commit = cli_args.sha });
+    if (landing) |found| try metrics.appendSlice(arena, &.{
+        .{ .name = "landing_duration_s", .value = found.duration_s, .unit = "s" },
+        .{ .name = "landings_failed", .value = found.failed, .unit = "count" },
+    }) else log.warn("no landing of {s} has passed: its two metrics are left out", .{
+        cli_args.sha,
+    });
+    try metrics.append(arena, .{
+        .name = "check_after_edit_ms",
+        .value = try loop_metrics.check_after_edit_ms(shell),
+        .unit = "ms",
+    });
+    return metrics.items;
 }
 
 // --- The bridge's metrics ---
