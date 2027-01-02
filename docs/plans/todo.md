@@ -1323,6 +1323,12 @@ Found by reading every message of the owner's since 25 December.
 
 - [ ] **A sign-out ends the sign-in, also for a copied cookie**, and the developer says
   how long a sign-in lasts: [sign-out](sign-out.md).
+  - [ ] **When it is done, its page in the guide** (owner, 2027-01-01: "document to-do for
+    when the cookie primitive is done"). `../guide/sessions.md` then says, each with its
+    code in every language: signing in and for how long, signing out, what becomes of a
+    copied cookie, signing a person out everywhere, and what the cookie holds and never
+    holds. The example shop's sign-in is the code it shows. Not before: the cookie itself
+    is not started.
 - [ ] **The landing page's numbers are measured.** Its 3 hours against 10 minutes, and its
   50 and 92 percent, are made up; the owner asked for stand-ins on 2026-12-27. With the
   Next.js comparison, count both: how much of an agent's work is business rules; and, for
