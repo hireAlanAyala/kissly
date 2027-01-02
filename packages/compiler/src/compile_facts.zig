@@ -34,7 +34,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0xaca438c2d8e08014;
+pub const readers_digest: u64 = 0xc43b48834299ba64;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.
@@ -68,7 +68,7 @@ pub const Kind = enum(u8) {
     // Worked out from the facts above. Of the same file:
     mutation = 34,
     // Of the project, for they follow an action's route, which may be in
-    // another file: after every other fact of a list (`facts_own`).
+    // another file (`facts_own`).
     plan = 32,
     server_parameter = 33,
     // Of schema.sql and migrations/.
@@ -425,8 +425,8 @@ pub fn status_fact(place: Place, status: Status) Fact {
     return fact_make(.status, place, {}, {}, .{ .name = status.name });
 }
 
-/// The name a prefetch returns a query's rows under: under the query, or
-/// under its function when the build could not read which one.
+/// A name that a prefetch returns rows under: under its function. Under a
+/// query of a plan it is the same one again, and says where its rows go.
 pub const Key = struct {
     name: []const u8,
     /// Its place among the names returned, from 0.
@@ -695,18 +695,26 @@ pub fn migration_fact(place: Place, migration: Migration) Fact {
 }
 
 /// The facts that come from the file's own text alone: what may be kept
-/// under its path and its text's hash. The rest, which are last, hold for
-/// this project only.
+/// under its path and its text's hash. The rest, from the first plan on,
+/// hold for this project only: each plan, and under it what the server runs
+/// for it, which is nothing when the route makes it two trips.
+///
+/// A query is of the project for no other reason than that: a reader gives
+/// a prefetch's only when the server runs them. It is the file's own once a
+/// reader gives every call it sees.
 pub fn facts_own(facts: []const Fact) []const Fact {
     const own = for (facts, 0..) |fact, seq| {
-        if (of_project(fact.kind)) break seq;
+        if (fact.kind == .plan) break seq;
     } else facts.len;
-    for (facts[own..]) |fact| assert(of_project(fact.kind));
+    for (facts[0..own]) |fact| switch (fact.kind) {
+        .plan, .query, .parameter, .server_parameter => unreachable,
+        else => {},
+    };
+    for (facts[own..]) |fact| switch (fact.kind) {
+        .plan, .query, .parameter, .server_parameter, .key => {},
+        else => unreachable,
+    };
     return facts[0..own];
-}
-
-fn of_project(kind: Kind) bool {
-    return kind == .plan or kind == .server_parameter;
 }
 
 /// The facts of one kind under the fact at `under`, in their order: a
@@ -721,7 +729,14 @@ pub const UnderIterator = struct {
     facts: []const Fact,
     kind: Kind,
     under: u32,
+    /// Past the fact last given.
     at: u32,
+
+    /// The place of the fact last given.
+    pub fn seq(iterator: *const UnderIterator) u32 {
+        assert(iterator.at > iterator.under + 1);
+        return iterator.at - 1;
+    }
 
     pub fn next(iterator: *UnderIterator) ?*const Fact {
         while (iterator.at < iterator.facts.len) {

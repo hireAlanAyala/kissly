@@ -15,6 +15,7 @@ const annotation_zig_plan = @import("annotation_zig_plan.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const compile_facts_scan = @import("compile_facts_scan.zig");
 const diagnostic = @import("build_diagnostic.zig");
+const facts = @import("compile_facts");
 const handle_checks = @import("annotation_handle_checks.zig");
 const scanner = @import("annotation_scanner.zig");
 
@@ -171,7 +172,8 @@ fn typescript_plan_set(
 /// Every list of `scan` is what comes back of it, field by field, and its
 /// facts are again the same.
 fn expect_whole(arena: std.mem.Allocator, scan: *const Scan) !void {
-    const returned = try compile_facts_scan.round(arena, scan);
+    var refused: []const u8 = "";
+    const returned = try compile_facts_scan.round(arena, scan, &refused);
     const given = try arena.dupe(Annotation, scan.annotations);
     for (given) |*ann| {
         // The `;` after a function, which no fact keeps.
@@ -340,4 +342,73 @@ test "compile facts: every shape an emitter reads comes back" {
         prefetch.two_trips = why;
         try expect_whole(arena, &scan);
     }
+}
+
+const split_route = "// [route] .get_order\n// match GET /orders/:id\n" ++
+    "export const route = (req) => ({ id: req.params.id, data: {} });\n";
+const split_rest =
+    \\// [prefetch] .get_order
+    \\export function prefetch(ctx, db) {
+    \\  return { order: db.query("SELECT id FROM orders WHERE id = ?1", [ctx.id]) };
+    \\}
+    \\// [handle] .get_order
+    \\export function handle(ctx, db) { return "ok"; }
+    \\// [render] .get_order
+    \\export function render(ctx, page) { page.html("x"); }
+    \\
+;
+
+test "compile facts: a file's own facts do not follow another file" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var reading = Reading.init(arena);
+    try reading.file_add("src/rest.ts", split_rest);
+    try reading.file_add("src/route.ts", split_route);
+    var scan = try reading.scan(.server);
+    try expect_whole(arena, &scan);
+    const before = try compile_facts_scan.project_of_scan(arena, &scan);
+
+    // The route's file changed, and its id is no longer one the server can
+    // follow: what `scan` then says of the prefetch in the other file.
+    const annotations = try arena.dupe(Annotation, scan.annotations);
+    const prefetch = for (annotations) |*ann| {
+        if (ann.phase == .prefetch) break ann;
+    } else unreachable;
+    try testing.expectEqual(1, prefetch.prefetch_queries.len);
+    prefetch.prefetch_queries = &.{};
+    prefetch.prefetch_server_queries = &.{};
+    prefetch.two_trips = .route;
+    scan.annotations = annotations;
+    try expect_whole(arena, &scan);
+    const after = try compile_facts_scan.project_of_scan(arena, &scan);
+
+    var own = before.files[0];
+    var own_after = after.files[0];
+    try testing.expectEqualStrings("src/rest.ts", own.path);
+    try testing.expect(own.hash() != own_after.hash());
+    own.facts = facts.facts_own(own.facts);
+    own_after.facts = facts.facts_own(own_after.facts);
+    try testing.expectEqual(own.hash(), own_after.hash());
+}
+
+test "compile facts: a text the stored form cannot hold is refused, with its file" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var reading = Reading.init(arena);
+    try reading.file_add("src/rest.ts", split_rest);
+    try reading.file_add("src/route.ts", split_route);
+    var scan = try reading.scan(.server);
+    const annotations = try arena.dupe(Annotation, scan.annotations);
+    for (annotations) |*ann| {
+        if (ann.phase == .translate) ann.route_match.?.pattern = "/\xff";
+    }
+    scan.annotations = annotations;
+    var refused: []const u8 = "";
+    const round = compile_facts_scan.round(arena, &scan, &refused);
+    try testing.expectError(error.TextNotUtf8, round);
+    try testing.expectEqualStrings("src/route.ts", refused);
 }

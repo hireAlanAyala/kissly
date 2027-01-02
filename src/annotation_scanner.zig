@@ -2820,7 +2820,24 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 .development = if (opts.client) |given| given.development else false,
             },
         });
-        returned = try compile_facts_scan.round(allocator, &held);
+        var file_refused: []const u8 = "";
+        returned = compile_facts_scan.round(allocator, &held, &file_refused) catch |err| {
+            switch (err) {
+                error.OutOfMemory => return err,
+                error.TextNotUtf8 => try command_error.write(
+                    stderr,
+                    .command_failed,
+                    "the build could not keep what it read of {s}\n" ++
+                        "  = why: a string of it makes bytes that are not UTF-8 text, with an " ++
+                        "escape\n" ++
+                        "  = help: this is a fault of Kissly, not of your project: report it, " ++
+                        "with these lines. Until it is mended, write the string without the " ++
+                        "escape\n",
+                    .{file_refused},
+                ),
+            }
+            return error.BuildRefused;
+        };
         registry_derive_mutations(
             registry.items,
             returned.?.annotations,

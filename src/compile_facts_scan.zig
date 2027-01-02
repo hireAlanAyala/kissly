@@ -222,18 +222,29 @@ pub fn scan_make(arena: std.mem.Allocator, held: *const Held) error{OutOfMemory}
     };
 }
 
-/// The project as it comes back from its facts' stored form.
-pub fn round(arena: std.mem.Allocator, scan: *const Scan) error{OutOfMemory}!Scan {
+/// The project as it comes back from its facts' stored form. `file_refused`
+/// is the one with a text that the form cannot hold.
+pub fn round(
+    arena: std.mem.Allocator,
+    scan: *const Scan,
+    file_refused: *[]const u8,
+) error{ OutOfMemory, TextNotUtf8 }!Scan {
     const made = try project_of_scan(arena, scan);
     const files = try arena.alloc(facts.File, made.files.len);
     for (made.files, files) |*file, *back| {
         var text = std.ArrayList(u8).init(arena);
         facts.json_write(file, text.writer()) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            // A file is UTF-8 or was refused. Of what a string of it makes with
-            // escapes, SQL is refused too (`annotation_native_sql.zig`), and a
-            // route's fallback is not followed (`annotation_zig_plan.zig`).
-            error.TextNotUtf8 => unreachable,
+            // No file we know of comes here. A file is UTF-8 or was refused. Of
+            // what a string of it makes with escapes, SQL is refused too
+            // (`annotation_native_sql.zig`), and a route's fallback is not
+            // followed (`annotation_zig_plan.zig`). But that is every place, in
+            // three languages, where a string reaches a fact: one we missed is
+            // said to the developer, and does not crash their build.
+            error.TextNotUtf8 => {
+                file_refused.* = file.path;
+                return error.TextNotUtf8;
+            },
         };
         back.* = file.*;
         back.facts = facts.json_read(arena, &.{text.items}) catch |err| switch (err) {
@@ -279,8 +290,13 @@ pub fn project_of_scan(
         for (scan.annotations, scan.reads) |*ann, *read| {
             if (ann.file_index == index) try maker.annotation_make(ann, read);
         }
-        const own = maker.made.items.len;
-        try maker.made.appendSlice(maker.of_project.items);
+        const own: u32 = @intCast(maker.made.items.len);
+        for (maker.of_project.items) |fact| {
+            var placed = fact;
+            // A plan is under its function, and the others under one of these.
+            if (fact.kind != .plan) placed.under += own;
+            try maker.made.append(placed);
+        }
         assert(facts.facts_own(maker.made.items).len == own);
         file.* = .{
             .path = source.path,
@@ -308,9 +324,10 @@ const Maker = struct {
     scan: *const Scan,
     source: *const Source,
     made: std.ArrayList(Fact),
-    /// The plans and the server's parameters: they follow the action's
-    /// route, which may be in another file, and are put last
-    /// (`facts.facts_own`). Nothing is under one.
+    /// The plans, each with what the server runs for it: they follow the
+    /// action's route, which may be in another file, and are put last
+    /// (`facts.facts_own`). Under what one is, unless it is a plan, is its
+    /// place in this list until then.
     of_project: std.ArrayList(Fact),
 
     /// The annotation whose facts are being made.
@@ -320,6 +337,13 @@ const Maker = struct {
     fn add(maker: *Maker, fact: Fact) error{OutOfMemory}!u32 {
         const seq: u32 = @intCast(maker.made.items.len);
         try maker.made.append(fact);
+        return seq;
+    }
+
+    /// The same, in the list of what is the project's.
+    fn of_project_add(maker: *Maker, fact: Fact) error{OutOfMemory}!u32 {
+        const seq: u32 = @intCast(maker.of_project.items.len);
+        try maker.of_project.append(fact);
         return seq;
     }
 
@@ -452,38 +476,38 @@ const Maker = struct {
             return;
         }
         const under = maker.place(span, function);
+        for (ann.prefetch_keys, 0..) |key, order| {
+            _ = try maker.add(key_make(under, key, order));
+        }
         const plan: facts.Plan = if (ann.two_trips) |why| switch (why) {
             inline else => |tag| @field(facts.Plan, @tagName(tag)),
         } else .one_trip;
-        try maker.of_project.append(facts.plan_fact(under, plan));
+        const plan_seq = try maker.of_project_add(facts.plan_fact(under, plan));
         if (plan != .one_trip) assert(ann.prefetch_queries.len == 0);
+        if (ann.prefetch_queries.len > 0) {
+            assert(ann.prefetch_queries.len == ann.prefetch_keys.len);
+        }
         assert(ann.prefetch_queries.len == ann.prefetch_server_queries.len);
-        var keys_made: usize = 0;
         for (ann.prefetch_queries, ann.prefetch_server_queries) |query, server_params| {
-            const query_seq = try maker.query_make(under, &query, server_params);
+            const query_at = maker.place(span, plan_seq);
+            const query_seq = try maker.query_make(query_at, &query, server_params);
             for (ann.prefetch_keys, 0..) |key, order| {
                 if (!std.mem.eql(u8, key.key, query.key)) continue;
-                try maker.key_make(maker.place(span, query_seq), key, order);
-                keys_made += 1;
+                _ = try maker.of_project_add(key_make(maker.place(span, query_seq), key, order));
                 break;
             } else unreachable; // `prefetch_queries_named`, or the struct's own field.
         }
-        if (ann.prefetch_queries.len > 0) {
-            assert(keys_made == ann.prefetch_keys.len);
-            return;
-        }
-        for (ann.prefetch_keys, 0..) |key, order| try maker.key_make(under, key, order);
     }
 
-    fn key_make(maker: *Maker, at: facts.Place, key: PrefetchKey, order: usize) !void {
-        _ = try maker.add(facts.key_fact(at, .{
+    fn key_make(at: facts.Place, key: PrefetchKey, order: usize) Fact {
+        return facts.key_fact(at, .{
             .name = key.key,
             .order = @intCast(order),
             .gives = switch (key.mode) {
                 .query => .row,
                 .query_all => .list,
             },
-        }));
+        });
     }
 
     fn query_make(
@@ -493,7 +517,7 @@ const Maker = struct {
         server_params: []const ServerParam,
     ) !u32 {
         assert(query.params.len == server_params.len);
-        const query_seq = try maker.add(facts.query_fact(at, .{
+        const query_seq = try maker.of_project_add(facts.query_fact(at, .{
             .gives = switch (query.mode) {
                 .query => .row,
                 .query_all => .list,
@@ -507,11 +531,11 @@ const Maker = struct {
         var under = at;
         under.under = query_seq;
         for (query.params) |param| {
-            _ = try maker.add(facts.parameter_fact(under, parameter_of_spec(param)));
+            _ = try maker.of_project_add(facts.parameter_fact(under, parameter_of_spec(param)));
         }
         for (server_params) |param| {
             const parameter = parameter_of_server(param);
-            try maker.of_project.append(facts.server_parameter_fact(under, parameter));
+            _ = try maker.of_project_add(facts.server_parameter_fact(under, parameter));
         }
         return query_seq;
     }
@@ -740,7 +764,6 @@ const Taker = struct {
     places: std.ArrayList(Span),
 
     const Query = struct {
-        seq: u32,
         query: PrefetchQuery,
         server_params: []const ServerParam,
     };
@@ -772,10 +795,16 @@ const Taker = struct {
                     },
                 };
                 var plans = facts.facts_under(list, .plan, seq);
-                if (plans.next()) |plan| ann.two_trips = switch (facts.plan_of(plan)) {
-                    .one_trip => null,
-                    inline else => |tag| @field(TwoTrips, @tagName(tag)),
-                };
+                if (plans.next()) |plan| {
+                    ann.two_trips = switch (facts.plan_of(plan)) {
+                        .one_trip => null,
+                        inline else => |tag| @field(TwoTrips, @tagName(tag)),
+                    };
+                    var queries = facts.facts_under(list, .query, plans.seq());
+                    while (queries.next()) |query| {
+                        try taker.query_take(list, query, queries.seq());
+                    }
+                }
             },
             .declared => {
                 const declared = facts.declared_of(fact);
@@ -790,16 +819,8 @@ const Taker = struct {
                 if (call.what != .action) return;
                 try taker.target_add(call.name, false, span_of(fact));
             },
-            .query => try taker.query_take(list, fact, seq),
-            .parameter => {}, // With its query.
-            .plan, .server_parameter => unreachable, // `facts_own`.
-            .key => {
-                const key = facts.key_of(fact);
-                try taker.keys.append(key);
-                for (taker.queries.items) |*query| {
-                    if (query.seq == fact.under) query.query.key = key.name;
-                }
-            },
+            .plan, .query, .parameter, .server_parameter => unreachable, // `facts_own`.
+            .key => try taker.keys.append(facts.key_of(fact)),
             .annotation => unreachable, // `file_take` cut before it.
             // No emitter asks for these yet.
             .import, .use => {},
@@ -872,8 +893,10 @@ const Taker = struct {
         }
         assert(params.items.len == query.values.?);
         assert(server_params.items.len == query.values.?);
+        var keys = facts.facts_under(list, .key, seq);
+        const key = facts.key_of(keys.next().?);
+        assert(keys.next() == null);
         try taker.queries.append(.{
-            .seq = seq,
             .query = .{
                 .sql = query.sql,
                 .mode = switch (query.gives) {
@@ -882,8 +905,7 @@ const Taker = struct {
                     .write => unreachable, // A prefetch writes nothing.
                 },
                 .params = params.items,
-                // The fact of its key, which follows, says it.
-                .key = "",
+                .key = key.name,
             },
             .server_params = server_params.items,
         });
@@ -895,17 +917,11 @@ const Taker = struct {
         const queries = try arena.alloc(PrefetchQuery, taker.queries.items.len);
         const server_queries = try arena.alloc([]const ServerParam, queries.len);
         for (taker.queries.items, queries, server_queries) |*from, *query, *server_query| {
-            assert(from.query.key.len > 0);
             query.* = from.query;
             server_query.* = from.server_params;
         }
         ann.prefetch_queries = queries;
         ann.prefetch_server_queries = server_queries;
-        std.mem.sort(facts.Key, taker.keys.items, {}, struct {
-            fn less(_: void, a: facts.Key, b: facts.Key) bool {
-                return a.order < b.order;
-            }
-        }.less);
         const keys = try arena.alloc(PrefetchKey, taker.keys.items.len);
         for (taker.keys.items, keys, 0..) |from, *key, order| {
             assert(from.order == order);

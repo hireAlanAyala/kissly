@@ -483,6 +483,7 @@ const RouteFollow = struct {
                 }
                 if (call.ast.params.len != 1) return .unknown;
                 const name = try zig_phases.text_read(follow.arena, tree, call.ast.params[0], 0);
+                // Followed only when it is a name that the file's comments give.
                 return follow.param_value(name orelse return .unknown);
             },
             .@"orelse" => {
