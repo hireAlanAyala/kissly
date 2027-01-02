@@ -658,6 +658,10 @@ Three layers, each with a different trust model:
 
 ### Practices
 
+- **Assert every invariant** (owner, 2026-12-28 and 2027-01-01). Write it in words where it holds
+  and assert it there, and again where other data can show the same. An assert that never fires
+  stays: it says the rule. What a caller can cause is a refusal, never an assert. New code is not
+  done while one of its invariants has no assert
 - **2+ assertions per function** on average
 - **Split compound assertions** — `assert(a); assert(b);` not `assert(a and b);`
 - **Assert both positive and negative space** — what should hold AND what shouldn't

@@ -748,6 +748,14 @@ no license. Taking a file out hides it from now on; it stays in the history.
     of a way we turned down.
   - About 250 places in the code name a page of `docs/internal`. Each that names a hidden
     one says the reason itself.
+- [ ] **One short file of rules for who develops Kissly, read by every agent** (owner, 2027-01-01:
+  "we should probably also have an internal agents md for developing this framework. Like add
+  asserts for all invariants etc"). Today it is `CLAUDE.md`: 57 KB, read by Claude alone, its
+  rules between a description of the code and parts that are out of date. Make `AGENTS.md` at the
+  root: the rules alone, a few pages, built on TigerBeetle's TIGER_STYLE (owner: "Tiger style
+  coding"): which of its rules hold here, and where ours differ and why. `CLAUDE.md` then only points at it. What describes the code
+  goes to `docs/internal/`, and what is no longer true goes. `templates/*/AGENTS.md` stay: they are
+  for who builds an application, and its copy in a project has to have that name.
 - [ ] **Comments marked as philosophy are kept apart by a tool** (the owner's idea,
   2027-01-01: "a step that extracts all of these comments if they're marked as philosophy
   and puts them into a separate repo, but on the local development computer puts it all back
@@ -943,6 +951,19 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   - OWNER, when it is designed: where it is sent and kept, and how a developer turns it on.
 - [ ] **`kissly repl` exits 2 when a step ends a worker that is not running**, so made-up
   steps cannot end workers. Pass over such a step with a note.
+- [ ] **The attacking agent looks where nothing else can** (owner, 2027-01-01: "a testing agent in
+  [the agents md] that understands what kind of problems aren't easily caught by other means
+  (fuzzing, asserting, etc.) and specifically targets those problems"). Level Serious has an
+  attacker (`docs/guide/level-serious.md`, step 2), but its brief does not say what the tools have
+  covered already. To write, as a change to that brief and not a new agent:
+  - First it reads what is held: the asserts, `audit.txt`, the tests, what `attack` reached.
+  - Then it spends its time on what those cannot show: a rule nobody wrote; an assert or a test
+    that states the wrong rule; an amount that breaks no rule and is wrong; two rules at odds; rare
+    events in a chain (a room closed and opened again, a mail that did not come); an outside
+    service that lies; a page whose words are untrue; who sees what.
+  - For each find it says which tool could hold it from now on: a check, an assert or a test.
+  - Tried beside today's brief on the booking application, same tokens: which finds more that no
+    tool found. It is shipped only if it wins.
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
 
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
