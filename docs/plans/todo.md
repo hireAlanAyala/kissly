@@ -954,6 +954,12 @@ TypeScript (`zig_beside_typescript`).
 **Designed and ruled, and not to be started yet** (the owner, 2027-01-01):
 [many-languages.md](many-languages.md), with its steps.
 
+- [ ] **Kissly warns when a project uses more than one adapter** (owner, 2027-01-01: "make
+  sure Kissly warns when there's multiple adapters"). It comes with this feature, in the same
+  change: until then the build refuses the mix (`zig_beside_typescript`,
+  `rust_beside_language`). `build` and `dev` name the languages, the actions of each, and the
+  cost: one more program that runs, more memory, and one more compiler on every computer
+  that builds it. A mix by mistake, one file left behind, is then seen at once.
 - [ ] Found while designing it: any `.zig` file in `src/`, a helper with no action
   included, makes the build take a TypeScript project for a Zig one.
 - [ ] On hold (the owner, later the same day): the foundation for plugins comes
