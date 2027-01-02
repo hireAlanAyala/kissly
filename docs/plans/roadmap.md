@@ -152,6 +152,7 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 | A worker's own code: where it may send, its steps, answers kept from real services | owner, 2026-12-29 | part built (`workers.txt`); the words are the owner's | worker-code-tests.md |
 | `check` follows every link and names the dead ones; a page whose script fails is reported | kept by the owner, 2026-12-29 | designed; before experiment 3 | page-tests.md, part 5 |
 | The rule breaker: leaves out each condition and names those no test noticed. It would name 12 of 36 faults | kept by the owner, 2026-12-29 | designed; the cheapest part only | help-with-change.md, 3 |
+| Each business rule and instruction says whether AI or a person wrote it, whether a person has reviewed and approved it, and who asked for it, back to their prompt | owner, 2027-01-02 | not designed | todo.md, "Who wrote a rule, and who approved it" |
 | A random step that is not in `audit.txt` fails | owner, 2026-12-27 | designed | check.md |
 | `kissly pack verify`: the rows compared with the files kept | owner, 2026-12-28 | designed; before experiment 4 | files-for-good.md, step 4 |
 | `check` tries the DEL character | ours, 2026-12-31 | not built | todo.md |
