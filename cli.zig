@@ -2612,7 +2612,7 @@ fn manifest_counts(gpa: std.mem.Allocator) !Counts {
 
 /// The project's server, running as a child process.
 const ServerChild = struct {
-    child: std.process.Child,
+    process: std.posix.pid_t,
     port: u16,
     /// The data's folder, as the server was given it: the caller's.
     data: []const u8,
@@ -2638,7 +2638,7 @@ const ServerChild = struct {
     fn spawn(gpa: std.mem.Allocator, options: Options) !ServerChild {
         const port = options.port;
         var server = ServerChild{
-            .child = undefined,
+            .process = undefined,
             .port = 0,
             .data = options.data,
             .shm_name_buf = undefined,
@@ -2682,22 +2682,22 @@ const ServerChild = struct {
             argv_run[argv_len] = argument;
             argv_len += 1;
         }
-        server.child = std.process.Child.init(argv_run[0..argv_len], gpa);
-        server.child.stdin_behavior = .Ignore;
-        server.child.stdout_behavior = .Pipe;
-        server.child.stderr_behavior = .Inherit;
-        try server.child.spawn();
-        errdefer _ = server.child.kill() catch {};
-
-        server.port = try read_ready_port(server.child.stdout.?);
-        if (port != 0) assert(server.port == port);
+        const started = try process_start(gpa, argv_run[0..argv_len]);
+        server.process = started.process;
+        errdefer server.end();
 
         // Its sidecars write to its stdout, which is this pipe: drained
         // for as long as anyone writes to it, or they would stop when it
-        // fills. The thread owns the pipe from here (the Child would
-        // close it at the wait), and ends at its end of file.
-        const output = server.child.stdout.?;
-        server.child.stdout = null;
+        // fills. The thread owns the pipe from here, and ends at its end of
+        // file.
+        const output = started.output;
+        {
+            errdefer output.close();
+
+            server.port = try read_ready_port(output);
+            if (port != 0) assert(server.port == port);
+        }
+
         const thread = std.Thread.spawn(.{}, output_forward, .{output}) catch |err| {
             output.close();
             return err;
@@ -2710,6 +2710,94 @@ const ServerChild = struct {
             unreachable;
         server.shm_name_len = @intCast(shm.len);
         return server;
+    }
+
+    /// Start a server that is told to stop when this process is gone,
+    /// however it went: a `dev` that is killed can tell it nothing, and a
+    /// server left behind holds the database, so that the next `dev` is
+    /// refused. The kernel tells it (`PR_SET_PDEATHSIG`), by SIGTERM, which
+    /// is the stop `dev` asks for itself (`end`): the server ends the
+    /// processes of the handlers. `dev` waits for the server before it
+    /// ends, so a server is told once: a second signal would cut the
+    /// requests it still answers (`dte/stop_wait.zig`).
+    ///
+    /// Not by `std.process.Child`, which runs nothing between the fork and
+    /// the program.
+    fn process_start(gpa: std.mem.Allocator, argv: []const []const u8) !struct {
+        process: std.posix.pid_t,
+        /// What it prints, to read.
+        output: std.fs.File,
+    } {
+        const linux = std.os.linux;
+        // The kernel's signal is for the end of the *thread* that made the
+        // child, and not of its process. So only the first thread may: it
+        // ends with the program. One that ends sooner would stop the server
+        // under a `dev` that goes on.
+        assert(linux.gettid() == linux.getpid());
+        assert(argv.len > 0);
+
+        var arena_state = std.heap.ArenaAllocator.init(gpa);
+        defer arena_state.deinit();
+
+        const arena = arena_state.allocator();
+        const argv_z = try arena.allocSentinel(?[*:0]const u8, argv.len, null);
+        for (argv, argv_z) |text, *text_z| text_z.* = try arena.dupeZ(u8, text);
+
+        const nothing = try std.posix.open("/dev/null", .{ .CLOEXEC = true }, 0);
+        defer std.posix.close(nothing);
+
+        const output = try std.posix.pipe2(.{ .CLOEXEC = true });
+        errdefer std.posix.close(output[0]);
+
+        // Closed by the program's start, or told why there was none.
+        const refusal = try std.posix.pipe2(.{ .CLOEXEC = true });
+        defer std.posix.close(refusal[0]);
+
+        const process = process: {
+            defer std.posix.close(output[1]);
+            defer std.posix.close(refusal[1]);
+
+            const parent = linux.getpid();
+            const process = try std.posix.fork();
+            if (process == 0) process_become(argv_z, parent, nothing, output[1], refusal[1]);
+            break :process process;
+        };
+        assert(process > 0);
+        var refused: [1]u8 = undefined;
+        const count = std.posix.read(refusal[0], &refused) catch 0;
+        if (count > 0) {
+            _ = std.posix.waitpid(process, 0);
+            return error.ServerNotStarted;
+        }
+        return .{ .process = process, .output = .{ .handle = output[0] } };
+    }
+
+    /// In the process that was made for it, where nothing may be allocated.
+    fn process_become(
+        argv_z: [:null]const ?[*:0]const u8,
+        parent: std.posix.pid_t,
+        input: std.posix.fd_t,
+        output: std.posix.fd_t,
+        refusal: std.posix.fd_t,
+    ) noreturn {
+        const linux = std.os.linux;
+        // `dev`'s own handler is in this copy of it until the program
+        // starts, and would take the kernel's signal for nothing.
+        std.posix.sigaction(std.posix.SIG.TERM, &.{
+            .handler = .{ .handler = std.posix.SIG.DFL },
+            .mask = std.posix.empty_sigset,
+            .flags = 0,
+        }, null);
+        _ = linux.prctl(@intFromEnum(linux.PR.SET_PDEATHSIG), std.posix.SIG.TERM, 0, 0, 0);
+        // It went before the line above.
+        if (linux.getppid() != parent) std.c._exit(1);
+        become: {
+            std.posix.dup2(input, std.posix.STDIN_FILENO) catch break :become;
+            std.posix.dup2(output, std.posix.STDOUT_FILENO) catch break :become;
+            std.posix.execveZ(argv_z[0].?, argv_z.ptr, std.c.environ) catch {};
+        }
+        _ = std.posix.write(refusal, "!") catch {};
+        std.c._exit(1);
     }
 
     /// Copy what the server and the processes it started write to
@@ -2756,7 +2844,7 @@ const ServerChild = struct {
 
     /// Non-blocking: how the server ended, if it has, on its own.
     fn check_exited(server: *ServerChild) ?Ended {
-        const result = std.posix.waitpid(server.child.id, std.c.W.NOHANG);
+        const result = std.posix.waitpid(server.process, std.c.W.NOHANG);
         if (result.pid == 0) return null;
         return if (std.c.W.IFEXITED(result.status))
             .{ .exit_code = std.c.W.EXITSTATUS(result.status) }
@@ -2769,8 +2857,15 @@ const ServerChild = struct {
     /// The signal is SIGTERM: the server kills the processes it started,
     /// then dies by it (main.zig, `stop_signal_check`).
     fn stop(server: *ServerChild) void {
-        _ = server.child.kill() catch {};
+        server.end();
         server.remove_leftovers();
+    }
+
+    /// Told once, and waited for.
+    fn end(server: *const ServerChild) void {
+        assert(server.process > 0);
+        std.posix.kill(server.process, std.posix.SIG.TERM) catch {};
+        _ = std.posix.waitpid(server.process, 0);
     }
 
     fn remove_leftovers(server: *const ServerChild) void {
