@@ -36,3 +36,17 @@ jobs:
       - run: ./zig/zig build scripts -- seeds "--budget=$BUDGET"
         env:
           BUDGET: ${{ inputs.budget || '30m' }}
+
+  # Every project built again and again after small changes, and killed now
+  # and then, each build against one from nothing (src/compile_compare.zig).
+  # A seed of its own each night, which a failure prints with the command.
+  test-compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: sh zig/download.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '22' }
+      - run: bash src/scripts/rust_toolchain.sh
+      - run: ./zig/zig build test-compile -- "--seed=$GITHUB_RUN_ID" --edits=150

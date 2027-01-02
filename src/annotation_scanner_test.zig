@@ -6,6 +6,8 @@
 //! named here once, through its imports.
 
 const std = @import("std");
+const annotation_emit = @import("annotation_emit.zig");
+const compile_facts_scan = @import("compile_facts_scan.zig");
 const scanner = @import("annotation_scanner.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const annotation_binding = @import("annotation_binding.zig");
@@ -71,35 +73,35 @@ const registry_value_max = scanner.registry_value_max;
 const registry_parse = scanner.registry_parse;
 const registry_assign = scanner.registry_assign;
 const registry_derive_mutations = scanner.registry_derive_mutations;
-const statuses_framework = scanner.statuses_framework;
-const statuses_collect = scanner.statuses_collect;
-const emit_is_worker = scanner.emit_is_worker;
-const emit_manifest_queries = scanner.emit_manifest_queries;
-const emit_routes_section = scanner.emit_routes_section;
-const handler_bindings_collect = scanner.handler_bindings_collect;
-const emit_handlers = scanner.emit_handlers;
+const statuses_framework = annotation_emit.statuses_framework;
+const statuses_collect = annotation_emit.statuses_collect;
+const emit_is_worker = annotation_emit.emit_is_worker;
+const emit_manifest_queries = annotation_emit.emit_manifest_queries;
+const emit_routes_section = annotation_emit.emit_routes_section;
+const handler_bindings_collect = annotation_emit.handler_bindings_collect;
+const emit_handlers = annotation_emit.emit_handlers;
 const parse_timeout_directive = scanner.parse_timeout_directive;
 const timeout_directive_take = scanner.timeout_directive_take;
 const PendingTimeout = scanner.PendingTimeout;
-const emit_worker_timeouts_section = scanner.emit_worker_timeouts_section;
-const emit_manifest_worker = scanner.emit_manifest_worker;
+const emit_worker_timeouts_section = annotation_emit.emit_worker_timeouts_section;
+const emit_manifest_worker = annotation_emit.emit_manifest_worker;
 const WorkerTarget = scanner.WorkerTarget;
 const parse_every_directive = scanner.parse_every_directive;
 const every_directive_take = scanner.every_directive_take;
 const PendingEvery = scanner.PendingEvery;
 const cron_check = scanner.cron_check;
 const cron_prefetch_check = scanner.cron_prefetch_check;
-const emit_cron_intervals_section = scanner.emit_cron_intervals_section;
-const emit_manifest_cron = scanner.emit_manifest_cron;
+const emit_cron_intervals_section = annotation_emit.emit_cron_intervals_section;
+const emit_manifest_cron = annotation_emit.emit_manifest_cron;
 const parse_live_directive = scanner.parse_live_directive;
 const live_check = scanner.live_check;
 const route_body_returned_check = scanner.route_body_returned_check;
 const operations_check = scanner.operations_check;
-const emit_live_section = scanner.emit_live_section;
-const emit_prefetch_keys_section = scanner.emit_prefetch_keys_section;
+const emit_live_section = annotation_emit.emit_live_section;
+const emit_prefetch_keys_section = annotation_emit.emit_prefetch_keys_section;
 const function_declared = scanner.function_declared;
 const duplicate_check = scanner.duplicate_check;
-const emit_manifest_function = scanner.emit_manifest_function;
+const emit_manifest_function = annotation_emit.emit_manifest_function;
 const protocol = @import("dte/protocol.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
 const Diagnostics = build_diagnostic.List;
@@ -2286,7 +2288,17 @@ test "registry_derive_mutations: root, body-less, worker, submitted and unscanne
         },
     };
 
-    registry_derive_mutations(&registry, &annotations, &files, &targets);
+    var reads: [annotations.len]compile_facts_scan.Read = undefined;
+    for (&annotations, &reads) |ann, *read| {
+        const handle = ann.phase == .execute;
+        read.* = .{
+            .may_write = handle and
+                scanner.operation_may_write(&annotations, &files, ann.operation),
+            .asynchronous = false,
+            .context_type = null,
+        };
+    }
+    registry_derive_mutations(&registry, &annotations, &reads, &targets);
     try std.testing.expect(!registry[0].mutation); // root
     try std.testing.expect(!registry[1].mutation); // cannot write
     try std.testing.expect(registry[2].mutation); // writes
@@ -2457,7 +2469,6 @@ test "statuses_collect: `ok` first, the rest by name, each once" {
         std.testing.allocator,
         &diagnostics,
         &.{},
-        &.{},
         &op_statuses,
     );
     defer statuses.deinit();
@@ -2471,7 +2482,7 @@ test "statuses_collect: `ok` first, the rest by name, each once" {
     }
 
     // No handlers at all: `ok` still exists.
-    var none = try statuses_collect(std.testing.allocator, &diagnostics, &.{}, &.{}, &.{});
+    var none = try statuses_collect(std.testing.allocator, &diagnostics, &.{}, &.{});
     defer none.deinit();
 
     try std.testing.expectEqual(@as(u32, 0), diagnostics.errors_total);
@@ -2500,13 +2511,16 @@ test "statuses_collect: a status that cannot be an enum field is an error, at it
         .operation = "get_item",
         .statuses = read_owned,
     }};
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    const codes = [_]CodeRecord{.{ .path = "t.ts", .code = content }};
     var diagnostics: Diagnostics = .{};
     var statuses = try statuses_collect(
         std.testing.allocator,
         &diagnostics,
         &.{handle},
-        &.{.{ .path = "t.ts", .code = content }},
-        &op_statuses,
+        try compile_facts_scan.statuses_place(arena.allocator(), &.{handle}, &codes, &op_statuses),
     );
     defer statuses.deinit();
 
@@ -2566,8 +2580,7 @@ test "statuses_collect: the status past the limit is an error, at its name" {
         std.testing.allocator,
         &diagnostics,
         &annotations,
-        &codes,
-        &op_statuses,
+        try compile_facts_scan.statuses_place(allocator, &annotations, &codes, &op_statuses),
     );
     defer statuses.deinit();
 
@@ -3112,7 +3125,7 @@ test "project_zig_text: the project file is as zig fmt writes it" {
     };
     const statuses = [_][]const u8{ "ok", "not_found" };
     for ([_]?u32{ null, 8_192 }) |body_max| {
-        const text = try scanner.project_zig_text(
+        const text = try annotation_emit.project_zig_text(
             arena,
             annotations.items,
             &registry,
@@ -3162,7 +3175,8 @@ test "project_zig_text: the project file is as zig fmt writes it" {
             "\npub const build_digest: u128 = 0x00000000000000000000000000000001;\n",
         ));
         _ = try project_file_fmt_expect(arena, text, 0x0123456789abcdef0123456789abcdef);
-        const packs_text = try std.mem.concat(arena, u8, &.{ text, scanner.pack_text(true, true) });
+        const packs = annotation_emit.pack_text(true, true);
+        const packs_text = try std.mem.concat(arena, u8, &.{ text, packs });
         _ = try project_file_fmt_expect(arena, packs_text, 0x1);
     }
 }
@@ -3170,11 +3184,11 @@ test "project_zig_text: the project file is as zig fmt writes it" {
 test "project_zig_text: what a project does with files is said only where it is so" {
     const packs = "\npub const uses_pack = true;\n";
     const deletes = "\npub const uses_pack_delete = true;\n";
-    try std.testing.expectEqualStrings("", scanner.pack_text(false, false));
-    const shows = scanner.pack_text(true, false);
+    try std.testing.expectEqualStrings("", annotation_emit.pack_text(false, false));
+    const shows = annotation_emit.pack_text(true, false);
     try std.testing.expect(std.mem.indexOf(u8, shows, packs) != null);
     try std.testing.expect(std.mem.indexOf(u8, shows, deletes) == null);
-    const both = scanner.pack_text(true, true);
+    const both = annotation_emit.pack_text(true, true);
     try std.testing.expect(std.mem.indexOf(u8, both, packs) != null);
     try std.testing.expect(std.mem.indexOf(u8, both, deletes) != null);
 }
@@ -3188,7 +3202,7 @@ fn project_file_fmt_expect(
 ) ![]const u8 {
     var project_file = std.ArrayList(u8).init(arena);
     try project_file.appendSlice(text);
-    try scanner.project_zig_digest_write(project_file.writer(), digest);
+    try annotation_emit.project_zig_digest_write(project_file.writer(), digest);
 
     const source = try arena.dupeZ(u8, project_file.items);
     var tree = try std.zig.Ast.parse(arena, source, .zig);
@@ -3205,19 +3219,19 @@ test "build_digest: its vectors, and each text is framed by its length" {
     // scanner frames it.
     try std.testing.expectEqual(
         @as(u128, 0xcff7ff522ecf0a8ffe8ca5172b7a24a9),
-        scanner.build_digest("project", "{\nmanifest"),
+        annotation_emit.build_digest("project", "{\nmanifest"),
     );
-    const digest = scanner.build_digest("project", "{\nmanifest");
+    const digest = annotation_emit.build_digest("project", "{\nmanifest");
     // Another split of other bytes.
-    try std.testing.expect(digest != scanner.build_digest("projectm", "{\nanifest"));
+    try std.testing.expect(digest != annotation_emit.build_digest("projectm", "{\nanifest"));
     // The same bytes in all, split elsewhere: each text's length is
     // hashed with it, so the digest differs.
-    const split_after = scanner.build_digest("project{\n", "{\nmanifest");
-    const split_before = scanner.build_digest("project", "{\n{\nmanifest");
+    const split_after = annotation_emit.build_digest("project{\n", "{\nmanifest");
+    const split_before = annotation_emit.build_digest("project", "{\n{\nmanifest");
     try std.testing.expect(split_after != split_before);
     // The two texts in the other order.
-    const forward = scanner.build_digest("{\na", "{\nb");
-    const backward = scanner.build_digest("{\nb", "{\na");
+    const forward = annotation_emit.build_digest("{\na", "{\nb");
+    const backward = annotation_emit.build_digest("{\nb", "{\na");
     try std.testing.expect(forward != backward);
 }
 
@@ -3264,7 +3278,7 @@ test "build digest: a function or a file renamed changes the manifest and not th
             &annotations,
         );
         try std.testing.expectEqual(@as(u32, 0), errors);
-        project_text.* = try scanner.project_zig_text(
+        project_text.* = try annotation_emit.project_zig_text(
             arena,
             annotations.items,
             &registry,
@@ -3273,21 +3287,26 @@ test "build digest: a function or a file renamed changes the manifest and not th
             null,
             "framework",
         );
-        manifest.* = try scanner.manifest_text(arena, annotations.items, &.{}, &.{}, null);
+        manifest.* = try annotation_emit.manifest_text(arena, annotations.items, &.{}, &.{}, null);
     }
     try std.testing.expectEqualStrings(project_texts[0], project_texts[1]);
     try std.testing.expectEqualStrings(project_texts[0], project_texts[2]);
     try std.testing.expect(!std.mem.eql(u8, manifests[0], manifests[1]));
     try std.testing.expect(!std.mem.eql(u8, manifests[0], manifests[2]));
     try std.testing.expect(std.mem.indexOf(u8, manifests[1], "\"function\": \"accept\"") != null);
-    const digest_route = scanner.build_digest(project_texts[0], manifests[0]);
-    const digest_accept = scanner.build_digest(project_texts[1], manifests[1]);
+    const digest_route = annotation_emit.build_digest(project_texts[0], manifests[0]);
+    const digest_accept = annotation_emit.build_digest(project_texts[1], manifests[1]);
     try std.testing.expect(digest_route != digest_accept);
-    try std.testing.expect(digest_route != scanner.build_digest(project_texts[2], manifests[2]));
+    const digest_other = annotation_emit.build_digest(project_texts[2], manifests[2]);
+    try std.testing.expect(digest_route != digest_other);
 
     // The manifest as written: the digest on the second line, the
     // manifest hashed once that line is taken out.
-    const manifest_file = try scanner.manifest_file_text(arena, manifests[1], digest_accept);
+    const manifest_file = try annotation_emit.manifest_file_text(
+        arena,
+        manifests[1],
+        digest_accept,
+    );
     try std.testing.expect(std.mem.startsWith(u8, manifest_file, "{\n  \"build_digest\": \""));
     const digest_line_end = std.mem.indexOfScalarPos(u8, manifest_file, 2, '\n').? + 1;
     const manifest_hashed = try std.mem.concat(arena, u8, &.{

@@ -20,12 +20,12 @@ const zig_exe = project_tests.zig_exe;
 
 const create = "src/create_item.ts";
 const list = "src/list_items.ts";
-const note = "src/note.ts";
+pub const note = "src/note.ts";
 
 /// A file's text changed at one place (`from` empty: the file is new, and
 /// `to` is all of it), and the one error: at the first `at` in the file
 /// from where the change begins.
-const Mistake = struct {
+pub const Mistake = struct {
     kind: diagnostic.Kind,
     path: []const u8,
     from: []const u8,
@@ -33,7 +33,7 @@ const Mistake = struct {
     at: []const u8,
 };
 
-const worker_file =
+pub const worker_file =
     \\import { action, WorkerContext, ReadDb } from "kissly";
     \\
     \\// [worker] .send_note
@@ -474,6 +474,10 @@ const mistakes_code = [_]Mistake{
     },
 };
 
+/// Every one. `compile_compare_samples.zig` builds each two ways.
+pub const mistakes_all = mistakes_annotation ++ mistakes_route ++ mistakes_sdk ++ mistakes_sql ++
+    mistakes_client ++ mistakes_code;
+
 test "scaffolded project: each mistake is one error, of its kind, at its place" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -484,20 +488,11 @@ test "scaffolded project: each mistake is one error, of its kind, at its place" 
     defer std.fs.cwd().deleteTree(project) catch {};
 
     var failed: u32 = 0;
-    for ([_][]const Mistake{
-        &mistakes_annotation,
-        &mistakes_route,
-        &mistakes_sdk,
-        &mistakes_sql,
-        &mistakes_client,
-        &mistakes_code,
-    }) |mistakes| {
-        for (mistakes) |mistake| {
-            mistake_check(shell, project, mistake) catch |err| switch (err) {
-                error.MistakeNotSaid => failed += 1,
-                else => return err,
-            };
-        }
+    for (mistakes_all) |mistake| {
+        mistake_check(shell, project, mistake) catch |err| switch (err) {
+            error.MistakeNotSaid => failed += 1,
+            else => return err,
+        };
     }
     try std.testing.expectEqual(@as(u32, 0), failed);
 }

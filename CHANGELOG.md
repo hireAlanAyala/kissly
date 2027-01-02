@@ -6,6 +6,62 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#288](https://github.com/hireAlanAyala/kissly/pull/288)
+
+  `kissly check` no longer says now and then, on a busy computer, that a worker sent nothing and
+  ran out of time. The first `fetch` of a process connects and then waits a moment for Node to
+  make its reader of HTTP ready. `check` took that for a worker that only waits, and moved its
+  clock to the timeout.
+
+- [#288](https://github.com/hireAlanAyala/kissly/pull/288)
+
+  Two builds of the same TypeScript project leave the same bytes again. The list of the
+  JavaScript a build made (`framework/run/compiled.json`) had its files in another order when
+  some were taken from the build before.
+
+- [#288](https://github.com/hireAlanAyala/kissly/pull/288)
+
+  Inside the build, and nothing you see changes: the first part of a compiler that is a Kissly
+  application itself (`packages/compiler`), which keeps what was read of each source file, and
+  the code that sends it only files it has not read. Nothing uses them yet. `zig build
+  test-compile` builds every project of the repository two ways and compares every file, then
+  changes, builds and kills builds over and over in one folder.
+
+- [#287](https://github.com/hireAlanAyala/kissly/pull/287)
+
+  A save under `kissly dev` is on its page sooner in a large project: the process that runs the
+  handlers starts on JavaScript the build made, where it compiled every TypeScript file at each
+  start. `dev`, `start`, `check`, `repl` and `replay` all load it so.
+
+  - The build now finds an error that only showed as the handlers loaded, such as a name
+    declared twice, and says its line.
+  - Handlers in `framework/` that are not whole, or not of their sources, are refused
+    (`handlers_stale`) and not run.
+  - A package that is TypeScript alone is refused by name: Node loads packages as they are.
+  - `tsconfig.json`'s options, such as `experimentalDecorators`, now hold for the handlers that
+    run. An `include` of `src/` had kept them from it.
+  - Errors and stacks name your own file and line, as before.
+
+- [#287](https://github.com/hireAlanAyala/kissly/pull/287)
+
+  A save under `kissly dev`, and a `kissly build`, writes the generated files 0.2 s sooner: the
+  generator is started as plain JavaScript, made once from the framework's own TypeScript, where
+  a TypeScript loader was started at each save. What it writes is the same, and a project
+  installs nothing more.
+
+- [#287](https://github.com/hireAlanAyala/kissly/pull/287)
+
+  Inside the build: what it knows of a project's actions is now kept as facts, one list for each
+  source file, and the generated files are written from facts that were written out and read back.
+  Nothing it generates changed. It is the first part of a build that reads again only the files
+  you changed.
+
+  - May change what you see: SQL of a Zig action that holds bytes that are not UTF-8 text, by an
+    escape such as `\xff`, is refused (`sql_not_utf8`). Write the bytes as `x'ff'` in the SQL, or
+    give them as a parameter, `t.Blob{ .bytes = ... }`. An escape that makes UTF-8 builds as
+    before. A Zig route whose text for a missing query parameter holds such bytes still builds,
+    and its request takes two trips.
+
 - [#286](https://github.com/hireAlanAyala/kissly/pull/286)
 
   What your application deletes is written over in the database's file. Before, a deleted row,

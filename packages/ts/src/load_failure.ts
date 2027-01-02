@@ -26,11 +26,12 @@
 // again. A line the build rewrote is not the developer's, and has other
 // columns: its place is said without it.
 
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { SourceMap } from "node:module";
 import { pathToFileURL } from "node:url";
 import { importPattern, importResolve } from "./fingerprint.js";
-import { build_directory, ownPaths, pathOf, projectPath } from "./place.js";
+import { build_directory, ownPaths, pathOf, projectPath, sourceNames } from "./place.js";
 
 /** The most bytes of a failure's text. The server reads as many
  *  (`size_max`, src/dte/start_failure.zig) to say it once. The parts
@@ -86,7 +87,7 @@ export async function loadFailureText(error: unknown, genPath: string): Promise<
   }
   // A message of several lines, whole: the title holds its first.
   const thrown = messageOf(error);
-  if (thrown.includes("\n") && !isTransformError(error)) {
+  if (thrown.includes("\n")) {
     lines.push(`${mark} thrown: ${cut(thrown, thrown_size_max).split("\n").join("\n    ")}`);
   }
   const cause = (error as any)?.cause;
@@ -107,25 +108,42 @@ export async function loadFailureText(error: unknown, genPath: string): Promise<
 const why_whole = "the process that runs your handlers loads every file they are in before it " +
   "answers a request, so one that does not load stops them all";
 
-/** What the loader's compiler (esbuild) or the engine could not read as
- *  JavaScript. */
+/** What esbuild could not read as it made the handlers' JavaScript
+ *  (compile.ts), said by the build: `errors` are its own. */
+export function compileFailureText(
+  errors: { text: string; location: null | {
+    file: string; line: number; column: number; length: number;
+  } }[], project: string, run: string,
+): string {
+  const places = errors.filter((error) => error.location !== null).slice(0, places_max)
+    .map(({ text, location }) => {
+      const path = relative(run, join(project, location!.file));
+      return { path, line: location!.line, column: location!.column + 1,
+        length: Math.max(1, location!.length), note: text };
+    });
+  const mark = `${" ".repeat(String(places.at(-1)?.line ?? 0).length)} =`;
+  const lines = [`error[handlers_syntax]: a handler file is not valid JavaScript: ` +
+    lineFirst(errors[0].text)];
+  for (const place of places) {
+    const copy = join(run, place.path);
+    // As `placeLines`: a line the build rewrote is not the developer's.
+    const own = textOf(join(project, place.path))?.split("\n")[place.line - 1];
+    lines.push(...(own === textOf(copy)?.split("\n")[place.line - 1]
+      ? sourceLines(place.path, copy, place)
+      : [` --> ${place.path}:${place.line}: ${place.note}`]));
+  }
+  if (errors.length > places.length) lines.push(`${mark} and ${errors.length - places.length} more`);
+  lines.push(`${mark} why: ${why_whole}`);
+  lines.push(`${mark} help: ` + (errors.some(({ text }) => text.startsWith("Top-level await"))
+    ? "write `\"type\": \"module\"` in package.json, or await it in the function that uses it"
+    : "fix it there and save"));
+  return cut(lines.join("\n"), load_failure_size_max);
+}
+
+/** What the engine could not read as JavaScript, and the build's compiler
+ *  could. */
 function syntaxFailure(error: unknown, project: string): Failure | null {
   const message = messageOf(error);
-  if (isTransformError(error)) {
-    // "<path>:<line>:<column>: ERROR: <text>", a line for each; the
-    // column counts from 0.
-    const places: Place[] = [];
-    let first = "";
-    for (const match of message.matchAll(/^(\/.*?):(\d+):(\d+): ERROR: (.*)$/gm)) {
-      if (first === "") first = match[4];
-      places.push({
-        path: match[1], line: Number(match[2]), column: Number(match[3]) + 1, length: 1,
-        note: match[4],
-      });
-    }
-    if (places.length === 0) return null;
-    return syntaxError(first, places);
-  }
   // The engine's own names no file. Its message holds the expression.
   const expression = message.match(/^Invalid regular expression: (\/.*\/[a-z]*): /s);
   if ((error as any)?.name === "SyntaxError" && expression !== null &&
@@ -142,8 +160,7 @@ function syntaxError(text: string, places: Place[]): Failure {
     title: `a handler file is not valid JavaScript: ${lineFirst(text)}`,
     places,
     why: why_whole,
-    help: "fix it there and save. The build reads each statement by itself, so an error such " +
-      "as this one is found only when the file loads",
+    help: "fix it there and save",
   };
 }
 
@@ -163,6 +180,22 @@ function importFailure(error: unknown, project: string, genPath: string): Failur
       why: why_whole,
       help: "correct the name; Node's own modules are `node:fs`, `node:crypto` and the others " +
         "in its documentation",
+    };
+  }
+
+  // A package whose files are TypeScript: the build compiles the project's.
+  const typescript = message.match(/(?:file:\/\/)?\/[^\s"']+\.[cm]?tsx?\b/)?.[0];
+  if (/^ERR_(UNKNOWN_FILE_EXTENSION|UNSUPPORTED_(NODE_MODULES_TYPE_STRIPPING|TYPESCRIPT_SYNTAX))$/
+    .test(String(code)) && typescript !== undefined) {
+    const path = pathOf(typescript);
+    const place = packageFind(project, path);
+    return {
+      name: "handlers_import",
+      title: `a handler file imports a package that is TypeScript: ${ownPaths(path, project)}`,
+      places: place === null ? [] : [{ ...place, note: "imported here" }],
+      why: "the build makes JavaScript of the project's own files, and Node loads a package as " +
+        "it is, which is JavaScript",
+      help: "use the package's JavaScript, which its own build makes, or move the code into src/",
     };
   }
 
@@ -211,7 +244,7 @@ function importFailure(error: unknown, project: string, genPath: string): Failur
 
   // Linking: the stack begins with the importer's place and its line,
   // with a caret, as Node writes it.
-  const linked = String((error as any)?.stack ?? "")
+  const linked = stackOf(error)
     .match(/^((?:file:\/\/)?\/[^\n]*):(\d+)\n[^\n]*\n( *)\^+\n/);
   if ((error as any)?.name === "SyntaxError" && linked !== null) {
     const path = pathOf(linked[1]);
@@ -224,7 +257,7 @@ function importFailure(error: unknown, project: string, genPath: string): Failur
         ? `a handler file's import cannot be loaded: ${lineFirst(message)}`
         : `a handler file imports a name its module does not export: ${name}`,
       places: [{
-        path, line: Number(linked[2]), column: linked[3].length + 1,
+        ...linkedPlace(linked[1], Number(linked[2]), linked[3].length + 1, name),
         length: name === undefined || name === "default" ? 1 : name.length,
         note: lineFirst(message),
       }],
@@ -255,7 +288,7 @@ async function thrownFailure(error: unknown, project: string, genPath: string): 
     // thrown in.
     const path = await fileThatThrew(error, project, genPath);
     if (path !== null) {
-      const thrower = String((error as any)?.stack ?? "")
+      const thrower = stackOf(error)
         .match(/node_modules\/((?:@[^/\n]+\/)?[^/\n]+)\/[^\n)]*/);
       const place = thrower === null ? null
         : importFind([path], (specifier) => packageIs(specifier, thrower[1]));
@@ -288,7 +321,8 @@ async function fileThatThrew(
   for (const path of filesOf(project)) {
     if (path === genPath) continue;
     try {
-      await import(pathToFileURL(path).href);
+      // What ran is the file the build made of it.
+      await import(pathToFileURL(existsSync(`${path}.mjs`) ? `${path}.mjs` : `${path}.cjs`).href);
     } catch (e) {
       return Object.is(e, error) ? path : null;
     }
@@ -331,6 +365,29 @@ function filesOf(project: string): string[] {
 }
 
 type Found = Omit<Place, "note">;
+
+/** The place in the source of one in the file the build made of it, which
+ *  `text` names: where the import is, and in it `name`. Node gives the
+ *  place of a link that failed as that of what it loaded, whatever maps
+ *  there are. */
+function linkedPlace(text: string, line: number, column: number, name?: string): Found {
+  const path = pathOf(text);
+  const given = { path, line, column, length: 1 };
+  try {
+    const url = new URL(text.startsWith("file:") ? text : pathToFileURL(text));
+    const map = new SourceMap(JSON.parse(readFileSync(`${url.pathname}.map`, "utf8")));
+    const entry = map.findEntry(line - 1, column - 1);
+    if (!("originalLine" in entry)) return given;
+    const source = readFileSync(path, "utf8");
+    const lines = source.split("\n");
+    const start = lines.slice(0, entry.originalLine).join("\n").length +
+      (entry.originalLine > 0 ? 1 : 0) + entry.originalColumn;
+    const at = name === undefined ? -1 : source.indexOf(name, start);
+    return placeAt(path, source, at < 0 ? start : at);
+  } catch {
+    return given;
+  }
+}
 
 /** The first import in `files` whose module `is` the one. */
 function importFind(files: string[], is: (specifier: string) => boolean): Found | null {
@@ -382,7 +439,7 @@ function placeAt(path: string, text: string, at: number): Found {
 function frames(error: unknown, project: string): Found[] {
   const files = new Set(filesOf(project));
   const found: Found[] = [];
-  const stack = String((error as any)?.stack ?? "");
+  const stack = stackOf(error);
   for (const match of stack.matchAll(/^ +at .*?((?:file:\/\/)?\/[^()\n]*):(\d+):(\d+)\)?$/gm)) {
     const path = pathOf(match[1]);
     if (!files.has(path)) continue;
@@ -432,10 +489,18 @@ function placeLines(place: Place, project: string): string[] {
   if (source === undefined || rewritten(place.path, join(project, path), number)) {
     return [` --> ${path}:${number}: ${place.note}`];
   }
+  return sourceLines(path, place.path, { ...place, line: number });
+}
+
+/** A place whose line is shown, from the file at `from`. */
+function sourceLines(path: string, from: string, place: Place & { line: number }): string[] {
+  const number = place.line;
+  const ran = textOf(from)?.split("\n") ?? [];
+  const source = ran[number - 1] ?? "";
   const pad = " ".repeat(String(number).length);
   const column = Math.min(place.column ?? 1, source.length + 1);
   const lines = [`${pad}--> ${path}:${number}:${column}`, `${pad} |`];
-  const above = ran?.[number - 2];
+  const above = ran[number - 2];
   if (above !== undefined && above.trim() !== "") {
     lines.push(`${String(number - 1).padStart(pad.length)} | ${cut(above, source_line_max)}`);
   }
@@ -475,12 +540,12 @@ function rewritten(path: string, own: string, line: number): boolean {
   }
 }
 
-function isTransformError(error: unknown): boolean {
-  return (error as any)?.name === "TransformError";
+function stackOf(error: unknown): string {
+  return String((error as any)?.stack ?? "");
 }
 
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : "";
+  return error instanceof Error ? sourceNames(error.message) : "";
 }
 
 /** What was thrown, as a line begins with it: an Error by its name and

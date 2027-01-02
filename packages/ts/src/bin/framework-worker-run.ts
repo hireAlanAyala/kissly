@@ -3,17 +3,18 @@
 // Started by the stand-in `check` makes for the outside
 // (src/check_worker_standin.zig), from the project's directory, as
 //
-//   node --import tsx framework/node/src/bin/framework-worker-run.ts
+//   node --enable-source-maps framework/node/js/bin/framework-worker-run.js
 //
 // in a process that has no network but that stand-in, and none of the
 // developer's environment. Commands come on standard input, and answers
 // go to the descriptor in FRAMEWORK_WORKER_RUN_FD (worker_run.ts).
 
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { ambientInstall } from "../ambient.js";
 import { generatedLoad, type SidecarRegistry } from "../dispatch.js";
 import { leftInWorker } from "../left.js";
+import { compiledCheck } from "../compiled.js";
 import { build_directory } from "../place.js";
 import {
   clockInstall, runner, sayTo, worker_run_fd_variable, worker_run_now_variable,
@@ -42,7 +43,9 @@ ambientInstall();
 
 let registry: SidecarRegistry;
 try {
-  registry = await generatedLoad(resolve(process.cwd(), build_directory, "handlers.generated.ts"));
+  const directory = resolve(process.cwd(), build_directory);
+  registry = await generatedLoad(join(directory, "handlers.generated.ts"),
+    compiledCheck(directory).registry);
 } catch (e: any) {
   say({ load_failed: String(e?.message ?? e) });
   process.exit(2);

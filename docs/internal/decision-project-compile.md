@@ -319,12 +319,50 @@ Decided while making `start` work for a project (it had only ever run
 under `dev`):
 
 - **The server starts and supervises its sidecar**, with no command
-  given (owner, 2026-12-17): `node --import tsx
-  framework/node/src/bin/framework-sidecar.ts`, in the project's folder
+  given (owner, 2026-12-17): `node --enable-source-maps
+  framework/node/js/bin/framework-sidecar.js`, in the project's folder
   (`command_typescript`, `server_processes.zig`). Until 2026-12-27 it was
   what followed `--`, which every project copied from the scaffold, and
   the `start` hook of `.framework` under `dev`: one line, never to be
   changed, and every wrong copy of it a site whose pages all failed.
+- **The handlers run as JavaScript the build made, each file by itself**
+  (owner, 2027-01-01: "a wrong page with no error is never worth a faster
+  save. One way of loading for dev, build/start, replay, repl and check").
+  Every process that runs handlers loaded their TypeScript through tsx,
+  which compiled each file at every start: most of what a save under `dev`
+  took in a project of 900 actions, after the compiler. Now the build
+  writes `src/item.ts.mjs` beside each file of the copy
+  (`packages/ts/src/compile.ts`), and takes from the last build each one
+  whose source, imports, compiler and settings are the same. The compiler
+  is the esbuild that tsx itself uses, with its options; nothing more is
+  installed.
+  - *Not one file of them all.* It would load in a third of the time. Tried
+    on a project: esbuild, putting modules together, makes each `const` a
+    `var`, so two modules that import each other and read one too early get
+    `undefined` where the language throws; packages run before the
+    project's own files; `import.meta.url` is another folder. Each gives a
+    wrong page and no error. File by file, Node links and orders the
+    modules as they are written.
+  - *An import's path is the one thing changed*, from what the build's own
+    parser read (`framework/run/imports.json`,
+    `src/annotation_imports.zig`), and esbuild's list of what it wrote is
+    held against the files that were made. `packages/ts/test/compile_test.ts`
+    loads each case by tsx and as the build's, and both must come to the
+    same.
+  - *How a process knows that what it loads is of the sources its
+    fingerprint is of*: `framework/run/compiled.json`, written last, has the
+    SHA-256 of each source and of what was made of it. A process reads every
+    one of them before it loads any (`compiledCheck`, `compiled.ts`), takes
+    the fingerprint from those same bytes, and refuses the build whole
+    (`handlers_stale`) when one is another. The folder is made new by each
+    build and put in place in one step, so nothing of a file that is gone
+    is in it.
+  - *What is not as it was under tsx*: a package that is TypeScript alone is
+    refused by name; `tsconfig.json`'s options hold for the copy, which an
+    `include` of `src/` had kept them from; in a project that is not
+    `"type": "module"`, a folder whose `package.json` says it is runs as a
+    module, with no `require`; a program a worker starts with `fork` inherits
+    no TypeScript loader.
 - **Shared memory is named by port** (`framework-<port>`,
   `framework-<port>-workers`), not by process id. One pair per port, and the
   next server on the port replaces it, so a killed server leaves nothing

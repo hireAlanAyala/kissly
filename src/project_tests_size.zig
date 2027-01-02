@@ -304,6 +304,23 @@ fn files_write(arena: std.mem.Allocator, project: std.fs.Dir) !void {
     try project.writeFile(.{ .sub_path = "schema.sql", .data = whole });
 }
 
+/// Make a new project the one at every limit: its actions in place of
+/// those it has. `compile_compare_samples.zig` builds it two ways.
+pub fn project_write(arena: std.mem.Allocator, project: std.fs.Dir) !void {
+    try project.deleteTree("src");
+    try project.makeDir("src");
+    var writer: Writer = .{
+        .arena = arena,
+        .project = project,
+        .text = std.ArrayList(u8).init(arena),
+    };
+    try requests_write(&writer);
+    try background_write(&writer);
+    assert(writer.actions_count == protocol.operations_max);
+    assert(writer.refusals >= protocol.statuses_max);
+    try files_write(arena, project);
+}
+
 test "a project at every limit of its size at once builds, starts and answers" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -320,18 +337,7 @@ test "a project at every limit of its size at once builds, starts and answers" {
     try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
     try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
 
-    try dir.deleteTree("src");
-    try dir.makeDir("src");
-    var writer: Writer = .{
-        .arena = arena,
-        .project = dir,
-        .text = std.ArrayList(u8).init(arena),
-    };
-    try requests_write(&writer);
-    try background_write(&writer);
-    assert(writer.actions_count == protocol.operations_max);
-    assert(writer.refusals >= protocol.statuses_max);
-    try files_write(arena, dir);
+    try project_write(arena, dir);
 
     // The server, with the real sidecar: its first route and its last.
     {

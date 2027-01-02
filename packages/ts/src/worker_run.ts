@@ -263,6 +263,36 @@ function pipesCount(): number {
   return process.getActiveResourcesInfo().filter((kind) => kind === "PipeWrap").length;
 }
 
+/** How many looks a connection that is made and has carried nothing is
+ *  taken for work. What it bounds: how long a worker that waits for a
+ *  service to speak first (a mail server's greeting) is waited for
+ *  before the clock jumps. Why: a process's first `fetch` connects, and
+ *  then waits for Node to compile its reader of HTTP on another thread,
+ *  which Node lists nowhere. That was 1 ms, and 21 on a busy processor;
+ *  a quarter of a second is ten times that. Looks are counted and not
+ *  time, so that a machine that gives this process no turn does not use
+ *  them up. */
+export const unsaid_looks_max = 250;
+
+const unsaid_looks = new WeakMap<object, number>();
+
+/** Whether a connection among `handles` is made, has carried nothing,
+ *  and was looked at less than `unsaid_looks_max` times. */
+export function unsaidYet(handles: readonly object[]): boolean {
+  let yet = false;
+  for (const handle of handles) {
+    const socket = handle as { remoteAddress?: string; bytesRead?: number; bytesWritten?: number };
+    // A pipe has no address, and what listens carries nothing.
+    if (typeof socket.remoteAddress !== "string") continue;
+    if (socket.bytesRead !== 0 || socket.bytesWritten !== 0) continue;
+    const looks = unsaid_looks.get(handle) ?? 0;
+    if (looks >= unsaid_looks_max) continue;
+    unsaid_looks.set(handle, looks + 1);
+    yet = true;
+  }
+  return yet;
+}
+
 /**
  * Whether the worker only waits: nothing of it runs, and nothing it
  * began is on its way but connections (what they carry is the
@@ -279,10 +309,12 @@ export function idleNow(run: WorkerRun, pipes: number, ended: boolean): boolean 
     if (kind === "PipeWrap") pipes_now += 1; else return false;
   }
   if (pipes_now > pipes) return false;
-  // A run that ended is not jumped: a timer of Node's own is no matter.
-  if (ended) return true;
   const handles = (process as unknown as { _getActiveHandles(): { timeout?: unknown }[] })
     ._getActiveHandles();
+  // Of a run that ended too: what it sent and did not wait for is counted.
+  if (unsaidYet(handles)) return false;
+  // A run that ended is not jumped: a timer of Node's own is no matter.
+  if (ended) return true;
   for (const handle of handles) {
     if (typeof handle.timeout === "number" && handle.timeout > 0) return false;
   }

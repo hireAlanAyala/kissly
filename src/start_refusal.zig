@@ -11,6 +11,7 @@ const secrets = @import("dte/secrets.zig");
 const start_error = @import("dte/start_error.zig");
 const start_failure = @import("dte/start_failure.zig");
 const project_root = @import("project_root.zig");
+const product = @import("product.zig");
 const project_tools = @import("project_tools.zig");
 const script = @import("dte/server_processes.zig").sidecar_script_typescript;
 
@@ -110,12 +111,12 @@ pub fn handlers_write(writer: anytype, actions: ?[]const u8) !bool {
             "copy of a built project needs all of its framework/\n", .{folder});
         return true;
     }
-    if (project_tools.package_missing(folder, "tsx")) {
+    if (project_tools.package_missing(folder, product.package)) {
         try start_error.write(writer, .packages_missing, "the project's packages are not in " ++
             "{s}\n" ++
             "  = saved: nothing was changed\n" ++
-            "  = why: the handlers are TypeScript, which the package tsx loads, and it is " ++
-            "in no node_modules there: no page could be answered\n" ++
+            "  = why: the handlers import `" ++ product.package ++ "` and the packages of " ++
+            "package.json, and they are in no node_modules there: no page could be answered\n" ++
             "  = help: `npm ci`, in the project's folder. A copy of a built project needs " ++
             "its node_modules too\n", .{folder});
         return true;

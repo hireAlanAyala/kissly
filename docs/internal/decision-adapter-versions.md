@@ -49,4 +49,5 @@ does the work under every adapter (`decision-adapter-core.md`).
 
 - [x] Node's newest beside 22 in the tests (`test-project`, the adapter's own):
   26, not 24, which is no longer the newest.
-- [ ] Try whether `tsx` can go.
+- [ ] Try whether `tsx` can go. Since 2027-01-01 no process that runs handlers loads it: what
+  is left is the project's own unit tests, and the esbuild it brings, which the build uses.

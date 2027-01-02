@@ -154,15 +154,16 @@ pub const SidecarChannel = struct {
 
 /// What starts a process of a TypeScript project's handlers, in the
 /// project's folder, before the name of the shared memory and the
-/// socket's path: `node` itself, with the TypeScript loader in it, and no
-/// process around it.
+/// socket's path: `node` itself, and no process around it. What it loads
+/// is the JavaScript the build made; with the option a stack says the
+/// TypeScript's own file and line.
 pub const command_typescript = [_][]const u8{
-    "node", "--import", "tsx", sidecar_script_typescript,
+    "node", "--enable-source-maps", sidecar_script_typescript,
 };
 
 /// The program it names: the framework's package, which every build
 /// writes there (`cli.zig`, `package_dir`).
-pub const sidecar_script_typescript = "framework/node/src/bin/framework-sidecar.ts";
+pub const sidecar_script_typescript = "framework/node/js/bin/framework-sidecar.js";
 
 /// The list of where each write of those handlers is written, in the copy
 /// of them that runs (`run_dir_default`, src/annotation_client.zig).

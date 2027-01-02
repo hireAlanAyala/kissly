@@ -28,7 +28,7 @@ const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 
 const package = "framework/node";
-const script = package ++ "/src/bin/framework-sidecar.ts";
+const script = package ++ "/js/bin/framework-sidecar.js";
 
 pub fn check(shell: *Shell, project: []const u8) !void {
     assert(std.fs.path.isAbsolute(project));
@@ -250,14 +250,20 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    // The built copy, which is what a server's handlers are loaded from.
-    const handler = "framework/run/src/list_items.ts";
+    const handler = "src/list_items.ts";
     const source = try dir.readFileAlloc(arena, handler, 64 * 1024);
     try dir.writeFile(.{
         .sub_path = handler,
         .data = try shell.fmt("{s}{s}", .{ source, handler_slow }),
     });
     defer dir.writeFile(.{ .sub_path = handler, .data = source }) catch {};
+
+    {
+        try shell.pushd(project);
+        defer shell.popd();
+
+        try shell.exec("{cli} build", .{ .cli = project_tests.cli_exe });
+    }
     defer dir.deleteFile("later.txt") catch {};
 
     var servers: [3]Slow = undefined;

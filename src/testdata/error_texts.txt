@@ -47,6 +47,13 @@ error[folder_unmade]: the folder {s} could not be made
 error[language_missing]: `new` needs the one language that the project is written in
   = help: write `kissly new --ts {s}`, or with another of <NewArgs.languages_named>: `kissly new --help` says what each is
 
+error[compile_with_unknown]: <product.env_compile_with> names no way to make a project's files
+  = help: set it to `scanner` or `app`, or leave it unset
+
+error[compile_with_unbuilt]: the application is not built
+  = why: <product.env_compile_with> is `app`
+  = help: leave it unset: the scanner makes the same files
+
 error[folder_not_writable]: the build cannot write in framework/, or operations.json
   = cause: {s}
   = help: framework/ may belong to another user, from a build as root or in a container: `ls -ld framework` says whose it is
@@ -219,6 +226,10 @@ error[flags_apart]: --project-zig and --manifest are written together
 error[flags_apart]: --actions-zig needs --project-zig and --zig=process
   = why: it is the table of a Zig sidecar, of one build with its server
   = help: give the three, or not this one
+
+error[command_failed]: the build could not keep what it read of {s}
+  = why: a string of it makes bytes that are not UTF-8 text, with an escape
+  = help: this is a fault of Kissly, not of your project: report it, with these lines. Until it is mended, write the string without the escape
 
 error[flags_apart]: --project-zig needs --registry
   = why: the actions' numbers in it are the registry's
@@ -1617,7 +1628,7 @@ error[package_missing]: the framework's package is not in {s}
 
 error[packages_missing]: the project's packages are not in {s}
   = saved: nothing was changed
-  = why: the handlers are TypeScript, which the package tsx loads, and it is in no node_modules there: no page could be answered
+  = why: the handlers import `<product.package>` and the packages of package.json, and they are in no node_modules there: no page could be answered
   = help: `npm ci`, in the project's folder. A copy of a built project needs its node_modules too
 
 error[node_missing]: the server finds no `node` to run your handlers with

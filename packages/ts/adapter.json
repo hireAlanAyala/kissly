@@ -14,15 +14,15 @@
     "native/dist"
   ],
   "commands": {
-    "serve": "node --import tsx framework/node/src/bin/framework-sidecar.ts",
-    "replay": "node --import tsx framework/node/src/bin/framework-replay.ts",
-    "worker": "node --import tsx framework/node/src/bin/framework-worker-run.ts",
+    "serve": "node --enable-source-maps framework/node/js/bin/framework-sidecar.js",
+    "replay": "node --enable-source-maps framework/node/js/bin/framework-replay.js",
+    "worker": "node --enable-source-maps framework/node/js/bin/framework-worker-run.js",
     "benchmark": "npx --no -- tsx test/bridge_benchmark.ts --benchmark"
   },
   "app": {
     "folder": "kit_app",
     "scan": [],
-    "build": "node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-codegen.ts\" \"$KIT_BUILD/manifest.json\" \"$KIT_BUILD/handlers.generated.ts\" \"$KIT_BUILD/operations.json\" \"$KIT_BUILD/operations.ts\"",
+    "build": "node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/test/kit_app_build.ts\" \"$KIT_BUILD\"",
     "replay": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-replay.ts\"",
     "serve": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-sidecar.ts\" \"$SHM\" \"$SOCK\"",
     "worker": "FRAMEWORK_BUILD=\"$KIT_BUILD\" exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-worker-run.ts\""

@@ -21,11 +21,20 @@ pub const page_object = "kissly";
 pub const env_zig = "KISSLY_ZIG";
 pub const env_cache = "KISSLY_CACHE";
 
+/// Internal: set by `zig build test-compile` (`compile_compare.zig`) for
+/// the builds it compares, and in no help and no guide. The first ends
+/// `build` and `dev` when a project's files are written; the second says
+/// what writes them (`CompileWith` in cli.zig).
+pub const env_generate_only = "KISSLY_GENERATE_ONLY";
+pub const env_compile_with = "KISSLY_COMPILE_WITH";
+
 /// Names that hold the product's joined to another word, and may: each
 /// is outside the code, where only the whole says whose it is.
 pub const joined = [_][]const u8{
     env_zig,
     env_cache,
+    env_generate_only,
+    env_compile_with,
     // Of the install script (src/scripts/install.sh).
     "KISSLY_DIR",
     "KISSLY_VERSION",

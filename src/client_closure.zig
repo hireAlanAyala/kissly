@@ -143,6 +143,9 @@ pub const Member = struct {
     page: bool,
     /// Its literals and calls, read once.
     read: Literals,
+    /// Of each of `read.imports`, the file it leads to, by its path from the
+    /// project's directory. Null: a package's.
+    leads: []const ?[]const u8 = &.{},
     /// Of a Zig file that was read: its reader, for `zig_link`, which
     /// writes `read`. Until then `read` holds its imports alone.
     zig: ?*zig_reader.Reader = null,
@@ -411,7 +414,10 @@ pub fn close(
     while (next < members.items.len) : (next += 1) {
         assert(members.items.len <= diagnostic.files_max);
         const member = members.items[next];
-        for (imports_of(member.read)) |import| {
+        const leads = try arena.alloc(?[]const u8, imports_of(member.read).len);
+        @memset(leads, null);
+        members.items[next].leads = leads;
+        for (imports_of(member.read), leads) |import, *lead| {
             const text = import.text orelse {
                 list.add(diagnostic.make(.client_import_not_literal, member.file, import.span, .{
                     .annotation = null,
@@ -430,6 +436,7 @@ pub fn close(
                     continue;
                 },
             };
+            lead.* = found;
             const file: u16 = paths.get(found) orelse added: {
                 if (files.items.len == diagnostic.files_max) {
                     try command_error.write(stderr, .files_many, "the actions and the files " ++
