@@ -1467,6 +1467,23 @@ would break a promise.
 - [ ] Nobody can ask what a build that was refused or killed left behind.
 - [ ] Of 364 kinds of build error, building a project reaches only about 75: why not the rest?
 
+Found by writing the application itself (`packages/compiler/FINDINGS.md`). Mend in the
+next SDK batch; any project meets them:
+
+- [ ] **An `INSERT` joined from two texts is refused** when the second begins with `SELECT`
+  (`handle_sql_not_write`): part of a statement is taken for a statement, so where the line
+  is broken decides whether it builds.
+- [ ] **A text in a plain Zig unit test is held to a page's rules**: `"a<b"` in a `test`
+  block is refused as markup cut inside a tag (`client_literal_ends_in_tag`).
+- [ ] `audit.txt` says `NOT KNOWN` of a search by the primary key of a table `WITHOUT ROWID`,
+  which is the best search there is.
+- [ ] The guide does not say that a route's data is counted as JSON against `body_max`, so a
+  body that fits can still be refused; nor that bytes are given as `t.Blob` in Zig; nor
+  where an action takes more memory than its stack holds.
+- [ ] **`kissly check` did not find an assert two requests could reach**: the second has to
+  name the hash the first was saved under. Its random requests could use again a value an
+  earlier request sent. A reviewer found it, by reading.
+
 ## Zig: SQL that no one file writes out is not held to the tables (2027-01-01)
 
 SQL in a Zig project is known when it is compiled (`statement.sql_known`), and the
