@@ -19,6 +19,9 @@
 //! - `failed/`: the last builds it did not keep by a fault.
 //! - `feed.lock` and `feed.log`: of the process that hands them on.
 //!
+//! And in `framework/compiler/watch/`, whether the application makes the same
+//! files as the scanner (`compile_record_watch.zig`).
+//!
 //! **The record is never the only copy of anything a build needs**, so each of
 //! these can be deleted at any time.
 
@@ -27,9 +30,11 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 
 const compile_facts_scan = @import("compile_facts_scan.zig");
+const emit = @import("compile").emit;
 const facts = @import("compile").facts;
 const place = @import("compile_record_place.zig");
 const toolchain = @import("toolchain.zig");
+const watch = @import("compile_record_watch.zig");
 
 const Id = place.Id;
 
@@ -83,7 +88,7 @@ pub const Name = struct {
     tries: u8,
 
     const bytes_max = 13 + 1 + 10 + 1 + 1;
-    const Text = stdx.BoundedArrayType(u8, bytes_max);
+    pub const Text = stdx.BoundedArrayType(u8, bytes_max);
 
     comptime {
         assert(tries_max < 10); // One digit.
@@ -134,17 +139,20 @@ pub fn names_read(arena: std.mem.Allocator, folder: std.fs.Dir) ![]const Name {
     return names.items;
 }
 
-/// Delete all but the newest `count_max` of them. Another process may take
-/// one away meanwhile.
-pub fn names_trim(arena: std.mem.Allocator, folder: std.fs.Dir, count_max: u32) !void {
+/// Delete all but the newest `count_max` of them, and say which. Another
+/// process may take one away meanwhile.
+pub fn names_trim(arena: std.mem.Allocator, folder: std.fs.Dir, count_max: u32) ![]const Name {
     const names = try names_read(arena, folder);
-    if (names.len <= count_max) return;
+    if (names.len <= count_max) return &.{};
+    var deleted = std.ArrayList(Name).init(arena);
     for (names[0 .. names.len - count_max]) |name| {
         folder.deleteFile(name.text().const_slice()) catch |err| switch (err) {
-            error.FileNotFound => {},
+            error.FileNotFound => continue,
             else => return err,
         };
+        try deleted.append(name);
     }
+    return deleted.items;
 }
 
 // =====================================================================
@@ -152,7 +160,7 @@ pub fn names_trim(arena: std.mem.Allocator, folder: std.fs.Dir, count_max: u32) 
 // =====================================================================
 
 /// What a build is made of: what the application is given of it
-/// (`compile_orchestrator.Options`).
+/// (`compile_orchestrator.Options`), and what the scanner made of it.
 pub const Build = struct {
     options: facts.Options,
     /// Where its generated files are, from the project's folder.
@@ -162,9 +170,11 @@ pub const Build = struct {
     /// In the order of their paths, and each one's text.
     files: []const facts.File,
     texts: []const []const u8,
+    /// The emitters' own, before what the command adds to each file.
+    made: emit.Texts,
 };
 
-const magic = "a build of a project, 1\n";
+const magic = "a build of a project, 2\n";
 
 /// Of `body_max` when the project says none.
 const body_max_none = std.math.maxInt(u32);
@@ -172,6 +182,12 @@ const body_max_none = std.math.maxInt(u32);
 /// Each number little-endian, each text after its length, and at the end the
 /// hash of all before it.
 pub fn encode(bytes: *std.ArrayList(u8), build: *const Build) !void {
+    try encode_given(bytes, build);
+    try encode_made(bytes, &build.made);
+}
+
+/// All but `build.made`, which a build has later.
+fn encode_given(bytes: *std.ArrayList(u8), build: *const Build) !void {
     assert(bytes.items.len == 0);
     assert(build.files.len == build.texts.len);
     facts.files_check(build.files);
@@ -201,6 +217,13 @@ pub fn encode(bytes: *std.ArrayList(u8), build: *const Build) !void {
         try text_write(bytes, list.items);
         if (bytes.items.len > file_bytes_max) return error.BuildTooLarge;
     }
+}
+
+fn encode_made(bytes: *std.ArrayList(u8), made: *const emit.Texts) !void {
+    assert(bytes.items.len > magic.len);
+    try text_write(bytes, made.project);
+    try text_write(bytes, made.manifest);
+    if (bytes.items.len > file_bytes_max) return error.BuildTooLarge;
     var digest: [Sha256.digest_length]u8 = undefined;
     Sha256.hash(bytes.items, &digest, .{});
     try bytes.appendSlice(&digest);
@@ -270,6 +293,7 @@ pub fn decode(arena: std.mem.Allocator, bytes: []const u8) DecodeError!Build {
             },
         };
     }
+    const made: emit.Texts = .{ .project = try reader.text(), .manifest = try reader.text() };
     if (reader.at != body.len) return error.BuildDamaged;
     // The hash holds: these are bytes of `encode`.
     facts.files_check(files);
@@ -279,6 +303,7 @@ pub fn decode(arena: std.mem.Allocator, bytes: []const u8) DecodeError!Build {
         .operations = operations,
         .files = files,
         .texts = texts,
+        .made = made,
     };
 }
 
@@ -312,8 +337,9 @@ const Reader = struct {
 pub const Recorder = struct {
     arena: std.mem.Allocator,
     id: Id,
-    /// The file, once the scan passed.
+    /// The file, once the scan passed, and whole once both texts are made.
     bytes: std.ArrayList(u8),
+    whole: bool = false,
     /// Why there is none, when it is a fault.
     fault: ?anyerror = null,
 
@@ -332,14 +358,14 @@ pub const Recorder = struct {
     /// It is given what the scan gives who makes both texts, and makes none:
     /// the emitters do.
     pub fn maker(recorder: *Recorder) compile_facts_scan.TextsMaker {
-        return .{ .context = recorder, .make = make };
+        return .{ .context = recorder, .make = make, .made = made_take };
     }
 
     fn make(
         context: *anyopaque,
         arena: std.mem.Allocator,
         given: *const compile_facts_scan.TextsMaker.Given,
-    ) anyerror!?@import("compile").emit.Texts {
+    ) anyerror!?emit.Texts {
         const recorder: *Recorder = @ptrCast(@alignCast(context));
         recorder.scan_take(arena, given) catch |err| {
             recorder.bytes.clearAndFree();
@@ -360,7 +386,7 @@ pub const Recorder = struct {
                 if (std.mem.eql(u8, source.path, file.path)) break source.content;
             } else unreachable; // The facts are of these files.
         }
-        try encode(&recorder.bytes, &.{
+        try encode_given(&recorder.bytes, &.{
             .options = project.options,
             .folder = given.out_dir,
             .operations = try std.fs.cwd().readFileAlloc(
@@ -370,7 +396,20 @@ pub const Recorder = struct {
             ),
             .files = project.files,
             .texts = texts,
+            .made = undefined, // `made_take`.
         });
+    }
+
+    fn made_take(context: *anyopaque, texts: *const emit.Texts) void {
+        const recorder: *Recorder = @ptrCast(@alignCast(context));
+        assert(!recorder.whole);
+        if (recorder.bytes.items.len == 0) return; // `scan_take` failed.
+        encode_made(&recorder.bytes, texts) catch |err| {
+            recorder.bytes.clearAndFree();
+            recorder.fault = err;
+            return;
+        };
+        recorder.whole = true;
     }
 
     /// The build is made: leave its file. Whether there is one to hand on.
@@ -386,22 +425,29 @@ pub const Recorder = struct {
     fn finish_try(recorder: *Recorder) !void {
         // No action, or a fault: `scan_take` was not reached or failed.
         if (recorder.bytes.items.len == 0) return;
+        assert(recorder.whole);
         var folder = try folder_open(recorder.arena, recorder.id);
         defer folder.close();
 
         var spool = try folder.makeOpenPath(spool_name, .{ .iterate = true });
         defer spool.close();
 
-        const name = (Name{
-            .time_ms = @intCast(@max(0, std.time.milliTimestamp())),
-            .process = @intCast(std.c.getpid()),
-            .tries = 0,
-        }).text();
+        const name = name_now().text();
         // Under a name that nobody takes for a build's until it is whole. A
         // build killed here left it, and this one writes over it.
         try spool.writeFile(.{ .sub_path = next_name, .data = recorder.bytes.items });
         try spool.rename(next_name, name.const_slice());
-        try names_trim(recorder.arena, spool, spool_files_max);
+        for (try names_trim(recorder.arena, spool, spool_files_max)) |dropped| {
+            try watch.say(dropped, &recorder.id, .dropped, "");
+        }
+    }
+
+    fn name_now() Name {
+        return .{
+            .time_ms = @intCast(@max(0, std.time.milliTimestamp())),
+            .process = @intCast(std.c.getpid()),
+            .tries = 0,
+        };
     }
 
     fn fault_say(recorder: *const Recorder, fault: anyerror) !void {
@@ -414,6 +460,10 @@ pub const Recorder = struct {
         try file.writer().print("{d} a build was not kept: {s}\n", .{
             std.time.timestamp(), @errorName(fault),
         });
+        try watch.say(name_now(), &recorder.id, switch (fault) {
+            error.BuildTooLarge => .refused,
+            else => .failed,
+        }, @errorName(fault));
     }
 };
 
@@ -495,6 +545,7 @@ test "compile record: a build comes back as it was left, and no damaged one does
             file_of_test("src/b.zig", "\xff\x00", &.{}),
         },
         .texts = &.{ "one", "\xff\x00" },
+        .made = .{ .project = "// project\n", .manifest = "{}" },
     };
     var bytes = std.ArrayList(u8).init(arena);
     try encode(&bytes, &build);
@@ -548,9 +599,12 @@ test "compile record: the newest builds stay, and nothing else is deleted" {
         const name: Name = .{ .time_ms = time_ms, .process = 10, .tries = 0 };
         try tmp.dir.writeFile(.{ .sub_path = name.text().const_slice(), .data = "" });
     }
-    try names_trim(arena, tmp.dir, 4);
+    try testing.expectEqual(0, (try names_trim(arena, tmp.dir, 4)).len);
     try testing.expectEqual(4, (try names_read(arena, tmp.dir)).len);
-    try names_trim(arena, tmp.dir, 2);
+    const deleted = try names_trim(arena, tmp.dir, 2);
+    try testing.expectEqual(2, deleted.len);
+    try testing.expectEqual(1, deleted[0].time_ms);
+    try testing.expectEqual(3, deleted[1].time_ms);
     const names = try names_read(arena, tmp.dir);
     try testing.expectEqual(2, names.len);
     try testing.expectEqual(5, names[0].time_ms);

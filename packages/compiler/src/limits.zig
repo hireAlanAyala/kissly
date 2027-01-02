@@ -6,6 +6,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
+const parts = @import("parts.zig");
+
 /// Of every piece of a text but its last. Sent as base64 it is exactly
 /// `piece_text_bytes`, which a request's body of 16,384 (`body_max` in
 /// .framework) has room for with what is beside it, whatever the bytes
@@ -48,7 +50,7 @@ pub const facts_part_bytes_max = facts_bytes_max - 2 * facts_lists_max;
 /// The parts of one file's facts. The longest source is 1 MiB, and a fact of
 /// it some 100 bytes: one for every eight bytes of source would be 66 parts.
 pub const facts_file_parts_max = 128;
-pub const facts_parts_max = parts_of(facts_bytes_max);
+pub const facts_parts_max = pieces(facts_bytes_max).count();
 
 /// The files one request names: with paths of an ordinary length they fit
 /// its body.
@@ -72,90 +74,80 @@ pub const worker_operations_max = 32;
 pub const body_max_floor = 1024;
 pub const body_max_ceiling = 65_535;
 
-/// What `seal_build` is given at once: every fact of a build and its other
-/// inputs, as the rows that hold them. One action's rows have room for
-/// 235,544 bytes at our `body_max`; the rest is for what the sums leave out.
-/// The scanner takes a project with more.
-pub const seal_bytes_max = 150_000;
-
-/// A generated file is kept in parts of at most this: one value of a write
-/// holds 65,535 bytes, and a page a part as base64 (`output_text_bytes`).
+/// The rows that `make_part` is given of actions: all that the lines of those
+/// it makes follow from, and a row of each whose lines are there. An action's
+/// rows have room for 235,544 bytes at our `body_max`; the statuses and the
+/// options are beside these. What of one action alone is more is the
+/// scanner's: 16 queries of 255 parameters are.
+pub const part_bytes_max = 150_000;
+/// The statuses it is given beside them: of 255 bytes each, 52,800.
+pub const part_statuses_max = 200;
+/// How many actions one part looks at, of which some or all are made. Of each
+/// its facts are added up, also when its lines are there: were there no end to
+/// it, every part of a large project would read all of the project. What an
+/// excess gets is another part.
+pub const part_actions_max = 100;
+/// What an action's lines were made of (`compile_lines.MadeOf`): a file of its
+/// takes 358 bytes of its room or more, and 41 of this; what it names 108, and
+/// 6 of this.
+pub const made_of_bytes_max = 30_000;
+/// The text of `:options`: how long a body may be, and a folder's path.
+pub const options_bytes_max = 4_096;
+/// The lines of a generated file that one page gives, as base64
+/// (`output_text_bytes`): one value of a row holds 65,535 bytes.
 pub const output_part_bytes = 60_000;
 pub const output_text_bytes = std.base64.standard.Encoder.calcSize(output_part_bytes);
 
-/// Both generated files together: an action's writes have room for 262,144
-/// bytes, with their SQL.
-pub const outputs_bytes_max = 200_000;
+/// Of the lines in one place of a generated file, what one row keeps. As JSON
+/// it is at most six times as long, with every byte escaped, and then still
+/// fits one value of a write (`written_list_bytes`).
+pub const line_bytes_max = 10_000;
 
-/// The parts of one generated file, each at least as long as
-/// `output_part_bytes` less a character cut in two.
-pub const output_parts_max = 4;
+/// A list of rows, as JSON, is one value of a write: at most 65,535 bytes.
+pub const written_list_bytes = 65_000;
+
+/// Every list that one action writes, together: its writes have room for
+/// 262,144 bytes, with their SQL.
+pub const written_bytes_max = 240_000;
+
+/// Those lists, of three tables. No two of one that follow each other would
+/// fit one.
+pub const written_lists_max = 2 * written_bytes_max / written_list_bytes + 3;
 
 comptime {
-    assert(output_parts_max * (output_part_bytes - 3) >= outputs_bytes_max);
+    // Any row of lines is in one page, and with its numbers in one list.
+    assert(line_bytes_max <= output_part_bytes);
+    assert(6 * line_bytes_max + 2 * path_bytes_max + 200 <= written_list_bytes);
+    // Beside them a part writes one row, and the seal two.
+    assert(written_lists_max + 2 <= 21);
+    assert(part_bytes_max / 358 * 41 < made_of_bytes_max);
+    assert(part_bytes_max / 108 * 6 < made_of_bytes_max);
+    assert(2 * made_of_bytes_max + 1000 < written_list_bytes);
+    // Two numbers and a name, as a row: a name is at most 255 bytes.
+    assert(part_bytes_max + part_statuses_max * (255 + 9) + options_bytes_max < 220_000);
     assert(output_text_bytes == 80_000);
     assert(piece_text_bytes == 16_000);
     assert(save_text_bytes_max <= piece_text_bytes);
-    assert(parts_of(source_bytes_max) == 88);
-    assert(hash_steps_of(parts_of(source_bytes_max)) == 6);
+    assert(pieces(source_bytes_max).count() == 88);
+    assert(hash_steps_of(pieces(source_bytes_max).count()) == 6);
     assert(hash_step_parts * piece_bytes % Sha256.block_length == 0);
     assert((hash_step_parts + 1) * piece_bytes < 235_544);
     assert(facts_parts_max == 17);
 }
 
-/// How many pieces a text of `bytes` is cut in: one at least, so that an
-/// empty text is there too.
-pub fn parts_of(bytes: u32) u32 {
-    return @max(1, std.math.divCeil(u32, bytes, piece_bytes) catch unreachable);
-}
-
-/// The bytes of one piece of a text of `bytes`: rule 3, from which every
-/// action that writes or joins pieces takes it.
-pub fn piece_bytes_of(bytes: u32, part: u32) u32 {
-    assert(part < parts_of(bytes));
-    const size = @min(bytes - part * piece_bytes, piece_bytes);
-    // Every piece but the last is whole, and only an empty text has an
-    // empty one.
-    if (part + 1 < parts_of(bytes)) assert(size == piece_bytes);
-    if (size == 0) assert(bytes == 0);
-    return size;
+/// Rule 3: a text has one way of being cut in pieces. `bytes` comes from a
+/// request, so an action holds it to its limit first, and answers what is
+/// longer.
+pub fn pieces(bytes: u32) parts.Cut {
+    // The longest of any text, which the other limits are below.
+    assert(bytes <= source_bytes_max);
+    return .{ .bytes = bytes, .part_bytes = piece_bytes };
 }
 
 /// The actions that hash a text of so many pieces, one at least.
-pub fn hash_steps_of(parts: u32) u32 {
-    assert(parts > 0);
-    return std.math.divCeil(u32, parts, hash_step_parts) catch unreachable;
-}
-
-/// The most that `hash_state` keeps: eight words, and a block not full.
-pub const hash_state_max = 32 + Sha256.block_length - 1;
-
-/// What SHA-256 has come to: its eight words, and the bytes after the last
-/// whole block, which it has not taken in yet.
-pub fn hash_state(hasher: *const Sha256, buffer: *[hash_state_max]u8) []const u8 {
-    assert(hasher.total_len > 0);
-    assert(hasher.buf_len == hasher.total_len % Sha256.block_length);
-    for (hasher.s, 0..) |word, index| {
-        std.mem.writeInt(u32, buffer[index * 4 ..][0..4], word, .big);
-    }
-    const rest = hasher.buf[0..hasher.buf_len];
-    for (buffer[32..][0..rest.len], rest) |*to, from| to.* = from;
-    return buffer[0 .. 32 + rest.len];
-}
-
-/// The hash that `hash_state` was taken of, after so many bytes.
-pub fn hash_resume(state: []const u8, bytes: u64) Sha256 {
-    assert(bytes > 0);
-    assert(state.len == 32 + bytes % Sha256.block_length);
-    var hasher = Sha256.init(.{});
-    for (&hasher.s, 0..) |*word, index| {
-        word.* = std.mem.readInt(u32, state[index * 4 ..][0..4], .big);
-    }
-    const rest = state[32..];
-    for (hasher.buf[0..rest.len], rest) |*to, from| to.* = from;
-    hasher.buf_len = @intCast(rest.len);
-    hasher.total_len = bytes;
-    return hasher;
+pub fn hash_steps_of(count: u32) u32 {
+    assert(count > 0);
+    return std.math.divCeil(u32, count, hash_step_parts) catch unreachable;
 }
 
 /// A hash as it is sent and kept: 32 lowercase hex digits.
@@ -196,17 +188,19 @@ pub fn data_fits(data: anytype) bool {
     return counting.bytes_written <= body_bytes_max;
 }
 
-/// What a build names and reads. Its files, and two readings that are of no
-/// file: which number each action has, and of each file that has any, what
-/// follows from more than it (`facts.plan_apart`).
-pub const Reading = enum { file, operations, plan };
+/// What a build names. Its files, and what is of none: which number each action
+/// has, and of each file that has any, what follows from more than it
+/// (`facts.plan_apart`). These are read; the options are a text, and no fact.
+pub const Reading = enum { file, operations, plan, options };
 
 pub const operations_name = ":operations";
+pub const options_name = ":options";
 pub const plan_prefix = ":plan/";
 
 /// Null for a name that none has.
 pub fn reading_of(name: []const u8) ?Reading {
     if (std.mem.eql(u8, name, operations_name)) return .operations;
+    if (std.mem.eql(u8, name, options_name)) return .options;
     if (std.mem.startsWith(u8, name, plan_prefix)) {
         return if (path_valid(name[plan_prefix.len..])) .plan else null;
     }
@@ -236,7 +230,7 @@ pub fn reading_text(
 pub fn reading_text_valid(reading: Reading, text: []const u8, facts_hash: []const u8) bool {
     var buffer: [reading_text_max]u8 = undefined;
     const source_hash: ?[]const u8 = switch (reading) {
-        .file => unreachable,
+        .file, .options => unreachable,
         .operations => null,
         .plan => source: {
             if (text.len != reading_text_max) return false;
@@ -281,44 +275,10 @@ test "parts: a text has one way of being cut" {
     for ([_][2]u32{
         .{ 0, 1 },      .{ 1, 1 },      .{ 11_999, 1 },   .{ 12_000, 1 },            .{ 12_001, 2 },
         .{ 24_000, 2 }, .{ 24_001, 3 }, .{ 200_000, 17 }, .{ source_bytes_max, 88 },
-    }) |case| try std.testing.expectEqual(case[1], parts_of(case[0]));
-}
-
-test "pieces: their bytes add to the text's" {
-    for ([_]u32{ 0, 1, 11_999, 12_000, 12_001, 24_000, 24_001, 200_000 }) |bytes| {
-        var sum: u32 = 0;
-        for (0..parts_of(bytes)) |part| sum += piece_bytes_of(bytes, @intCast(part));
-        try std.testing.expectEqual(bytes, sum);
-    }
-    try std.testing.expectEqual(1, piece_bytes_of(12_001, 1));
-}
-
-test "hash: a text hashed in steps has the hash it has at once" {
-    const step = hash_step_parts * piece_bytes;
-    const gpa = std.testing.allocator;
-    const text = try gpa.alloc(u8, source_bytes_max);
-    defer gpa.free(text);
-
-    var random = std.Random.DefaultPrng.init(std.testing.random_seed);
-    random.random().bytes(text);
-    // From one step to the six of the longest text, and around each end.
-    for ([_]usize{
-        1,        step - 1, step,         step + 1,         2 * step - 1,
-        2 * step, 800_000,  5 * step + 1, source_bytes_max,
-    }) |bytes| {
-        var hasher = Sha256.init(.{});
-        var done: usize = 0;
-        var steps: u32 = 1;
-        while (bytes - done > step) : (steps += 1) {
-            hasher.update(text[done..][0..step]);
-            done += step;
-            // All that is kept of it.
-            var state: [hash_state_max]u8 = undefined;
-            hasher = hash_resume(hash_state(&hasher, &state), done);
-        }
-        hasher.update(text[done..bytes]);
-        try std.testing.expectEqualStrings(&hash_of(text[0..bytes]), &hash_end(&hasher));
-        try std.testing.expectEqual(hash_steps_of(parts_of(@intCast(bytes))), steps);
+    }) |case| try std.testing.expectEqual(case[1], pieces(case[0]).count());
+    // And an action hashes so many of them.
+    for ([_][2]u32{ .{ 1, 1 }, .{ 16, 1 }, .{ 17, 2 }, .{ 32, 2 }, .{ 33, 3 } }) |case| {
+        try std.testing.expectEqual(case[1], hash_steps_of(case[0]));
     }
 }
 
@@ -339,10 +299,11 @@ test "reading: its name says what it is of, and its text which" {
     const b = "fedcba9876543210" ** 2;
     var buffer: [reading_text_max]u8 = undefined;
     try std.testing.expectEqual(.operations, reading_of(":operations"));
+    try std.testing.expectEqual(.options, reading_of(":options"));
     try std.testing.expectEqual(.plan, reading_of(":plan/src/a.zig"));
     try std.testing.expectEqual(.file, reading_of("plan/src/a.zig"));
     for ([_][]const u8{
-        "",       ":",        ":options",          ":operation",
+        "",       ":",        ":option",           ":operation",
         ":plan/", ":plan//a", ":plan/:operations", ":plan/../a",
     }) |name| try std.testing.expectEqual(null, reading_of(name));
     try std.testing.expectEqualStrings(b, reading_text(&buffer, null, b));
@@ -353,18 +314,6 @@ test "reading: its name says what it is of, and its text which" {
     try std.testing.expect(!reading_text_valid(.plan, b, b));
     try std.testing.expect(!reading_text_valid(.plan, "x" ** 32 ++ "\n" ++ b, b));
     try std.testing.expect(!reading_text_valid(.operations, a ++ "\n" ++ b, b));
-}
-
-test "hash: it goes on from any byte" {
-    const text = "the quick brown fox jumps over the lazy dog " ** 8;
-    for (1..text.len) |cut| {
-        var first = Sha256.init(.{});
-        first.update(text[0..cut]);
-        var state: [hash_state_max]u8 = undefined;
-        var second = hash_resume(hash_state(&first, &state), cut);
-        second.update(text[cut..]);
-        try std.testing.expectEqualStrings(&hash_of(text), &hash_end(&second));
-    }
 }
 
 test "hash: 32 lowercase hex digits" {

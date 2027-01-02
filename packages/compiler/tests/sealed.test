@@ -20,7 +20,7 @@ kissly POST /builds/$build/files {"path": "src/b.zig", "text_hash": "83f6ad638d8
     -> save_file ok
 kissly GET /builds/$build
     -> show_build not_sealed
-kissly POST /builds/$build/names {"files": [[":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"]]}
+kissly POST /builds/$build/names {"files": [[":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"], [":options", "d3e930dc9cf80a14cd731ebfad4bb45f"]]}
     -> name_files ok
 kissly POST /builds/$build/files {"path": ":operations", "text_hash": "b78d7ea226d8b1f2e4a7ffda8dd6ec08", "bytes": 32, "parts": 1, "language": 0, "facts_text_hash": "17d1dda762643831545d1d00a6835ced", "facts_parts": 1, "facts_bytes": 40, "facts_hash": "b77015dde00ce782a5b14748ccef66cb", "source": "Yjc3MDE1ZGRlMDBjZTc4MmE1YjE0NzQ4Y2NlZjY2Y2I=", "facts": "W1swLDE0LDAsMCwwLG51bGwsMCwwLDEsMCwiIiwicm9vdCIsIiJdXQ=="}
     -> save_file ok
@@ -28,7 +28,9 @@ kissly POST /builds/$build/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45
     -> put_piece ok
 kissly POST /builds/$build/texts {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "bytes": 38, "parts": 1}
     -> check_text ok
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$build/parts/0
+    -> make_part ok
+kissly POST /builds/$build/seal {}
     -> seal_build ok
 kissly GET /builds/$build
     -> show_build ok
@@ -36,7 +38,7 @@ kissly GET /builds/$build
     shows "0 errors"
     shows "src/a.zig: 2 facts"
     shows "src/b.zig: 2 facts"
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$build/seal {}
     -> seal_build exists
 kissly POST /builds/$build {"files": 2, "zig": 2}
     -> start_build exists
@@ -52,9 +54,11 @@ expect SELECT sealed, count(*) FROM builds
     -> 1, 1
 kissly POST /builds/$later {"files": 2, "zig": 2}
     -> start_build ok
-kissly POST /builds/$later/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"], [":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"]]}
+kissly POST /builds/$later/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"], [":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"], [":options", "d3e930dc9cf80a14cd731ebfad4bb45f"]]}
     -> name_files ok
-kissly POST /builds/$later/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$later/parts/0
+    -> make_part ok
+kissly POST /builds/$later/seal {}
     -> seal_build ok
 expect SELECT build, sealed FROM builds ORDER BY build
     -> 1, 1

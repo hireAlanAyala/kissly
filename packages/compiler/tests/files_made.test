@@ -20,7 +20,7 @@ kissly POST /builds/$build/pieces {"text_hash": "d86e0d6f2cb881c0ce86832b8d8dba0
     -> put_piece ok
 kissly POST /builds/$build/files {"path": "src/b.zig", "text_hash": "83f6ad638d897015a0a884539277d9b8", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "d86e0d6f2cb881c0ce86832b8d8dba06", "facts_parts": 1, "facts_bytes": 323, "facts_hash": "c842f371bbb15239af3207b1f4722df1"}
     -> save_file ok
-kissly POST /builds/$build/names {"files": [[":operations", "66dd0521f2fa1b7b41168b0c91456651"]]}
+kissly POST /builds/$build/names {"files": [[":operations", "66dd0521f2fa1b7b41168b0c91456651"], [":options", "d3e930dc9cf80a14cd731ebfad4bb45f"]]}
     -> name_files ok
 kissly POST /builds/$build/files {"path": ":operations", "text_hash": "66dd0521f2fa1b7b41168b0c91456651", "bytes": 32, "parts": 1, "language": 0, "facts_text_hash": "0e457df482592b04e868cfab15ca0247", "facts_parts": 1, "facts_bytes": 84, "facts_hash": "330ae04d4f929d92a77811d4464a73aa", "source": "MzMwYWUwNGQ0ZjkyOWQ5MmE3NzgxMWQ0NDY0YTczYWE=", "facts": "W1swLDE0LDAsMCwwLG51bGwsMCwwLDEsMCwiIiwicm9vdCIsIiJdLFsxLDE0LDAsMCwwLG51bGwsMCwwLDEsMSwiIiwiZ2V0X29yZGVyIiwiIl1d"}
     -> save_file ok
@@ -34,31 +34,37 @@ kissly POST /builds/$build/files {"path": ":plan/src/a.zig", "text_hash": "693bb
     -> save_file ok
 kissly GET /builds/$build/outputs/project/0
     -> get_output not_sealed
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$build/parts/0
+    -> make_part ok
+kissly POST /builds/$build/seal {}
     -> seal_build ok
 kissly GET /builds/$build/outputs/project/0
     -> get_output ok
-    shows "ok 1"
+    shows "ok "
 kissly GET /builds/$build/outputs/manifest/0
     -> get_output ok
-    shows "ok 1"
-kissly GET /builds/$build/outputs/manifest/1
+    shows "ok "
+kissly GET /builds/$build/outputs/manifest/3
+    -> get_output ok
+    shows "ok 4 4"
+    shows "CiAgXQp9Cg=="
+kissly GET /builds/$build/outputs/manifest/4
     -> get_output not_found
 kissly GET /builds/$build/outputs/schema/0
     -> get_output not_found
 kissly GET /builds/$other/outputs/project/0
     -> get_output not_found
-expect SELECT instr(text, 'get_order = 1,') > 0 FROM outputs WHERE path = 'project'
+expect SELECT instr(text, 'get_order = 1,') > 0 FROM lines WHERE section = 1 AND place = '00001'
     -> 1
-expect SELECT instr(text, '.sql = "SELECT name FROM orders WHERE id = ?1"') > 0 FROM outputs WHERE path = 'project'
+expect SELECT instr(text, '.sql = "SELECT name FROM orders WHERE id = ?1"') > 0 FROM lines WHERE section = 9 AND place = '00001'
     -> 1
-expect SELECT instr(text, '"statuses": ["not_found", "ok"]') > 0 FROM outputs WHERE path = 'manifest'
+expect SELECT instr(text, '"statuses": ["not_found", "ok"]') > 0 FROM lines WHERE section = 50 AND place LIKE 'src/b.zig%' AND instr(text, 'statuses') > 0
     -> 1
 expect SELECT path, text_hash FROM named WHERE path LIKE ':%' ORDER BY path
     -> ":operations", "66dd0521f2fa1b7b41168b0c91456651"
     -> ":options", "d3e930dc9cf80a14cd731ebfad4bb45f"
     -> ":plan/src/a.zig", "693bb7ddc53a479878ca4fa3b5d66e91"
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$build/seal {}
     -> seal_build exists
-kissly POST /builds/$build/seal {"options": "e1a4c0cbd5443e4edeff0aa6b1fdb961"}
-    -> seal_build inputs_differ
+expect SELECT substr(text, instr(text, '0x'), 10) FROM lines JOIN build_lines USING (lines_hash) WHERE number = -1 AND section = 7
+    -> "0x0c124f4e"

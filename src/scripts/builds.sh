@@ -9,6 +9,11 @@
 #                                             files added, gone and changed
 #                                             from build a to build b, and
 #                                             which generated file differs
+#   bash src/scripts/builds.sh <project folder> watch
+#                                             of the builds: how many files the
+#                                             application made as the scanner
+#                                             did, and why others were not
+#                                             compared (compile_record_watch.zig)
 #
 # A build that was refused is not in it yet, nor which action writes a table
 # (docs/plans/todo.md, "The record of builds").
@@ -23,6 +28,43 @@ usage() {
 project=$1
 question=$2
 shift 2
+
+# One line for each outcome. A build may have several lines: the one that
+# says most counts.
+if [ "$question" = watch ]; then
+    [ $# -eq 0 ] || usage
+    watch=$project/framework/compiler/watch
+    if [ ! -f "$watch/log" ]; then
+        echo "builds.sh: nothing watched the builds of $project" >&2
+        exit 1
+    fi
+    logs=("$watch"/log)
+    [ ! -f "$watch/log.before" ] || logs=("$watch/log.before" "$watch/log")
+    awk 'BEGIN { split("differs same refused failed uncompared dropped", outcomes, " ")
+                 for (i in outcomes) rank[outcomes[i]] = i + 0 }
+         !($3 in rank) { print "builds.sh: a line of no outcome: " $0 > "/dev/stderr"; bad = 1
+                         next }
+         !($1 in best) || rank[$3] < best[$1] { best[$1] = rank[$3]; why[$1] = $4 }
+         END { for (build in best) {
+                   count[best[build]]++
+                   if (best[build] == 3 || best[build] == 4)
+                       reasons[outcomes[best[build]] "  " why[build]]++ }
+               for (i = 1; i <= 6; i++) print outcomes[i], count[i] + 0
+               fflush()
+               for (reason in reasons) print "  " reason, reasons[reason] | "sort"
+               close("sort")
+               exit bad }' "${logs[@]}"
+    waiting=0
+    for file in "$project"/framework/compiler/*/spool/*-*.*; do
+        [ ! -f "$file" ] || waiting=$((waiting + 1))
+    done
+    echo "waiting $waiting"
+    for about in "$watch"/*/about; do
+        [ -f "$about" ] || continue
+        echo "build $(sed -n 's/^number //p' "$about") differs: ${about%/about}"
+    done
+    exit 0
+fi
 
 databases=("$project"/framework/compiler/*/data/site.db)
 if [ ${#databases[@]} -ne 1 ] || [ ! -f "${databases[0]}" ]; then

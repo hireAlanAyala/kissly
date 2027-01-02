@@ -2221,16 +2221,24 @@ fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
 /// What the build takes from the compiler's application
 /// (`packages/compiler/src/compile.zig`), a module of its own for the same
 /// reason. `compile_facts_source` and the like are the text of its files
-/// that decide what a fact says, which the test of `readers_digest` hashes.
+/// that decide what a fact says, which the test of `readers_digest` hashes, and
+/// of those whose SQL the test of lines runs.
 fn compile_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
     compile.root_module.addAnonymousImport("compile", .{
         .root_source_file = b.path("packages/compiler/src/compile.zig"),
     });
-    for ([_][]const u8{ "compile_facts", "compile_scan", "compile_take" }) |name| {
+    for ([_][]const u8{
+        "compile_facts", "compile_scan",  "compile_take", "compile_emit",
+        "compile_files", "compile_lines", "limits",       "make_part",
+        "get_output",
+    }) |name| {
         compile.root_module.addAnonymousImport(b.fmt("{s}_source", .{name}), .{
             .root_source_file = b.path(b.fmt("packages/compiler/src/{s}.zig", .{name})),
         });
     }
+    compile.root_module.addAnonymousImport("compiler_schema", .{
+        .root_source_file = b.path("packages/compiler/schema.sql"),
+    });
 }
 
 /// The guide's reference pages, written from the code (`main` of

@@ -307,6 +307,28 @@ is built it stays in the report as NOT CHECKED.
 
 Built: every rule the report does not print as NOT CHECKED.
 
+### From the reading of the whole bridge (2027-01-02, the owner asked what of it can be enforced)
+
+For the next SDK batch. The SDK makes the first two impossible to get wrong; the kit checks the rest.
+
+- [ ] **Only the core opens the connection and says READY.** TypeScript writes its own today; Zig and
+  Rust go through the core. Comes with shared memory without a name, where the core opens both.
+- [ ] **What an unexpected answer of the core means is one rule**, in `sidecar_core.h` and in
+  `ADAPTER.md`. Today each adapter decides for itself.
+- [ ] **Kit: ready in the time a server gives.** The kit waits 60 s (`ready_limit_ms`,
+  `src/kit_serve.zig`), longer than a server's first start, 30 s: an adapter can pass and then not
+  start. One constant for both.
+- [ ] **Kit: one READY, and nothing after it on the socket.** The server ends a process that says more.
+- [ ] **Kit: a wrong answer to a worker's query ends the process.** So in Zig and Rust; TypeScript fails
+  that query alone and goes on. Decided: it ends, since what it reads can no longer be believed.
+  `sidecar-protocol.md` says so too.
+- [ ] **Kit: a worker that waits for a query's answer sleeps.** `sleeps` measures a process with nothing
+  to do; TypeScript's worker looks again and again while it waits.
+- [ ] **Kit: killed or frozen at a moment drawn from a seed.** `failure` kills at one chosen moment. The
+  next process answers as before, and nothing of the first is left.
+
+Each with an adapter that is wrong on purpose (`packages/kit/controls`), which the rule must refuse.
+
 ## Every fault found, and what holds it now
 
 A mended fault is not done until its row is full: a question the kit asks

@@ -53,11 +53,13 @@ comptime {
     _ = @import("compile_facts_scan_test.zig");
     _ = @import("compiler_app.zig");
     _ = @import("compile_files_test.zig");
+    _ = @import("compile_lines_sql_test.zig");
     _ = @import("compile_orchestrator.zig");
     _ = @import("compile_orchestrator_test.zig");
     _ = @import("compile_read.zig");
     _ = @import("compile_record.zig");
     _ = @import("compile_record_place.zig");
+    _ = @import("compile_record_watch.zig");
     _ = @import("compile_read_test.zig");
     _ = @import("compile_emit_test.zig");
     _ = @import("compile_take_test.zig");
@@ -361,6 +363,7 @@ comptime {
     _ = @import("scripts/bridge_compare.zig");
     _ = @import("scripts/compare.zig");
     _ = @import("scripts/guarantees.zig");
+    _ = @import("scripts/loop_metrics.zig");
     _ = @import("scripts/release.zig");
 
     // What the CLI builds a user's server with.

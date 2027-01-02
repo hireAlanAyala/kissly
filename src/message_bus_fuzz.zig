@@ -145,6 +145,7 @@ fn fuzz_connection(
         inject_valid_frame,
         inject_corrupt_frame,
         inject_oversized_frame,
+        inject_empty_frame,
         send_frame,
         send_message_zerocopy,
         tick,
@@ -162,27 +163,35 @@ fn fuzz_connection(
     // Per-connection corruption-class selection. The bus terminates on the
     // FIRST malformed frame in the byte stream — once any rejection
     // fires, no other rejection path can be exercised on it.
-    // To get coverage of both CRC and oversized rejections, each
+    // To get coverage of every rejection (CRC, oversized, empty), each
     // connection is dedicated to ONE corruption class
-    // (PRNG-chosen at init): corrupt_only, oversized_only, or mixed.
+    // (PRNG-chosen at init): one of them only, or mixed.
     // Across many connections, every path gets exercised; per connection, the
     // selected path is reached deterministically. (Round-8 audit,
     // 2026-04-30: TB-shape replacement for the previous best-effort
     // weight floors that yielded 2/9 catch rate on a disabled CRC.)
-    const CorruptionClass = enum { corrupt_only, oversized_only, mixed };
+    const CorruptionClass = enum { corrupt_only, oversized_only, empty_only, mixed };
     const corruption_class = prng.enum_uniform(CorruptionClass);
     switch (corruption_class) {
         .corrupt_only => {
             weights.inject_oversized_frame = 0;
+            weights.inject_empty_frame = 0;
             if (weights.inject_corrupt_frame == 0) weights.inject_corrupt_frame = 1;
         },
         .oversized_only => {
             weights.inject_corrupt_frame = 0;
+            weights.inject_empty_frame = 0;
             if (weights.inject_oversized_frame == 0) weights.inject_oversized_frame = 1;
+        },
+        .empty_only => {
+            weights.inject_corrupt_frame = 0;
+            weights.inject_oversized_frame = 0;
+            if (weights.inject_empty_frame == 0) weights.inject_empty_frame = 1;
         },
         .mixed => {
             if (weights.inject_corrupt_frame == 0) weights.inject_corrupt_frame = 1;
             if (weights.inject_oversized_frame == 0) weights.inject_oversized_frame = 1;
+            if (weights.inject_empty_frame == 0) weights.inject_empty_frame = 1;
         },
     }
 
@@ -196,6 +205,7 @@ fn fuzz_connection(
     weights.disconnect = @min(weights.disconnect, 1);
     weights.inject_corrupt_frame = @min(weights.inject_corrupt_frame, 10);
     weights.inject_oversized_frame = @min(weights.inject_oversized_frame, 5);
+    weights.inject_empty_frame = @min(weights.inject_empty_frame, 5);
 
     // Event loop — PRNG drives everything.
     for (0..events_max) |_| {
@@ -212,7 +222,7 @@ fn fuzz_connection(
 
         switch (event) {
             .inject_valid_frame => {
-                const payload_len = prng.range_inclusive(u32, 0, fuzz_frame_max);
+                const payload_len = prng.range_inclusive(u32, 1, fuzz_frame_max);
                 var payload: [fuzz_frame_max]u8 = undefined;
                 prng.fill(payload[0..payload_len]);
 
@@ -257,10 +267,16 @@ fn fuzz_connection(
                 _ = io.inject_data(pair[1], &buf);
                 stats.oversized_frames += 1;
             },
+            .inject_empty_frame => {
+                // Whole, its checksum right: only its length is wrong.
+                var buf: [8]u8 = undefined;
+                _ = io.inject_data(pair[1], build_wire_frame(&buf, ""));
+                stats.empty_frames += 1;
+            },
             .send_frame => {
                 if (conn.state != .connected) continue;
                 if (conn.send_queue.count >= fuzz_send_queue_max) continue;
-                const payload_len = prng.range_inclusive(u32, 0, @min(256, fuzz_frame_max));
+                const payload_len = prng.range_inclusive(u32, 1, @min(256, fuzz_frame_max));
                 var payload: [fuzz_frame_max]u8 = undefined;
                 prng.fill(payload[0..payload_len]);
                 conn.send_frame(payload[0..payload_len]);
@@ -270,7 +286,7 @@ fn fuzz_connection(
                 if (conn.state != .connected) continue;
                 if (conn.send_queue.count >= fuzz_send_queue_max) continue;
                 const msg = pool.get_message();
-                const payload_len = prng.range_inclusive(u32, 0, @min(256, fuzz_frame_max));
+                const payload_len = prng.range_inclusive(u32, 1, @min(256, fuzz_frame_max));
                 prng.fill(msg.buffer[Connection.frame_header_size..][0..payload_len]);
                 conn.send_message(msg, payload_len);
                 stats.frames_sent += 1;
@@ -373,6 +389,7 @@ const Stats = struct {
     frames_corrupt: u64 = 0,
     frames_sent: u64 = 0,
     oversized_frames: u64 = 0,
+    empty_frames: u64 = 0,
     ticks: u64 = 0,
     suspends: u64 = 0,
     resumes: u64 = 0,
@@ -431,9 +448,9 @@ const FuzzContext = struct {
 
         // Every delivered frame must have a matching expectation. The
         // fuzzer's only inbound source is `inject_valid_frame`, which
-        // calls `expect_frame`. Corrupt + oversized injections are
+        // calls `expect_frame`. Corrupt, oversized and empty ones are
         // supposed to be REJECTED by the bus before reaching here —
-        // if one arrives, the bus's CRC or oversized check is broken.
+        // if one arrives, the bus's check of its CRC or length is broken.
         //
         // Round-8 audit (2026-04-29) found this branch was previously
         // tolerated as "outbound send_frame echoes," which made a
@@ -441,6 +458,7 @@ const FuzzContext = struct {
         // and were silently treated as echoes. The connection in this
         // fuzzer does not loop back to itself; "echoes" was wishful
         // wording for what was really a coverage hole.
+        assert(frame.len > 0);
         assert(self.expected_head < self.expected_tail);
         const expected = self.expected[self.expected_head % max_pending];
         assert(checksum == expected);

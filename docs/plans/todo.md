@@ -1139,7 +1139,9 @@ From the review of the application as the second way (2027-01-02), none of it ur
 
 **The record of builds** (2027-01-02, `src/compile_record.zig`). On where
 `./zig/zig build compiler-app -- --record` was run, and then for every project built with that
-cache; asked with `bash src/scripts/builds.sh`. What is not there yet:
+cache; asked with `bash src/scripts/builds.sh`. There, every build is also compared with what the
+application makes of it (`bash src/scripts/builds.sh <project> watch`), which is what has to hold for
+some days before the application is asked first. What is not there yet:
 
 - [ ] A build that is refused is not kept, and it is the one somebody will ask about. The
   application has a table for its errors, and no action that writes it. Then "why was it
@@ -1651,10 +1653,10 @@ would break a promise.
 Found by writing the application itself (`packages/compiler/FINDINGS.md`). Mend in the
 next SDK batch; any project meets them:
 
-- [ ] **An `INSERT` joined from two texts is refused** when the second begins with `SELECT`
+- [x] (#296) **An `INSERT` joined from two texts is refused** when the second begins with `SELECT`
   (`handle_sql_not_write`): part of a statement is taken for a statement, so where the line
   is broken decides whether it builds.
-- [ ] **A text in a plain Zig unit test is held to a page's rules**: `"a<b"` in a `test`
+- [x] (#296) **A text in a plain Zig unit test is held to a page's rules**: `"a<b"` in a `test`
   block is refused as markup cut inside a tag (`client_literal_ends_in_tag`).
 - [ ] The guide does not say that a route's data is counted as JSON against `body_max`, so a
   body that fits can still be refused; nor that bytes are given as `t.Blob` in Zig; nor
@@ -2113,6 +2115,11 @@ What it would take for a Kissly application to run Kissly's own build.
   its own mend.
 - **What to take from it now:** a failing step of our build, kit or benchmark
   names its inputs by their content and keeps them.
+
+- [ ] **Old builds are removed, and those that never ended** (2027-01-02). Of 2,000 kept builds,
+  133 of 156 MB were whole copies of the generated files, and a save at 37 files went from 6.2 to
+  6.9 ms. And when a build is killed, the pieces and the facts it had sent are removed by nobody.
+  After the steps for projects of any size; before `kissly build` uses it for anybody.
 
 ## Two places built ahead of need (2026-12-24)
 
@@ -2955,21 +2962,16 @@ and `docs/internal/decision-runtime-topology.md`.
   in flight; on io_uring that operation can complete later into the
   connection after it is reused. The fix is the one streams use: shut
   the socket down and wait for both to come back.
-- **The project test "the built server runs its sidecar, and restarts
-  it" counts every `framework-*` file in `/dev/shm`** (`src/project_tests.zig`,
-  `shared_memory_count_all`), so the shared memory a killed server left
-  behind, from any run, fails it. Remove stale regions before running
-  it, or count only the test's own port.
-- **Test runs leave their servers' shared memory behind** (found
-  2026-12-31). A killed server leaves its regions, and the next server on
-  the same port replaces them; tests take a new port each time, so nothing
-  does. About 2,000 pairs held 24 GB of a development machine's memory
-  after a week. A test that starts a server is to remove its regions when
-  it ends.
+- **A server leaves its shared memory behind, however it ends** (found
+  2026-12-31, its cause 2027-01-02): 14 MB for each port used. About 2,000
+  pairs held 24 GB of a development machine's memory after a week. A full
+  run of the gates leaves about 1.4 GB, and a `kissly dev` that is killed
+  one pair. Designed, with what each test run leaves:
+  [shared-memory-without-a-name.md](shared-memory-without-a-name.md). To
+  be built once the linked tables have landed.
 - **Two servers on one port in separate networks of one machine break each
   other** (found 2026-12-31): the shared memory is named by port, and
-  `/dev/shm` is not separated with the network. Refuse the second, or name
-  the regions so that they cannot meet.
+  `/dev/shm` is not separated with the network. The same design ends it.
 
 ### Investigated for the owner, 2026-12-05: nothing built
 

@@ -177,6 +177,24 @@ pub const Peer = struct {
     pid: ?std.posix.pid_t,
 };
 
+/// A sidecar process to kill, by the id it paired with, and why: how its
+/// supervisor counts its exit (`Supervisor.Process.KillReason`).
+pub const SidecarKill = struct {
+    process: u64,
+    cause: Cause,
+
+    pub const Cause = enum {
+        /// Its connection closed with no word of the server's.
+        closed,
+        /// It broke the protocol, or said that it leaves.
+        violation,
+        /// A call or a run of it did not end in time.
+        late,
+        /// Every process is replaced (`sidecars_restart`).
+        restart,
+    };
+};
+
 /// A paired process whose connection closed, for the server to end its
 /// work (`sidecar_process_closed`).
 pub const Ended = struct {
@@ -242,7 +260,7 @@ pub fn SidecarProcessesType(comptime options: struct {
         /// again only in `tick`, which asserts that every kill was
         /// taken since the last. No worker run is sent while one waits
         /// (`Workers.dispatch_pending_workers`).
-        kills: [connections_max]?u64 = .{@as(?u64, null)} ** connections_max,
+        kills: [connections_max]?SidecarKill = .{@as(?SidecarKill, null)} ** connections_max,
 
         /// The sidecar processes its owner supervises, as it told the
         /// server (`supervised_started`): who may pair
@@ -567,7 +585,7 @@ pub fn SidecarProcessesType(comptime options: struct {
         /// a reap, if the server did not ask it as it ended the
         /// connection itself (`terminate_sidecar_connection`). Any other
         /// close is: one the bus made on its own (a frame it could not
-        /// read: `crc_error`, `oversized`, `buffer_full`), a socket
+        /// read: `crc_error`, `oversized`, `empty`, `buffer_full`), a socket
         /// error, or the end of the socket, which the SDK closes only as
         /// it exits, but which proves nothing of a process that stays
         /// (another process holding its socket, a function that closed
@@ -629,7 +647,7 @@ pub fn SidecarProcessesType(comptime options: struct {
             log.mark.info("sidecar: {s} process 0x{x} on slot {d}: its connection closed " ++
                 "with no word of the server's: it is killed, so that nothing of its work " ++
                 "runs on", .{ @tagName(channel.role), channel.process, connection_index });
-            return processes.sidecar_kill_record(connection_index);
+            return processes.sidecar_kill_record(connection_index, .closed);
         }
 
         /// Record the kill of the process on `connection_index`, by the
@@ -637,7 +655,11 @@ pub fn SidecarProcessesType(comptime options: struct {
         /// (`sidecar_kill_take`). Once per connection (`kill_asked`).
         /// True for a request process, whose slots are to be held from
         /// now until its reap.
-        fn sidecar_kill_record(processes: *SidecarProcesses, connection_index: u8) bool {
+        fn sidecar_kill_record(
+            processes: *SidecarProcesses,
+            connection_index: u8,
+            cause: SidecarKill.Cause,
+        ) bool {
             assert(connection_index < connections_max);
             assert(processes.supervised.enabled);
             const channel = &processes.channels[connection_index];
@@ -646,7 +668,7 @@ pub fn SidecarProcessesType(comptime options: struct {
             // Pair with `tick`: a kill of the connection that held this
             // index before was taken before the index was accepted again.
             assert(processes.kills[connection_index] == null);
-            processes.kills[connection_index] = channel.process;
+            processes.kills[connection_index] = .{ .process = channel.process, .cause = cause };
             channel.kill_asked = true;
             return channel.role == .requests;
         }
@@ -660,13 +682,13 @@ pub fn SidecarProcessesType(comptime options: struct {
         }
 
         /// `Server.sidecar_kill_take`.
-        pub fn sidecar_kill_take(processes: *SidecarProcesses) ?u64 {
+        pub fn sidecar_kill_take(processes: *SidecarProcesses) ?SidecarKill {
             for (&processes.kills) |*kill| {
-                const process = kill.* orelse continue;
-                assert(process != 0);
+                const taken = kill.* orelse continue;
+                assert(taken.process != 0);
                 assert(processes.supervised.enabled);
                 kill.* = null;
-                return process;
+                return taken;
             }
             return null;
         }
@@ -675,7 +697,11 @@ pub fn SidecarProcessesType(comptime options: struct {
         /// (`terminate_sidecar_connection`): it is not ready from now
         /// on, and its kill is asked, if it was not. Whether its request
         /// slots are to be held from now until its reap.
-        fn sidecar_give_up(processes: *SidecarProcesses, connection_index: u8) bool {
+        fn sidecar_give_up(
+            processes: *SidecarProcesses,
+            connection_index: u8,
+            cause: SidecarKill.Cause,
+        ) bool {
             assert(connection_index < connections_max);
             const channel = &processes.channels[connection_index];
             defer channel.ready = false;
@@ -685,7 +711,7 @@ pub fn SidecarProcessesType(comptime options: struct {
             // still has its process, which the close forgets.
             if (channel.kill_asked or channel.process == 0) return false;
             if (processes.supervised.enabled) {
-                return processes.sidecar_kill_record(connection_index);
+                return processes.sidecar_kill_record(connection_index, cause);
             }
             // Pair: a worker process is paired only by a server
             // that supervises it (`sidecar_ready_attested`).
@@ -1028,11 +1054,17 @@ pub fn ServerProcessesType(comptime Server: type) type {
         ///
         /// A READY refused does not come here: that sidecar is healthy
         /// and exits when its socket closes.
-        pub fn terminate_sidecar_connection(server: *Server, connection_idx: u8) void {
+        pub fn terminate_sidecar_connection(
+            server: *Server,
+            connection_idx: u8,
+            cause: SidecarKill.Cause,
+        ) void {
+            // Of a close, the server is told (`sidecar_process_closed`).
+            assert(cause != .closed);
             assert(server.sidecar_bus_wired);
             assert(connection_idx < sidecar_connections_max);
             const process = server.processes.channels[connection_idx].process;
-            if (server.processes.sidecar_give_up(connection_idx)) {
+            if (server.processes.sidecar_give_up(connection_idx, cause)) {
                 sidecar_process_gone(server, process);
             }
             server.sidecar_bus.terminate_connection(connection_idx);
@@ -1072,7 +1104,7 @@ pub fn ServerProcessesType(comptime Server: type) type {
             for (connections, &server.processes.channels, 0..) |*connection, *channel, index| {
                 if (connection.state == .closed) continue;
                 const paired = channel.process != 0;
-                terminate_sidecar_connection(server, @intCast(index));
+                terminate_sidecar_connection(server, @intCast(index), .restart);
                 assert(connection.state != .connected);
                 // Pair: every process that paired is to be killed.
                 if (paired) assert(channel.kill_asked);
@@ -1101,7 +1133,7 @@ pub fn ServerProcessesType(comptime Server: type) type {
                 // a process still connected and ready.
                 assert(channel.ready);
                 assert(channel.role == .worker);
-                terminate_sidecar_connection(server, @intCast(index));
+                terminate_sidecar_connection(server, @intCast(index), .late);
                 assert(!channel.ready);
                 assert(channel.kill_asked);
                 return;
@@ -1122,7 +1154,11 @@ pub fn ServerProcessesType(comptime Server: type) type {
         /// a fresh one (the supervisor: `supervisor.zig`). One already
         /// being given up on is going already. Called once its entry is
         /// released, so it is idle: nothing of a run is lost with it.
-        pub fn worker_process_replace(server: *Server, process: u64) void {
+        pub fn worker_process_replace(
+            server: *Server,
+            process: u64,
+            cause: SidecarKill.Cause,
+        ) void {
             assert(server.sidecar_bus_wired);
             assert(process != 0);
             assert(server.worker_dispatch.idle(process));
@@ -1135,7 +1171,7 @@ pub fn ServerProcessesType(comptime Server: type) type {
                 if (channel.ready) {
                     log.mark.info("sidecar: worker process 0x{x}: its run did not end " ++
                         "cleanly: it is replaced before it runs another", .{process});
-                    terminate_sidecar_connection(server, @intCast(index));
+                    terminate_sidecar_connection(server, @intCast(index), cause);
                 }
                 assert(!channel.ready);
                 return;
@@ -1225,10 +1261,13 @@ test "processes: a kill names the process of its connection, and is asked once" 
     }
 
     // Given up on: asked now, and its slots held; not asked at its close.
-    try testing.expect(processes.sidecar_give_up(2));
-    try testing.expect(!processes.sidecar_give_up(2));
+    try testing.expect(processes.sidecar_give_up(2, .late));
+    try testing.expect(!processes.sidecar_give_up(2, .late));
     try testing.expect(!processes.channels[2].ready);
-    try testing.expectEqual(@as(?u64, 11), processes.sidecar_kill_take());
+    try testing.expectEqual(
+        SidecarKill{ .process = 11, .cause = .late },
+        processes.sidecar_kill_take().?,
+    );
     try testing.expect(!processes.sidecar_kill_waits());
     const given_up = processes.sidecar_process_closed(2).?;
     try testing.expectEqual(Ended{
@@ -1248,12 +1287,15 @@ test "processes: a kill names the process of its connection, and is asked once" 
     const closed = processes.sidecar_process_closed(0).?;
     try testing.expectEqual(@as(u64, 13), closed.process);
     try testing.expect(!closed.slots_hold);
-    try testing.expectEqual(@as(?u64, 13), processes.sidecar_kill_take());
+    try testing.expectEqual(
+        SidecarKill{ .process = 13, .cause = .closed },
+        processes.sidecar_kill_take().?,
+    );
     processes.sidecar_close_end(0);
     // One that never paired had nothing, and names nobody to kill.
     try testing.expectEqual(@as(?Ended, null), processes.sidecar_process_closed(0));
     processes.sidecar_close_end(0);
-    try testing.expect(!processes.sidecar_give_up(0));
+    try testing.expect(!processes.sidecar_give_up(0, .late));
     try testing.expect(!processes.sidecar_kill_waits());
 
     // Reaped before its close is read: the close says so.

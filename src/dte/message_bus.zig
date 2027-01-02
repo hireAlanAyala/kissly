@@ -118,6 +118,9 @@ pub fn ConnectionType(comptime IO: type, comptime options: Options) type {
             /// Frame declares length > frame_max — malicious or
             /// protocol mismatch.
             oversized,
+            /// Frame declares length 0. No message has no bytes: each
+            /// begins with its tag, which the consumer reads.
+            empty,
             /// recv buffer full with incomplete frame — peer sending
             /// data without completing a frame (slow-fill attack).
             buffer_full,
@@ -261,6 +264,7 @@ pub fn ConnectionType(comptime IO: type, comptime options: Options) type {
         /// separate buffer.
         pub fn send_frame(self: *Connection, data: []const u8) void {
             if (self.state != .connected) return;
+            assert(data.len > 0);
             assert(data.len <= frame_max);
             assert(!self.send_queue.full());
 
@@ -288,6 +292,7 @@ pub fn ConnectionType(comptime IO: type, comptime options: Options) type {
             }
             defer if (constants.verify) self.invariants();
 
+            assert(payload_len > 0);
             assert(payload_len <= frame_max);
             assert(!self.send_queue.full());
 
@@ -440,6 +445,10 @@ pub fn ConnectionType(comptime IO: type, comptime options: Options) type {
                 const len = std.mem.readInt(u32, buf[frame_start..][0..4], .big);
                 if (len > frame_max) {
                     self.terminate(.shutdown, .oversized);
+                    return;
+                }
+                if (len == 0) {
+                    self.terminate(.shutdown, .empty);
                     return;
                 }
 
@@ -1343,6 +1352,42 @@ test "Connection: CRC mismatch terminates" {
     try testing.expectEqual(TestConnection.State.closed, conn.state);
     try testing.expectEqual(@as(u32, 0), ctx.frame_count);
     posix.close(client_fd);
+}
+
+test "Connection: a frame of no bytes terminates" {
+    // Its checksum is right: it is the length that is refused. No
+    // message of the protocol has no bytes, and the consumer may read a
+    // frame's first byte, its tag, without asking if it is there. The
+    // frame before it, whole and read with it, is not delivered either,
+    // as before a frame of a wrong checksum.
+    for ([_][]const u8{ "", "before it" }) |before| {
+        var io = TestIO{};
+        var pool = try TestConnection.Pool.init(testing.allocator, 8);
+        defer pool.deinit(testing.allocator);
+
+        const pair = test_socketpair();
+        const client_fd = pair[1];
+
+        var ctx = TestContext.init();
+        var conn: TestConnection = undefined;
+        test_init_conn(&conn, &io, &pool, pair[0], @ptrCast(&ctx), TestContext.on_frame);
+
+        var wire: [1024]u8 = undefined;
+        var wire_len: usize = 0;
+        if (before.len > 0) wire_len += test_build_frame(&wire, before).len;
+        const empty = test_build_frame(wire[wire_len..], "");
+        try testing.expectEqual(TestConnection.frame_header_size, empty.len);
+        wire_len += empty.len;
+        const written = posix.sendto(client_fd, wire[0..wire_len], 0, null, 0) catch unreachable;
+        assert(written == wire_len);
+
+        TestIO.tick(&conn.recv_completion);
+
+        try testing.expectEqual(TestConnection.State.closed, conn.state);
+        try testing.expectEqual(TestConnection.CloseReason.empty, conn.close_reason);
+        try testing.expectEqual(@as(u32, 0), ctx.frame_count);
+        posix.close(client_fd);
+    }
 }
 
 test "Connection: orderly shutdown (0 bytes)" {

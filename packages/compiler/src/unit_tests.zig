@@ -6,12 +6,15 @@ const std = @import("std");
 test {
     _ = @import("compile_facts.zig");
     _ = @import("compile_files.zig");
+    _ = @import("compile_lines.zig");
     _ = @import("limits.zig");
+    _ = @import("parts.zig");
 }
 
 const actions = .{
-    "check_text.zig", "get_output.zig", "name_files.zig", "put_piece.zig",
-    "save_file.zig",  "seal_build.zig", "show_build.zig", "start_build.zig",
+    "check_text.zig",  "get_output.zig", "make_part.zig",  "name_files.zig",
+    "put_piece.zig",   "save_file.zig",  "seal_build.zig", "show_build.zig",
+    "start_build.zig",
 };
 
 fn holds(source: []const u8, text: []const u8) bool {
@@ -37,6 +40,23 @@ test "no action changes or deletes a row, but for the seal" {
     try std.testing.expectEqual(1, seals);
 }
 
+// Rule 3. The size of a piece is said once, in `limits.pieces`, and checked by
+// parts.zig as the pieces are read.
+test "no action cuts a text in its own way" {
+    inline for (actions ++ .{"compile_files.zig"}) |name| {
+        const source = @embedFile(name);
+        for ([_][]const u8{
+            "Cut{", "Cut = .{", ".part_bytes = ", "* limits.piece_bytes",
+        }) |own| {
+            try std.testing.expect(!holds(source, own));
+        }
+    }
+    // Who reads the pieces of a text takes them from a run.
+    inline for (.{ "check_text.zig", "save_file.zig" }) |name| {
+        try std.testing.expect(holds(@embedFile(name), "run.take("));
+    }
+}
+
 // Rule 6. A reading is found by the text it is of and by who read it, and
 // never by its path alone.
 test "every query for a reading names the text, the reader and where Zig runs" {
@@ -47,6 +67,14 @@ test "every query for a reading names the text, the reader and where Zig runs" {
         try std.testing.expect(holds(source, "files.text_hash = "));
         try std.testing.expect(holds(source, "files.made_by = builds.made_by"));
         try std.testing.expect(holds(source, "files.zig = builds.zig"));
+    }
+    inline for (.{ "make_part.zig", "seal_build.zig" }) |name| {
+        const source = @embedFile(name);
+        const joins = std.mem.count(u8, source, "JOIN files USING (");
+        const whole = std.mem.count(u8, source, "JOIN files USING (path, text_hash, made_by, zig)");
+        // And by its number, which a query found so.
+        const by_number = std.mem.count(u8, source, "files USING (version)");
+        try std.testing.expectEqual(joins, whole + by_number);
     }
     inline for (.{
         "check_text.zig", "get_output.zig", "put_piece.zig", "start_build.zig",

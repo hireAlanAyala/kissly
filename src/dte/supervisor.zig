@@ -49,7 +49,11 @@
 //! start that fails at once does not spin. Why it failed is said once,
 //! not once for each start: when it changes, and once a minute in a line
 //! (`Supervisor.failure_say`; `start_failure.zig`, how the process tells
-//! it).
+//! it). Two more are starts that failed, and wait like one: a process
+//! that is not ready 30 s after its start hangs, and is killed
+//! (`Process.ready_ticks`); and one that was ready and ends within 5 s,
+//! unless the server killed it for an answer that did not come or to
+//! replace it (`Process.settled_ticks`).
 //!
 //! The limits: a process that leaves its group (`setsid`, a `node`
 //! of the project's own that daemonizes) after it paired is not reached by a kill of the
@@ -87,10 +91,15 @@ const stdx = @import("stdx");
 const protocol = @import("protocol.zig");
 const constants = @import("constants.zig");
 const first_start = @import("first_start.zig");
+const start_error = @import("start_error.zig");
 const start_failure = @import("start_failure.zig");
 const ProcessRole = protocol.ProcessRole;
 
 const log = std.log.scoped(.supervisor);
+
+/// The names of what is wrong with a process, which begin their lines.
+const late = @tagName(start_error.Name.handlers_late);
+const ending = @tagName(start_error.Name.handlers_ending);
 
 /// A process an OS started: its pid, and what the OS keeps to learn how
 /// it ended and to reap what it forked for it (`OS.Link`; nothing,
@@ -890,6 +899,11 @@ pub fn SupervisorType(comptime OSType: type) type {
         failures_hold: bool = false,
         failure_kept: ?FailureKept = null,
 
+        /// Set by main.zig on a development server: a process that is not
+        /// ready at the limit is said, and not killed. Its developer may
+        /// hold it in a debugger, and replaces it with a save.
+        development: bool = false,
+
         /// How a start that failed ended, and what it said, if anything.
         pub const FailureKept = struct {
             role: ProcessRole,
@@ -973,6 +987,9 @@ pub fn SupervisorType(comptime OSType: type) type {
                 const exit = if (p.state == .running) p.reap_try(self.os) else null;
                 switch (p.step(tick_count, exit != null)) {
                     .none => {},
+                    // While the first start's failures are held, its own
+                    // limit, the same, stops the server, and says why.
+                    .not_ready => if (!self.failures_hold) self.not_ready(p, tick_count),
                     .do_spawn => self.process_spawn(p) catch |err| {
                         log.warn("sidecar spawn failed: {}, retrying", .{err});
                         p.restart_count +|= 1;
@@ -985,6 +1002,53 @@ pub fn SupervisorType(comptime OSType: type) type {
                 }
             }
             self.invariants();
+        }
+
+        /// `process` runs and is not ready at the limit: killed, or said,
+        /// once for each start, on a development server.
+        fn not_ready(self: *Supervisor, process: *Process, tick_count: u64) void {
+            if (!self.development) return self.kill_not_ready(process, tick_count);
+            if (process.not_ready_said) return;
+            process.not_ready_said = true;
+            log.warn("error[" ++ late ++ "]: sidecar (role={s}): " ++
+                "the handlers have not started after {d} s: waiting. " ++
+                "Their process runs and has not failed. A debugger may hold it, or code " ++
+                "outside a file's functions, which runs as the file loads, waits for " ++
+                "something. Saving a handler starts another", .{
+                @tagName(process.role),
+                Process.ready_ticks * constants.tick_ms / std.time.ms_per_s,
+            });
+        }
+
+        /// Kill `process`, which runs and is not ready at the limit
+        /// (`Process.ready_ticks`), and say so as a start that failed is
+        /// said (`failure_say`): said here and not at its reap, as no
+        /// exit of its own says why. What it left no word of is what an
+        /// operator is told to look for.
+        fn kill_not_ready(self: *Supervisor, process: *Process, tick_count: u64) void {
+            assert(!self.failures_hold);
+            assert(process.state == .running);
+            assert(!process.paired);
+            process.kill_group(self.os, .not_ready);
+            const role = @tagName(process.role);
+            const limit_s = Process.ready_ticks * constants.tick_ms / std.time.ms_per_s;
+            const wait_max_ms = Process.max_backoff_ticks * constants.tick_ms;
+            switch (self.failure_say(process, failure_hash_not_ready(process.role), tick_count)) {
+                .whole => log.warn("error[" ++ late ++ "]: sidecar (role={s}): " ++
+                    "not ready {d} s after its start: it " ++
+                    "runs and has not failed. Killed, and started again, at longer waits up " ++
+                    "to {d} ms. Code outside a file's functions runs as the file loads: look " ++
+                    "there for something it waits for. A line above says so if the server " ++
+                    "refused it", .{ role, limit_s, wait_max_ms }),
+                .line => log.warn("error[" ++ late ++ "]: sidecar (role={s}): " ++
+                    "still not ready {d} s after its " ++
+                    "start ({d} starts failed): killed, and started again", .{
+                    role,
+                    limit_s,
+                    process.restart_count +| 1,
+                }),
+                .nothing => {},
+            }
         }
 
         /// Say how a process reaped this tick ended. A start that failed
@@ -1003,7 +1067,16 @@ pub fn SupervisorType(comptime OSType: type) type {
             assert(process.restart_at >= tick_count);
             const wait_ms = (process.restart_at - tick_count) * constants.tick_ms;
             const role = @tagName(process.role);
-            if (process.paired or process.kill_sent) {
+            // Said as it was killed (`kill_not_ready`).
+            if (process.killed == .not_ready) {
+                return log.debug("sidecar (role={s}) {}: started again in {d} ms", .{
+                    role, exit, wait_ms,
+                });
+            }
+            if (process.paired or process.killed != null) {
+                if (!process.exit_excused() and process.restart_count > 1) {
+                    return self.exit_soon_log(process, exit, wait_ms, tick_count);
+                }
                 return log.info("sidecar (role={s}) {}: started again in {d} ms", .{
                     role,
                     exit,
@@ -1049,6 +1122,37 @@ pub fn SupervisorType(comptime OSType: type) type {
                 },
                 .nothing => {},
             }
+        }
+
+        /// A process that was ready ended within `Process.settled_ticks`,
+        /// and the one before it came to nothing too. Once a minute for
+        /// each process at most, however often it ends: with no wait to
+        /// say, as each is longer.
+        fn exit_soon_log(
+            self: *const Supervisor,
+            process: *Process,
+            exit: Exit,
+            wait_ms: u64,
+            tick_count: u64,
+        ) void {
+            assert(process.restart_count > 1);
+            const role = @tagName(process.role);
+            if (tick_count < process.soon_remind_at) {
+                return log.debug("sidecar (role={s}) {}, soon after it was ready: started " ++
+                    "again in {d} ms", .{ role, exit, wait_ms });
+            }
+            process.soon_remind_at = tick_count + failure_remind_ticks;
+            log.warn("error[" ++ ending ++ "]: sidecar (role={s}, place {d}): " ++
+                "it ended {d} times in a row " ++
+                "before it was ready, or within {d} s of it; the last {}. It is started again " ++
+                "each time, at longer waits up to {d} ms. What it printed as it ended is above", .{
+                role,
+                self.place_of(process),
+                process.restart_count,
+                Process.settled_ticks * constants.tick_ms / std.time.ms_per_s,
+                exit,
+                Process.max_backoff_ticks * constants.tick_ms,
+            });
         }
 
         /// Keep why a start failed, and whether it is to be said: not when
@@ -1113,6 +1217,16 @@ pub fn SupervisorType(comptime OSType: type) type {
                     .unreported => {},
                 }
             }
+            return @max(hasher.final(), 1);
+        }
+
+        /// The failure of a process of `role` that is not ready at the
+        /// limit: each hangs as the others of its role do. No process's
+        /// own words, which are hashed alone, are these two.
+        fn failure_hash_not_ready(role: ProcessRole) u64 {
+            var hasher = std.hash.Wyhash.init(0);
+            hasher.update(@tagName(Process.KillReason.not_ready));
+            hasher.update(@tagName(role));
             return @max(hasher.final(), 1);
         }
 
@@ -1205,7 +1319,8 @@ pub fn SupervisorType(comptime OSType: type) type {
         }
 
         /// The sidecar process with id `id` has paired with the server:
-        /// it started, and its backoff is reset. Nothing for an id whose
+        /// it started, and its backoff is reset once it has lived
+        /// (`Process.settled_ticks`). Nothing for an id whose
         /// process was replaced already: its exit was reaped as any.
         /// Called by main.zig once for each READY the server pairs,
         /// which names a process this supervisor started
@@ -1241,7 +1356,12 @@ pub fn SupervisorType(comptime OSType: type) type {
                     "killed as it was", .{id});
             };
             switch (process.state) {
-                .running => process.kill_group(self.os, reason),
+                .running => {
+                    // A process the server names had paired, though it
+                    // may be gone before the tick that tells of it.
+                    if (!process.paired) process.paired_notify();
+                    process.kill_group(self.os, reason);
+                },
                 .exited, .stopped => log.debug("sidecar process 0x{x}: reaped already, its " ++
                     "group killed as it was", .{id}),
                 // Never started: it has no id.
@@ -1266,11 +1386,12 @@ pub fn SupervisorType(comptime OSType: type) type {
             }
         }
 
-        /// Whether a process of `role` failed to start and none has
-        /// started in its place since: it ended before it paired, and
-        /// no one had killed it.
+        /// Whether a process of `role` failed to start (or ended as soon
+        /// as it had: `Process.restart_count`) and none is ready in its
+        /// place since.
         pub fn start_failed(self: *const Supervisor, role: ProcessRole) bool {
             for (self.processes) |*p| {
+                if (p.state == .running and p.paired) continue;
                 if (p.role == role and p.restart_count > 0) return true;
             }
             return false;
@@ -1368,16 +1489,26 @@ pub fn SupervisorType(comptime OSType: type) type {
             /// The child last started has paired with the server
             /// (`notify_paired`): it started. False from its spawn.
             paired: bool,
-            /// The group of the child last started was killed
-            /// (`kill_group`), so its exit was asked for. False from its
-            /// spawn.
-            kill_sent: bool,
+            /// Why the group of the child last started was killed
+            /// (`kill_group`); null from its spawn, while it was not.
+            killed: ?KillReason,
+            /// The tick that first saw the child last started run, and
+            /// the one that first saw it paired; null before each.
+            running_since: ?u64,
+            paired_since: ?u64,
+            /// Said that the child last started is not ready, which a
+            /// development server does instead of killing it.
+            not_ready_said: bool,
 
             // Restart backoff: the starts that failed in a row
-            // (`restart_count`: a spawn that failed, an exit before
-            // pairing that no one asked for).
+            // (`restart_count`: a spawn that failed, and an exit that
+            // `step` counts). Forgotten once a child has lived for
+            // `settled_ticks` after it paired, or a restart is asked for.
             restart_at: u64,
             restart_count: u32,
+            /// Until when a process that keeps ending soon after it is
+            /// ready is not said again (`Supervisor.exit_soon_log`).
+            soon_remind_at: u64,
             /// Why its last start failed (`failure_hash`), so that the
             /// same is not said again; 0 when it paired since, or a
             /// restart was asked for.
@@ -1395,8 +1526,30 @@ pub fn SupervisorType(comptime OSType: type) type {
             /// them.
             pub const max_backoff_ticks: u64 = 5_000 / constants.tick_ms;
 
+            /// The most time a child may run before it is ready; then it
+            /// hangs, and is killed (on a development server: said). The
+            /// first start's limit, with its reasoning: `first_start.zig`.
+            pub const ready_ticks: u64 = first_start.first_start_max_ms / constants.tick_ms;
+
+            /// How long a child must live after it paired for its start to
+            /// have been good: 5 s. What it bounds: how often a process
+            /// that is ready and then ends at once (a library that fails
+            /// after the handlers loaded, the first call of each process)
+            /// is started again, at a tick's wait each time. Why 5 s: as
+            /// long as the longest wait, so that a process is started at
+            /// most about once in 5 s, whichever way it fails; and as long
+            /// as the server waits for an answer, so that the first calls
+            /// have ended. What one over it gets: the next start waits a
+            /// tick, whatever came before. Who checks: `step`.
+            pub const settled_ticks: u64 = 5_000 / constants.tick_ms;
+
             comptime {
                 assert(max_backoff_ticks * constants.tick_ms == 5_000);
+                assert(ready_ticks * constants.tick_ms == first_start.first_start_max_ms);
+                assert(settled_ticks * constants.tick_ms == 5_000);
+                assert(settled_ticks >= max_backoff_ticks);
+                assert(settled_ticks >= constants.sidecar_response_timeout_ticks);
+                assert(ready_ticks > settled_ticks);
             }
 
             pub fn init(role: ProcessRole) Process {
@@ -1408,9 +1561,13 @@ pub fn SupervisorType(comptime OSType: type) type {
                     .role = role,
                     .group = 0,
                     .paired = false,
-                    .kill_sent = false,
+                    .killed = null,
+                    .running_since = null,
+                    .paired_since = null,
+                    .not_ready_said = false,
                     .restart_at = 0,
                     .restart_count = 0,
+                    .soon_remind_at = 0,
                     .failure_last = 0,
                 };
             }
@@ -1429,6 +1586,7 @@ pub fn SupervisorType(comptime OSType: type) type {
                 if (self.state == .running) assert(self.id != 0);
                 if (self.state == .exited) assert(self.id != 0);
                 if (self.state == .idle) assert(self.id == 0);
+                if (self.paired_since != null) assert(self.paired);
             }
 
             /// The child `pid`, started with id `id` in its own group.
@@ -1449,33 +1607,49 @@ pub fn SupervisorType(comptime OSType: type) type {
                 self.id = id;
                 self.state = .running;
                 self.paired = false;
-                self.kill_sent = false;
+                self.killed = null;
+                self.running_since = null;
+                self.paired_since = null;
+                self.not_ready_said = false;
                 self.invariants();
             }
 
             /// Pure state machine — no IO. Testable without real processes.
             /// Phase 1 (reap): child exited → schedule restart with backoff.
             /// Phase 2 (restart): backoff expired → spawn.
-            /// No kill phase here: a sidecar exits on its own when its control
-            /// connection closes (`packages/ts/src/sidecar.ts`), and one the
-            /// server gave up on is killed by `kill_process`, outside `step`.
-            /// Either way its exit is reaped like any other (both held end to
-            /// end by `zig build test-project`).
-            pub const Action = enum { none, do_spawn };
+            /// `not_ready`, at each tick from the limit on: a child no
+            /// server knows, which `Supervisor.not_ready` kills. One that
+            /// paired exits on its own when its
+            /// control connection closes (`packages/ts/src/sidecar.ts`), or
+            /// is killed by `kill_process`, outside `step`, when the server
+            /// gave up on it. Either way its exit is reaped like any other
+            /// (both held end to end by `zig build test-project`).
+            pub const Action = enum { none, do_spawn, not_ready };
 
             pub fn step(self: *Process, tick_count: u64, child_exited: bool) Action {
                 switch (self.state) {
                     .running => {
+                        if (self.running_since == null) self.running_since = tick_count;
+                        if (self.paired) {
+                            if (self.paired_since == null) self.paired_since = tick_count;
+                            // It lived: what failed before it is over.
+                            if (tick_count - self.paired_since.? >= settled_ticks) {
+                                self.restart_count = 0;
+                            }
+                        }
                         if (child_exited) {
                             self.state = .exited;
                             self.restart_at = tick_count + self.backoff_ticks();
-                            // Never paired, and not killed: it did not
-                            // start, and the next waits longer. Logged
-                            // by `Supervisor.exit_log`, which knows how.
-                            if (!self.paired and !self.kill_sent) {
-                                self.restart_count +|= 1;
-                            }
+                            // It did not start, or not for long, and the
+                            // next waits longer. Logged by
+                            // `Supervisor.exit_log`, which knows how.
+                            if (self.exit_failed(tick_count)) self.restart_count +|= 1;
                             return .none;
+                        }
+                        if (!self.paired and self.killed == null and
+                            tick_count - self.running_since.? >= ready_ticks)
+                        {
+                            return .not_ready;
                         }
                     },
                     .exited => {
@@ -1488,23 +1662,57 @@ pub fn SupervisorType(comptime OSType: type) type {
                 return .none;
             }
 
+            /// Whether the exit of the child last started, reaped at
+            /// `tick_count`, is a start that failed: it was never ready,
+            /// or not for `settled_ticks`, and nobody asked for it.
+            fn exit_failed(self: *const Process, tick_count: u64) bool {
+                if (self.exit_excused()) return false;
+                const paired_since = self.paired_since orelse return true;
+                assert(self.paired);
+                return tick_count - paired_since < settled_ticks;
+            }
+
+            /// Whether the child last started was killed for something
+            /// that says nothing of how it starts.
+            fn exit_excused(self: *const Process) bool {
+                return switch (self.killed orelse return false) {
+                    .late, .restart, .watcher_ended => true,
+                    .closed, .violation, .not_ready => false,
+                };
+            }
+
             /// The child last started paired with the server: it
-            /// started, and the starts that failed before it are
-            /// forgotten.
+            /// started, and why the starts before it failed is
+            /// forgotten; that they did, once it has lived (`step`).
             pub fn paired_notify(self: *Process) void {
                 assert(self.state == .running or self.state == .exited);
                 self.paired = true;
-                self.restart_count = 0;
                 self.failure_last = 0;
             }
 
-            /// Why a group is killed: the server gave up on its process,
-            /// or replaces it (`kill_process`), or every process is
-            /// replaced (`restart`; the server asks those of the processes
-            /// on its connections first, which `kill_process` carries out
-            /// with this reason too), or its watcher ended alone
-            /// (`reap_try`). Only a restart is not logged as a warning.
-            pub const KillReason = enum { server_asked, restart, watcher_ended };
+            /// Why a group is killed. An exit after one that is no fault
+            /// of the process's start is no failed start
+            /// (`exit_excused`).
+            pub const KillReason = enum {
+                /// The server asked (`kill_process`): its connection
+                /// closed with no word of the server's. Most often the
+                /// process ended by itself, and the kill finds a zombie,
+                /// or what it started.
+                closed,
+                /// The server asked: it broke the protocol, or said that
+                /// it leaves.
+                violation,
+                /// The server asked: a call or a run of it did not end in
+                /// time.
+                late,
+                /// Every process is replaced (`restart`; the server asks
+                /// those of the processes on its connections first).
+                restart,
+                /// Its watcher ended alone (`reap_try`).
+                watcher_ended,
+                /// It is not ready at the limit (`ready_ticks`).
+                not_ready,
+            };
 
             /// Kill the process group this process started (SIGKILL; why, at
             /// `kill_process`), while its leader is not reaped, so that the
@@ -1515,15 +1723,21 @@ pub fn SupervisorType(comptime OSType: type) type {
                 assert(self.state == .running);
                 assert(self.group > 0);
                 assert(self.group == self.child.?);
-                // Asked for, whatever comes of the signal: the exit that
-                // follows is no failed start.
-                self.kill_sent = true;
+                // Whatever comes of the signal.
+                self.killed = reason;
                 if (!self.group_signal(os)) return;
                 switch (reason) {
-                    .server_asked => log.warn("sidecar group={d}: killed (SIGKILL), as the " ++
-                        "server asked", .{self.group}),
+                    .closed, .violation, .late => {
+                        log.warn("sidecar group={d}: killed (SIGKILL), as the server asked", .{
+                            self.group,
+                        });
+                    },
                     .restart => log.info("sidecar group={d}: killed (SIGKILL), to be " ++
                         "started again", .{self.group}),
+                    // Said with why (`Supervisor.kill_not_ready`).
+                    .not_ready => log.debug("sidecar group={d}: killed (SIGKILL)", .{
+                        self.group,
+                    }),
                     .watcher_ended => log.warn("sidecar group={d}: its watcher ended " ++
                         "alone, so nothing would kill it at the server's death: killed " ++
                         "(SIGKILL), to be started again", .{self.group}),
@@ -1536,12 +1750,18 @@ pub fn SupervisorType(comptime OSType: type) type {
             pub fn restart(self: *Process, os: *OSType, tick_count: u64) void {
                 assert(self.state == .running or self.state == .exited);
                 self.restart_count = 0;
+                self.soon_remind_at = 0;
                 switch (self.state) {
-                    .running => if (!self.kill_sent) self.kill_group(os, .restart),
+                    // Killed already, for whatever it was: replaced now.
+                    .running => if (self.killed == null) {
+                        self.kill_group(os, .restart);
+                    } else {
+                        self.killed = .restart;
+                    },
                     .exited => self.restart_at = tick_count,
                     .idle, .stopped => unreachable,
                 }
-                if (self.state == .running) assert(self.kill_sent);
+                if (self.state == .running) assert(self.killed.? == .restart);
             }
 
             /// Kill the process group and wait for the child: SIGKILL, as
@@ -1587,9 +1807,9 @@ pub fn SupervisorType(comptime OSType: type) type {
                 const pid = self.child.?;
                 assert(self.group == pid);
                 if (!os.exit_peek(pid)) {
-                    if (!self.kill_sent and os.watcher_exit_peek(pid, self.link)) {
+                    if (self.killed == null and os.watcher_exit_peek(pid, self.link)) {
                         self.kill_group(os, .watcher_ended);
-                        assert(self.kill_sent);
+                        assert(self.killed != null);
                     }
                     return null;
                 }
@@ -1683,13 +1903,20 @@ test "backoff: exponential growth capped at max" {
     }
 }
 
-test "paired_notify resets backoff" {
+test "paired_notify: the starts that failed are forgotten once the process has lived" {
+    const settled_ticks = SupervisorOS.Process.settled_ticks;
     var p = SupervisorOS.Process.init_running();
     p.restart_count = 5;
+    p.failure_last = 7;
     p.paired_notify();
+    try std.testing.expect(p.paired);
+    try std.testing.expectEqual(@as(u64, 0), p.failure_last);
+    _ = p.step(10, false);
+    _ = p.step(10 + settled_ticks - 1, false);
+    try std.testing.expectEqual(@as(u32, 5), p.restart_count);
+    _ = p.step(10 + settled_ticks, false);
     try std.testing.expectEqual(@as(u32, 0), p.restart_count);
     try std.testing.expectEqual(@as(u64, 1), p.backoff_ticks());
-    try std.testing.expect(p.paired);
 }
 
 test "failure_say: once for a reason, a line once a minute, whole when it changes" {
@@ -1857,24 +2084,48 @@ test "backoff increases across starts that fail: exits before pairing, unasked" 
     try std.testing.expectEqual(@as(u32, 3), p.restart_count);
 }
 
-test "backoff: an exit after pairing, or one asked for, is no failed start" {
-    var p = SupervisorOS.Process.init_running();
-    p.restart_count = 4;
+test "backoff: which exits are starts that failed, by why and by how long it was ready" {
+    const Process = SupervisorOS.Process;
+    const settled_ticks = Process.settled_ticks;
+    // How it was killed, or null for an exit of its own; and whether
+    // such an exit counts when it was never ready, or not for 5 s. One
+    // that was ready for as long counts never.
+    const Case = struct { killed: ?Process.KillReason, counts: bool };
+    const cases = [_]Case{
+        .{ .killed = null, .counts = true },
+        .{ .killed = .closed, .counts = true },
+        .{ .killed = .violation, .counts = true },
+        .{ .killed = .not_ready, .counts = true },
+        .{ .killed = .late, .counts = false },
+        .{ .killed = .restart, .counts = false },
+        .{ .killed = .watcher_ended, .counts = false },
+    };
+    try std.testing.expectEqual(@typeInfo(Process.KillReason).@"enum".fields.len + 1, cases.len);
+    for (cases) |case| {
+        const count = 4 + @as(u32, @intFromBool(case.counts));
+        // Never ready.
+        var p = Process.init_running();
+        p.restart_count = 4;
+        p.killed = case.killed;
+        _ = p.step(100, true);
+        try std.testing.expectEqual(@as(u64, 100 + 16), p.restart_at);
+        try std.testing.expectEqual(count, p.restart_count);
 
-    // It paired: it started; its exit later is restarted at once.
-    p.paired_notify();
-    _ = p.step(100, true);
-    try std.testing.expectEqual(@as(u64, 101), p.restart_at);
-    try std.testing.expectEqual(@as(u32, 0), p.restart_count);
-
-    // Killed before it paired (the server gave up on it, or every
-    // process is replaced): its exit was asked for.
-    p.state = .running;
-    p.paired = false;
-    p.kill_sent = true;
-    _ = p.step(200, true);
-    try std.testing.expectEqual(@as(u64, 201), p.restart_at);
-    try std.testing.expectEqual(@as(u32, 0), p.restart_count);
+        for ([_]u64{ 0, 1, settled_ticks - 1, settled_ticks }) |lived_ticks| {
+            p = Process.init_running();
+            p.restart_count = 4;
+            p.paired_notify();
+            if (lived_ticks > 0) _ = p.step(100, false);
+            p.killed = case.killed;
+            _ = p.step(100 + lived_ticks, true);
+            if (lived_ticks < settled_ticks) {
+                try std.testing.expectEqual(count, p.restart_count);
+            } else {
+                try std.testing.expectEqual(@as(u32, 0), p.restart_count);
+                try std.testing.expectEqual(@as(u64, 100 + settled_ticks + 1), p.restart_at);
+            }
+        }
+    }
 }
 
 test "process_of_id: the process last started with the id, running or reaped, and only it" {
@@ -2003,17 +2254,6 @@ test "a killed worker process is started again, as a worker" {
     try std.testing.expectEqual(ProcessRole.worker, p.role);
 }
 
-test "paired_notify resets backoff after recovery" {
-    var p = SupervisorOS.Process.init_running();
-    p.restart_count = 5;
-
-    p.paired_notify();
-    try std.testing.expectEqual(@as(u32, 0), p.restart_count);
-
-    _ = p.step(100, true);
-    try std.testing.expectEqual(@as(u64, 101), p.restart_at);
-}
-
 /// A table of processes, for the tests: nothing is started and no
 /// signal is sent. Each call reads or changes the table, and every
 /// signal is recorded, so that a test can see who a kill reached. A
@@ -2073,6 +2313,17 @@ const OSTest = struct {
 
     /// A process outside the supervisor's children: a descendant of one
     /// of them (in its group), or a stranger (a group of its own).
+    /// Let go of the processes that were reaped: room for more.
+    fn forget(os: *OSTest) void {
+        var count: u8 = 0;
+        for (os.processes[0..os.processes_count]) |process| {
+            if (process.reaped) continue;
+            os.processes[count] = process;
+            count += 1;
+        }
+        os.processes_count = count;
+    }
+
     fn add(os: *OSTest, pid: posix.pid_t, group: posix.pid_t, id: u64) void {
         assert(os.processes_count < processes_max);
         os.processes[os.processes_count] = .{
@@ -2181,7 +2432,7 @@ test "spawn: each process started with an id of its own, in its environment" {
     // Started again: another id, never one a process had.
     const process = &supervisor.processes[1];
     const id_before = process.id;
-    supervisor.kill_process(process.id, .server_asked);
+    supervisor.kill_process(process.id, .late);
     supervisor.tick(1);
     supervisor.tick(process.restart_at);
     try std.testing.expectEqual(SupervisorType(OSTest).Process.State.running, process.state);
@@ -2192,7 +2443,7 @@ test "spawn: each process started with an id of its own, in its environment" {
 
     // An id drawn that another process has is drawn again.
     os.id_next = supervisor.processes[0].id - 1;
-    supervisor.kill_process(process.id, .server_asked);
+    supervisor.kill_process(process.id, .late);
     supervisor.tick(10);
     supervisor.tick(process.restart_at);
     try std.testing.expectEqual(supervisor.processes[0].id + 1, process.id);
@@ -2212,12 +2463,12 @@ test "kill_process: the group of the process with that id, reaped and started ag
     // What the worker started (a shell's child), in its group.
     const process = &supervisor.processes[1];
     os.add(150, 101, 0);
-    supervisor.kill_process(process.id, .server_asked);
+    supervisor.kill_process(process.id, .late);
     try std.testing.expectEqual(@as(u8, 1), os.signals_count);
     try std.testing.expectEqual(@as(posix.pid_t, 101), os.signals[0].group);
     try std.testing.expectEqual(posix.SIG.KILL, os.signals[0].signal);
     try std.testing.expect(os.entry(150).?.exited);
-    try std.testing.expect(process.kill_sent);
+    try std.testing.expectEqual(.late, process.killed.?);
 
     supervisor.tick(1);
     try std.testing.expectEqual(SupervisorType(OSTest).Process.State.exited, process.state);
@@ -2252,15 +2503,15 @@ test "kill_process: an id reaped already, or replaced, or never given: nothing i
     try std.testing.expectEqual(SupervisorType(OSTest).Process.State.exited, process.state);
     // Nothing was left in it to reach.
     try std.testing.expectEqual(@as(u8, 0), os.signals_count);
-    supervisor.kill_process(id, .server_asked);
+    supervisor.kill_process(id, .late);
     try std.testing.expectEqual(@as(u8, 0), os.signals_count);
 
     // Started again: the old id names nothing.
     supervisor.tick(process.restart_at);
     try std.testing.expect(process.id != id);
-    supervisor.kill_process(id, .server_asked);
+    supervisor.kill_process(id, .late);
     // Never given.
-    supervisor.kill_process(0x9999, .server_asked);
+    supervisor.kill_process(0x9999, .late);
     try std.testing.expectEqual(@as(u8, 0), os.signals_count);
     for (supervisor.processes) |*each| {
         try std.testing.expect(!os.child(each.child.?).exited);
@@ -2333,6 +2584,8 @@ test "notify_paired: the process with the id, and only it" {
     for (supervisor.processes) |*process| process.restart_count = 3;
     supervisor.notify_paired(supervisor.processes[1].id);
     try std.testing.expect(supervisor.processes[1].paired);
+    supervisor.tick(1);
+    supervisor.tick(1 + SupervisorType(OSTest).Process.settled_ticks);
     try std.testing.expectEqual(@as(u32, 0), supervisor.processes[1].restart_count);
     for ([_]usize{ 0, 2 }) |index| {
         try std.testing.expect(!supervisor.processes[index].paired);
@@ -2348,13 +2601,272 @@ test "notify_paired: the process with the id, and only it" {
     // told late, reaches it not.
     const process = &supervisor.processes[1];
     const id_old = process.id;
-    process.kill_group(&os, .server_asked);
+    process.kill_group(&os, .late);
     supervisor.tick(1);
     supervisor.tick(process.restart_at);
     supervisor.notify_paired(id_old);
     try std.testing.expectEqual(SupervisorType(OSTest).Process.State.running, process.state);
     try std.testing.expect(!process.paired);
-    try std.testing.expect(!process.kill_sent);
+    try std.testing.expectEqual(null, process.killed);
+}
+
+test "overdue: a process that runs and never says it is ready is killed, once, and counted" {
+    var env_requests = std.process.EnvMap.init(std.testing.allocator);
+    defer env_requests.deinit();
+
+    var env_workers = std.process.EnvMap.init(std.testing.allocator);
+    defer env_workers.deinit();
+
+    var os: OSTest = .{};
+    var supervisor = try supervisor_test_init(&os, &env_requests, &env_workers);
+    defer supervisor.deinit();
+
+    const State = SupervisorType(OSTest).Process.State;
+    const limit_ticks = first_start.first_start_max_ms / constants.tick_ms;
+
+    // Process 0 is ready at the last tick it may be; process 2 long
+    // before. Process 1 hangs as it loads, with a child of its own.
+    const hung = &supervisor.processes[1];
+    os.add(150, 101, 0);
+    supervisor.tick(1);
+    supervisor.notify_paired(supervisor.processes[2].id);
+    for (2..1 + limit_ticks) |tick| supervisor.tick(tick);
+    try std.testing.expectEqual(@as(u8, 0), os.signals_count);
+    supervisor.notify_paired(supervisor.processes[0].id);
+
+    // At the limit: its group, and no other's.
+    supervisor.tick(1 + limit_ticks);
+    try std.testing.expectEqual(@as(u8, 1), os.signals_count);
+    try std.testing.expectEqual(@as(posix.pid_t, 101), os.signals[0].group);
+    try std.testing.expectEqual(posix.SIG.KILL, os.signals[0].signal);
+    try std.testing.expect(os.entry(150).?.exited);
+
+    // Reaped as any exit, and a start that failed, though it was killed:
+    // the next comes after a longer wait.
+    supervisor.tick(2 + limit_ticks);
+    try std.testing.expectEqual(State.exited, hung.state);
+    try std.testing.expectEqual(@as(u32, 1), hung.restart_count);
+    try std.testing.expect(supervisor.start_failed(.worker));
+    try std.testing.expect(!supervisor.start_failed(.requests));
+    supervisor.tick(3 + limit_ticks);
+    try std.testing.expectEqual(State.running, hung.state);
+
+    // The one started in its place has the whole time again.
+    const second = 4 + limit_ticks;
+    for (second..second + limit_ticks) |tick| supervisor.tick(tick);
+    try std.testing.expectEqual(@as(u8, 1), os.signals_count);
+    supervisor.tick(second + limit_ticks);
+    try std.testing.expectEqual(@as(u8, 2), os.signals_count);
+    supervisor.tick(second + limit_ticks + 1);
+    try std.testing.expectEqual(@as(u32, 2), hung.restart_count);
+    try std.testing.expectEqual(@as(u64, second + limit_ticks + 1 + 2), hung.restart_at);
+    for ([_]usize{ 0, 2 }) |index| {
+        try std.testing.expectEqual(State.running, supervisor.processes[index].state);
+    }
+}
+
+test "overdue: on a development server it is said once for each start, and nothing is killed" {
+    var env_requests = std.process.EnvMap.init(std.testing.allocator);
+    defer env_requests.deinit();
+
+    var env_workers = std.process.EnvMap.init(std.testing.allocator);
+    defer env_workers.deinit();
+
+    var os: OSTest = .{};
+    var supervisor = try supervisor_test_init(&os, &env_requests, &env_workers);
+    defer supervisor.deinit();
+
+    supervisor.development = true;
+    const limit_ticks = SupervisorType(OSTest).Process.ready_ticks;
+    for (1..1 + limit_ticks) |tick| supervisor.tick(tick);
+    for (supervisor.processes) |*process| try std.testing.expect(!process.not_ready_said);
+    for (1 + limit_ticks..3 * limit_ticks) |tick| {
+        supervisor.tick(tick);
+        for (supervisor.processes) |*process| try std.testing.expect(process.not_ready_said);
+    }
+    try std.testing.expectEqual(@as(u8, 0), os.signals_count);
+    for (supervisor.processes) |*process| {
+        try std.testing.expectEqual(SupervisorType(OSTest).Process.State.running, process.state);
+        try std.testing.expectEqual(@as(u32, 0), process.restart_count);
+    }
+    // Let go by the debugger, it is ready as any other; a save starts
+    // another, of which it is said again.
+    supervisor.notify_paired(supervisor.processes[0].id);
+    try std.testing.expect(supervisor.processes[0].paired);
+    supervisor.restart(3 * limit_ticks);
+    supervisor.tick(3 * limit_ticks);
+    supervisor.tick(3 * limit_ticks + 1);
+    for (supervisor.processes) |*process| {
+        try std.testing.expectEqual(SupervisorType(OSTest).Process.State.running, process.state);
+        try std.testing.expect(!process.not_ready_said);
+    }
+}
+
+test "overdue: no kill while the first start holds its failures, whose limit stops the server" {
+    var env_requests = std.process.EnvMap.init(std.testing.allocator);
+    defer env_requests.deinit();
+
+    var env_workers = std.process.EnvMap.init(std.testing.allocator);
+    defer env_workers.deinit();
+
+    var os: OSTest = .{};
+    var supervisor = try supervisor_test_init(&os, &env_requests, &env_workers);
+    defer supervisor.deinit();
+
+    const limit_ticks = first_start.first_start_max_ms / constants.tick_ms;
+    supervisor.failures_hold = true;
+    for (1..limit_ticks + 10) |tick| supervisor.tick(tick);
+    try std.testing.expectEqual(@as(u8, 0), os.signals_count);
+    // The request process was ready and the server serves; the workers
+    // still are not.
+    supervisor.failures_hold = false;
+    supervisor.notify_paired(supervisor.processes[0].id);
+    supervisor.tick(limit_ticks + 10);
+    try std.testing.expectEqual(@as(u8, 2), os.signals_count);
+}
+
+test "dying: a process that ends soon after it is ready is started again at longer waits" {
+    var env_requests = std.process.EnvMap.init(std.testing.allocator);
+    defer env_requests.deinit();
+
+    var env_workers = std.process.EnvMap.init(std.testing.allocator);
+    defer env_workers.deinit();
+
+    var os: OSTest = .{};
+    var supervisor = try supervisor_test_init(&os, &env_requests, &env_workers);
+    defer supervisor.deinit();
+
+    const Process = SupervisorType(OSTest).Process;
+    const process = &supervisor.processes[1];
+    const soon_ticks = 5_000 / constants.tick_ms;
+
+    // The others are ready, and live.
+    for ([_]usize{ 0, 2 }) |index| supervisor.notify_paired(supervisor.processes[index].id);
+
+    // Ready, then ended before 5 s have passed: each waits longer than
+    // the last, as starts that fail do.
+    var tick: u64 = 1;
+    const waits = [_]u64{ 1, 2, 4, 8, 16, 32, 64, 128, 256, 500, 500 };
+    for (waits, 1..) |wait, deaths| {
+        supervisor.notify_paired(process.id);
+        supervisor.tick(tick);
+        // While it runs and is ready, its starts did not fail.
+        try std.testing.expect(!supervisor.start_failed(.worker));
+        tick += soon_ticks - 1;
+        os.child(process.child.?).exited = true;
+        supervisor.tick(tick);
+        try std.testing.expectEqual(Process.State.exited, process.state);
+        try std.testing.expectEqual(@as(u32, @intCast(deaths)), process.restart_count);
+        try std.testing.expectEqual(tick + wait, process.restart_at);
+        tick = process.restart_at;
+        supervisor.tick(tick);
+        try std.testing.expectEqual(Process.State.running, process.state);
+        tick += 1;
+    }
+
+    // Ready for 5 s: what came before is forgotten, and its end later
+    // is an end like any other.
+    supervisor.notify_paired(process.id);
+    supervisor.tick(tick);
+    try std.testing.expectEqual(@as(u32, waits.len), process.restart_count);
+    tick += soon_ticks;
+    supervisor.tick(tick);
+    try std.testing.expectEqual(@as(u32, 0), process.restart_count);
+    os.child(process.child.?).exited = true;
+    supervisor.tick(tick + 1);
+    try std.testing.expectEqual(tick + 2, process.restart_at);
+    try std.testing.expectEqual(@as(u32, 0), process.restart_count);
+}
+
+test "dying: a close no one asked for counts, its kill carried out first; a late call does not" {
+    var env_requests = std.process.EnvMap.init(std.testing.allocator);
+    defer env_requests.deinit();
+
+    var env_workers = std.process.EnvMap.init(std.testing.allocator);
+    defer env_workers.deinit();
+
+    var os: OSTest = .{};
+    var supervisor = try supervisor_test_init(&os, &env_requests, &env_workers);
+    defer supervisor.deinit();
+
+    // Each was ready, which no tick saw: it ended, or broke the
+    // protocol, or did not answer, before one. The server reads a close
+    // before the supervisor sees the exit, and asks the kill.
+    supervisor.kill_process(supervisor.processes[0].id, .closed);
+    supervisor.kill_process(supervisor.processes[1].id, .violation);
+    supervisor.kill_process(supervisor.processes[2].id, .late);
+    supervisor.tick(1);
+    for (supervisor.processes, [_]u32{ 1, 1, 0 }) |*process, count| {
+        try std.testing.expect(process.paired);
+        try std.testing.expectEqual(SupervisorType(OSTest).Process.State.exited, process.state);
+        try std.testing.expectEqual(count, process.restart_count);
+    }
+}
+
+test "dying: said from the second time on, at most once a minute for each process" {
+    var env_requests = std.process.EnvMap.init(std.testing.allocator);
+    defer env_requests.deinit();
+
+    var env_workers = std.process.EnvMap.init(std.testing.allocator);
+    defer env_workers.deinit();
+
+    var os: OSTest = .{};
+    var supervisor = try supervisor_test_init(&os, &env_requests, &env_workers);
+    defer supervisor.deinit();
+
+    const minute = @TypeOf(supervisor).failure_remind_ticks;
+    const process = &supervisor.processes[1];
+    // When it is to be said again moves only as it is said.
+    var tick: u64 = 1;
+    var said: u32 = 0;
+    var deaths: u32 = 0;
+    while (tick < minute * 2 + 1_100) {
+        const remind_at = process.soon_remind_at;
+        os.entry(process.child.?).?.exited = true;
+        supervisor.notify_paired(process.id);
+        supervisor.tick(tick);
+        deaths += 1;
+        if (deaths == 1) try std.testing.expectEqual(remind_at, process.soon_remind_at);
+        if (deaths == 2) try std.testing.expect(process.soon_remind_at != remind_at);
+        if (process.soon_remind_at != remind_at) {
+            said += 1;
+            try std.testing.expectEqual(tick + minute, process.soon_remind_at);
+        }
+        tick = process.restart_at;
+        supervisor.tick(tick);
+        tick += 1;
+        os.forget();
+    }
+    try std.testing.expect(deaths > 20);
+    try std.testing.expectEqual(@as(u32, 3), said);
+    for ([_]usize{ 0, 2 }) |index| {
+        try std.testing.expectEqual(@as(u64, 0), supervisor.processes[index].soon_remind_at);
+    }
+}
+
+test "restart: one killed already, not reaped, is replaced with no failed start counted" {
+    var env_requests = std.process.EnvMap.init(std.testing.allocator);
+    defer env_requests.deinit();
+
+    var env_workers = std.process.EnvMap.init(std.testing.allocator);
+    defer env_workers.deinit();
+
+    var os: OSTest = .{};
+    var supervisor = try supervisor_test_init(&os, &env_requests, &env_workers);
+    defer supervisor.deinit();
+
+    // Not ready at the limit: killed, and then a handler is saved.
+    supervisor.tick(1);
+    const overdue = 1 + SupervisorType(OSTest).Process.ready_ticks;
+    supervisor.tick(overdue);
+    try std.testing.expectEqual(@as(u8, 3), os.signals_count);
+    supervisor.restart(overdue);
+    supervisor.tick(overdue + 1);
+    for (supervisor.processes) |*process| {
+        try std.testing.expectEqual(@as(u32, 0), process.restart_count);
+        try std.testing.expectEqual(overdue + 2, process.restart_at);
+    }
+    try std.testing.expectEqual(@as(u8, 3), os.signals_count);
 }
 
 test "restart: each process replaced once, at once, whatever failed before" {
@@ -2386,7 +2898,7 @@ test "restart: each process replaced once, at once, whatever failed before" {
     failing.restart_count = 8;
     failing.restart_at = 10 + 256;
     supervisor.notify_paired(supervisor.processes[0].id);
-    supervisor.kill_process(supervisor.processes[0].id, .server_asked);
+    supervisor.kill_process(supervisor.processes[0].id, .late);
     try std.testing.expectEqual(@as(u8, 1), os.signals_count);
     try std.testing.expectEqual(@as(posix.pid_t, 100), os.signals[0].group);
 
@@ -2416,7 +2928,7 @@ test "restart: each process replaced once, at once, whatever failed before" {
     for (supervisor.processes, 0..) |*process, index| {
         try std.testing.expectEqual(Process.State.running, process.state);
         try std.testing.expect(!process.paired);
-        try std.testing.expect(!process.kill_sent);
+        try std.testing.expectEqual(null, process.killed);
         try std.testing.expectEqual(
             if (index < 1) ProcessRole.requests else ProcessRole.worker,
             process.role,
@@ -2801,7 +3313,7 @@ test "OS: a watcher killed alone: its command's group is killed, and both are re
         if (process.state == .exited) break;
         std.Thread.sleep(std.time.ns_per_ms);
     } else return error.TestUnexpectedResult;
-    try std.testing.expect(process.kill_sent);
+    try std.testing.expectEqual(.watcher_ended, process.killed.?);
     try std.testing.expectEqual(@as(u32, 0), process.restart_count);
     try std.testing.expectEqual(@as(u32, 0), try group_members(command));
     var children_buffer: [8]posix.pid_t = undefined;

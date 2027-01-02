@@ -2,7 +2,7 @@ test: a text that was checked takes no piece more, and the seal is made of what 
 
 kissly POST /builds/$build {"files": 2, "zig": 2, "plans": 1}
     -> start_build ok
-kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"], [":operations", "66dd0521f2fa1b7b41168b0c91456651"], [":plan/src/a.zig", "693bb7ddc53a479878ca4fa3b5d66e91"]]}
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"], ["src/b.zig", "83f6ad638d897015a0a884539277d9b8"], [":operations", "66dd0521f2fa1b7b41168b0c91456651"], [":plan/src/a.zig", "693bb7ddc53a479878ca4fa3b5d66e91"], [":options", "d3e930dc9cf80a14cd731ebfad4bb45f"]]}
     -> name_files ok
 kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "source": "Y29uc3QgYSA9IDE7Cg==", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
     -> save_file ok
@@ -34,11 +34,13 @@ kissly POST /builds/$build/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45
     -> put_piece piece_differs
 expect SELECT count(*) FROM pieces JOIN texts USING (build, text_hash) WHERE part >= parts
     -> 0
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$build/parts/0
+    -> make_part ok
+kissly POST /builds/$build/seal {}
     -> seal_build ok
 kissly GET /builds/$build/outputs/project/0
     -> get_output ok
-    shows "ok 1"
+    shows "ok "
 kissly POST /builds/$next {"files": 1, "zig": 2, "plans": 0}
     -> start_build ok
 kissly POST /builds/$next/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "part": 1, "parts": 2, "bytes": 12050, "text": "eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXk="}

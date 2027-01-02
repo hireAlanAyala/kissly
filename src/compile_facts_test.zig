@@ -12,7 +12,9 @@ const Fact = facts.Fact;
 const Kind = facts.Kind;
 
 /// The files whose code decides what a fact of a source file says, and the
-/// facts' own. What makes no fact, a rule or an emitter, is in `others`.
+/// facts' own; and the files whose code decides what the lines of an action
+/// are, which the application keeps and finds again by `made_by` too. What
+/// makes neither, a rule or another writer, is in `others`.
 /// One that is missing in both fails the test "every file a reader
 /// imports": its change would leave `made_by` as it was, and old facts
 /// would be taken for new.
@@ -28,6 +30,22 @@ const readers = [_]struct { path: []const u8, source: []const u8 }{
     .{
         .path = "packages/compiler/src/compile_take.zig",
         .source = @embedFile("compile_take_source"),
+    },
+    .{
+        .path = "packages/compiler/src/compile_emit.zig",
+        .source = @embedFile("compile_emit_source"),
+    },
+    .{
+        .path = "packages/compiler/src/compile_files.zig",
+        .source = @embedFile("compile_files_source"),
+    },
+    .{
+        .path = "packages/compiler/src/compile_lines.zig",
+        .source = @embedFile("compile_lines_source"),
+    },
+    .{
+        .path = "packages/compiler/src/limits.zig",
+        .source = @embedFile("limits_source"),
     },
     .{ .path = "src/annotation_binding.zig", .source = @embedFile("annotation_binding.zig") },
     .{
@@ -83,13 +101,15 @@ const others = [_][]const u8{
     // The client's, whose own build is beside the facts. Of it a reader asks
     // which grammar a file has (`client_closure.zig`).
     "client_literals.zig",          "client_literals_zig.zig",
+    // How a text is cut to be sent.
+    "parts.zig",
     // The words of a refusal.
-    "build_diagnostic.zig",         "command_error.zig",
-    "product.zig",
+                       "build_diagnostic.zig",
+    "command_error.zig",            "product.zig",
     // The server's, for its limits and its rule of which route is asked.
-                     "dte/files.zig",
-    "dte/http.zig",                 "dte/parse.zig",
-    "dte/protocol.zig",             "dte/route_table.zig",
+    "dte/files.zig",                "dte/http.zig",
+    "dte/parse.zig",                "dte/protocol.zig",
+    "dte/route_table.zig",
 };
 
 /// The digest of the readers' source: the first 8 bytes of SHA-256 over

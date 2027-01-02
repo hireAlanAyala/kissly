@@ -138,8 +138,9 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     }
     if (counts.get(.file) > build.files - build.named) return .{ .status = .too_many };
     if (counts.get(.plan) > build.plans - build.named_plans) return .{ .status = .too_many };
-    // Its name is its key, so no build has the numbers twice.
+    // Its name is its key, so no build has the numbers twice, or the options.
     assert(counts.get(.operations) <= 1);
+    assert(counts.get(.options) <= 1);
 
     // Every file is written, or none, and none to a sealed build.
     db.execute(

@@ -34,7 +34,7 @@ kissly POST /builds/$one/files {"path": "src/b.zig", "text_hash": "b79b14bd2584d
     -> save_file ok
 kissly POST /builds/$two/files {"path": "src/b.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "dba152f916d2e7be8804123f0bd582ce", "facts_parts": 1, "facts_bytes": 95, "facts_hash": "bb82126fe36c68bd209432a8432f8ee1"}
     -> save_file known
-kissly POST /builds/$one/names {"files": [[":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"]]}
+kissly POST /builds/$one/names {"files": [[":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"], [":options", "d3e930dc9cf80a14cd731ebfad4bb45f"]]}
     -> name_files ok
 kissly POST /builds/$one/files {"path": ":operations", "text_hash": "b78d7ea226d8b1f2e4a7ffda8dd6ec08", "bytes": 32, "parts": 1, "language": 0, "facts_text_hash": "17d1dda762643831545d1d00a6835ced", "facts_parts": 1, "facts_bytes": 40, "facts_hash": "b77015dde00ce782a5b14748ccef66cb", "source": "Yjc3MDE1ZGRlMDBjZTc4MmE1YjE0NzQ4Y2NlZjY2Y2I=", "facts": "W1swLDE0LDAsMCwwLG51bGwsMCwwLDEsMCwiIiwicm9vdCIsIiJdXQ=="}
     -> save_file ok
@@ -42,13 +42,17 @@ kissly POST /builds/$one/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f"
     -> put_piece ok
 kissly POST /builds/$one/texts {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "bytes": 38, "parts": 1}
     -> check_text ok
-kissly POST /builds/$one/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$one/parts/0
+    -> make_part ok
+kissly POST /builds/$one/seal {}
     -> seal_build ok
 kissly GET /builds/$two
     -> show_build not_sealed
-kissly POST /builds/$two/names {"files": [[":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"]]}
+kissly POST /builds/$two/names {"files": [[":operations", "b78d7ea226d8b1f2e4a7ffda8dd6ec08"], [":options", "d3e930dc9cf80a14cd731ebfad4bb45f"]]}
     -> name_files ok
-kissly POST /builds/$two/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
+kissly POST /builds/$two/parts/0
+    -> make_part ok
+kissly POST /builds/$two/seal {}
     -> seal_build ok
 kissly GET /builds/$one
     -> show_build ok

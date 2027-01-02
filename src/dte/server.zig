@@ -51,6 +51,7 @@ const ServerPacksExpiryType = @import("server_packs_expiry.zig").ServerPacksExpi
 const ServerPacksWorkersType = @import("server_packs_workers.zig").ServerPacksWorkersType;
 const ServerProcessesType = @import("server_processes.zig").ServerProcessesType;
 const SidecarChannel = @import("server_processes.zig").SidecarChannel;
+const SidecarKill = @import("server_processes.zig").SidecarKill;
 const FailureWriter = @import("failure_record.zig").Writer;
 const FailureCause = @import("failure_record.zig").Cause;
 const Packs = @import("server_packs.zig").Packs;
@@ -4248,7 +4249,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 }
             }
             // Before the drain: no waiting request is given to it.
-            if (violated) |index| Processes.terminate_sidecar_connection(server, index);
+            if (violated) |index| {
+                Processes.terminate_sidecar_connection(server, index, .violation);
+            }
             switch (ctx) {
                 // Drained by the dispatch, as it returns.
                 .in_dispatch => {},
@@ -4508,7 +4511,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             log.mark.warn("sidecar: {s} process 0x{x} on slot {d} sent a frame of " ++
                 "{d} bytes on its socket after READY: a violation. Its connection is " ++
                 "ended", .{ @tagName(channel.role), channel.process, connection_index, frame.len });
-            Processes.terminate_sidecar_connection(server, connection_index);
+            Processes.terminate_sidecar_connection(server, connection_index, .violation);
         }
 
         /// Called when the sidecar bus connection closes.
@@ -4621,7 +4624,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// sends no worker run until every kill is taken
         /// (`Workers.dispatch_pending_workers`), and `tick` asserts that
         /// all were taken before it runs again.
-        pub fn sidecar_kill_take(server: *Server) ?u64 {
+        pub fn sidecar_kill_take(server: *Server) ?SidecarKill {
             return server.processes.sidecar_kill_take();
         }
 
@@ -4674,7 +4677,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         "until its reap", .{ bus_index, process, sidecar_response_timeout_ticks });
                 }
                 Processes.sidecar_answers_take(server, connection_index);
-                Processes.terminate_sidecar_connection(server, connection_index);
+                Processes.terminate_sidecar_connection(server, connection_index, .late);
                 return;
             }
         }

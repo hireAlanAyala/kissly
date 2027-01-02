@@ -904,8 +904,8 @@ pub fn SimulationType(comptime Driver: type) type {
         /// The supervisor: a process the server gives up on is killed and
         /// reaped, and another started in its place.
         fn kills_take(sim: *Simulation) error{RequestProcessLost}!void {
-            while (sim.server.sidecar_kill_take()) |id| {
-                const index = sim.worker_of(id) orelse return error.RequestProcessLost;
+            while (sim.server.sidecar_kill_take()) |kill| {
+                const index = sim.worker_of(kill.process) orelse return error.RequestProcessLost;
                 const place: u8 = @intCast(place_worker_first + index);
                 Server.Processes.supervised_reaped(&sim.server, place);
                 const client = client_worker_first + index;

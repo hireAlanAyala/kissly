@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#298](https://github.com/hireAlanAyala/kissly/pull/298)
 
   Kissly's own part of your server is compiled once on a machine, for each version, and no longer
   again for every changed query, route, status or action. What is made of your project is compiled
@@ -15,6 +15,35 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `kissly build` also makes the checks the server makes as it starts, so a server that would
     refuse to start is refused where it is built.
   - `kissly dev` asks the new server whether it would start before it ends the one that serves.
+
+  A message of no bytes on the socket between the server and a handler process ends that process's
+  connection. It ended the server. No adapter of ours sends one: only a faulty adapter of your own
+  could.
+
+  A process of your handlers that hangs as it is started again, or as a worker's is started, is
+  killed after 30 seconds and another is started. It held its place until the server was restarted.
+  `kissly dev` says so instead and waits, as a debugger may hold it.
+
+  A process that ends within 5 seconds of being ready, again and again, is started again after
+  longer waits, up to 5 seconds, and the log says at most once a minute that it keeps ending and how
+  often. It was started again at once, every time, with no word of how often.
+
+  A constant with no value (`const Name;`) in an action in Zig is refused by the compiler's own
+  error. It ended the build with the program's own stack.
+
+  The site and a new project's `AGENTS.md` say what an agent's waiting costs, and how to wait
+  (`/docs/agents`).
+
+- [#297](https://github.com/hireAlanAyala/kissly/pull/297)
+
+  A `kissly dev` that is killed leaves nothing running. Its server and the processes of the
+  handlers went on, and the next `kissly dev` was refused the database (`database_in_use`) until
+  you found and stopped them yourself.
+
+  Inside the build, and nothing you see changes: the application that builds keeps a generated file
+  as its lines, so that a build after a small change stores and sends little.
+
+  The site says which databases Kissly works with.
 
 - [#296](https://github.com/hireAlanAyala/kissly/pull/296)
 

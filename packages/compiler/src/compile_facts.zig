@@ -34,8 +34,9 @@ pub const format: u16 = 1;
 /// The source of the readers, as `readers_digest_of` in
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
-/// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0xd0ed52230613b19f;
+/// made are then read again and not taken for this one's. What writes the
+/// lines of an action is among them: lines are kept with facts' readings.
+pub const readers_digest: u64 = 0xc56a4c1d47abf5d9;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.
@@ -1177,6 +1178,28 @@ pub const Row = struct {
     name: []const u8,
     text: []const u8,
 };
+
+/// A fact of a reading, as the row it is kept as.
+pub fn row_of_fact(fact: *const Fact, version: i64, seq: u32) Row {
+    assert(version > 0);
+    assert(fact_valid(fact));
+    return .{
+        .version = version,
+        .seq = seq,
+        .kind = @intFromEnum(fact.kind),
+        .lifecycle = @intFromEnum(fact.lifecycle),
+        .how = fact.how,
+        .flags = fact.flags,
+        .under = if (fact.under == none) null else fact.under,
+        .start = fact.start,
+        .end = fact.end,
+        .line = fact.line,
+        .number = fact.number,
+        .action = fact.action,
+        .name = fact.name,
+        .text = fact.text,
+    };
+}
 
 /// The facts of one file, of all its rows in order. They were facts when
 /// they were written (`save_file`), and no row is ever changed.

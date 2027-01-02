@@ -14,7 +14,7 @@ the ones more than one agent met first.
   writes the fields a request left out into its data, and the data then passes the 16,384 bytes.
   The compiler counts them in its route and declines. Another application does not know to. The
   limit is to hold what Kissly adds too, or to be answered as a request that is too large.
-- [ ] `kissly replay --all` says "skipped 0" when the server had dropped most of the calls (it
+- [x] (#296) `kissly replay --all` says "skipped 0" when the server had dropped most of the calls (it
   keeps 8 a tick): a busy minute looks whole and is not.
 - [ ] `assert`s of a Zig project are in no line of `audit.txt`.
 
@@ -108,5 +108,14 @@ holds the kind of a value and not its sense: NULL, 2 as a boolean and `'1e3'` st
   run leaves out is found an hour later.
 - [ ] A failed test stands under thousands of expected warnings of others. Say the failures again
   at the end.
+- [ ] **The compiler's `held` is a claim** (2027-01-02, its designer's review): it names the build whose
+  bytes the caller has in memory, no longer a hash of them (`packages/compiler/src/seal_build.zig`,
+  `src/compile_orchestrator.zig`). Only tests pass it today. Whoever passes it first for real keeps
+  the id together with the bytes, and never takes it for files found on the disk.
+- [ ] **The suites that start servers run in a box, as TigerBeetle's crash test does** (2027-01-02;
+  theirs: `src/stdx/unshare.zig`): when its first process ends, Linux ends every process in it.
+  With a `/dev/shm` of its own, nothing of ours outlives a run, however it ended. Two agents and
+  an hour were lost to leftovers that night. Two tests need a right that a box refuses: find
+  another way for them, or leave them outside.
 - [ ] `src/dte/server.zig` and `src/annotation_scanner.zig` are within a few kilobytes of the
   blob limit, so each change first moves code out. Divide them once, on purpose.

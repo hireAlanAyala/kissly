@@ -4920,7 +4920,7 @@ pub const ProjectServer = struct {
     /// environment, and have no role. A command that has not executed
     /// yet (its environment is still the server's), or that ends while
     /// it is read, is not among them.
-    fn processes_of_role(
+    pub fn processes_of_role(
         shell: *Shell,
         parent: std.posix.pid_t,
         role: []const u8,
@@ -4999,6 +4999,9 @@ pub const ProjectServer = struct {
                 .{group},
             );
         }
+        // No server removes it. Goes when the memory has no name
+        // (docs/plans/shared-memory-without-a-name.md).
+        if (dev.port > 0) paths.shared_memory_remove(dev.port);
     }
 
     /// The server alone is killed and waited for, as a server that dies

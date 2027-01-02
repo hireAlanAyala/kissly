@@ -9,7 +9,8 @@ What must hold in the record of builds, whoever asks. Each has a test in
    a sealed build takes nothing more. (`piece_unchanged.test`,
    `name_unchanged.test`, `sealed.test`)
 3. A text has one way of being cut in pieces: every piece but the last is
-   12,000 bytes. (`one_cut.test`)
+   12,000 bytes (`limits.pieces`), which `src/parts.zig` cuts by and checks.
+   (`one_cut.test`, `pieces_from_first.test`)
 4. A file's facts are saved whole or not at all. Too long for one action,
    they come in parts of whole trees, each after the one before it, and the
    file is read by nobody until the last is there and all of them hash to
@@ -26,16 +27,32 @@ What must hold in the record of builds, whoever asks. Each has a test in
    `piece_wrong.test`, `read_by_text.test`, `saved_at_once.test`,
    `sent_wrong.test`, `sent_before.test`,
    `sent_before_wrong.test`, `piece_beside.test`)
-8. A build is sealed only when every file it said it has is named, with the
-   numbers of its actions (`:operations`) and as many plans (`:plan/PATH`) as
-   it said, and each of these was read by the Kissly the build is of.
-   (`seal_refused.test`, `names_apart.test`, `read_by_another.test`)
-9. A sealed build has both generated files, made of its own facts and of the
-   options it names, and a build that can have none is not sealed. The numbers
-   and the plans are facts too, kept as what they are and as nothing else; a
-   plan says which source of its file it is of, and is of no other.
+8. Nothing of a build is made before every file it said it has is named, with
+   the numbers of its actions (`:operations`), how it is built (`:options`) and
+   as many plans (`:plan/PATH`) as it said, and each of these is here, read by
+   the Kissly the build is of. (`seal_refused.test`, `names_apart.test`,
+   `read_by_another.test`)
+9. A sealed build has the lines of both generated files, made of its own facts
+   and of the options it names, and a build that can have none is not sealed.
+   What is wrong with an action by itself is found when its lines are made, and
+   what is wrong of them together when the build is sealed. The numbers and the
+   plans are facts too, kept as what they are and as nothing else; a plan says
+   which source of its file it is of, and is of no other.
    (`files_made.test`, `inputs_refused.test`, `apart_saved.test`,
-   `not_emittable.test`, `seal_large.test`)
+   `not_emittable.test`, `seal_together.test`, `options_long.test`)
+10. What is made of the same has the same lines. The lines of an action, and
+    those of the whole build, are kept once, under their own hash, and written
+    whole in one action: those that are there are whole, whoever wrote them.
+    What an action's lines follow from is kept with their hash, and the same
+    with the hash of others is refused: something was left out of it, and the
+    next build would get the lines of an older one. (`lines_kept.test`)
+11. The lines of a build are made in parts, each of whole actions in the order
+    of their numbers and after the part before it, and the statuses after them.
+    A build is sealed with all of them or not at all. However many actions a
+    project has, it is taken; only one action can be too large, with facts of
+    more than 150,000 bytes. A part looks at 100 actions at most and reads no
+    fact of another: it takes as long in a large project as in a small one.
+    (`parts_order.test`, `part_large.test`, `parts_many.test`)
 
 ## Assumptions
 
@@ -51,6 +68,9 @@ What must hold in the record of builds, whoever asks. Each has a test in
 - What follows from more than one file (which queries the server runs before
   an action's program) is worked out outside and sent. Here it is held to its
   form, and to being of a file the build named, and not worked out again.
+- The pieces of a build that never ended, and of a text that never came whole,
+  are removed by nobody. They are in nobody's way: the database is a cache, and
+  is thrown away whole.
 - A file need not be named by the build it is saved in: a reading belongs to
   the text, and not to the build.
 
