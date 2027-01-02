@@ -949,15 +949,17 @@ Each is written by the essay recipe (`CLAUDE.md`) and has its app and its test
   [the agents md] that understands what kind of problems aren't easily caught by other means
   (fuzzing, asserting, etc.) and specifically targets those problems"). Level Serious has an
   attacker (`docs/guide/level-serious.md`, step 2), but its brief does not say what the tools have
-  covered already. To write, as a change to that brief and not a new agent:
+  covered already. The owner, told that December's trial of a testing agent did not clearly win:
+  "I think a testing agent will perform better if we do this right." That trial was one run of each
+  way, and its agent was told to test the written rules. Being designed as an agent of its own:
   - First it reads what is held: the asserts, `audit.txt`, the tests, what `attack` reached.
   - Then it spends its time on what those cannot show: a rule nobody wrote; an assert or a test
     that states the wrong rule; an amount that breaks no rule and is wrong; two rules at odds; rare
     events in a chain (a room closed and opened again, a mail that did not come); an outside
     service that lies; a page whose words are untrue; who sees what.
   - For each find it says which tool could hold it from now on: a check, an assert or a test.
-  - Tried beside today's brief on the booking application, same tokens: which finds more that no
-    tool found. It is shipped only if it wins.
+  - Compared on the booking application, same tokens and several runs of each: today's attacker,
+    this one, and the building agent with the same brief. It is shipped only if it wins.
 - `cfo-as-service.md` is the same thing run for a user by us. Later, and not decided.
 
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
