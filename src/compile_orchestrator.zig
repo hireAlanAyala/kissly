@@ -228,6 +228,9 @@ const Text = struct {
 const Reading = struct {
     of: limits.Reading,
     path: []const u8,
+    /// The file it is of, as the caller named it, or `path` when it is of
+    /// none. It is there after the build too (`file_refused`).
+    file: []const u8,
     text: Text,
     /// Only what is kept under this name.
     facts: []const facts.Fact,
@@ -239,8 +242,9 @@ const Reading = struct {
 };
 
 /// Build the project: when this returns, the application holds the facts of
-/// every file, and the build is sealed. `gpa` is used by several threads at once. For an error that
-/// names a file, `file_refused` is its path.
+/// every file, and the build is sealed. `gpa` is used by several threads at
+/// once. For an error that names a file, `file_refused` is its path, and the
+/// slice is the caller's own: nothing of this build is left to point at.
 pub fn build(
     gpa: std.mem.Allocator,
     options: *const Options,
@@ -293,21 +297,25 @@ fn readings_of(
     read: []const facts.File,
 ) error{ OutOfMemory, ProjectRefused }![]Reading {
     var readings = std.ArrayList(Reading).init(arena);
-    for (texts, read) |*text, *file| {
+    for (texts, read, options.files) |*text, *file, *source| {
+        assert(std.mem.eql(u8, file.path, source.path));
         try readings.append(.{
             .of = .file,
-            .path = file.path,
+            .path = source.path,
+            .file = source.path,
             .text = text.*,
             // What follows from another file is never kept under this one.
             .facts = facts.facts_own(file.facts),
             .language = file.language,
         });
     }
-    for (texts, read) |*text, *file| {
+    for (texts, read, options.files) |*text, *file, *source| {
         const apart = try facts.plan_apart(arena, file.facts);
         if (apart.len == 0) continue;
-        const path = try std.mem.concat(arena, u8, &.{ limits.plan_prefix, file.path });
-        try readings.append(try reading_apart(arena, .plan, path, &text.hash, apart));
+        const path = try std.mem.concat(arena, u8, &.{ limits.plan_prefix, source.path });
+        var plan = try reading_apart(arena, .plan, path, &text.hash, apart);
+        plan.file = source.path;
+        try readings.append(plan);
     }
     const operations = compile_files.operations_read(arena, options.operations) catch |err| {
         return switch (err) {
@@ -333,7 +341,14 @@ fn reading_apart(
     assert(limits.reading_of(path) == of);
     const buffer = try arena.create([limits.reading_text_max]u8);
     const text = limits.reading_text(buffer, source_hash, &hash_text(facts.facts_hash(list)));
-    return .{ .of = of, .path = path, .text = Text.of(text), .facts = list, .language = null };
+    return .{
+        .of = of,
+        .path = path,
+        .file = path,
+        .text = Text.of(text),
+        .facts = list,
+        .language = null,
+    };
 }
 
 fn sources_read(
@@ -659,7 +674,7 @@ const Run = struct {
 
         var wrong = false;
         for (&senders) |*sender| if (sender.failed) |failed| {
-            run.file_refused.* = failed.path;
+            run.file_refused.* = failed.file;
             switch (failed.cause) {
                 error.PieceWrong => wrong = true,
                 // What another build does not mend goes first.
@@ -680,7 +695,8 @@ const FileSender = struct {
     files: []const *Reading,
     /// The next file nobody has taken, for all of the threads.
     next: *std.atomic.Value(u32),
-    failed: ?struct { path: []const u8, cause: SendError } = null,
+    /// `file`: as `Reading` has it.
+    failed: ?struct { file: []const u8, cause: SendError } = null,
 
     fn work(sender: *FileSender) void {
         var arena_state = std.heap.ArenaAllocator.init(sender.run.gpa);
@@ -693,7 +709,7 @@ const FileSender = struct {
             const file = sender.files[index];
             assert(file.state == .unread);
             sender.file_send(arena_state.allocator(), file) catch |err| {
-                sender.failed = .{ .path = file.path, .cause = err };
+                sender.failed = .{ .file = file.file, .cause = err };
                 // No thread takes another.
                 sender.next.store(@intCast(sender.files.len), .monotonic);
                 return;

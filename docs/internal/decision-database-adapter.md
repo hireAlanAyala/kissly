@@ -29,6 +29,9 @@ us"). Add to it whenever a rule is found to rest on SQLite.
   must guarantee and the tests that hold it. Until SQLite's adapter has a
   maintainer, we do the least: a known way that data is damaged is mended by
   the nearest release that mends it and makes nothing slower.
+- **Databases whose job is to save data, and no others** (owner, 2027-01-02: "more of a thin db").
+  One database for a project. SpacetimeDB and Convex run an application's rules inside them, and
+  would conflict with the server: [which databases fit](which-databases-fit.md).
 
 What holds today with SQLite, and what proves it, is not written here: it is
 in `src/database_guarantees.zig`, and in the page written from it,

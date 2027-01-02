@@ -1868,14 +1868,22 @@ the table out of it in the same change.
 The same kind of agent is given an application on Kissly and one on another
 framework, and what it does on each is compared and written up.
 
-- [ ] **One sample application, built on Kissly and on Next.js, and kept for every
-  study** (owner, 2026-12-31). Two applications by different people differ in more
-  than their framework. It is the studio's booking site, built new on both from
-  one brief and one list of rules, with one set of tests that knows neither
-  framework. Being designed.
+- [x] **One sample application, built on Kissly and on Next.js** (owner, 2026-12-31): the
+  studio's booking site, from one brief and 59 rules. Both were built that day, and a sealed
+  suite of 76 scenarios ran twice on each. Kissly held 72 and Next.js 73. Rules really broken:
+  two and one. Both give half the money back in the exact second a day ahead; on Kissly alone a
+  copied cookie outlives a sign-out. Kissly's builder took 99 minutes and 334,000 output tokens,
+  Next.js's 66 and 265,000. One build each: a gap this small is chance, and nothing is quoted.
+- [ ] **Both built again from scratch, later** (owner, 2027-01-02: not taken up again, "maybe we
+  run it from scratch" later). After the sign-out is mended. Each is some 5,000 lines. The brief,
+  the rules and the suite are kept, and the suite's own four faults (A13, R14, R17, R51) are
+  mended first. Built twice on each side before a number is told.
 - [ ] **The first study: an attacker on each.** Is it as successful on both, and
   what differs in how it thinks: what it takes as given, what it has to read,
-  where it cannot see? Somebody else judges.
+  where it cannot see? Somebody else judges. Never
+  run.
+- [ ] Speed of the two on a rented machine, in turn: Next.js was never measured. Express and
+  Fastify were (`../internal/experiments.md`), before the server's work of 31 December.
 - [ ] Later on the same pair: a change asked of both, and what the
   repair application is for in `roadmap.md`, "Experiments and trials".
 - [ ] A fixed shape for all of them: the question, what counts as success
