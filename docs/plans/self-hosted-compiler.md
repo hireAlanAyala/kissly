@@ -4,6 +4,9 @@
 ourselves to compile". A trial was measured, both advisers were asked, and this is how it
 is done. Nothing is built yet.
 
+**Begun the same night** (owner: "Lets work on kissly compiles kissly as our overnight goal"):
+designs first, then steps 1 to 3, as far as a night goes.
+
 ## Why
 
 Not for speed. Reading one changed file in place of all brings that part of the scan from

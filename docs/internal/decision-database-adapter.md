@@ -23,6 +23,12 @@ us"). Add to it whenever a rule is found to rest on SQLite.
 - **What it costs in speed is told in numbers**, and is the choice of
   whoever takes it (owner, 2026-12-27).
 - **It is SQL** (2026-12-25).
+- **A database's own versions, its planner and its speed are the work of who
+  maintains its adapter**, not of the framework (owner, 2027-01-01, after an
+  evening spent on which SQLite to run). The framework owns what an adapter
+  must guarantee and the tests that hold it. Until SQLite's adapter has a
+  maintainer, we do the least: a known way that data is damaged is mended by
+  the nearest release that mends it and makes nothing slower.
 
 What holds today with SQLite, and what proves it, is not written here: it is
 in `src/database_guarantees.zig`, and in the page written from it,

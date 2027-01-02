@@ -1756,6 +1756,19 @@ pub const settings = [_]Setting{
         .help = connection_help,
     },
     .{
+        // A deleted row's bytes are written over with zeros, and so is a
+        // text that an update replaced. Not `FAST`: it clears what is
+        // deleted inside a page that stays, and leaves a page that is
+        // freed whole as it was (`freePage2` in sqlite3.c), and a long
+        // text lies in pages of its own. What is still left, and what it
+        // costs: `docs/internal/decision-database.md`, "A deleted row".
+        .name = "secure_delete",
+        .value = "ON",
+        .answer = "1",
+        .why = "without it a row that was deleted stays in the file, and in every backup of it",
+        .help = connection_help,
+    },
+    .{
         .name = "journal_mode",
         .value = "WAL",
         .answer = "wal",
@@ -1833,6 +1846,20 @@ fn synchronous_set(db: *c.sqlite3, comptime level: enum { normal, full }) void {
         .normal => 1,
         .full => 2,
     });
+}
+
+/// What is deleted is written over (`settings`), and read it back: for a
+/// connection that writes to a database and is no server's.
+pub fn secure_delete_set(db: *c.sqlite3) void {
+    const code = run(db, "PRAGMA secure_delete=ON;");
+    assert(code == c.SQLITE_OK);
+
+    var read = Statement.init(db, "PRAGMA secure_delete;");
+    defer read.deinit();
+
+    const row = read.step();
+    assert(row);
+    assert(read.integer(0) == 1);
 }
 
 /// Turn the check of foreign keys on or off, and read it back: the

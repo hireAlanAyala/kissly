@@ -17,6 +17,34 @@ pub const c = @cImport({
     @cInclude("sqlite3_zig.h");
 });
 
+/// The first SQLite without the fault of a -wal begun again while another
+/// connection checkpoints it, which damages the database (the "WAL-reset
+/// bug", https://sqlite.org/wal.html: 3.7.0 through 3.51.2). A server with
+/// another program writing or checkpointing beside it can meet it.
+const version_number_min = 3_051_003;
+
+comptime {
+    assert(c.SQLITE_VERSION_NUMBER >= version_number_min);
+}
+
+/// Stop where SQLite's code is not the one its header describes: from
+/// 2026 to 2027 the code here was 3.49.2 under the header of 3.53.0. Each
+/// is compiled by itself, so no compiler sees it. Called as a server's
+/// database is opened.
+pub fn version_check() void {
+    if (!version_same(
+        c.sqlite3_libversion_number(),
+        std.mem.span(c.sqlite3_sourceid()),
+    )) @panic("sqlite: sqlite3.c and sqlite3.h are of two versions");
+}
+
+/// Both words: the number is the release, and the source's name tells two
+/// builds of one release apart.
+fn version_same(code_number: c_int, code_source: []const u8) bool {
+    if (code_number != c.SQLITE_VERSION_NUMBER) return false;
+    return std.mem.eql(u8, code_source, c.SQLITE_SOURCE_ID);
+}
+
 /// What only a test does to the database's code (a death at COMMIT,
 /// `test_die_at_commit` in `storage.zig`; a copy of the files between
 /// two steps of a migration, `test_stop` in `migrations.zig`): on in
@@ -145,4 +173,25 @@ test "sqlite: each fault of the disk is told apart, and none is made of the SQL'
         if (case[2]) |fault| seen.insert(fault);
     }
     assert(seen.count() == std.meta.fields(Fault).len);
+}
+
+test "sqlite: the code is the one its header describes" {
+    version_check();
+    const source = c.SQLITE_SOURCE_ID;
+    try std.testing.expectEqualStrings(
+        c.SQLITE_VERSION,
+        std.mem.span(c.sqlite3_libversion()),
+    );
+    try std.testing.expect(version_same(c.SQLITE_VERSION_NUMBER, source));
+
+    // What was here: 3.49.2's code. Then another build of one release.
+    const source_old = "2025-05-07 10:39:52 " ++
+        "17144570b0d96ae63cd6f3edca39e27ebd74925252bbaf6723bcb2f6b4861fb1";
+    try std.testing.expect(!version_same(3_049_002, source_old));
+    try std.testing.expect(!version_same(c.SQLITE_VERSION_NUMBER, source_old));
+    try std.testing.expect(!version_same(c.SQLITE_VERSION_NUMBER - 1, source));
+    try std.testing.expect(!version_same(
+        c.SQLITE_VERSION_NUMBER,
+        source[0 .. source.len - 4] ++ "alt1",
+    ));
 }

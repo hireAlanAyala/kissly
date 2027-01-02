@@ -552,7 +552,11 @@ test "engine: an address whose id is none names its action in development, and o
     const mark = marks.check("unmapped request");
     h.io.inject_get(TestHarness.http_slot, path);
     const production = h.wait_response() orelse return error.TestUnexpectedResult;
-    try std.testing.expectStringStartsWith(mark.message(), "unmapped request: get " ++ path);
+    // The path, and of its query only the size: a visitor's.
+    try std.testing.expectStringStartsWith(
+        mark.message(),
+        "unmapped request: get /products/<b>B3 (and a query of 10 bytes) fd=",
+    );
     try std.testing.expectStringEndsWith(
         mark.message(),
         ": .get_product: " ++ words ++ "<b>B3",

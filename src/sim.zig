@@ -883,7 +883,8 @@ test "unmapped: requests no route takes do not fill the log, whatever addresses 
         },
         // An action's address, but for its `:id`: another each time.
         .{
-            .first = "unmapped request: get /products/0?a=b fd=",
+            // Its query is a visitor's, and is said by its size.
+            .first = "unmapped request: get /products/0 (and a query of 4 bytes) fd=",
             .rest = ".get_product: turned away 6 more in a minute: the id in the address is none",
         },
     };

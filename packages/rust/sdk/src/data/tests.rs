@@ -142,27 +142,43 @@ fn each_field_exactly_once() {
     assert!(refused(&with("lines", "[{\"sku\":\"a\"}]")).contains("lines[0].count: missing"));
     assert!(refused(&with("lines", "[1]")).contains("lines[0]: a number where an object"));
     let tag = ORDER.replace("\"a\":1", "\"a\":\"1\"");
-    assert!(refused(&tag).contains("tags.a: a string where an integer is read"));
+    assert!(refused(&tag).contains("tags[0]: a string where an integer is read"));
     let tags = ORDER.replace("\"a\":1", "\"a\":1,\"a\":2");
-    assert!(refused(&tags).contains("tags.a: named twice"));
+    assert!(refused(&tags).contains("tags[1]: a name for the second time"));
     assert!(refused("[]") == "the action's data, an array where an object is read");
 }
 
 #[test]
 fn each_type_exactly() {
     for (name, value, why) in [
-        ("total", "1.0", "1.0 is not an integer as JSON writes one"),
-        ("total", "1e2", "1e2 is not an integer"),
-        ("total", "-0", "-0 is not an integer"),
-        ("total", "9223372036854775808", "out of i64's range"),
+        (
+            "total",
+            "1.0",
+            "a number that is not an integer as JSON writes one",
+        ),
+        ("total", "1e2", "a number that is not an integer"),
+        ("total", "-0", "a number that is not an integer"),
+        (
+            "total",
+            "9223372036854775808",
+            "a number out of i64's range",
+        ),
         ("total", "\"1\"", "a string where an integer is read"),
-        ("small", "256", "256 is out of u8's range"),
-        ("small", "-1", "-1 is out of u8's range"),
-        ("rate", "1e400", "1e400 is out of f64's range"),
+        ("small", "256", "a number out of u8's range"),
+        ("small", "-1", "a number out of u8's range"),
+        ("rate", "1e400", "a number out of f64's range"),
         ("rate", "null", "null where a number is read"),
         ("paid", "1", "a number where a boolean is read"),
-        ("id", "\"00000000000000000000000000000000\"", "is not an id"),
-        ("id", "\"000000000000000000000000000000AB\"", "is not an id"),
+        (
+            "id",
+            "\"00000000000000000000000000000000\"",
+            "a text of 32 bytes that is not an id",
+        ),
+        (
+            "id",
+            "\"000000000000000000000000000000AB\"",
+            "a text of 32 bytes that is not an id",
+        ),
         ("note", "\"\\ud800\"", "a string with a lone surrogate"),
     ] {
         let text = refused(&with(name, value));
@@ -174,6 +190,35 @@ fn each_type_exactly() {
     assert!(data_read(&with("total", "-9223372036854775808"), order_read).is_ok());
     let negative_zero = data_read(&with("rate", "-0"), order_read).unwrap();
     assert!(negative_zero.rate.is_sign_negative());
+}
+
+/// The data is made of what a visitor sent, and a refusal's text goes to
+/// the server's log: it says the field, the kind and the size, and no
+/// value, nor a map's name.
+#[test]
+fn no_value_is_quoted() {
+    for (name, value) in [
+        ("id", "\"ann@mail.test\""),
+        ("total", "4915112345678.5"),
+        ("total", "4915112345678000000000"),
+        ("small", "4915112345678"),
+        ("rate", "4915112345678e400"),
+        ("note", "4915112345678"),
+        ("lines", "\"ann@mail.test\""),
+    ] {
+        let text = refused(&with(name, value));
+        assert!(text.contains(&format!("{name}: ")), "{text}");
+        assert!(!text.contains("49151") && !text.contains("ann"), "{text}");
+    }
+    for member in [
+        "\"ann@mail.test\":\"1\"",
+        "\"ann@mail.test\":1,\"ann@mail.test\":1",
+    ] {
+        let text = refused(&ORDER.replace("\"a\":1", member));
+        assert!(text.contains("tags[") && !text.contains("ann"), "{text}");
+    }
+    let refusal = data_read("{\"id\":\"ann@mail.test\",}", order_read).unwrap_err();
+    assert!(!refusal.text.contains("ann"), "{refusal}");
 }
 
 #[test]

@@ -326,6 +326,10 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// action, `operation`, returned null. Any visitor can ask for
         /// each without end, so it is bounded as `route_declined`'s lines
         /// are, and counted with them. No record.
+        ///
+        /// The path alone: what follows its `?` is what a visitor typed
+        /// or was sent (a search, an address, a token of a mail), and is
+        /// said by its size.
         pub fn request_unmapped(
             server: *Server,
             conn: *const Connection,
@@ -340,9 +344,12 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             else if (operation == .root) .no_match else .returned_null;
             if (!calls_kept(server) and
                 !server.declines.line_wanted(said, declined, server.tick_count)) return;
-            log.mark.warn("unmapped request: {s} {s} fd={d}{s}{s}: {s}", .{
+            const path_len = std.mem.indexOfScalar(u8, request.path, '?') orelse request.path.len;
+            var query_buffer: [query_said_max]u8 = undefined;
+            log.mark.warn("unmapped request: {s} {s}{s} fd={d}{s}{s}: {s}", .{
                 if (request.head) "HEAD" else @tagName(request.method),
-                request.path,
+                request.path[0..path_len],
+                query_said(&query_buffer, request.path.len - path_len),
                 conn.fd,
                 if (said == .root) "" else ": .",
                 if (said == .root) "" else @tagName(said),
@@ -352,6 +359,22 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                     if (missed) |value| value.text else "",
                 ),
             });
+        }
+
+        const query_said_max = " (and a query of  bytes)".len + std.math.log10(
+            @as(usize, std.math.maxInt(u32)),
+        ) + 1;
+
+        /// The size of a query, its `?` counted, or nothing when the
+        /// address has none.
+        fn query_said(buffer: *[query_said_max]u8, size: usize) []const u8 {
+            assert(size <= std.math.maxInt(u32));
+            if (size == 0) return "";
+            return std.fmt.bufPrint(
+                buffer,
+                " (and a query of {d} bytes)",
+                .{size},
+            ) catch unreachable; // `query_said_max`.
         }
 
         /// What waits for a server started with `--development`

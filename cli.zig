@@ -3047,6 +3047,7 @@ const package_files = .{
     .{ package_dir ++ "/src/random.ts", @embedFile("packages/ts/src/random.ts") },
     .{ package_dir ++ "/src/ambient.ts", @embedFile("packages/ts/src/ambient.ts") },
     .{ package_dir ++ "/src/locale.ts", @embedFile("packages/ts/src/locale.ts") },
+    .{ package_dir ++ "/src/json_stop.ts", @embedFile("packages/ts/src/json_stop.ts") },
     .{
         package_dir ++ "/src/arguments.ts",
         @embedFile("packages/ts/src/arguments.ts"),
