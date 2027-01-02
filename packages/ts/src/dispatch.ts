@@ -46,7 +46,7 @@ import { writeRefusal } from "./arguments.js";
 import { loadFailureText } from "./load_failure.js";
 import { actionRuns } from "./left.js";
 import { listMeant } from "./rows.js";
-import { placeSaid, thrownPlace } from "./place.js";
+import { pathOf, placeSaid, sourceNames, thrownPlace } from "./place.js";
 import {
   failure_data_max, failureClassOf, failureDataWrite, phaseError, textCut, unreadableError,
 } from "./failure.js";
@@ -392,7 +392,7 @@ export function registryFrom(generated: any): SidecarRegistry {
  *  or when a handler file cannot be loaded (which file and line, and why:
  *  `loadFailureText`) or the registry is refused: the original error is
  *  the thrown one's `cause`. */
-export async function generatedLoad(genPath: string): Promise<SidecarRegistry> {
+export async function generatedLoad(genPath: string, module: string): Promise<SidecarRegistry> {
   if (!existsSync(genPath)) {
     throw new Error("error[handlers_unbuilt]: the project has not been built here\n" +
       `  --> ${genPath}\n` +
@@ -401,26 +401,26 @@ export async function generatedLoad(genPath: string): Promise<SidecarRegistry> {
   }
   let generated: any;
   try {
-    generated = await import(pathToFileURL(genPath).href);
+    generated = await import(pathToFileURL(module).href);
   } catch (e: any) {
-    const message = String(e?.message ?? e);
+    const message = sourceNames(String(e?.message ?? e));
     // As the loader names it: the module's path with its links followed.
-    const generatedPath = realpathSync(genPath);
+    const modulePath = realpathSync(module);
     // What the generated module itself imports is what the build bound;
     // what a handler file imports is the developer's (`loadFailureText`).
     if (e?.code === "ERR_MODULE_NOT_FOUND" &&
-      message.endsWith(` imported from ${generatedPath}`)) {
+      message.endsWith(` imported from ${modulePath}`)) {
       throw new Error("error[handlers_stale]: a handler file was moved or deleted since the " +
         `last build\n  --> ${genPath}\n  = cause: ${message}\n` +
         "  = help: `kissly build` binds your functions as the files are now", { cause: e });
     }
     if (e instanceof SyntaxError && /does not provide an export named/.test(message) &&
-      String(e.stack).startsWith(`${generatedPath}:`)) {
+      pathOf(String(e.stack).split("\n")[0].replace(/:\d+$/, "")) === modulePath) {
       throw new Error("error[handlers_stale]: a function was renamed since the last build, or " +
         `is no longer exported\n  --> ${genPath}\n  = cause: ${message}\n` +
         "  = help: `kissly build` binds your functions as the files are now", { cause: e });
     }
-    throw new Error(await loadFailureText(e, generatedPath), { cause: e });
+    throw new Error(await loadFailureText(e, realpathSync(genPath)), { cause: e });
   }
   try {
     return registryFrom(generated);

@@ -1232,7 +1232,7 @@ export function page(ctx, page) { page.html("", {}); }
 
   const absent = projectMake({ [file]: source });
   const absentPath = join(absent, "framework/handlers.generated.ts");
-  const absentError = await thrown(() => generatedLoad(absentPath));
+  const absentError = await thrown(() => generatedLoad(absentPath, absentPath));
   rmSync(absent, { recursive: true });
   check("not built: not found", absentError ===
     "error[handlers_unbuilt]: the project has not been built here\n" +
@@ -1243,7 +1243,7 @@ export function page(ctx, page) { page.html("", {}); }
   const deleted = projectMake({ ...manifest("save"), [file]: source });
   const deletedPath = codegen(deleted);
   rmSync(join(deleted, file));
-  const deletedError = await thrown(() => generatedLoad(deletedPath));
+  const deletedError = await thrown(() => generatedLoad(deletedPath, deletedPath));
   rmSync(deleted, { recursive: true });
   check("a handler file deleted since the build: a module not found", deletedError.startsWith(
     "error[handlers_stale]: a handler file was moved or deleted since the last build\n" +
@@ -1254,7 +1254,7 @@ export function page(ctx, page) { page.html("", {}); }
   // Built, then the function renamed.
   const renamed = projectMake({ ...manifest("missing"), [file]: source });
   const renamedPath = codegen(renamed);
-  const renamedError = await thrown(() => generatedLoad(renamedPath));
+  const renamedError = await thrown(() => generatedLoad(renamedPath, renamedPath));
   rmSync(renamed, { recursive: true });
   check("a function no longer exported: named", renamedError.startsWith(
     "error[handlers_stale]: a function was renamed since the last build, or is no longer " +
@@ -1270,7 +1270,7 @@ export function page(ctx, page) { page.html("", {}); }
       "export const save = 5;"),
   });
   const refusedPath = codegen(refused);
-  const refusedError = await thrown(() => generatedLoad(refusedPath));
+  const refusedError = await thrown(() => generatedLoad(refusedPath, refusedPath));
   rmSync(refused, { recursive: true });
   check("handlers the sidecar refuses: failed to load", refusedError ===
     `error[handlers_stale]: what was built here cannot be used\n  --> ${refusedPath}\n` +
@@ -1279,7 +1279,7 @@ export function page(ctx, page) { page.html("", {}); }
 
   const loaded = projectMake({ ...manifest("save"), [file]: source });
   const loadedPath = codegen(loaded);
-  const registry = await generatedLoad(loadedPath);
+  const registry = await generatedLoad(loadedPath, loadedPath);
   rmSync(loaded, { recursive: true });
   check("a module that is right: its registry", typeof registry.phases.x.handle === "function");
 }

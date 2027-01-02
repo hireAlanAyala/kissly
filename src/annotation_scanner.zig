@@ -1963,6 +1963,8 @@ pub const ScanOptions = struct {
 /// client file the scan made are put in place
 /// (`annotation_client.swap`).
 pub const client_swap = annotation_client.swap;
+/// Where the copy is until then.
+pub const client_next_path = annotation_client.next_path_of;
 
 /// The scanner as a program of its own (`zig build scan`). Its exit
 /// code is what `main` returns: nothing below it ends the process.

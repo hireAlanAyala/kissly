@@ -28,8 +28,8 @@ request SHM name as CLI arg 1. The worker SHM name is
 `shm_open` — `/dev/shm/` on Linux, kernel-managed on macOS).
 
 The server starts the sidecar of a TypeScript project itself, in the
-project's folder (`node --import tsx
-framework/node/src/bin/framework-sidecar.ts <shm name> <socket path>`), and
+project's folder (`node --enable-source-maps
+framework/node/js/bin/framework-sidecar.js <shm name> <socket path>`), and
 gives it the same two values in its environment, as `SHM` and `SOCK`. A
 server started with `--sidecar=<path>` starts none and listens there:
 whoever starts the sidecar gives it both.
@@ -1629,8 +1629,8 @@ memory or the control socket. Both start the handlers' process with a
 pipe each way, and an adapter has a second way to start, for them:
 
 - **How it is started.** By `sh -c <command>`, in the project's folder.
-  The command of a TypeScript project is `exec node --import tsx
-  framework/node/src/bin/framework-replay.ts`; `kissly replay
+  The command of a TypeScript project is `exec node
+  --enable-source-maps framework/node/js/bin/framework-replay.js`; `kissly replay
   --handlers=<command>` takes another. Begin it with `exec`, so that the
   handlers' process is the one started, and ends with it. `SHM`, `SOCK`,
   `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS` are not part of this start.

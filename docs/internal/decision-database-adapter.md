@@ -35,6 +35,19 @@ in `src/database_guarantees.zig`, and in the page written from it,
 `database-guarantees.md`. A column of this page said it until 2026-12-27, and
 was wrong in four places a day after it was written.
 
+## Work that waits for the adapter
+
+Upgrades of the database, and what they bring, are planned here and not in the framework's
+to-dos (owner, 2027-01-01: "db upgrades should go in the db adapter plan").
+
+- [ ] **A new version of the database**: when to take it, what it changes in an answer, a
+  plan or a speed, and how it is proved on a copy of live data. SQLite is at 3.53.4.
+- [ ] **A value is held to its column's type.** An adapter says whether its database refuses
+  a wrong one. SQLite keeps the text `abc` in an INTEGER column, in silence, unless the
+  table is marked `STRICT` (tried, 2027-01-01). For SQLite: `kissly new` writes `STRICT`
+  tables, the guide says why, and then, if it is wanted, the build asks for it of a new
+  table. A table that is there already is not changed.
+
 ## The three kinds
 
 The owner: "we should have a standardized way to make the adapter show

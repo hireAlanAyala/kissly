@@ -451,17 +451,14 @@ test "scaffolded project: a new version whose handlers do not load applies no mi
     }
 
     // Version 2: the column, the handlers that read it, and a file of
-    // theirs that throws as it loads (the built copy is what runs).
+    // theirs that throws as it loads, which no build sees.
     try built.write("schema.sql", schema_2);
     try built.write(migration_2, add_weight);
-    try built.write("src/list_items.ts", list_weights_source);
+    try built.write(
+        "src/list_items.ts",
+        list_weights_source ++ "\nthrow new Error(\"no key for the payments\");\n",
+    );
     try built.build();
-    const run_copy = "framework/run/src/list_items.ts";
-    const run_source = try built.dir.readFileAlloc(arena, run_copy, 64 * 1024);
-    try built.write(run_copy, try shell.fmt(
-        "{s}\nthrow new Error(\"no key for the payments\");\n",
-        .{run_source},
-    ));
     {
         try shell.pushd(built.project);
         defer shell.popd();
