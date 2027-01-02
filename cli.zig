@@ -2122,7 +2122,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
     }
 
     var watcher: FileWatcher = undefined;
-    var build: u128 = undefined;
+    var build: server_dev_files.Build = undefined;
     {
         const lock = try project_generate(gpa, .{
             .registry_check = false,
@@ -2262,10 +2262,10 @@ const DevProcesses = struct {
     address: std.net.Address,
     /// `--address` as given, for each server that is started.
     address_given: ?[]const u8,
-    /// Of what the server was compiled from (`dev_build`). Kept here,
-    /// not read from the files at a change: `check` may have written them
-    /// again since.
-    build: u128,
+    /// The build that runs (`dev_build`): its server, and its handlers.
+    /// Kept here, not read from the files at a change: `check` may have
+    /// written them again since.
+    build: server_dev_files.Build,
     server: ?ServerChild,
     /// The handlers are starting: their process has not told the server
     /// that it is ready. A server that was just started holds who asks for
@@ -2799,11 +2799,29 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
     }) catch {};
 }
 
-/// The digest of what `dev`'s server is compiled from, as the last scan
-/// left it.
-fn dev_build() ?u128 {
-    const build = server_dev_files.Build.read(assets_path) orelse return null;
-    return build.server;
+/// The build the last scan left for `dev`'s server.
+fn dev_build() ?server_dev_files.Build {
+    return server_dev_files.Build.read(assets_path);
+}
+
+/// A save whose compile failed: the handlers that run are of the build
+/// before it, and so is their program. The scan has left the new build for
+/// the server, which would take no other from a process that starts again.
+fn dev_build_restore(build: *const server_dev_files.Build) void {
+    const path = build_dir ++ "/" ++ server_dev_files.Build.file_name;
+    const cwd = std.fs.cwd();
+    const data = build.text();
+    const result = if (cwd.writeFile(.{ .sub_path = path ++ ".next", .data = &data }))
+        cwd.rename(path ++ ".next", path)
+    else |err|
+        err;
+    result catch |err| command_error.write(stderr, .restart_failed, "the handlers that run " ++
+        "cannot start again: {s} was not written\n" ++
+        "  = cause: {s}\n" ++
+        "  = why: it names the build of the save that failed, and the server takes no other\n" ++
+        "  = help: mend the save that failed: the next build writes it again\n", .{
+        path, @errorName(err),
+    }) catch {};
 }
 
 /// A source file changed. Rescan, and sort the change by what it did
@@ -2838,12 +2856,16 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
     }) catch return error.ScanFailed;
     defer lock.release();
 
+    // Under the lock: another command may be writing a build of its own.
+    errdefer dev_build_restore(&dev.build);
+
     const build = dev_build() orelse return error.BuildUnreadable;
 
-    if (dev.build == build and dev.server != null) {
-        // Zig's bodies are compiled too: their program, beside a server that
-        // stays as it is.
+    if (dev.build.server == build.server and dev.server != null) {
+        // Zig's and Rust's bodies are compiled too: their program, beside a
+        // server that stays as it is.
         if (actions_program(gpa)) try server_compile(gpa, .server, .Debug, .baseline);
+        dev.build = build;
         try dev.sidecars_restart();
         dev.starting = .{ .timer = try std.time.Timer.start(), .rebuilt = true };
         return;

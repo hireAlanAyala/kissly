@@ -144,6 +144,59 @@ fn mistakes_expect(shell: *Shell, project: []const u8) !void {
     }
 }
 
+/// A save of the page's own code alone, which is in the program of the
+/// actions and in the engine's file, and not in the server: the same server
+/// takes the new program, and the page runs the new code. Then a save that
+/// Rust's compiler refuses: the program before it is served, also by
+/// processes that start after it.
+fn page_code_save(shell: *Shell, dev: *const ProjectServer) !void {
+    const arena = shell.arena.allocator();
+    const path = try shell.fmt("{s}/src/list_items.rs", .{dev.project});
+    const source = try std.fs.cwd().readFileAlloc(arena, path, 1 << 20);
+    const server = (try dev.dev_server_pid()).?;
+
+    const typed = "oninput=\"name = this.value\"";
+    const upper = "oninput=\"name = this.value.toUpperCase()\"";
+    const saved = try std.mem.replaceOwned(u8, arena, source, typed, upper);
+    try std.testing.expect(!std.mem.eql(u8, source, saved));
+    try std.testing.expect(!try engine_holds(dev, "toUpperCase"));
+    try std.fs.cwd().writeFile(.{ .sub_path = path, .data = saved });
+    try dev.wait_until_log_count("rebuilt\n", 1);
+    try dev.wait_until_serving();
+    try std.testing.expect(try engine_holds(dev, "toUpperCase"));
+    try std.testing.expectEqual(server, (try dev.dev_server_pid()).?);
+
+    const wrong = try std.mem.concat(arena, u8, &.{
+        try std.mem.replaceOwned(u8, arena, saved, "toUpperCase", "toLocaleUpperCase"),
+        "const WRONG: i64 = \"\";\n",
+    });
+    try std.fs.cwd().writeFile(.{ .sub_path = path, .data = wrong });
+    try dev.wait_until_log_count("build failed — still running the previous build", 1);
+    try shell.exec("pkill -KILL -P {server} -f dev/bin/actions", .{ .server = server });
+    try dev.wait_until_serving();
+    try std.testing.expect(!try engine_holds(dev, "toLocaleUpperCase"));
+
+    try std.fs.cwd().writeFile(.{ .sub_path = path, .data = source });
+    try dev.wait_until_log_count("rebuilt\n", 2);
+    try dev.wait_until_serving();
+    try std.testing.expect(!try engine_holds(dev, "toUpperCase"));
+    try std.testing.expectEqual(server, (try dev.dev_server_pid()).?);
+}
+
+/// Whether the engine's file, as the page names it now, has `code`.
+fn engine_holds(dev: *const ProjectServer, code: []const u8) !bool {
+    const page = try dev.request(.GET, "/", null);
+    try page.expect_ok();
+    const before = "<script src=";
+    const at = std.mem.indexOf(u8, page.body, before ++ "/engine-") orelse
+        return error.EngineNotNamed;
+    const address = std.mem.sliceTo(page.body[at + before.len ..], '>');
+    const file = try dev.request(.GET, address, null);
+    try std.testing.expectEqual(.ok, file.status);
+    try std.testing.expect(std.mem.indexOf(u8, file.body, "\"use strict\"") != null);
+    return std.mem.indexOf(u8, file.body, code) != null;
+}
+
 test "rust project: new, dev with a page, a worker, a failed run and a cron, replay, check" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -196,6 +249,15 @@ test "rust project: new, dev with a page, a worker, a failed run and a cron, rep
     // Every recorded CALL, given to the program again, is answered the same.
     const again = try run(shell, project, &.{ "replay", "--all" });
     try project_tests.replay_expect(again, 0, &.{" 0 different; skipped "}, &.{});
+
+    // After it: a page drawn now names another engine's file than one recorded.
+    {
+        var dev = try ProjectServer.start(shell, project);
+        defer dev.stop();
+
+        try dev.wait_until_serving();
+        try page_code_save(shell, &dev);
+    }
 
     try mistakes_expect(shell, project);
 

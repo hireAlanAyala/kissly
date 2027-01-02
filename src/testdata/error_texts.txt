@@ -120,6 +120,11 @@ error[manifest_damaged]: {s} is not what the build wrote
   = cause: {s}
   = help: run `kissly build` again: it writes the file anew
 
+error[restart_failed]: the handlers that run cannot start again: {s} was not written
+  = cause: {s}
+  = why: it names the build of the save that failed, and the server takes no other
+  = help: mend the save that failed: the next build writes it again
+
 error[project_missing]: there is no .framework file here or in a folder above, so this is not in a project
   = help: go to the project's folder, or make a project: `kissly new --ts my-app`
 

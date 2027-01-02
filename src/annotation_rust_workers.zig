@@ -334,6 +334,61 @@ fn checked(arena: std.mem.Allocator, source: []const u8) !Checked {
     return .{ .kinds = kinds, .annotations = phases.items };
 }
 
+test "a comment under an annotation in Rust: any but a directive mistyped" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const cron =
+        \\// [cron] .sweep
+        \\/// Every item is swept.
+        \\// every 10s
+        \\// Often enough.
+        \\// [worker] .charge
+        \\// Asks the bank.
+        \\// timeout 90s
+        \\/* Not asked
+        \\ * twice. */
+        \\// failed .not_charged
+        \\/// Charges the order, as [`Status`] says.
+        \\///
+        \\/// # Panics
+        \\/// Timeout of the bank's.
+        \\pub fn charge(ctx: &WorkerCtx<Charge>, db: &mut WorkerDb) -> Named {}
+        \\
+    ;
+    const found = try checked(arena, cron);
+    try testing.expectEqual(0, found.kinds.len);
+    try testing.expectEqual(2, found.annotations.len);
+    try testing.expectEqual(10_000, found.annotations[0].every_ms);
+    try testing.expectEqual(90_000, found.annotations[1].timeout_ms);
+    try testing.expectEqualStrings("not_charged", found.annotations[1].failed.?);
+    try testing.expectEqualStrings("charge", found.annotations[1].binding.function.name);
+
+    // The mistyped one is what is said, not that the worker lacks its own;
+    // of a `live` that is lost nothing else would be. An attribute goes
+    // above the annotation.
+    const live = "// [route] .list\n// match GET /\n// liev\npub fn route(_: &Request) {}\n";
+    for ([_]struct { []const u8, []const u8, diagnostic.Kind }{
+        .{ "// timeout 90s", "// timout 90s", .comment_under_annotation },
+        .{ "// timeout 90s", "/// timeout 90s", .comment_under_annotation },
+        .{ "// failed .not", "// faild .not", .comment_under_annotation },
+        .{ "// every 10s", "// evry 10s", .comment_under_annotation },
+        .{ "// [cron]", live ++ "// [cron]", .comment_under_annotation },
+        .{ "pub fn", "#[allow(unused)]\npub fn", .declaration_not_a_function },
+    }) |case| {
+        const before, const after, const kind = case;
+        errdefer std.debug.print("{s}\n", .{after});
+        const wrong = try std.mem.replaceOwned(u8, arena, cron, before, after);
+        try testing.expect(!std.mem.eql(u8, cron, wrong));
+        var diagnostics: diagnostic.List = .{};
+        var phases = std.ArrayList(Annotation).init(arena);
+        _ = try scanner.file_scan(arena, &diagnostics, 0, wrong, "src/a.rs", &phases);
+        try testing.expectEqual(1, diagnostics.errors_total);
+        try testing.expectEqual(kind, diagnostics.errors[0].kind);
+    }
+}
+
 test "a worker in Rust: what it names, in its order, and its reads" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

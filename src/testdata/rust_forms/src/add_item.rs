@@ -27,7 +27,12 @@ pub enum Status {
 }
 
 // [route] .add_item
+// An item is kept at its own address.
 // match POST /items/:id
+/// The item that the body says.
+///
+/// # Nothing
+/// Of a body with no `type` or no `cents`.
 pub fn route(req: &Request) -> Option<Routed<NewItem>> {
     let body = req.json()?;
     let r#type = body.text("type")?.to_owned();
@@ -49,6 +54,8 @@ pub fn prefetch(ctx: &PrefetchCtx<NewItem>, db: &mut PrefetchDb) -> Prefetched {
 }
 
 // [handle] .add_item
+/* Once: the same item
+ * sent again is taken. */
 pub fn handle(ctx: &HandleCtx<NewItem, Prefetched>, db: &mut WriteDb) -> Status {
     let id = ctx.id.expect("the route gives an id");
     if let Some(same) = &ctx.prefetched.same {

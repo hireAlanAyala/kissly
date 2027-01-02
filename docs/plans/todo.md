@@ -981,6 +981,9 @@ Found when every feature was held against the owner's ruling (the same page):
 - [ ] **Two lines of our log print what a visitor sent**: the start of a body that is not
   JSON (`packages/ts/src/dispatch.ts`), and the address of a request no action takes, with
   its query (`server_failures.zig`). The storage's lines leave such data out already.
+  A third: the message of a thrown error is on the log line of its failure
+  (`error[...]`, `server_failures.zig`), on a server users reach too, and so are the
+  words of a Rust `assert_eq!`, which hold both values. Not changed now (2027-01-01).
 - [ ] What an action throws is kept in the failure record and printed, whatever
   `--failures` says: the guide tells to throw ids and not people.
 - [ ] A page cannot ask that the browser does not keep it (`no-store`).

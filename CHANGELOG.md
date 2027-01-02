@@ -21,6 +21,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A Zig project's process that cannot start leaves its reason with the server, as a
     TypeScript project's does. In TypeScript, a worker written as an arrow function that named
     no action is said at its own line.
+  - Under `kissly dev`, a save of browser code that does not compile leaves the handlers that
+    run able to start again. They were refused ("build mismatch") until a save compiled.
   - Two rules of the adapter kit are still not met, and the report says which
     (`packages/kit/reports/rust.txt`). Not yet: packed files.
 

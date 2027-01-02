@@ -110,7 +110,7 @@ export function routeIdPlace(operation: string): string {
     const lines = readFileSync(join(project, file), "utf8").split("\n");
     const annotation = lines.findIndex((line) =>
       /^\s*\/\/ \[route\] \.(\w+)/.exec(line)?.[1] === operation);
-    const start = lines.findIndex((line, at) => at > annotation && /\bfunction\b/.test(line));
+    const start = declared(lines, annotation);
     if (annotation < 0 || start < 0) return "";
     // The function ends at the first line that is its closing brace.
     const end = lines.findIndex((line, at) => at > start && line.startsWith("}"));
@@ -127,6 +127,33 @@ export function routeIdPlace(operation: string): string {
   } catch {
     return "";
   }
+}
+
+/** The line an annotation's declaration begins on, whatever its form:
+ *  the first under the annotation that is code. Blank lines and comments
+ *  stand between them, a block comment of several lines too. -1 for
+ *  none. */
+function declared(lines: string[], annotation: number): number {
+  if (annotation < 0) return -1;
+  let block = false;
+  for (let at = annotation + 1; at < lines.length; at++) {
+    let rest = lines[at];
+    // Each comment that begins the line is taken off it.
+    for (;;) {
+      if (block) {
+        const end = rest.indexOf("*/");
+        if (end < 0) { rest = ""; break; }
+        rest = rest.slice(end + 2);
+        block = false;
+      }
+      rest = rest.trimStart();
+      if (!rest.startsWith("/*")) break;
+      rest = rest.slice(2);
+      block = true;
+    }
+    if (rest !== "" && !rest.startsWith("//")) return at;
+  }
+  return -1;
 }
 
 /** The file of the function that the registry imports as `alias`
@@ -152,7 +179,7 @@ export function workerPlace(worker: string): string {
     const lines = readFileSync(join(project, file), "utf8").split("\n");
     const annotation = lines.findIndex((line) =>
       /^\s*\/\/ \[worker\] \.(\w+)/.exec(line)?.[1] === worker);
-    const start = lines.findIndex((line, at) => at > annotation && !/^\s*(\/\/|$)/.test(line));
+    const start = declared(lines, annotation);
     if (annotation < 0 || start < 0) return "";
     return `${file}:${start + 1}:${lines[start].search(/\S/) + 1}`;
   } catch {

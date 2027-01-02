@@ -198,7 +198,7 @@ console.log("the line a route returns its id at:");
     mkdirSync(join(project, "src"));
     mkdirSync(join(project, "framework"));
     const here = "." + "/";
-    writeFileSync(join(project, "framework/handlers.generated.ts"), ["one", "several", "gone"]
+    writeFileSync(join(project, "framework/handlers.generated.ts"), ["one", "several", "gone", "arrow"]
       .map((name) => `import { route as route__${name} } from "${here}run/src/${name}.ts";\n`)
       .join("") + ["mail", "send"].map((name) =>
         `import { ${name} as worker__${name} } from "${here}run/src/${name}.ts";\n`).join(""));
@@ -207,6 +207,9 @@ console.log("the line a route returns its id at:");
 // failed .send_failed
 
 // Sends it.
+/* By mail. */ /* A note
+   of two lines, with a function in its words.
+ */
   export const send = async (ctx: any) => { helper(ctx); };
 
 function helper(ctx: any) { return ctx.id; }
@@ -240,7 +243,21 @@ export function route(req: any) {
   return { id: req.params.b };
 }
 `);
+    writeFileSync(join(project, "src/arrow.ts"), `// [route] .arrow
+// match POST /arrow/:id
+/*
+ * function of the route
+ */
+export const route = (req: any) => {
+  return { id: req.params.id };
+};
+
+function helper() { return { id: 1 }; }
+`);
     process.chdir(project);
+    const arrowRoute = routeIdPlace("arrow");
+    check("a route that is no `function`: its own id, not a helper's",
+      arrowRoute === "src/arrow.ts:7:12", arrowRoute);
     const one = routeIdPlace("one");
     check("the one it returns", one === "src/one.ts:10:5", one);
     const several = routeIdPlace("several");
@@ -250,7 +267,7 @@ export function route(req: any) {
     const unnamed = workerPlace("mail");
     check("a worker that named none: its function", unnamed === "src/mail.ts:7:1", unnamed);
     const arrow = workerPlace("send");
-    check("one that is no `function`: its own line, not a helper's", arrow === "src/send.ts:6:3",
+    check("one that is no `function`: its own line, not a helper's", arrow === "src/send.ts:9:3",
       arrow);
     check("a worker that is not there says none", workerPlace("nosuch") === "");
   } finally {
