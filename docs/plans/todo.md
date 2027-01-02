@@ -760,8 +760,10 @@ no license. Taking a file out hides it from now on; it stays in the history.
   - What it cannot hide: the program Kissly hands out holds each adapter's SDK, because a
     developer's computer builds with it. Rust and Zig are compiled there from source, and the
     TypeScript one is JavaScript. So whoever installs Kissly can read those.
-  - To make that less: the part all languages share is handed out compiled, and the SDK in
-    front of it stays thin. Look at it when each adapter builds for itself.
+  - [ ] To make that less (ruled by the owner the same day: "Yes do the how to hide more"):
+    the part all languages share is handed out compiled, and the SDK in front of it stays
+    thin. Being designed: what is readable on a developer's computer today, what can be
+    compiled, and what taking out our comments alone would do.
   - OWNER: do the guide for writing one (`ADAPTER.md`) and its tests stay public? Advised:
     yes, with one small example adapter, or nobody outside can add a language.
 - `cloud-offerings.md` has an older line between open and private (the scanner private too).
