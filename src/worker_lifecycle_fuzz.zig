@@ -166,8 +166,12 @@ const row_taken = "INSERT INTO login_codes (email, code, expires_at) VALUES ('t'
 /// refuses each): the run fails as if it threw.
 const answers_malformed = [_][]const u8{ "\x02", "\x00\x00", "\x00\x00\x00{}" };
 
+/// The project's operations, as the compiler counts them: a server asks its
+/// tables when it starts.
+const OperationsNamed = @import("dte/project.zig").EnumOperationsType(@import("project").Operation);
+
 /// As many dispatches as the server can hold unresolved.
-const dispatches_max = pd.entries_max(App);
+const dispatches_max = pd.entries_max(OperationsNamed);
 
 /// A request waits at most this long for its answer: past the time
 /// limit of a submitted operation that holds the mutation turn, and the
@@ -1705,7 +1709,7 @@ fn waits_check(env: *Env) void {
     var startable = false;
     var held_back = false;
     for (worker_names) |name| {
-        const worker = std.meta.stringToEnum(App.Operation, name).?;
+        const worker = App.operation_from_name(name).?;
         var runs: u8 = 0;
         for (&h.server.worker_dispatch.entries) |*entry| {
             if (entry.state == .free) continue;
@@ -1923,14 +1927,17 @@ fn failure_body_check(
     // The words of these runs need no escape in JSON.
     const uncommitted = failed.ended == .operation_failed;
     const reason_begins = if (uncommitted) "it named an action that did not commit: ." else "";
-    const reason = if (uncommitted) @tagName(dispatch.named) else pending.end_data_slice();
+    const reason = if (uncommitted)
+        App.operation_name(dispatch.named)
+    else
+        pending.end_data_slice();
     assert(std.mem.indexOfAny(u8, reason, "\"\\\n") == null);
     var expected_buf: [protocol.worker_failure_body_max]u8 = undefined;
     var expected = std.fmt.bufPrint(
         &expected_buf,
         "{{\"worker\":\"{s}\",\"ended\":\"{s}\",\"reason\":\"{s}{s}\",\"data\":{s}",
         .{
-            @tagName(dispatch.worker),
+            App.operation_name(dispatch.worker),
             @tagName(failed.ended),
             reason_begins,
             reason,
@@ -1944,7 +1951,7 @@ fn failure_body_check(
         const tail = std.fmt.bufPrint(
             expected_buf[expected.len..],
             ",\"named\":{{\"operation\":\"{s}\",\"id\":\"{x:0>32}\",\"data\":{s}}}",
-            .{ @tagName(dispatch.named), named_id, data },
+            .{ App.operation_name(dispatch.named), named_id, data },
         ) catch unreachable;
         expected = expected_buf[0 .. expected.len + tail.len];
     } else {

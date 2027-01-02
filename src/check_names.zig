@@ -109,7 +109,8 @@ pub fn of(comptime Project: type) *const Names {
 
         fn workers(arena: std.mem.Allocator) Error![]const u8 {
             var list: std.ArrayListUnmanaged(u8) = .empty;
-            for (Project.operations()) |operation| {
+            var operations = Project.operations();
+            while (operations.next()) |operation| {
                 if (!operation.is_worker()) continue;
                 if (list.items.len > 0) try list.appendSlice(arena, ", ");
                 try list.appendSlice(arena, Project.operation_name(operation));

@@ -16,6 +16,7 @@ const builtin = @import("builtin");
 const posix = std.posix;
 const assert = std.debug.assert;
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const c = @import("dte/sqlite.zig").c;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const TestHarness = sidecar_harness.TestHarness;
@@ -23,7 +24,7 @@ const lamp_read = sidecar_harness.lamp_read;
 
 const Road = enum { request, named, cron };
 
-const purge: App.Operation = .purge_login_codes;
+const purge: App.Operation = ops.purge_login_codes;
 
 const answer_named: sidecar_harness.WorkerAnswer = .{ .named = .{
     .operation = sidecar_harness.worker_named,

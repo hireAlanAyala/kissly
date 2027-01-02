@@ -65,9 +65,13 @@ const sidecar_message_bytes = @sizeOf(std.meta.Elem(@FieldType(
 )));
 const sidecar_messages_bytes = @as(u64, SidecarBus.messages_max) * sidecar_message_bytes;
 
+/// The project's operations, as the compiler counts them: a server asks its
+/// tables when it starts.
+const OperationsNamed = @import("dte/project.zig").EnumOperationsType(@import("project").Operation);
+
 /// How many dispatches the example's index has room for: as many for
 /// each of its workers.
-const pending_entries: u64 = pd.entries_max(App);
+const pending_entries: u64 = pd.entries_max(OperationsNamed);
 const workers: u64 = @divExact(pending_entries, constants.worker_dispatches_max);
 const pending_bytes = @sizeOf(App.Wal.PendingIndex) + pending_entries * @sizeOf(pd.PendingDispatch);
 

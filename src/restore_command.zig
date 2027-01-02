@@ -1119,7 +1119,8 @@ test "restore: what a start runs: all for a site, none for a trial or no word, o
     try restore(env.arena(), env.out(), env.out(), env.data, env.file, .trial);
     const trial = try start_reads(db);
     try testing.expect(trial.runs.trial);
-    for (App.operations()) |operation| {
+    var operations = App.operations();
+    while (operations.next()) |operation| {
         try testing.expect(!trial.runs.has(operation));
     }
 

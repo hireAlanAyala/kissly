@@ -9,6 +9,9 @@ const Crc32 = std.hash.crc.Crc32;
 const protocol = @import("dte/protocol.zig");
 const failure_record = @import("dte/failure_record.zig");
 const App = @import("app.zig");
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
+const operation_named = @import("project_names.zig").operation_named;
 const SimIO = @import("sim_io.zig").SimIO;
 const build_wire_frame_into = @import("sim_io.zig").build_wire_frame_into;
 const marks = @import("dte/marks.zig");
@@ -40,20 +43,19 @@ test "project: the server under test is a TypeScript project's" {
     const dispatch = App.handler_dispatch;
     try std.testing.expect(dispatch.has_sidecar_handlers);
     try std.testing.expect(App.routes.len > 0);
-    try std.testing.expect(!dispatch.is_sidecar_operation(native_operation));
+    try std.testing.expect(!App.operation_is_sidecar(native_operation));
     try std.testing.expect(App.prefetch_specs[@intFromEnum(native_operation)] == null);
-    inline for (@typeInfo(App.Operation).@"enum".fields) |field| {
-        const operation: App.Operation = @enumFromInt(field.value);
+    inline for (project_names.operations_all) |operation| {
         if (operation == native_operation) continue;
-        try std.testing.expect(comptime dispatch.is_sidecar_operation(operation));
-        try std.testing.expect(dispatch.HandlerType(operation) == void);
+        try std.testing.expect(App.operation_is_sidecar(operation));
+        try std.testing.expect(dispatch.HandlerType(operation_named(operation)) == void);
         // Its workers are known, and have no route.
         if (operation.is_worker()) {
             for (App.routes) |route| try std.testing.expect(route.operation != operation);
         }
     }
     try std.testing.expect(worker_operation.is_worker());
-    try std.testing.expect(!App.Operation.get_product.is_worker());
+    try std.testing.expect(!ops.get_product.is_worker());
     try std.testing.expectEqual(@as(usize, 0), @sizeOf(std.meta.FieldType(
         dispatch.PrefetchCache,
         .get_product,
@@ -62,12 +64,12 @@ test "project: the server under test is a TypeScript project's" {
     // One query table entry per operation value; the server runs
     // queries ahead of the handler where the scan found them.
     var value_max: usize = 0;
-    inline for (@typeInfo(App.Operation).@"enum".fields) |field| {
-        value_max = @max(value_max, field.value);
+    for (project_names.operations_all) |operation| {
+        value_max = @max(value_max, @intFromEnum(operation));
     }
     try std.testing.expectEqual(value_max + 1, App.prefetch_specs.len);
     try std.testing.expect(App.prefetch_specs[@intFromEnum(App.Operation.root)] == null);
-    try std.testing.expect(App.prefetch_specs[@intFromEnum(App.Operation.get_product)] != null);
+    try std.testing.expect(App.prefetch_specs[@intFromEnum(ops.get_product)] != null);
 
     // Its tables are compiled in, as every project's.
     try std.testing.expect(App.schema.migrations.len > 0);
@@ -682,7 +684,7 @@ test "sidecar: a read operation that returns a write is refused" {
     // .logout, asked for by a POST, is a read: the server took no write
     // lock, opened no transaction and will append no WAL entry for it.
     // (A GET's is refused for being one: `get_writes`.)
-    assert(!App.Operation.logout.is_mutation());
+    assert(!ops.logout.is_mutation());
     const row_insert = "INSERT INTO login_codes (email, code, expires_at) VALUES ('a', 'b', 1);";
     try std.testing.expect(h.storage.execute(row_insert, .{}));
     h.sidecar.write_sql = "DELETE FROM login_codes";
@@ -1452,7 +1454,7 @@ test "request: an answer stored before its process ended is taken, once" {
             h.connect_sidecar();
             h.connect_http();
             h.sidecar.enabled = false;
-            h.sidecar.dispatch_worker_name = @tagName(worker_operation);
+            h.sidecar.dispatch_worker_name = App.operation_name(worker_operation);
             h.inject_post();
             h.run_server_until(TestHarness.handler_pending);
             const op = h.wal.?.op;

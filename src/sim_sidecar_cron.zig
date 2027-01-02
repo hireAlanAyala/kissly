@@ -14,6 +14,8 @@ const failure_record = @import("dte/failure_record.zig");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
+const operation_number = @import("project_names.zig").operation_number;
 const project = @import("project");
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
@@ -24,8 +26,8 @@ const run_server_ticks = sidecar_harness.run_server_ticks;
 const fill_pending_index = sidecar_harness.fill_pending_index;
 const CallFor = sidecar_harness.SimSidecar.CallFor;
 
-const purge: App.Operation = .purge_login_codes;
-const second: App.Operation = project.cron_second;
+const purge: App.Operation = ops.purge_login_codes;
+const second: App.Operation = operation_number(project.cron_second);
 
 comptime {
     // The two, in the table's order: the second's value is the lower.

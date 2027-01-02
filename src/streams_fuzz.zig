@@ -84,6 +84,8 @@ const sse = @import("dte/sse.zig");
 const time_mod = @import("dte/time.zig");
 const wal_mod = @import("dte/wal.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
+const operation_named = @import("project_names.zig").operation_named;
 const project = @import("project");
 const sim_io = @import("sim_io.zig");
 const auth = @import("dte/auth.zig");
@@ -101,7 +103,7 @@ const EntryHeader = wal_mod.EntryHeader;
 const log = std.log.scoped(.fuzz);
 
 /// Comptime: the checksum walks the operations' names.
-const registry_checksum = protocol.registry_checksum(App.Operation);
+const registry_checksum = protocol.registry_checksum(project.Operation);
 
 const sidecar_client: usize = 0;
 /// The clients that send writes: every SimIO client of large buffers
@@ -151,9 +153,9 @@ comptime {
     assert(window_ticks > 4 * prompt_ticks);
     assert(hold_ticks > 2);
     assert(requests_max > 4 * request_ticks_max * clients_max);
-    assert(App.is_live(project.live_operation_account));
     assert(project.live_operation_account == .get_product_inventory);
-    assert(!App.is_live(.transfer_inventory));
+    assert(App.is_live(ops.get_product_inventory));
+    assert(!App.is_live(ops.transfer_inventory));
 }
 
 /// The most data a RESULT carries.
@@ -1276,7 +1278,7 @@ fn commit_apply(env: *Env, entry: []const u8) void {
     assert(header.entry_flags == .normal);
     assert(header.dispatch_count == 0);
     assert(header.completes_op == 0);
-    assert(header.operation == @intFromEnum(App.Operation.transfer_inventory));
+    assert(header.operation == @intFromEnum(ops.transfer_inventory));
     assert(header.write_count == 1);
     const tag = write_tag(header.body_sections(entry).?);
     const request = request_get(env, tag) orelse std.debug.panic(
@@ -2445,7 +2447,7 @@ fn call_read(taken: shm_process.Call) Call {
 fn call_watcher(env: *Env, call: Call) ?u8 {
     if (call.function != .handle_render) return null;
     const seen = HandleRender.parse(call.args);
-    if (seen.operation != .get_product_inventory) return null;
+    if (seen.operation != ops.get_product_inventory) return null;
     const ask = ask_of_path(seen.path);
     assert(ask.watcher < env.swarm.watchers_count);
     const watcher = &env.watchers[ask.watcher];
@@ -2502,7 +2504,7 @@ fn call_answer(env: *Env, taken: shm_process.Call) void {
         // answers dispatches a worker, so no operation is ever submitted.
         .submitted_prefetch => {
             const operation = std.mem.readInt(u16, call.args[0..2], .big);
-            assert(App.is_cron(@enumFromInt(operation)));
+            assert(App.is_cron(App.operation_from_value(operation).?));
             result_write(env, call, .success, "\x00\x00");
         },
     }
@@ -2541,12 +2543,12 @@ const HandleRender = struct {
 fn handle_render_answer(env: *Env, call: Call) void {
     const seen = HandleRender.parse(call.args);
     if (App.is_cron(seen.operation)) return cron_answer(env, call, seen);
-    switch (seen.operation) {
+    switch (operation_named(seen.operation)) {
         .transfer_inventory => transfer_answer(env, call, seen),
         .get_product_inventory => stream_answer(env, call, seen),
         else => std.debug.panic(
             "streams fuzz: a handle_render CALL of {s}, which no request makes",
-            .{@tagName(seen.operation)},
+            .{App.operation_name(seen.operation)},
         ),
     }
 }

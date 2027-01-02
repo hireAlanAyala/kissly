@@ -92,14 +92,44 @@ pub fn operation_from_name(name: []const u8) ?Operation {
 }
 
 /// The operations there are, `root` first, in the order of their values.
-pub fn operations() []const Operation {
-    return operations_list;
+pub fn operations() OperationsIterator {
+    return .{};
 }
 
+/// An iterator, and not a list: the tables have a place for each number, and
+/// an operation that is gone leaves its own empty.
+pub const OperationsIterator = struct {
+    value: u32 = 0,
+
+    pub fn next(iterator: *OperationsIterator) ?Operation {
+        const said = tables().operations;
+        while (iterator.value < said.len) {
+            const value: protocol.OperationValue = @intCast(iterator.value);
+            iterator.value += 1;
+            if (said[value].exists) return @enumFromInt(value);
+        }
+        return null;
+    }
+};
+
 /// The statuses there are, in the order of their values.
-pub fn statuses() []const Status {
-    return &statuses_list;
+pub fn statuses() StatusesIterator {
+    return .{};
 }
+
+pub const StatusesIterator = struct {
+    value: u32 = 0,
+
+    pub fn next(iterator: *StatusesIterator) ?Status {
+        const names = tables().status_names;
+        while (iterator.value < names.len) {
+            const value: u16 = @intCast(iterator.value);
+            iterator.value += 1;
+            if (names[value].len > 0) return @enumFromInt(value);
+        }
+        return null;
+    }
+};
 
 /// One past the highest value an operation has: the length of a table by
 /// value, which may have places no operation has the value of.
@@ -124,29 +154,6 @@ pub fn operation_is_native(operation: Operation) bool {
 pub fn operation_is_sidecar(operation: Operation) bool {
     return !operation_is_native(operation);
 }
-
-/// The compiler's, as the types are. The tables' are the same.
-const operations_list = project_shapes.EnumOperationsType(Operation).operations();
-
-const statuses_list = list: {
-    @setEvalBranchQuota(project_shapes.branches_max);
-    const values_end = end: {
-        var end: u32 = 0;
-        for (std.enums.values(Status)) |status| end = @max(end, @intFromEnum(status) + 1);
-        break :end end;
-    };
-    var by_value = [_]?Status{null} ** values_end;
-    for (std.enums.values(Status)) |status| by_value[@intFromEnum(status)] = status;
-
-    var list: [std.enums.values(Status).len]Status = undefined;
-    var index: u32 = 0;
-    for (by_value) |status_maybe| {
-        list[index] = status_maybe orelse continue;
-        index += 1;
-    }
-    assert(index == list.len);
-    break :list list;
-};
 
 /// The most bytes of an HTTP request's body the server reads. A longer
 /// body is not read: its request is answered that it is too large, with
@@ -274,8 +281,8 @@ comptime {
     @setEvalBranchQuota(project_shapes.branches_max);
     project_shapes.size_check(Operation, Status);
     // What a name is written into is sized by this, for any project.
-    for (operations_list) |operation| {
-        assert(@tagName(operation).len <= protocol.operation_name_max);
+    for (@typeInfo(Operation).@"enum".fields) |field| {
+        assert(field.name.len <= protocol.operation_name_max);
     }
     project_shapes.routes_check(routes);
 

@@ -51,7 +51,7 @@ const Bench = @import("dte/bench.zig");
 
 const http = @import("dte/http.zig");
 const route_table = @import("dte/route_table.zig");
-const message = @import("project").message;
+const ops = @import("project_names.zig").ops;
 const gen = @import("app.zig");
 
 const repetitions = 35;
@@ -66,26 +66,26 @@ const budget_ns_smoke_max: stdx.Duration = .{ .ns = 25_000 };
 const Probe = struct {
     method: http.Method,
     path: []const u8,
-    expect: ?message.Operation, // null = expected unmatched
+    expect: ?gen.Operation, // null = expected unmatched
 };
 
 const id = "0123456789abcdef0123456789abcdef";
 
 const probes = [_]Probe{
-    .{ .method = .get, .path = "/products", .expect = .list_products },
-    .{ .method = .get, .path = "/products/" ++ id, .expect = .get_product },
+    .{ .method = .get, .path = "/products", .expect = ops.list_products },
+    .{ .method = .get, .path = "/products/" ++ id, .expect = ops.get_product },
     .{
         .method = .post,
         .path = "/collections/" ++ id ++ "/products/p9",
-        .expect = .add_collection_member,
+        .expect = ops.add_collection_member,
     },
     .{ .method = .get, .path = "/definitely-not-a-route/extra", .expect = null },
-    .{ .method = .get, .path = "/", .expect = .page_load_dashboard },
+    .{ .method = .get, .path = "/", .expect = ops.page_load_dashboard },
 };
 
 /// As the server asks it (`server.zig`, `app.zig`), of a path it did not
 /// know when it was compiled.
-fn route_find(method: http.Method, path: []const u8) ?message.Operation {
+fn route_find(method: http.Method, path: []const u8) ?gen.Operation {
     @setEvalBranchQuota(100_000);
     const found = route_table.find(gen.routes, method, path) orelse return null;
     // By the index alone, as the server's switch: no copy of the table.

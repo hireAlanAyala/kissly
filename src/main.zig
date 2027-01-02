@@ -1052,7 +1052,8 @@ fn worker_processes_count(opts: ServerOptions, runs: *const start_runs.Runs) u8 
 
 /// Whether this start runs any of the project's workers.
 fn workers_run(runs: *const start_runs.Runs) bool {
-    for (start_runs.Runs.operations()) |operation| {
+    var operations = start_runs.Runs.operations();
+    while (operations.next()) |operation| {
         if (operation.is_worker() and runs.has(operation)) return true;
     }
     return false;

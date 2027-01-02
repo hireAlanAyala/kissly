@@ -126,7 +126,8 @@ fn is_kind(operation: App.Operation, kind: Kind) bool {
 /// them its start runs (`named`) or does not.
 fn count(kind: Kind, runs: ?*const Runs, named: bool) u32 {
     var total: u32 = 0;
-    for (Runs.operations()) |operation| {
+    var operations = Runs.operations();
+    while (operations.next()) |operation| {
         if (!is_kind(operation, kind)) continue;
         if (runs) |given| {
             if (given.has(operation) != named) continue;
@@ -139,7 +140,8 @@ fn count(kind: Kind, runs: ?*const Runs, named: bool) u32 {
 /// Their names, in the operations' order, with commas; `none` for none.
 fn list_write(writer: anytype, kind: Kind, runs: ?*const Runs, named: bool) !void {
     var written: u32 = 0;
-    for (Runs.operations()) |operation| {
+    var operations = Runs.operations();
+    while (operations.next()) |operation| {
         if (!is_kind(operation, kind)) continue;
         if (runs) |given| {
             if (given.has(operation) != named) continue;
@@ -172,7 +174,8 @@ const NamesAll = struct {
 /// word.
 fn example() []const u8 {
     for ([_]Kind{ .worker, .cron }) |kind| {
-        for (Runs.operations()) |operation| {
+        var operations = Runs.operations();
+        while (operations.next()) |operation| {
             if (is_kind(operation, kind)) return App.operation_name(operation);
         }
     }
@@ -314,7 +317,8 @@ pub fn said_write(writer: anytype, runs: *const Runs, word: Word, context: *cons
     try writer.writeAll("; workers ");
     try list_write(writer, .worker, runs, false);
     try writer.writeAll("\n");
-    for (Runs.operations()) |operation| {
+    var operations = Runs.operations();
+    while (operations.next()) |operation| {
         if (!App.is_cron(operation) or !runs.has(operation)) continue;
         try writer.print("this start runs the cron {s}: now, and every ", .{
             App.operation_name(operation),
@@ -351,7 +355,8 @@ const testing = std.testing;
 /// A cron and a worker of the project the tests are compiled with, when
 /// it has them.
 fn first(kind: Kind) ?App.Operation {
-    for (Runs.operations()) |operation| {
+    var operations = Runs.operations();
+    while (operations.next()) |operation| {
         if (is_kind(operation, kind)) return operation;
     }
     return null;
@@ -362,7 +367,8 @@ test "start runs: a database never put back, or put back as the site, runs every
         try testing.expect(!word.holds());
         const found = read(null, word);
         try testing.expect(!found.runs.trial);
-        for (Runs.operations()) |operation| {
+        var operations = Runs.operations();
+        while (operations.next()) |operation| {
             try testing.expect(found.runs.has(operation));
         }
         // And refuses names: a flag that did nothing would look like a wall.
@@ -375,12 +381,14 @@ test "start runs: a trial, and a database with no word, run nothing but what is 
         try testing.expect(word.holds());
         const found = read(null, word);
         try testing.expect(found.runs.trial);
-        for (Runs.operations()) |operation| {
+        var operations = Runs.operations();
+        while (operations.next()) |operation| {
             try testing.expect(!found.runs.has(operation));
         }
         const worker = first(.worker) orelse continue;
         const named = read(@tagName(worker), word);
-        for (Runs.operations()) |operation| {
+        operations = Runs.operations();
+        while (operations.next()) |operation| {
             try testing.expectEqual(operation == worker, named.runs.has(operation));
         }
     }

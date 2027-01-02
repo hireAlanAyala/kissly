@@ -21,6 +21,8 @@ const failure_record = @import("dte/failure_record.zig");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
+const operation_number = @import("project_names.zig").operation_number;
 const auth = @import("dte/auth.zig");
 const constants = @import("dte/constants.zig");
 const http = @import("dte/http.zig");
@@ -47,11 +49,14 @@ const sim_page = "<div>sim</div>";
 pub const client_first = SimIO.client_small_first;
 const ticks_max = TestHarness.max_wait_ticks;
 
+const live_one_trip = operation_number(project.live_operation);
+const live_two_trips = operation_number(project.live_operation_two_trips);
+
 comptime {
-    assert(App.is_live(project.live_operation));
-    assert(App.is_live(project.live_operation_two_trips));
-    assert(!App.is_live(.list_products));
-    assert(!App.is_live(.list_collections));
+    assert(App.is_live(live_one_trip));
+    assert(App.is_live(live_two_trips));
+    assert(!App.is_live(ops.list_products));
+    assert(!App.is_live(ops.list_collections));
     assert(SimIO.max_clients - client_first > constants.live_streams_max);
 }
 
@@ -224,7 +229,7 @@ test "streams: a two-trip live route keeps the tables its declared queries read"
     defer h.deinit();
 
     h.connect_sidecar();
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.sidecar.route_query_sql = "SELECT id, name FROM collections";
     try stream_open(&h, client_first, collection_path);
     try expect_stream(&h, client_first, 0);
@@ -712,7 +717,7 @@ test "streams: a first render that fails is told to ask again, and frees the pla
         if (failure == .time_limit) {
             try std.testing.expectEqual(@as(u64, 1), metric(&h, .stream_pauses));
             for (0..constants.live_pause_min_ticks + 1) |_| {
-                if (pause_ticks_of(&h, project.live_operation) == 0) break;
+                if (pause_ticks_of(&h, live_one_trip) == 0) break;
                 h.tick_server();
             } else return error.TestUnexpectedResult;
         } else {
@@ -1123,7 +1128,7 @@ test "streams: a two-trip live route is rendered again when a table it declared 
 
     h.connect_sidecar();
     h.connect_http();
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.sidecar.route_query_sql = "SELECT id, name FROM collections";
     try stream_open(&h, client_first, collection_path);
     h.sidecar.page = "<div>two</div>";
@@ -1490,7 +1495,7 @@ fn run_server_and_sidecar(h: *TestHarness, ticks: u32) void {
 // refused.
 // =====================================================================
 
-pub fn pause_ticks_of(h: *const TestHarness, operation: project.Operation) u32 {
+pub fn pause_ticks_of(h: *const TestHarness, operation: App.Operation) u32 {
     return h.server.live.streams.pause_ticks(@intFromEnum(operation));
 }
 
@@ -1511,7 +1516,7 @@ test "streams: a render past the time limit pauses its operation, doubling; a pa
 
     h.connect_sidecar();
     h.connect_http();
-    h.sidecar.route_operation = project.live_operation_two_trips;
+    h.sidecar.route_operation = live_two_trips;
     h.sidecar.route_query_sql = "SELECT id, name FROM collections";
     // Stream a, of the one-trip live operation; stream b, of the other.
     h.io.cookie = cookie_of(0xa);
@@ -1530,10 +1535,10 @@ test "streams: a render past the time limit pauses its operation, doubling; a pa
     try mark.expect_hit();
     try std.testing.expectEqual(@as(u32, 1), h.sidecar.hang_calls);
     try std.testing.expectEqual(@as(u64, 1), metric(&h, .stream_pauses));
-    const paused = pause_ticks_of(&h, project.live_operation);
+    const paused = pause_ticks_of(&h, live_one_trip);
     try std.testing.expect(paused + 2 >= constants.live_pause_min_ticks);
     try std.testing.expect(paused <= constants.live_pause_min_ticks);
-    try std.testing.expectEqual(@as(u32, 0), pause_ticks_of(&h, project.live_operation_two_trips));
+    try std.testing.expectEqual(@as(u32, 0), pause_ticks_of(&h, live_two_trips));
     h.sidecar_replace_closed();
     try std.testing.expectEqual(@as(usize, 1), h.kills().len);
 
@@ -1548,7 +1553,7 @@ test "streams: a render past the time limit pauses its operation, doubling; a pa
     try wait_closed(&h, refused, true);
     try mark_refused.expect_hit();
     const retry = try refusal_retry(&h, refused);
-    try std.testing.expect(retry >= pause_ticks_of(&h, project.live_operation) * constants.tick_ms);
+    try std.testing.expect(retry >= pause_ticks_of(&h, live_one_trip) * constants.tick_ms);
     try std.testing.expectEqual(calls, h.sidecar.call_times_count);
     try std.testing.expectEqual(@as(u64, 1), metric(&h, .streams_refused_paused));
     try std.testing.expectEqual(@as(u64, 0), streams_refused(&h));
@@ -1569,14 +1574,14 @@ test "streams: a render past the time limit pauses its operation, doubling; a pa
 
     // Stream a stays due, and no CALL of it is made until the pause ends.
     try std.testing.expect(h.server.live.streams.entries[0].due);
-    while (pause_ticks_of(&h, project.live_operation) > 0) {
+    while (pause_ticks_of(&h, live_one_trip) > 0) {
         try std.testing.expectEqual(@as(u32, 1), h.sidecar.hang_calls);
         h.tick_all();
     }
     // Then it is tried, hangs again: the pause doubles.
     try run_until_killed(&h, 2);
     try std.testing.expectEqual(@as(u32, 2), h.sidecar.hang_calls);
-    const doubled = pause_ticks_of(&h, project.live_operation);
+    const doubled = pause_ticks_of(&h, live_one_trip);
     try std.testing.expect(doubled + 2 >= 2 * constants.live_pause_min_ticks);
     try std.testing.expect(doubled <= 2 * constants.live_pause_min_ticks);
     h.sidecar_replace_closed();
@@ -1592,7 +1597,7 @@ test "streams: a render past the time limit pauses its operation, doubling; a pa
     } else return error.TestUnexpectedResult;
     try std.testing.expectEqual(@as(u32, 2), h.sidecar.hang_calls);
     try std.testing.expectEqual(@as(u32, 0), h.server.live.streams.pauses[
-        @intFromEnum(project.live_operation)
+        @intFromEnum(live_one_trip)
     ].time_limits);
     try std.testing.expectEqual(@as(usize, 2), h.kills().len);
     run_server_and_sidecar(&h, 4);

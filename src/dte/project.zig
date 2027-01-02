@@ -92,6 +92,10 @@ pub fn EnumOperationsType(comptime OperationEnum: type) type {
     return struct {
         pub const Operation = OperationEnum;
 
+        comptime {
+            assert(@typeInfo(Operation).@"enum".is_exhaustive);
+        }
+
         const by_value = operations_by_value(Operation, protocol.operations_max + 1);
 
         const values_end = end: {
@@ -129,15 +133,28 @@ pub fn EnumOperationsType(comptime OperationEnum: type) type {
         }
 
         pub fn operation_from_name(name: []const u8) ?Operation {
-            for (operations()) |operation| {
+            for (list) |operation| {
                 if (std.mem.eql(u8, operation_name(operation), name)) return operation;
             }
             return null;
         }
 
-        pub fn operations() []const Operation {
-            return &list;
+        /// The operations, in the order of their values.
+        pub fn operations() OperationsIterator {
+            return .{};
         }
+
+        pub const OperationsIterator = struct {
+            index: u32 = 0,
+
+            pub fn next(iterator: *OperationsIterator) ?Operation {
+                if (iterator.index == list.len) return null;
+                assert(iterator.index < list.len);
+                const operation = list[iterator.index];
+                iterator.index += 1;
+                return operation;
+            }
+        };
 
         pub fn operation_values_end() u32 {
             return values_end;

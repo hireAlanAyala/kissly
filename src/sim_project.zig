@@ -51,7 +51,7 @@ const write_places = @import("dte/write_places.zig");
 pub const Server = @import("dte/server.zig").ServerType(App, SimIO, App.Storage);
 const StateMachine = @import("state_machine.zig").StateMachineType(App.Storage);
 
-const registry_checksum = protocol.registry_checksum(App.Operation);
+const registry_checksum = App.registry_checksum;
 
 const http_listen_fd = 1;
 const sidecar_listen_fd = 2;
@@ -839,7 +839,7 @@ pub fn SimulationType(comptime Driver: type) type {
                 args[protocol.operation_context_size..][0..size],
                 .big,
             );
-            return @enumFromInt(value);
+            return App.operation_from_value(value).?;
         }
 
         /// The worker processes: each takes the run it is sent, and the

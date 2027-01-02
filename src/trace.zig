@@ -423,9 +423,11 @@ pub fn answers_write(
 ) !void {
     assert(tracer.answers.len % tracer.answers_statuses == 0);
     // Bounded: 1,000 actions by 1,000 statuses at the most.
-    for (App.operations()) |operation| {
+    var operations = App.operations();
+    while (operations.next()) |operation| {
         const first = @as(usize, @intFromEnum(operation)) * tracer.answers_statuses;
-        for (App.statuses()) |status| {
+        var statuses = App.statuses();
+        while (statuses.next()) |status| {
             const answers = tracer.answers[first + @intFromEnum(status)];
             if (answers.count == 0) {
                 assert(answers.bytes == 0);
@@ -664,6 +666,8 @@ pub fn timing(tracer: *Tracer, event_timing: EventTiming, duration: Duration) vo
     }
 }
 
+const project_names = @import("project_names.zig");
+const ops = project_names.ops;
 const time_mod = @import("dte/time.zig");
 const init_time = time_mod.init_time;
 
@@ -814,10 +818,10 @@ test "gauge sets last value, count accumulates" {
     );
 
     // Count: cumulative. Per-operation counter uses domain type directly.
-    tracer.count(.{ .requests_by_operation = .{ .operation = .create_product } }, 3);
-    tracer.count(.{ .requests_by_operation = .{ .operation = .create_product } }, 7);
+    tracer.count(.{ .requests_by_operation = .{ .operation = ops.create_product } }, 3);
+    tracer.count(.{ .requests_by_operation = .{ .operation = ops.create_product } }, 7);
     const count_slot = (EventMetric{
-        .requests_by_operation = .{ .operation = .create_product },
+        .requests_by_operation = .{ .operation = ops.create_product },
     }).slot();
     try std.testing.expectEqual(
         @as(EventMetricAggregate.ValueType, 10),
@@ -825,9 +829,9 @@ test "gauge sets last value, count accumulates" {
     );
 
     // Different operation → different slot.
-    tracer.count(.{ .requests_by_operation = .{ .operation = .list_products } }, 1);
+    tracer.count(.{ .requests_by_operation = .{ .operation = ops.list_products } }, 1);
     const other_slot = (EventMetric{
-        .requests_by_operation = .{ .operation = .list_products },
+        .requests_by_operation = .{ .operation = ops.list_products },
     }).slot();
     try std.testing.expect(count_slot != other_slot);
     try std.testing.expectEqual(
@@ -844,12 +848,12 @@ test "emit_metrics resets gauges and counters" {
     defer tracer.deinit(std.testing.allocator);
 
     tracer.gauge(.connections_active, 5);
-    tracer.count(.{ .requests_by_operation = .{ .operation = .create_product } }, 1);
+    tracer.count(.{ .requests_by_operation = .{ .operation = ops.create_product } }, 1);
     tracer.emit_metrics();
 
     const gauge_slot = (EventMetric{ .connections_active = {} }).slot();
     const count_slot = (EventMetric{
-        .requests_by_operation = .{ .operation = .create_product },
+        .requests_by_operation = .{ .operation = ops.create_product },
     }).slot();
     try std.testing.expect(tracer.events_metric[gauge_slot] == null);
     try std.testing.expect(tracer.events_metric[count_slot] == null);
@@ -919,14 +923,14 @@ test "a request's line: its time, its queries' time, its visitor, action and sta
     try std.testing.expectEqual(null, tracer.requests[1]);
     tracer.request_queries_start(1);
     tracer.request_queries_stop(1);
-    tracer.request_stop(1, .create_product, .ok, 7, 100);
+    tracer.request_stop(1, ops.create_product, .ok, 7, 100);
 
     tracer.options.writer = written.writer().any();
     tracer.options.requests_only = true;
     // One that began before the trace did has no line.
     tracer.request_queries_start(1);
     tracer.request_queries_stop(1);
-    tracer.request_stop(1, .create_product, .ok, 7, 100);
+    tracer.request_stop(1, ops.create_product, .ok, 7, 100);
     try std.testing.expectEqualStrings("", written.items);
 
     time.tick();
@@ -943,7 +947,7 @@ test "a request's line: its time, its queries' time, its visitor, action and sta
     tracer.request_queries_start(1);
     time.tick();
     tracer.request_queries_stop(1);
-    tracer.request_stop(1, .create_product, .ok, 7, 100);
+    tracer.request_stop(1, ops.create_product, .ok, 7, 100);
     try std.testing.expectEqualStrings("request 1 5 3 7 create_product ok\n", written.items);
     try std.testing.expectEqual(null, tracer.requests[1]);
 
@@ -952,10 +956,10 @@ test "a request's line: its time, its queries' time, its visitor, action and sta
     written.clearRetainingCapacity();
     tracer.request_start(1);
     tracer.cancel_slot(1);
-    tracer.request_stop(1, .create_product, .ok, 7, 100);
+    tracer.request_stop(1, ops.create_product, .ok, 7, 100);
     tracer.request_start(0);
     tracer.requests_forget();
-    tracer.request_stop(0, .create_product, .ok, 7, 100);
+    tracer.request_stop(0, ops.create_product, .ok, 7, 100);
     try std.testing.expectEqualStrings("", written.items);
 }
 
@@ -970,23 +974,23 @@ test "answers counted: by action and status, their bytes, how each is reached, a
 
     const Route = struct { operation: Operation, method: enum { get, post, put } };
     const methods = comptime answers_methods(&[_]Route{
-        .{ .operation = .create_product, .method = .post },
-        .{ .operation = .list_products, .method = .get },
-        .{ .operation = .get_product, .method = .get },
-        .{ .operation = .get_product, .method = .put },
+        .{ .operation = ops.create_product, .method = .post },
+        .{ .operation = ops.list_products, .method = .get },
+        .{ .operation = ops.get_product, .method = .get },
+        .{ .operation = ops.get_product, .method = .put },
     });
-    try std.testing.expectEqual(AnswersMethod.both, methods[@intFromEnum(Operation.get_product)]);
+    try std.testing.expectEqual(AnswersMethod.both, methods[@intFromEnum(ops.get_product)]);
     try std.testing.expectEqual(AnswersMethod.none, methods[@intFromEnum(Operation.root)]);
 
     try tracer.answers_write(written.writer(), &methods);
     try std.testing.expectEqualStrings("", written.items);
 
-    tracer.answer_count(.list_products, .ok, 300);
-    tracer.answer_count(.create_product, .ok, 100);
-    tracer.answer_count(.create_product, .ok, 150);
-    tracer.answer_count(.create_product, .not_found, 80);
+    tracer.answer_count(ops.list_products, .ok, 300);
+    tracer.answer_count(ops.create_product, .ok, 100);
+    tracer.answer_count(ops.create_product, .ok, 150);
+    tracer.answer_count(ops.create_product, project_names.statuses.not_found, 80);
     // A request's line counts its answer, with or without a trace.
-    tracer.request_stop(1, .get_product, .ok, 7, 4000);
+    tracer.request_stop(1, ops.get_product, .ok, 7, 4000);
     try tracer.answers_write(written.writer(), &methods);
     try std.testing.expectEqualStrings(
         "answers create_product ok other 2 250\n" ++
@@ -1007,19 +1011,23 @@ test "metrics by operation and status: each one's line names it, in the order of
     var tracer = try Tracer.init(std.testing.allocator, sim.time(), .{});
     defer tracer.deinit(std.testing.allocator);
 
-    // The enums are still compiled in: what they say is what the tables
-    // must. The server's own code asks the tables alone.
-    for (std.enums.values(Operation)) |operation| {
+    // The project file's own enums: what they say is what the tables must.
+    // The server's own code asks the tables alone.
+    const project = @import("project");
+    const operations = std.enums.values(project.Operation);
+    const statuses = std.enums.values(project.Status);
+    for (operations) |named| {
+        const operation: Operation = @enumFromInt(@intFromEnum(named));
         tracer.count(.{ .requests_by_operation = .{ .operation = operation } }, 1);
     }
-    for (std.enums.values(Status)) |status| {
+    for (statuses) |named| {
+        const status: Status = @enumFromInt(@intFromEnum(named));
         tracer.count(.{ .requests_by_status = .{ .status = status } }, 1);
     }
     var index: usize = 0;
     for (tracer.events_metric) |metric_maybe| {
         const metric = metric_maybe orelse continue;
         var expected_buffer: [metric_line_max]u8 = undefined;
-        const operations = std.enums.values(Operation);
         const expected = if (index < operations.len) try std.fmt.bufPrint(
             &expected_buffer,
             "metric: requests_by_operation operation={s} value=1",
@@ -1027,14 +1035,11 @@ test "metrics by operation and status: each one's line names it, in the order of
         ) else try std.fmt.bufPrint(
             &expected_buffer,
             "metric: requests_by_status status={s} value=1",
-            .{@tagName(std.enums.values(Status)[index - operations.len])},
+            .{@tagName(statuses[index - operations.len])},
         );
         var line_buffer: [metric_line_max]u8 = undefined;
         try std.testing.expectEqualStrings(expected, metric_line(metric, &line_buffer));
         index += 1;
     }
-    try std.testing.expectEqual(
-        std.enums.values(Operation).len + std.enums.values(Status).len,
-        index,
-    );
+    try std.testing.expectEqual(operations.len + statuses.len, index);
 }

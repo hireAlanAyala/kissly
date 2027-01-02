@@ -19,7 +19,8 @@ const stdx = @import("stdx");
 const wal_mod = @import("dte/wal.zig");
 const cs = @import("dte/checksum.zig");
 const pd = @import("dte/pending_dispatch.zig");
-const message = @import("project").message;
+/// For the tests.
+const ops = @import("project_names.zig").ops;
 const protocol = @import("dte/protocol.zig");
 const revocations = @import("dte/revocations.zig");
 const pack_fields = @import("dte/pack_fields.zig");
@@ -851,7 +852,7 @@ test "replay stops where the log's migration changes, and says why" {
         var scratch: [1024]u8 = undefined;
         for ([_]u32{ 1, 1, 2, 2, 2 }) |migration| {
             wal.migration = migration;
-            const operation: message.Operation = .create_product;
+            const operation = ops.create_product;
             wal_testing.append_writes(&wal, &marker, operation, 9000, &writes, 1, "", 0, &scratch);
         }
     }
@@ -913,7 +914,7 @@ test "replay passes over the empty entry of an old log" {
         var scratch: [1024]u8 = undefined;
         for ([_]u8{ 1, 0, 1 }) |count| {
             const data = if (count == 0) "" else &writes;
-            const operation: message.Operation = .create_product;
+            const operation = ops.create_product;
             const size_before = (try std.fs.cwd().statFile(path)).size;
             wal_testing.append_writes(&wal, &marker, operation, 9000, data, count, "", 0, &scratch);
             const size = (try std.fs.cwd().statFile(path)).size - size_before;
@@ -965,7 +966,7 @@ test "replay deletes the packed files an entry names, or refuses the entry whole
         defer wal.deinit();
 
         // Writes and deletions, then deletions alone, of the same files.
-        const operation: message.Operation = .create_product;
+        const operation = ops.create_product;
         var scratch: [1024]u8 = undefined;
         wal.pack_deletes_set(section);
         wal_testing.append_writes(&wal, &marker, operation, 9000, &writes, 1, "", 0, &scratch);

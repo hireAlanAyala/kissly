@@ -5,6 +5,7 @@ const std = @import("std");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const assert = std.debug.assert;
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const SimIO = @import("sim_io.zig").SimIO;
@@ -34,7 +35,7 @@ test "mutation turn: a second mutation's rows are not read while the first is in
     h.connect_sidecar();
     h.connect_http();
     h.connect_http_b();
-    assert(App.Operation.update_product.is_mutation());
+    assert(ops.update_product.is_mutation());
     const mark = marks.check("mutation turn: connection waits");
     h.io.inject_put(
         TestHarness.http_slot,
@@ -457,7 +458,7 @@ fn first_leaves(leaving: Leaving) !void {
         .times_out => {},
         .goes_away => h.io.disconnect_client(TestHarness.http_slot),
         .reads => {
-            h.sidecar.route_operation = .list_products;
+            h.sidecar.route_operation = ops.list_products;
             h.sidecar.tick();
             h.sidecar.enabled = false;
         },

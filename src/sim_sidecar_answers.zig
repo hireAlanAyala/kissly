@@ -12,6 +12,7 @@ const PRNG = @import("stdx").PRNG;
 const marks = @import("dte/marks.zig");
 const failure_record = @import("dte/failure_record.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const http = @import("dte/http.zig");
 const http_response = @import("dte/http_response.zig");
 const pack_fields = @import("dte/pack_fields.zig");
@@ -1505,13 +1506,13 @@ test "sidecar: a cron's run that answers a page is refused as a failure of the r
     defer h.deinit();
 
     h.connect_sidecar_unsettled();
-    h.sidecar.cron_operation = .purge_login_codes;
+    h.sidecar.cron_operation = ops.purge_login_codes;
     h.sidecar.cron_page = "<p>";
     const mark = marks.check("items, and has no browser");
     h.run_until(TestHarness.sidecar_disconnected);
     try mark.expect_hit();
     const purge_index = for (App.crons, 0..) |operation, index| {
-        if (operation == .purge_login_codes) break index;
+        if (operation == ops.purge_login_codes) break index;
     } else unreachable;
     try std.testing.expectEqual(@as(u32, 1), h.server.cron_schedule.entries[purge_index].failures);
 }
@@ -1974,7 +1975,7 @@ test "slot buffers: a CALL's rows are its own" {
 
     const id = "aabbccdd11223344aabbccdd11223344";
     const param = [_]u8{ @intFromEnum(protocol.TypeTag.text), 0, id.len } ++ id.*;
-    const sql_one_trip = App.prefetch_specs[@intFromEnum(App.Operation.get_product)].?
+    const sql_one_trip = App.prefetch_specs[@intFromEnum(ops.get_product)].?
         .queries[0].sql;
     const sql_two_trips = "SELECT name, description FROM products WHERE id = ?1";
     const path = "/products/" ++ id;
@@ -2011,9 +2012,9 @@ test "slot buffers: a CALL's rows are its own" {
             const rows = h.storage.query_raw(sql, &param, 1, .query, &rows_buf).?;
             try std.testing.expectEqual(row, rows.len > 3000);
             if (two_trips) {
-                try expect_call_frame(&h, .create_order, null, rows);
+                try expect_call_frame(&h, ops.create_order, null, rows);
             } else {
-                try expect_call_frame(&h, .get_product, route, rows);
+                try expect_call_frame(&h, ops.get_product, route, rows);
             }
             h.prepare_next_request();
         }

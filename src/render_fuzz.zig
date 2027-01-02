@@ -29,6 +29,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const message = @import("project").message;
 const app = @import("app.zig");
+const statuses_all = @import("project_names.zig").statuses_all;
 const http = @import("dte/http.zig");
 const auth = @import("dte/auth.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
@@ -72,7 +73,7 @@ pub fn main(_: std.mem.Allocator, args: FuzzArgs) !void {
 }
 
 const Input = struct {
-    status: message.Status,
+    status: app.Status,
     session: message.SessionChange,
     identity: message.Identity,
     html_len: usize,
@@ -211,13 +212,8 @@ fn assert_full_page_response(
     assert(advertised == expected_body.len);
 }
 
-fn random_status(prng: *PRNG) message.Status {
-    const fields = @typeInfo(message.Status).@"enum".fields;
-    const idx = prng.range_inclusive(usize, 0, fields.len - 1);
-    inline for (fields, 0..) |f, i| {
-        if (i == idx) return @enumFromInt(f.value);
-    }
-    unreachable;
+fn random_status(prng: *PRNG) app.Status {
+    return statuses_all[prng.range_inclusive(usize, 0, statuses_all.len - 1)];
 }
 
 fn random_session(prng: *PRNG) message.SessionChange {

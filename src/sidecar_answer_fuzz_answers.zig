@@ -15,6 +15,8 @@ const pack_fields = @import("dte/pack_fields.zig");
 const pack_name = @import("dte/pack_name.zig");
 const constants = @import("dte/constants.zig");
 const App = @import("app.zig");
+const operations_all = @import("project_names.zig").operations_all;
+const statuses_all = @import("project_names.zig").statuses_all;
 
 const answer_fuzz = @import("sidecar_answer_fuzz.zig");
 const AnswerForm = answer_fuzz.AnswerForm;
@@ -534,8 +536,8 @@ fn status_refusal(prng: *PRNG, operation: App.Operation) ?App.Status {
 /// project's that is another's, when it draws one, or no status at all.
 fn status_other(prng: *PRNG, operation: App.Operation) []const u8 {
     const statuses = App.operation_statuses[@intFromEnum(operation)];
-    const drawn = prng.enum_uniform(App.Status);
-    if (std.mem.indexOfScalar(App.Status, statuses, drawn) == null) return @tagName(drawn);
+    const drawn = statuses_all[prng.index(statuses_all)];
+    if (std.mem.indexOfScalar(App.Status, statuses, drawn) == null) return App.status_name(drawn);
     return ([_][]const u8{ "zz", "", "OK", "ok\n", "s" ** 300 })[prng.int_inclusive(u8, 4)];
 }
 
@@ -548,7 +550,7 @@ pub fn handle_build(
     const prng = &env.prng;
     const status: []const u8 = switch (shape.status) {
         .ok => "ok",
-        .refusal => @tagName(status_refusal(prng, context.operation).?),
+        .refusal => App.status_name(status_refusal(prng, context.operation).?),
         .unknown => status_other(prng, context.operation),
     };
     encoder.int(u16, @intCast(status.len));
@@ -1148,7 +1150,7 @@ pub fn frame_full_code_len(encoder: *const Encoder, shape: HandleShape, index: u
 /// id and a JSON body.
 pub fn dispatch_build(env: *Env, encoder: *Encoder, worker: App.Operation) void {
     const prng = &env.prng;
-    const name = @tagName(worker);
+    const name = App.operation_name(worker);
     encoder.int(u8, @intCast(name.len));
     encoder.bytes(name);
     const body = "{\"n\":1}";
@@ -1777,14 +1779,14 @@ pub fn route_field_mutate(
         .operation => {
             const value: u16 = switch (prng.int_inclusive(u8, 2)) {
                 0 => prng.int(u16),
-                1 => @intFromEnum(prng.enum_uniform(App.Operation)),
+                1 => @intFromEnum(operations_all[prng.index(operations_all)]),
                 2 => @intFromEnum(App.Operation.root),
                 else => unreachable,
             };
             std.mem.writeInt(u16, buf[0..2], value, .big);
             // The operation the route result names now (`route_checked`).
             record.operation = value;
-            const operation = std.meta.intToEnum(App.Operation, value) catch return .refuse;
+            const operation = App.operation_from_value(value) orelse return .refuse;
             if (operation == .root) return .refuse;
             // No request runs a worker's function, nor a cron's
             // handle.

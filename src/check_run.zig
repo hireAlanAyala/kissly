@@ -837,7 +837,7 @@ pub const Runner = struct {
                 added.* = .{ .kind = record.kind(), .action = "", .reference = reference };
                 break :known added;
             };
-            const action: App.Operation = @enumFromInt(record.header.operation);
+            const action = App.operation_from_value(record.header.operation).?;
             known.action = App.operation_name(action);
             known.dispatch = .{
                 .op = record.header.dispatch_op,
@@ -1372,7 +1372,7 @@ pub const Runner = struct {
         if (@intFromEnum(header.entry_flags) == normal) {
             // A commit that ends no worker is a cron's or a request's, and
             // only a step sends a request.
-            return App.is_cron(@enumFromInt(header.operation));
+            return App.is_cron(App.operation_from_value(header.operation).?);
         }
         const ended = header.completes();
         for (runner.ended.items) |by_step| {

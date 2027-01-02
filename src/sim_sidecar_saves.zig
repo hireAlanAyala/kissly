@@ -12,6 +12,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const disk = @import("dte/disk.zig");
@@ -358,7 +359,7 @@ test "saves: no worker's run is started while its end could not be saved" {
     try std.testing.expect(h.worker_lifecycle_settles());
 }
 
-const purge: App.Operation = .purge_login_codes;
+const purge: App.Operation = ops.purge_login_codes;
 const purge_index = index: {
     for (App.crons, 0..) |operation, index| if (operation == purge) break :index index;
     unreachable;

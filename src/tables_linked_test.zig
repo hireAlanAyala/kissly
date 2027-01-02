@@ -11,6 +11,8 @@ const testing = std.testing;
 
 const App = @import("app.zig");
 const files = @import("dte/files.zig");
+/// The project file, whose enums the numbers and names came from.
+const given = @import("project");
 const project = @import("dte/project.zig");
 const tables_check = @import("dte/tables_check.zig");
 const tables_file = @import("dte/tables.zig");
@@ -112,7 +114,7 @@ fn expect_numbers(list: anytype, numbers: anytype) !void {
 fn expect_operations(operations: []const tables_file.OperationSaid) !void {
     var count: u32 = 0;
     for (operations, 0..) |*said, value| {
-        const operation = std.meta.intToEnum(App.Operation, value) catch {
+        const operation = std.meta.intToEnum(given.Operation, value) catch {
             try testing.expect(!said.exists);
             try testing.expect(!said.native);
             try testing.expect(!said.mutation);
@@ -126,9 +128,9 @@ fn expect_operations(operations: []const tables_file.OperationSaid) !void {
         try testing.expectEqual(operation.is_mutation(), said.mutation);
         try testing.expectEqual(operation.is_worker(), said.worker);
     }
-    try testing.expectEqual(std.enums.values(App.Operation).len, count);
+    try testing.expectEqual(std.enums.values(given.Operation).len, count);
     try testing.expect(operations[operations.len - 1].exists);
-    inline for (comptime std.enums.values(App.Operation)) |operation| {
+    inline for (comptime std.enums.values(given.Operation)) |operation| {
         const sidecar = comptime App.handler_dispatch.is_sidecar_operation(operation);
         try testing.expectEqual(sidecar, !operations[@intFromEnum(operation)].native);
     }
@@ -137,14 +139,14 @@ fn expect_operations(operations: []const tables_file.OperationSaid) !void {
 fn expect_status_names(names: []const []const u8) !void {
     var count: u32 = 0;
     for (names, 0..) |name, value| {
-        const status = std.meta.intToEnum(App.Status, value) catch {
+        const status = std.meta.intToEnum(given.Status, value) catch {
             try testing.expectEqualStrings("", name);
             continue;
         };
         count += 1;
         try testing.expectEqualStrings(@tagName(status), name);
     }
-    try testing.expectEqual(std.enums.values(App.Status).len, count);
+    try testing.expectEqual(std.enums.values(given.Status).len, count);
 }
 
 fn expect_routes(routes: []const tables_file.Route) !void {

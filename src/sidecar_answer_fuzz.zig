@@ -95,6 +95,10 @@ const time_mod = @import("dte/time.zig");
 const wal_mod = @import("dte/wal.zig");
 const revocations = @import("dte/revocations.zig");
 pub const App = @import("app.zig");
+const project = @import("project");
+const operation_named = @import("project_names.zig").operation_named;
+const operation_number = @import("project_names.zig").operation_number;
+const operations_all = @import("project_names.zig").operations_all;
 const sim_io = @import("sim_io.zig");
 const pack_fields = @import("dte/pack_fields.zig");
 const Packs = @import("dte/server_packs.zig").Packs;
@@ -155,7 +159,7 @@ const scripts_check = fuzz_answers.scripts_check;
 pub const test_key: *const auth.Key = &auth.Key.init("framework-fuzz-key-0123456789ab!");
 
 /// Comptime: the checksum walks the operations' names.
-const registry_checksum = protocol.registry_checksum(App.Operation);
+const registry_checksum = protocol.registry_checksum(project.Operation);
 
 const sidecar_client: usize = 0;
 pub const http_client: usize = 1;
@@ -403,7 +407,7 @@ pub const declaration_sql_two_rows = sql: {
 pub const route_operations = operations: {
     var list: []const App.Operation = &.{};
     for (App.routes) |route| {
-        if (route.operation == @import("project").native_operation) continue;
+        if (route.operation == operation_number(project.native_operation)) continue;
         for (list) |seen| {
             if (seen == route.operation) break;
         } else list = list ++ .{route.operation};
@@ -413,8 +417,8 @@ pub const route_operations = operations: {
 
 pub const worker_operations = operations: {
     var list: []const App.Operation = &.{};
-    for (std.enums.values(App.Operation)) |operation| {
-        if (operation.is_worker()) list = list ++ .{operation};
+    for (operations_all) |operation| {
+        if (operation_named(operation).is_worker()) list = list ++ .{operation};
     }
     break :operations list;
 };
@@ -2546,7 +2550,7 @@ pub const live_route_operation: App.Operation = operation: {
         if (route.method != .get) continue;
         assert(App.is_live(route.operation));
         assert(App.engine_page(route.operation));
-        assert(!route.operation.is_mutation());
+        assert(!operation_named(route.operation).is_mutation());
         assert(found == null);
         found = route.operation;
     }
@@ -3520,7 +3524,8 @@ fn call_answer(env: *Env, call: Call) void {
         }
     }
     if (call.kind == .handle_render) {
-        const operation: App.Operation = @enumFromInt(std.mem.readInt(u16, call.args[0..2], .big));
+        const operation =
+            App.operation_from_value(std.mem.readInt(u16, call.args[0..2], .big)).?;
         if (App.is_cron(operation)) return cron_answer(env, call);
         if (env.server.pipeline_slots[call.slot].kind == .submitted) {
             return submitted_answer(env, call);
@@ -3638,7 +3643,7 @@ fn handle_render_answer(env: *Env, call: Call) void {
     const seen = HandleRenderSeen.parse(call.args);
     if (env.request.route_follows) route_follows_check(env, seen);
     env.request.route_follows = false;
-    const operation: App.Operation = @enumFromInt(seen.operation);
+    const operation = App.operation_from_value(seen.operation).?;
     // A route result that names a worker's operation is refused, from
     // any bytes: no request's CALL names one.
     assert(!operation.is_worker());
@@ -3702,7 +3707,7 @@ fn route_answer_make(env: *Env) RouteRecord {
     }
     if (record.len < @sizeOf(u16)) return record;
     const value = std.mem.readInt(u16, env.answer[0..2], .big);
-    const operation = std.meta.intToEnum(App.Operation, value) catch return record;
+    const operation = App.operation_from_value(value) orelse return record;
     if (operation == .root or operation.is_worker()) return record;
     if (!operation.is_mutation()) return record;
     switch (record.verdict) {
@@ -3765,7 +3770,8 @@ fn cron_prefetch_answer(env: *Env, call: Call) void {
     assert(slot.sidecar.request_id == call.request_id);
     assert(call.context.visitor == 0);
     assert(call.context.user == 0);
-    const operation: App.Operation = @enumFromInt(std.mem.readInt(u16, call.args[0..2], .big));
+    const operation =
+        App.operation_from_value(std.mem.readInt(u16, call.args[0..2], .big)).?;
     assert(App.is_cron(operation));
     assert(App.prefetch_specs[@intFromEnum(operation)] == null);
     const threw = env.prng.chance(PRNG.ratio(1, 8));
@@ -3793,7 +3799,7 @@ fn submitted_prefetch_answer(env: *Env, call: Call) void {
     assert(call.context.visitor == 0);
     assert(call.context.user == 0);
     const operation = std.mem.readInt(u16, call.args[0..2], .big);
-    assert(App.is_submitted(@enumFromInt(operation)));
+    assert(App.is_submitted(App.operation_from_value(operation).?));
     const completes: @import("dte/pending_dispatch.zig").DispatchId = .{
         .op = slot.sidecar.worker_completes_op,
         .index = slot.sidecar.worker_completes_index,
@@ -3847,7 +3853,7 @@ fn submitted_not_committed(
 /// answer, made as a request's is, with no page (it has no browser).
 fn submitted_answer(env: *Env, call: Call) void {
     const seen = HandleRenderSeen.parse(call.args);
-    const operation: App.Operation = @enumFromInt(seen.operation);
+    const operation = App.operation_from_value(seen.operation).?;
     assert(App.is_submitted(operation));
     assert(operation.is_mutation());
     assert(!seen.routed);
@@ -3900,7 +3906,7 @@ fn submitted_answer(env: *Env, call: Call) void {
 /// (waiting it out would take the request in flight down with it).
 fn cron_answer(env: *Env, call: Call) void {
     const seen = HandleRenderSeen.parse(call.args);
-    const operation: App.Operation = @enumFromInt(seen.operation);
+    const operation = App.operation_from_value(seen.operation).?;
     assert(!seen.routed);
     const one_trip = App.prefetch_specs[seen.operation] != null;
     assert(std.mem.eql(u8, seen.body, if (one_trip) "" else "{}"));
@@ -4022,7 +4028,7 @@ pub fn dispatch_room(env: *Env, worker: App.Operation) u8 {
 
 /// The places left of the worker the Zig handler dispatches.
 pub fn native_room(env: *Env) u8 {
-    return dispatch_room(env, @import("project").native_worker_operation);
+    return dispatch_room(env, operation_number(@import("project").native_worker_operation));
 }
 
 /// A declined route's data, for the action of its request; or, now and
@@ -4161,7 +4167,6 @@ pub fn snapshot_after(env: *Env, before: Snapshot) Snapshot {
 /// writes. A route result may name its operation, and the sidecar's
 /// answer to it is logged under it too.
 fn entry_native(env: *Env, header: wal_mod.EntryHeader, offset: u64) bool {
-    const project = @import("project");
     if (header.operation != @intFromEnum(project.native_operation)) return false;
     if (header.entry_flags != .normal) return false;
     var bytes: [1024]u8 = undefined;
@@ -4351,7 +4356,8 @@ fn route_checked(
             env.stats.routes_accepted += 1;
             // Routed to an operation that is not live: a stream's
             // request lets its place go, and is answered once.
-            if (!App.is_live(@enumFromInt(record.operation))) env.request.stream_held = false;
+            const operation = App.operation_from_value(record.operation).?;
+            if (!App.is_live(operation)) env.request.stream_held = false;
             request_expect(env, .pending);
             env.request.route_follows = true;
             // The route result, to hold the handle_render CALL to.
@@ -4363,7 +4369,7 @@ fn route_checked(
             // was refused: a stream's request routed to an operation
             // that is not live has let go.
             const whole = record.rows_two or record.write_unrouted;
-            if (whole and !App.is_live(@enumFromInt(record.operation))) {
+            if (whole and !App.is_live(App.operation_from_value(record.operation).?)) {
                 env.request.stream_held = false;
             }
             if (record.write_unrouted) env.stats.writes_unrouted += 1;
@@ -4377,7 +4383,7 @@ fn route_checked(
         .either => {
             if (env.request.stream_held) {
                 const live = route_operation(record.operation) and
-                    App.is_live(@enumFromInt(record.operation));
+                    App.is_live(App.operation_from_value(record.operation).?);
                 if (!live) env.request.stream_ambiguous = true;
             }
             request_expect(env, .either_route);
@@ -4788,7 +4794,7 @@ pub fn native_check(env: *Env, response: SimIO.HttpResponse) void {
         env.stats.refused += 1;
         return;
     }
-    const operation = @import("project").native_operation;
+    const operation = operation_number(@import("project").native_operation);
     request.answer_form = answer_form_of(request.form, operation, false);
     request.live = false;
     var list: [1 + protocol.item_header_size + native_page.len]u8 = undefined;

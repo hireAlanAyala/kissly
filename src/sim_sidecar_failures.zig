@@ -12,6 +12,7 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const paths = @import("dte/testing/paths.zig");
 const sqlite = @import("dte/sqlite.zig").c;
 const marks = @import("dte/marks.zig");
@@ -49,7 +50,8 @@ fn expect_recorded(
     const hex = std.fmt.bufPrint(&hex_buffer, "{x:0>32}", .{reference}) catch unreachable;
     try std.testing.expect(std.mem.startsWith(u8, line, "ref="));
     try std.testing.expectEqualStrings(hex, line["ref=".len..][0..32]);
-    try std.testing.expect(std.mem.indexOf(u8, line, @tagName(expected.operation)) != null);
+    const name = App.operation_name(expected.operation);
+    try std.testing.expect(std.mem.indexOf(u8, line, name) != null);
 
     const writer = &h.failures.?;
     try std.testing.expectEqual(@as(u32, 1), failure_record.count_valid(
@@ -113,7 +115,7 @@ test "failures: a handler that threw: the page, the line and the record name one
     try response.expect_failure(.failed);
 
     const header = try expect_recorded(&h, try page_reference(response), line_kept, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = .sidecar_failed,
         .outcome = .failed,
         .stage = .handle_pending,
@@ -193,7 +195,7 @@ fn expect_declined(case: *const Declined, two_trips: bool) !void {
     h.sidecar.route_decline = .routed;
     h.sidecar.decline = case.decline;
     h.sidecar.decline_id = case.id;
-    if (two_trips) h.sidecar.route_operation = .create_product;
+    if (two_trips) h.sidecar.route_operation = ops.create_product;
     const mark = marks.check("turned away");
     if (two_trips) {
         h.io.inject_post(TestHarness.http_slot, two_trips_path, "{\"q\":\"anything\"}");
@@ -209,7 +211,7 @@ fn expect_declined(case: *const Declined, two_trips: bool) !void {
 
     const reference = h.failure_newest().?.reference;
     const header = try expect_recorded(&h, reference, line_kept, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = case.cause,
         .outcome = .nothing_applied,
         .stage = if (two_trips) .route_prefetch_pending else .handle_pending,
@@ -374,7 +376,7 @@ test "failures: a route that threw on two round trips is named by its text" {
     // The slot's operation is still the root: the record and the line
     // name the one the sidecar's text does.
     _ = try expect_recorded(&h, try page_reference(response), line_kept, .{
-        .operation = .create_order,
+        .operation = ops.create_order,
         .cause = .sidecar_failed,
         .outcome = .failed,
         .stage = .route_prefetch_pending,
@@ -408,7 +410,7 @@ test "failures: an answer the protocol does not allow is a violation, recorded" 
     try response.expect_failure(.failed);
 
     const header = try expect_recorded(&h, try page_reference(response), line_kept, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = .answer_violation,
         .outcome = .failed,
         .stage = .handle_pending,
@@ -464,7 +466,7 @@ test "failures: a write that fails is recorded with the CALL the sidecar was sen
     try response.expect_failure(.failed);
 
     const header = try expect_recorded(&h, try page_reference(response), line_kept, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = .write_constraint,
         .outcome = .failed,
         .stage = .execute_writes,
@@ -496,7 +498,7 @@ test "failures: a sidecar that does not answer in time" {
     try response.expect_failure(.nothing_applied);
 
     const header = try expect_recorded(&h, try page_reference(response), line_kept, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = .time_limit,
         .outcome = .nothing_applied,
         .stage = .handle_pending,
@@ -533,7 +535,7 @@ test "failures: a sidecar that dies mid-request" {
     try response.expect_failure(.nothing_applied);
 
     const header = try expect_recorded(&h, try page_reference(response), line_kept, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = .sidecar_closed,
         .outcome = .nothing_applied,
         .stage = .handle_pending,
@@ -677,7 +679,7 @@ test "failures: a request whose write breaks a CHECK: nothing applied, the const
     // The record: the application's, naming the constraint and the write.
     comptime assert(failure_record.kind_of(.write_constraint) == .application);
     _ = try expect_recorded(&h, try page_reference(response), line, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = .write_constraint,
         .outcome = .failed,
         .stage = .execute_writes,
@@ -803,7 +805,7 @@ fn expect_save_refused(refused: *const SaveRefused) !void {
     });
     var text_buffer: [1024]u8 = undefined;
     _ = try expect_recorded(&h, try page_reference(response), line, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = refused.cause,
         .outcome = refused.outcome,
         .stage = .execute_writes,
@@ -1202,10 +1204,10 @@ test "failures: a two-trip query for one row that finds two fails the request, n
     try std.testing.expectEqual(@as(?u8, null), h.server.mutation_turn);
     try std.testing.expect(h.server.sidecar_any_ready());
     // create_order's first key, as the build has it.
-    const key = App.prefetch_keys[@intFromEnum(App.Operation.create_order)][0];
+    const key = App.prefetch_keys[@intFromEnum(ops.create_order)][0];
     var text_buffer: [256]u8 = undefined;
     _ = try expect_recorded(&h, try page_reference(response), line, .{
-        .operation = .create_order,
+        .operation = ops.create_order,
         .cause = .query_several_rows,
         .outcome = .failed,
         .stage = .execute_route_prefetch,
@@ -1237,7 +1239,7 @@ test "failures: a query that asks for the time says what to write instead" {
     const read = h.wait_response() orelse return error.TestUnexpectedResult;
     try read.expect_failure(.failed);
     const record = h.failure_newest().?;
-    const key = App.prefetch_keys[@intFromEnum(App.Operation.create_order)][0];
+    const key = App.prefetch_keys[@intFromEnum(ops.create_order)][0];
     var buffer: [512]u8 = undefined;
     const cause_read: failure_record.Cause = .query_failed;
     try std.testing.expectEqual(@intFromEnum(cause_read), record.cause);
@@ -1277,7 +1279,7 @@ test "failures: a one-trip query for one row that finds two is not run again in 
     try std.testing.expectEqual(@as(u32, 0), h.sidecar.calls_processed);
     try std.testing.expectEqual(@as(?u8, null), h.server.mutation_turn);
     _ = try expect_recorded(&h, try page_reference(response), line, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = .query_several_rows,
         .outcome = .failed,
         .stage = .prefetch,
@@ -1558,7 +1560,7 @@ test "failures: a refusal with a write it does not keep: an application's failur
     try response.expect_failure(.failed);
 
     const header = try expect_recorded(&h, try page_reference(response), line_kept, .{
-        .operation = .create_product,
+        .operation = ops.create_product,
         .cause = .refusal_unkept,
         .outcome = .failed,
         .stage = .handle_pending,

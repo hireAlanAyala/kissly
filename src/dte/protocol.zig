@@ -1004,6 +1004,8 @@ pub fn registry_checksum_update(
 pub fn registry_checksum(comptime Operation: type) u32 {
     comptime {
         assert(@typeInfo(Operation).@"enum".tag_type == OperationValue);
+        // The project's own enum, which names them: a number has no names.
+        assert(@typeInfo(Operation).@"enum".is_exhaustive);
         const fields = @typeInfo(Operation).@"enum".fields;
         assert(fields.len > 0);
         @setEvalBranchQuota(fields.len * 256 * 16 + fields.len * 64 * 32 + 100_000);

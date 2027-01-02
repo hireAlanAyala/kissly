@@ -605,6 +605,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/integration_tests_keep.zig` | In its binary too: the files of a running server deleted, renamed, replaced and cut, the rescue killed and out of room, a backup under saves, a restore stopped at each step. After each, every answered save is in the file the text or the next start names |
 | `src/unit_tests.zig` | Aggregated unit-test binary — single executable with every test block, kcov-attachable. Run by `zig build unit-test`: it is where every file that reaches a project is tested |
 | `src/fuzz_tests.zig` | Fuzz test dispatcher, matches TB's fuzz_tests.zig. Built twice: `fuzz` with the shop, `fuzz-sidecar` with the sidecar simulation's project; `zig build fuzz -- <fuzzer>` runs the binary that holds it |
+| `src/project_names.zig` | `ops.create_product`, `statuses.not_found`: the framework's numbers of a project's operations and statuses by their names, for the tests, simulations, fuzzers and benchmarks that are compiled with one project, and the project's own enum for an operation (`operation_named`) |
 | `src/fuzz_lib.zig` | Shared fuzz utilities — `FuzzArgs` struct, `random_enum_weights`, matches TB's testing/fuzz.zig |
 | `src/fuzz_io.zig` | FuzzIO — synthetic IO for deterministic fuzzing |
 | `src/fuzzers.zig` | Single source of truth for the real fuzzer set, comptime-validated against `fuzz_tests.zig` and `cfo.zig` |

@@ -44,7 +44,7 @@ pub fn RunsType(comptime App: type) type {
         const Runs = @This();
         const Operation = App.Operation;
 
-        /// Every operation of the project.
+        /// Every operation of the project, one after the other.
         pub const operations = App.operations;
 
         /// The places of a table that an operation's value is the index
@@ -129,7 +129,11 @@ test "runs: a site runs every one, a trial the ones named, a server not told non
 test "runs: an action was deleted, and the others kept their values" {
     const Operation = enum(u16) { root = 0, pay = 3, charge = 900 };
     const Runs = RunsType(project_shapes.EnumOperationsType(Operation));
-    try testing.expectEqual(@as(usize, 3), Runs.operations().len);
+    var operations = Runs.operations();
+    try testing.expectEqual(Operation.root, operations.next().?);
+    try testing.expectEqual(Operation.pay, operations.next().?);
+    try testing.expectEqual(Operation.charge, operations.next().?);
+    try testing.expectEqual(null, operations.next());
 
     var trial = Runs.nothing;
     trial.name(.charge);

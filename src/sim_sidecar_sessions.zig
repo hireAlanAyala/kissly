@@ -10,6 +10,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
 const auth = @import("dte/auth.zig");
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
@@ -36,7 +37,7 @@ const row_taken = "INSERT INTO login_codes (email, code, expires_at) VALUES ('a'
 
 comptime {
     assert(native_project.native_operation.is_mutation());
-    assert(App.Operation.update_product.is_mutation());
+    assert(native_project.Operation.update_product.is_mutation());
 }
 
 /// A visitor and a user: what a CALL names, and a cookie without its
@@ -438,13 +439,13 @@ test "sessions: a cron's run that signs out is refused as a failure of the run" 
     defer h.deinit();
 
     h.connect_sidecar_unsettled();
-    h.sidecar.cron_operation = .purge_login_codes;
+    h.sidecar.cron_operation = ops.purge_login_codes;
     h.sidecar.cron_session = .sign_out;
     const mark = marks.check("has no browser (submitted by a worker, or a cron)");
     h.run_until(TestHarness.sidecar_disconnected);
     try mark.expect_hit();
     const purge_index = for (App.crons, 0..) |operation, index| {
-        if (operation == .purge_login_codes) break index;
+        if (operation == ops.purge_login_codes) break index;
     } else unreachable;
     try std.testing.expectEqual(@as(u32, 1), h.server.cron_schedule.entries[purge_index].failures);
 }
@@ -763,7 +764,7 @@ test "sessions: a revoke from a read operation is refused with the page" {
 
     h.connect_sidecar();
     h.connect_http();
-    assert(!App.Operation.logout.is_mutation());
+    assert(!ops.logout.is_mutation());
     h.sidecar.session = .{ .revoke = default_identity.user };
     const mark = marks.check("sidecar: read action");
     h.io.inject_post(TestHarness.http_slot, "/logout", "{}");
@@ -826,7 +827,7 @@ test "sessions: a cron's run may revoke" {
     try h.init();
     defer h.deinit();
 
-    h.sidecar.cron_operation = .purge_login_codes;
+    h.sidecar.cron_operation = ops.purge_login_codes;
     h.sidecar.cron_session = .{ .revoke = user_signed_in };
     h.connect_sidecar_unsettled();
     h.run_until(TestHarness.crons_settled);

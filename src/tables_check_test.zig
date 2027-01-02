@@ -9,6 +9,8 @@ const testing = std.testing;
 
 const App = @import("app.zig");
 const files = @import("dte/files.zig");
+/// The project file, whose enums the numbers and names came from.
+const given = @import("project");
 const http = @import("dte/http.zig");
 const migrations = @import("dte/migrations.zig");
 const project = @import("dte/project.zig");
@@ -34,27 +36,36 @@ test "tables: the compiler can make the check" {
 }
 
 test "app: what is asked of an operation and a status is what the enums say" {
-    const operations = std.enums.values(App.Operation);
-    try testing.expectEqualSlices(App.Operation, operations, App.operations());
-    for (operations) |operation| {
-        const name = @tagName(operation);
+    const operations = std.enums.values(given.Operation);
+    var operations_asked = App.operations();
+    for (operations) |named| {
+        const operation = operations_asked.next().?;
+        try testing.expectEqual(@intFromEnum(named), @intFromEnum(operation));
+        const name = @tagName(named);
         try testing.expectEqualStrings(name, App.operation_name(operation));
         try testing.expectEqual(operation, App.operation_from_name(name).?);
         try testing.expectEqual(operation, App.operation_from_value(@intFromEnum(operation)).?);
         try testing.expect(@intFromEnum(operation) < App.operation_values_end());
+        try testing.expectEqual(named.is_mutation(), operation.is_mutation());
+        try testing.expectEqual(named.is_worker(), operation.is_worker());
         try testing.expect(App.operation_is_native(operation) !=
             App.operation_is_sidecar(operation));
     }
-    inline for (comptime std.enums.values(App.Operation)) |operation| {
-        const sidecar = comptime App.handler_dispatch.is_sidecar_operation(operation);
+    try testing.expectEqual(null, operations_asked.next());
+    try testing.expectEqual(null, operations_asked.next());
+    inline for (comptime std.enums.values(given.Operation)) |named| {
+        const sidecar = comptime App.handler_dispatch.is_sidecar_operation(named);
+        const operation: App.Operation = @enumFromInt(@intFromEnum(named));
         try testing.expectEqual(sidecar, App.operation_is_sidecar(operation));
     }
-    const statuses = std.enums.values(App.Status);
-    try testing.expectEqualSlices(App.Status, statuses, App.statuses());
-    for (statuses) |status| {
-        try testing.expectEqualStrings(@tagName(status), App.status_name(status));
+    var statuses_asked = App.statuses();
+    for (std.enums.values(given.Status)) |named| {
+        const status = statuses_asked.next().?;
+        try testing.expectEqual(@intFromEnum(named), @intFromEnum(status));
+        try testing.expectEqualStrings(@tagName(named), App.status_name(status));
         try testing.expect(@intFromEnum(status) < App.status_values_end());
     }
+    try testing.expectEqual(null, statuses_asked.next());
 
     // None of the project's: a number past the last, and no name.
     var found: usize = 0;
@@ -69,7 +80,11 @@ test "app: what is asked of an operation and a status is what the enums say" {
 test "app: a test's own operations answer as an enum with gaps" {
     const Gap = enum(protocol.OperationValue) { root = 0, later = 300, sooner = 1 };
     const Operations = project.EnumOperationsType(Gap);
-    try testing.expectEqualSlices(Gap, &.{ .root, .sooner, .later }, Operations.operations());
+    var operations = Operations.operations();
+    for ([_]Gap{ .root, .sooner, .later }) |operation| {
+        try testing.expectEqual(operation, operations.next().?);
+    }
+    try testing.expectEqual(null, operations.next());
     try testing.expectEqual(@as(u32, 301), Operations.operation_values_end());
     try testing.expectEqual(Gap.later, Operations.operation_from_value(300).?);
     try testing.expectEqual(null, Operations.operation_from_value(2));
@@ -79,7 +94,7 @@ test "app: a test's own operations answer as an enum with gaps" {
 }
 
 test "tables: the checksum of the tables is the enum's" {
-    const of_enum = comptime protocol.registry_checksum(App.Operation);
+    const of_enum = comptime protocol.registry_checksum(given.Operation);
     const operations = tables_file.get().operations;
     try testing.expectEqual(of_enum, tables_check.registry_checksum(operations));
     // A number with no operation adds nothing, as in an enum with a gap.

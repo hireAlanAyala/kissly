@@ -570,7 +570,8 @@ fn failure_reason_write(
 pub fn entries_max(comptime App: type) u16 {
     @setEvalBranchQuota(project_shapes.branches_max);
     var workers: u16 = 0;
-    for (App.operations()) |operation| {
+    var operations = App.operations();
+    while (operations.next()) |operation| {
         if (operation.is_worker()) workers += 1;
     }
     assert(workers <= protocol.workers_max);

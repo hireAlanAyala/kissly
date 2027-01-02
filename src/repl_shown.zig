@@ -416,7 +416,7 @@ pub const Shown = struct {
         var entries: sim_records.Entries = .{ .bytes = shown.log };
         var from: usize = 0;
         while (entries.next()) |entry| {
-            const action: App.Operation = @enumFromInt(entry.header.operation);
+            const action = App.operation_from_value(entry.header.operation).?;
             const completes = entry.header.completes_op;
             const owner: ?usize = for (operations, 0..) |*operation, place| {
                 if (operation.answer != .status) continue;
@@ -542,7 +542,7 @@ pub const Shown = struct {
         while (entries.next()) |entry| : (number += 1) {
             const owned = own != null and owners[number] != null and owners[number].? == own.?;
             if (owned != (part == .own)) continue;
-            const action: App.Operation = @enumFromInt(entry.header.operation);
+            const action = App.operation_from_value(entry.header.operation).?;
             var prefix: std.ArrayListUnmanaged(u8) = .empty;
             if (part == .others) {
                 try prefix.writer(shown.arena).print("{s}: ", .{App.operation_name(action)});

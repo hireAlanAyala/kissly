@@ -8,6 +8,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
+const operation_named = @import("project_names.zig").operation_named;
 const auth = @import("dte/auth.zig");
 const handler_random = @import("dte/handler_random.zig");
 const sim_io = @import("sim_io.zig");
@@ -271,5 +273,5 @@ fn two_slots_route_prefetch_pending(h: *TestHarness) bool {
 }
 
 comptime {
-    assert(App.Operation.update_product.is_mutation());
+    assert(operation_named(ops.update_product).is_mutation());
 }

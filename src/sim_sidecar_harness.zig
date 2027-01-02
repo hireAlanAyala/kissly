@@ -8,6 +8,9 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
+const operation_named = @import("project_names.zig").operation_named;
+const operation_number = @import("project_names.zig").operation_number;
 const project = @import("project");
 const Storage = App.Storage;
 const ServerType = @import("dte/server.zig").ServerType;
@@ -52,13 +55,13 @@ const pd = @import("dte/pending_dispatch.zig");
 pub const two_trips_path = "/orders";
 
 comptime {
-    const operation = App.Operation.create_order;
+    const operation = ops.create_order;
     assert(App.prefetch_specs[@intFromEnum(operation)] == null);
-    assert(operation.is_mutation());
+    assert(operation_named(operation).is_mutation());
 }
 
 /// What the server under test expects in READY.
-pub const registry_checksum_compiled = protocol.registry_checksum(App.Operation);
+pub const registry_checksum_compiled = protocol.registry_checksum(project.Operation);
 /// The build the server under test is of: what READY must state.
 pub const build_digest_compiled: u128 = App.build_digest;
 
@@ -98,17 +101,18 @@ const ShmBus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{
 /// The worker the lifecycle tests dispatch. Its run is played by the
 /// test, in the worker region (`TestHarness.worker_answer`); what its
 /// end submits runs in the simulated request process.
-pub const worker_operation: App.Operation = .charge_payment;
-pub const worker_name = @tagName(worker_operation);
+pub const worker_operation: App.Operation = ops.charge_payment;
+pub const worker_name = @tagName(operation_named(worker_operation));
 /// A second worker, for a handler that dispatches two and for a
 /// submitted operation that dispatches another. Its failure operation
 /// is the first's (`sim_sidecar_project.zig`, `worker_failures`).
-pub const worker_operation_second: App.Operation = .send_order_email;
-pub const worker_name_second = @tagName(worker_operation_second);
+pub const worker_operation_second: App.Operation = ops.send_order_email;
+pub const worker_name_second = @tagName(operation_named(worker_operation_second));
 
 /// What a run of the worker submits when it fails: its `// failed`
 /// operation, given `{ "worker", "ended", "data" }`.
-pub const worker_failure_operation: App.Operation = App.worker_failure(worker_operation);
+pub const worker_failure_operation: App.Operation =
+    App.worker_failures[@intFromEnum(worker_operation)].?;
 /// An operation the worker's body names, that no request reaches.
 pub const worker_named: App.Operation = named: {
     for (App.worker_operations[@intFromEnum(worker_operation)]) |operation| {
@@ -118,21 +122,24 @@ pub const worker_named: App.Operation = named: {
 };
 /// An operation the worker's body names that a request also reaches,
 /// by `POST /products` (`sim_sidecar_project.zig`).
-pub const worker_named_routed: App.Operation = native_project.worker_named_routed;
+pub const worker_named_routed: App.Operation =
+    operation_number(native_project.worker_named_routed);
 
 comptime {
-    assert(worker_operation.is_worker());
-    assert(worker_operation_second.is_worker());
+    assert(operation_named(worker_operation).is_worker());
+    assert(operation_named(worker_operation_second).is_worker());
     assert(worker_operation != worker_operation_second);
-    assert(App.worker_names(worker_operation, worker_named));
-    assert(App.worker_names(worker_operation, worker_named_routed));
+    const named = App.worker_operations[@intFromEnum(worker_operation)];
+    assert(std.mem.indexOfScalar(App.Operation, named, worker_named) != null);
+    assert(std.mem.indexOfScalar(App.Operation, named, worker_named_routed) != null);
     assert(worker_named != worker_named_routed);
-    assert(!App.worker_names(worker_operation, worker_failure_operation));
+    assert(std.mem.indexOfScalar(App.Operation, named, worker_failure_operation) == null);
     // Two workers, one failure operation (rule 4).
-    assert(App.worker_failure(worker_operation_second) == worker_failure_operation);
+    assert(App.worker_failures[@intFromEnum(worker_operation_second)].? ==
+        worker_failure_operation);
     for ([_]App.Operation{ worker_named, worker_named_routed, worker_failure_operation }) |op| {
         assert(App.is_submitted(op));
-        assert(op.is_mutation());
+        assert(operation_named(op).is_mutation());
     }
 }
 
@@ -157,12 +164,12 @@ pub const worker_dispatch_args =
 /// The one operation with a native handler, which dispatches the same
 /// worker with the same id and body from Zig.
 const native_project = @import("project");
-pub const native_operation: App.Operation = native_project.native_operation;
+pub const native_operation: App.Operation = operation_number(native_project.native_operation);
 pub const native_script = native_project.native_script;
 pub const native_path = "/orders/aabbccdd11223344aabbccdd11223344/cancel";
 
 comptime {
-    assert(native_project.native_worker_operation == worker_operation);
+    assert(operation_number(native_project.native_worker_operation) == worker_operation);
     assert(native_project.native_dispatch_id == worker_dispatch_id);
     assert(std.mem.eql(
         u8,
@@ -959,8 +966,9 @@ pub const SimSidecar = struct {
         assert(!std.mem.allEqual(u8, &context.seed, 0));
         const call_args = call.args[protocol.operation_context_size..];
         const cron = if (function != .route_prefetch) cron: {
-            const operation: App.Operation =
-                @enumFromInt(std.mem.readInt(protocol.OperationValue, call_args[0..2], .big));
+            const operation = App.operation_from_value(
+                std.mem.readInt(protocol.OperationValue, call_args[0..2], .big),
+            ).?;
             break :cron App.is_cron(operation);
         } else false;
         // An operation a worker's end submitted: its first trip, or its
@@ -984,8 +992,9 @@ pub const SimSidecar = struct {
         // Pair: `Server.operation_context` states one only for a request.
         if (!request) assert(context.dispatch.page == 0);
         if (submitted) {
-            const operation: App.Operation =
-                @enumFromInt(std.mem.readInt(protocol.OperationValue, call_args[0..2], .big));
+            const operation = App.operation_from_value(
+                std.mem.readInt(protocol.OperationValue, call_args[0..2], .big),
+            ).?;
             assert(App.is_submitted(operation));
             assert(operation.is_mutation());
         }
@@ -1032,8 +1041,9 @@ pub const SimSidecar = struct {
             // Args start with the operation. A worker's operation is
             // never run by this CALL: it runs in a worker process.
             assert(args.len >= 2);
-            const operation: App.Operation =
-                @enumFromInt(std.mem.readInt(protocol.OperationValue, args[0..2], .big));
+            const operation = App.operation_from_value(
+                std.mem.readInt(protocol.OperationValue, args[0..2], .big),
+            ).?;
             assert(!operation.is_worker());
             self.route_seen = route_section(args);
             const routed = self.route_seen != null;
@@ -1219,10 +1229,10 @@ pub const SimSidecar = struct {
         args: []const u8,
     ) void {
         const seen = submitted_prefetch_parse(args);
-        assert(seen.operation == project.cron_second);
+        assert(seen.operation == operation_number(project.cron_second));
         if (!self.runs.has(seen.operation)) {
             std.debug.panic("a CALL of cron .{s}, which this server does not run", .{
-                @tagName(seen.operation),
+                App.operation_name(seen.operation),
             });
         }
         assert(seen.id == 0);
@@ -1262,11 +1272,12 @@ pub const SimSidecar = struct {
         context: *const protocol.OperationContext,
     ) void {
         const rows = handle_render_rows(args);
-        const called: App.Operation =
-            @enumFromInt(std.mem.readInt(protocol.OperationValue, args[0..2], .big));
+        const called = App.operation_from_value(
+            std.mem.readInt(protocol.OperationValue, args[0..2], .big),
+        ).?;
         if (!self.runs.has(called)) {
             std.debug.panic("a CALL of cron .{s}, which this server does not run", .{
-                @tagName(called),
+                App.operation_name(called),
             });
         }
         var seen: CronSeen = .{
@@ -1502,7 +1513,9 @@ pub const SimSidecar = struct {
         assert(args.len == fixed + body_len);
         assert(body_len <= App.body_max);
         var seen: SubmittedSeen = .{
-            .operation = @enumFromInt(std.mem.readInt(protocol.OperationValue, args[0..2], .big)),
+            .operation = App.operation_from_value(
+                std.mem.readInt(protocol.OperationValue, args[0..2], .big),
+            ).?,
             .id = std.mem.readInt(u128, args[2..18], .little),
             .body_buf = undefined,
             .body_len = body_len,
@@ -1523,7 +1536,9 @@ pub const SimSidecar = struct {
         assert(body.len <= App.body_max);
         assert(rows.len <= SubmittedSeen.rows_max);
         var seen: SubmittedSeen = .{
-            .operation = @enumFromInt(std.mem.readInt(protocol.OperationValue, args[0..2], .big)),
+            .operation = App.operation_from_value(
+                std.mem.readInt(protocol.OperationValue, args[0..2], .big),
+            ).?,
             .id = std.mem.readInt(u128, args[2..18], .little),
             .body_buf = undefined,
             .body_len = @intCast(body.len),
@@ -1658,11 +1673,11 @@ pub const SimSidecar = struct {
 
         const op: App.Operation =
             if (method == .post and std.mem.eql(u8, path_only, "/products"))
-                .create_product
+                ops.create_product
             else if (method == .post and std.mem.eql(u8, path_only, "/orders"))
-                .create_order
+                ops.create_order
             else
-                .list_products;
+                ops.list_products;
 
         var pos: usize = 0;
         std.mem.writeInt(protocol.OperationValue, buf[pos..][0..2], @intFromEnum(op), .big);
@@ -1694,7 +1709,7 @@ pub const SimSidecar = struct {
         std.mem.writeInt(
             protocol.OperationValue,
             buf[pos..][0..2],
-            @intFromEnum(App.Operation.list_products),
+            @intFromEnum(ops.list_products),
             .big,
         );
         pos += 2;
@@ -1769,7 +1784,8 @@ pub const SimSidecar = struct {
     /// [delete_count: u8] then per file it deletes [name_len: u8][name]
     /// Whether `operation` is a worker's failure operation.
     fn failure_operation_is(operation: App.Operation) bool {
-        for (std.enums.values(App.Operation)) |worker| {
+        var operations = App.operations();
+        while (operations.next()) |worker| {
             if (!worker.is_worker()) continue;
             if (App.worker_failure(worker) == operation) return true;
         }
@@ -3079,7 +3095,7 @@ pub const TestHarness = struct {
         assert(operation.is_worker());
         if (h.runs.has(operation)) return;
         std.debug.panic("a CALL of worker .{s}, which this server does not run", .{
-            @tagName(operation),
+            App.operation_name(operation),
         });
     }
 
@@ -3373,7 +3389,7 @@ pub const TestHarness = struct {
                 assert(call.ticket.slot() == index);
                 // The worker is given what the handler dispatched: id
                 // and body.
-                assert(App.Operation.from_string(call.name).?.is_worker());
+                assert(App.operation_from_name(call.name).?.is_worker());
                 if (entry.assignment == core.assignment_of(call.ticket)) {
                     assert(entry.request_id == call.request_id);
                     if (h.server.pending_index.find(entry.dispatch_id())) |pending| {

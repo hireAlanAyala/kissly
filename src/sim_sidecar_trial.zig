@@ -16,6 +16,9 @@ const sidecar_harness = @import("sim_sidecar_harness.zig");
 const protocol = @import("dte/protocol.zig");
 const pd = @import("dte/pending_dispatch.zig");
 const App = @import("app.zig");
+const ops = @import("project_names.zig").ops;
+const operation_named = @import("project_names.zig").operation_named;
+const operation_number = @import("project_names.zig").operation_number;
 const marks = @import("dte/marks.zig");
 const constants = @import("dte/constants.zig");
 const runs_file = @import("dte/runs.zig");
@@ -31,15 +34,15 @@ const worker_name_second = sidecar_harness.worker_name_second;
 const worker_dispatch_id = sidecar_harness.worker_dispatch_id;
 const worker_dispatch_body = sidecar_harness.worker_dispatch_body;
 
-const purge: App.Operation = .purge_login_codes;
-const second: App.Operation = project.cron_second;
+const purge: App.Operation = ops.purge_login_codes;
+const second: App.Operation = operation_number(project.cron_second);
 
 comptime {
     assert(App.crons.len == 2);
     assert(App.crons[0] == second);
     assert(App.crons[1] == purge);
-    assert(worker_operation.is_worker());
-    assert(worker_operation_second.is_worker());
+    assert(operation_named(worker_operation).is_worker());
+    assert(operation_named(worker_operation_second).is_worker());
 }
 
 const purge_index = 1;
@@ -66,7 +69,9 @@ fn dispatch_held(h: *TestHarness) bool {
 fn body_not_run(buf: []u8, worker: App.Operation) []const u8 {
     return std.fmt.bufPrint(buf, "{{\"worker\":\"{s}\",\"ended\":\"no_answer\"," ++
         "\"reason\":\"not run: this database is a trial, and its start did not name this " ++
-        "worker\",\"data\":{s}}}", .{ @tagName(worker), worker_dispatch_body }) catch unreachable;
+        "worker\",\"data\":{s}}}", .{
+        App.operation_name(worker), worker_dispatch_body,
+    }) catch unreachable;
 }
 
 /// A request whose handle asks for `worker`: answered as saved.

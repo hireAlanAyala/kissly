@@ -576,7 +576,8 @@ pub fn BeforeType(comptime Project: type) type {
 
         fn workers_list(before: *Before) Error![]const u8 {
             var workers: std.ArrayListUnmanaged(Operation) = .empty;
-            for (Project.operations()) |operation| {
+            var operations = Project.operations();
+            while (operations.next()) |operation| {
                 if (operation.is_worker()) try workers.append(before.arena, operation);
             }
             return before.operations_list(workers.items);
@@ -684,7 +685,8 @@ pub fn BeforeType(comptime Project: type) type {
 
         fn crons_list(before: *Before) Error![]const u8 {
             var crons: std.ArrayListUnmanaged(Operation) = .empty;
-            for (Project.operations()) |operation| {
+            var operations = Project.operations();
+            while (operations.next()) |operation| {
                 if (Project.cron_intervals_ms[@intFromEnum(operation)] == null) continue;
                 try crons.append(before.arena, operation);
             }
