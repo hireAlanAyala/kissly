@@ -763,6 +763,9 @@ framework's, and mended there, never by an exception for the compiler.
 - [ ] All actions are one program, so each save compiles all of them: 97 s at 892.
 - [ ] An action cannot use a Zig package or a C library: the trial had to patch the build
   to give its actions the scanner's own functions.
+- [ ] It has no benchmark and the kit keeps no report of it, so `test-kit` ends with 1 for it
+  though every correctness rule it asks is met (2027-01-01). A real fault would look the same.
+  Write the benchmark, then keep the report, as Rust and TypeScript have.
 
 **The compiler's: the scan**
 
