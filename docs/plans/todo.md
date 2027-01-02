@@ -1576,7 +1576,8 @@ that people open; here other programs call it, all day, and it calls them.
 - [ ] The end is a page that says plainly when Kissly fits there, when it does not, and with
   which numbers. What is missing becomes an entry of its own, for the owner to rule on.
 
-After Kissly compiles itself and the first outside person, unless the owner says sooner.
+**Sooner (owner, 2027-01-02):** the list and a short form of the test, an hour in place of a day,
+by 3 January. The day-long run and what is missing come after the first outside person.
 
 ## Work done once on the data that is there (owner's questions, 2027-01-02)
 
