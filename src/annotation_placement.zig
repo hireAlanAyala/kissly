@@ -73,35 +73,15 @@ pub fn place(
             continue;
         }
         if (zig_first == null) zig_first = ann.*;
-        ann.zig_in_process = true;
-        try zig_phases.check(arena, diagnostics, ann, files[ann.file_index].code);
-        if (ann.phase != .prefetch) continue;
-        assert(ann.prefetch_keys.len == 0);
-        // A prefetch with no function is refused where it is bound.
-        const function = switch (ann.binding) {
-            .function => |function| function,
-            .none, .skipped, .refused => continue,
-        };
-        const code = files[ann.file_index].code;
-        switch (try prefetch_keys_read(arena, code, function.header.text(code))) {
-            .keys => |keys| ann.prefetch_keys = keys,
-            .struct_unread => diagnostics.add(
-                scanner.annotation_diagnostic(.prefetch_struct_unread, ann.*, ""),
-            ),
-            .field_unread => |field| diagnostics.add(diagnostic.make(
-                .prefetch_field_unread,
-                ann.file_index,
-                field.type_span,
-                .{ .annotation = ann.span, .name = field.name },
-            )),
-        }
+        try process_place(arena, diagnostics, ann, files[ann.file_index].code);
     }
 
     // Helpers too: a worker is started in no file but its handle's. Without
     // an action in Zig the project has no placement to read its files by.
     if (zig_first != null) for (files, 0..) |file, index| {
         if (!zig_file(file.path)) continue;
-        try zig_phases.uses_check(arena, diagnostics, @intCast(index), file, annotations);
+        const file_index: u16 = @intCast(index);
+        try zig_phases.uses_check(arena, diagnostics, file_index, file, annotations, .project);
     };
 
     if (zig_first != null and other_first != null) {
@@ -112,6 +92,40 @@ pub fn place(
             .annotation = zig.span,
             .related = .{ .file = other.file_index, .span = other.span },
         }));
+    }
+}
+
+/// Mark one annotation of a Zig file as run beside the server, hold its
+/// function to the rules of one, and give a prefetch its keys: all that
+/// its own file, `code`, decides.
+pub fn process_place(
+    arena: std.mem.Allocator,
+    diagnostics: *diagnostic.List,
+    ann: *Annotation,
+    code: []const u8,
+) error{OutOfMemory}!void {
+    assert(zig_file(ann.file));
+    assert(!ann.zig_in_process);
+    ann.zig_in_process = true;
+    try zig_phases.check(arena, diagnostics, ann, code);
+    if (ann.phase != .prefetch) return;
+    assert(ann.prefetch_keys.len == 0);
+    // A prefetch with no function is refused where it is bound.
+    const function = switch (ann.binding) {
+        .function => |function| function,
+        .none, .skipped, .refused => return,
+    };
+    switch (try prefetch_keys_read(arena, code, function.header.text(code))) {
+        .keys => |keys| ann.prefetch_keys = keys,
+        .struct_unread => diagnostics.add(
+            scanner.annotation_diagnostic(.prefetch_struct_unread, ann.*, ""),
+        ),
+        .field_unread => |field| diagnostics.add(diagnostic.make(
+            .prefetch_field_unread,
+            ann.file_index,
+            field.type_span,
+            .{ .annotation = ann.span, .name = field.name },
+        )),
     }
 }
 
@@ -128,11 +142,29 @@ const actions_header =
     \\
 ;
 
+/// The statuses of a handle whose text is read by patterns, Zig's and
+/// Rust's, wherever it runs.
+pub fn statuses_read(
+    arena: std.mem.Allocator,
+    source: []const u8,
+    handle: *const Annotation,
+) error{OutOfMemory}!scanner.StatusSet {
+    assert(handle.phase == .execute);
+    const adapter = scanner.find_adapter(handle.file).?;
+    assert(adapter.runtime == .native);
+    var read = scanner.extract_statuses_from_handle(
+        handle.binding.function.body.text(source),
+        adapter.handle_patterns,
+    );
+    try statuses_chosen(arena, source, handle, &read);
+    return read;
+}
+
 /// The statuses of a Zig handle in a process: those of the answers it
 /// returns, and `ok` (`annotation_zig_phases.statuses_chosen`). They take
 /// the place of what was read of its text, in which any `.status = .x`
 /// counted, an answer's or not.
-pub fn statuses_chosen(
+fn statuses_chosen(
     arena: std.mem.Allocator,
     source: []const u8,
     handle: *const Annotation,

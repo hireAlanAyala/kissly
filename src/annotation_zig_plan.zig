@@ -42,17 +42,59 @@ pub fn plans_set(
     annotations: []Annotation,
     files: []const scanner.CodeRecord,
 ) Error!void {
-    for (annotations) |*prefetch| {
-        if (prefetch.phase != .prefetch or !prefetch.zig_in_process) continue;
+    try files_read(arena, annotations, files);
+    try plans_join(arena, annotations);
+}
+
+/// What each Zig file says of its own prefetches and routes beside the
+/// server: what the one asks, and where the other takes its values from.
+/// An action's two may be in two files, so neither looks at the other.
+pub fn files_read(
+    arena: std.mem.Allocator,
+    annotations: []Annotation,
+    files: []const scanner.CodeRecord,
+) Error!void {
+    for (annotations) |*ann| {
+        assert(ann.asked == null);
+        assert(ann.route_gives == null);
+        if (!ann.zig_in_process or ann.binding != .function) continue;
         // Another language's that runs beside the server is read by its own.
-        if (!std.mem.endsWith(u8, prefetch.file, ".zig")) continue;
-        if (prefetch.binding != .function) continue;
+        if (!std.mem.endsWith(u8, ann.file, ".zig")) continue;
+        const file = files[ann.file_index];
+        assert(std.mem.eql(u8, file.path, ann.file));
+        switch (ann.phase) {
+            .prefetch => ann.asked = try prefetch_plan(arena, ann, file.code),
+            .translate => {
+                var trace = try route_trace(arena, ann, file.code);
+                // Of data that is not followed no field is known, as of one
+                // that has none: no parameter is taken from either.
+                if (trace.body == .unknown) trace.body = .{ .fields = &.{} };
+                ann.route_gives = trace;
+            },
+            .execute, .render, .worker, .cron => {},
+        }
+    }
+}
+
+/// Decide from what the files said (`files_read`), and from nothing else:
+/// one trip, when the server can take every parameter that the prefetch
+/// asks with from where the action's route takes it.
+pub fn plans_join(arena: std.mem.Allocator, annotations: []Annotation) Error!void {
+    for (annotations) |*prefetch| {
+        const asked = prefetch.asked orelse continue;
+        assert(prefetch.phase == .prefetch);
         assert(prefetch.two_trips == null);
-        const source = source_of(files, prefetch.file) orelse continue;
-        switch (try prefetch_plan(arena, prefetch, source)) {
-            .two_trips => |why| prefetch.two_trips = why,
+        assert(prefetch.prefetch_queries.len == 0);
+        assert(prefetch.prefetch_server_queries.len == 0);
+        switch (asked) {
+            .two_trips => |why| {
+                // These two are no prefetch's own.
+                assert(why != .route);
+                assert(why != .keys);
+                prefetch.two_trips = why;
+            },
             .one_trip => |queries| {
-                const trace = try route_trace_for(arena, annotations, files, prefetch.operation);
+                const trace = route_trace_for(annotations, prefetch.operation);
                 if (scanner.server_queries(arena, queries, &trace)) |for_server| {
                     prefetch.prefetch_queries = queries;
                     prefetch.prefetch_server_queries = for_server;
@@ -62,11 +104,6 @@ pub fn plans_set(
             },
         }
     }
-}
-
-fn source_of(files: []const scanner.CodeRecord, path: []const u8) ?[]const u8 {
-    for (files) |file| if (std.mem.eql(u8, file.path, path)) return file.code;
-    return null;
 }
 
 // =====================================================================
@@ -345,18 +382,13 @@ fn constant_find(
 // The route
 // =====================================================================
 
-fn route_trace_for(
-    arena: std.mem.Allocator,
-    annotations: []const Annotation,
-    files: []const scanner.CodeRecord,
-    operation: []const u8,
-) Error!RouteTrace {
+/// What the action's route gives: unknown for one that no Zig file beside
+/// the server has.
+fn route_trace_for(annotations: []const Annotation, operation: []const u8) RouteTrace {
     const route = for (annotations) |*ann| {
         if (ann.phase == .translate and std.mem.eql(u8, ann.operation, operation)) break ann;
     } else return RouteTrace.unknown;
-    if (route.binding != .function or !route.zig_in_process) return RouteTrace.unknown;
-    const source = source_of(files, route.file) orelse return RouteTrace.unknown;
-    return route_trace(arena, route, source);
+    return route.route_gives orelse RouteTrace.unknown;
 }
 
 /// Where a Zig route takes its id and its data from in the request.

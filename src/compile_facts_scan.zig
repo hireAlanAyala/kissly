@@ -38,6 +38,8 @@ const PrefetchQuery = scanner.PrefetchQuery;
 const ServerParam = scanner.ServerParam;
 const Span = diagnostic.Span;
 const TwoTrips = scanner.TwoTrips;
+const RouteTrace = scanner.RouteTrace;
+const RouteValue = scanner.RouteValue;
 const WorkerTarget = scanner.WorkerTarget;
 
 /// A whole project, as the emitters are given it.
@@ -415,6 +417,7 @@ const Maker = struct {
         }
         try maker.statuses_make(function_seq);
         if (ann.phase == .prefetch) try maker.prefetch_make(span, function_seq);
+        if (ann.route_gives) |*gives| try maker.route_make(gives, span, function_seq);
         if (ann.phase != .worker) return;
         for (maker.scan.targets) |target| {
             if (!std.mem.eql(u8, target.worker, ann.operation)) continue;
@@ -494,6 +497,7 @@ const Maker = struct {
         for (ann.prefetch_keys, 0..) |key, order| {
             _ = try maker.add(key_make(under, key, order));
         }
+        if (ann.asked) |asked| try maker.asked_make(under, asked);
         const plan: facts.Plan = if (ann.two_trips) |why| switch (why) {
             inline else => |tag| @field(facts.Plan, @tagName(tag)),
         } else .one_trip;
@@ -505,12 +509,49 @@ const Maker = struct {
         assert(ann.prefetch_queries.len == ann.prefetch_server_queries.len);
         for (ann.prefetch_queries, ann.prefetch_server_queries) |query, server_params| {
             const query_at = maker.place(span, plan_seq);
-            const query_seq = try maker.query_make(query_at, &query, server_params);
-            for (ann.prefetch_keys, 0..) |key, order| {
-                if (!std.mem.eql(u8, key.key, query.key)) continue;
-                _ = try maker.of_project_add(key_make(maker.place(span, query_seq), key, order));
-                break;
-            } else unreachable; // `prefetch_queries_named`, or the struct's own field.
+            try maker.query_make(.project, query_at, &query, server_params);
+        }
+    }
+
+    /// What the prefetch asks, which its own file says, whatever the plan.
+    fn asked_make(maker: *Maker, under: facts.Place, asked: scanner.PrefetchPlan) !void {
+        const ann = maker.ann;
+        const why: facts.Asked = switch (asked) {
+            .one_trip => .queries,
+            .two_trips => |why| switch (why) {
+                // These two are the project's to say.
+                .route, .keys => unreachable,
+                inline else => |tag| @field(facts.Asked, @tagName(tag)),
+            },
+        };
+        // The plan follows from it: where that is two trips by itself, for
+        // the same reason, and else for the route alone.
+        if (why == .queries) {
+            assert(ann.two_trips == null or ann.two_trips.? == .route);
+        } else {
+            assert(ann.two_trips.? == asked.two_trips);
+        }
+        const asked_seq = try maker.add(facts.asked_fact(under, why));
+        if (why != .queries) return;
+        assert(asked.one_trip.len == ann.prefetch_keys.len);
+        var at = under;
+        at.under = asked_seq;
+        for (asked.one_trip) |*query| try maker.query_make(.file, at, query, &.{});
+    }
+
+    /// Where a route takes the id and each field of its data from.
+    fn route_make(maker: *Maker, gives: *const RouteTrace, span: Span, function: u32) !void {
+        assert(maker.ann.phase == .translate);
+        const at = maker.place(span, function);
+        _ = try maker.add(facts.route_value_fact(at, route_value_to(gives.id)));
+        // One that is not followed has no field (`annotation_zig_plan.files_read`).
+        for (gives.body.fields) |field| {
+            const field_seq = try maker.add(facts.declared_fact(at, .{
+                .what = .data_field,
+                .name = field.name,
+            }));
+            const value_at = maker.place(span, field_seq);
+            _ = try maker.add(facts.route_value_fact(value_at, route_value_to(field.value)));
         }
     }
 
@@ -525,14 +566,22 @@ const Maker = struct {
         });
     }
 
+    /// A query with its parameters and its key: as the file asks it, which
+    /// is the file's own, or as the server runs it, with where it takes each
+    /// parameter from, which is the project's.
     fn query_make(
         maker: *Maker,
+        comptime of: enum { file, project },
         at: facts.Place,
         query: *const PrefetchQuery,
         server_params: []const ServerParam,
-    ) !u32 {
-        assert(query.params.len == server_params.len);
-        const query_seq = try maker.of_project_add(facts.query_fact(at, .{
+    ) !void {
+        const fact_add = switch (of) {
+            .file => add,
+            .project => of_project_add,
+        };
+        assert(server_params.len == if (of == .file) 0 else query.params.len);
+        const query_seq = try fact_add(maker, facts.query_fact(at, .{
             .gives = switch (query.mode) {
                 .query => .row,
                 .query_all => .list,
@@ -546,13 +595,17 @@ const Maker = struct {
         var under = at;
         under.under = query_seq;
         for (query.params) |param| {
-            _ = try maker.of_project_add(facts.parameter_fact(under, parameter_of_spec(param)));
+            _ = try fact_add(maker, facts.parameter_fact(under, parameter_of_spec(param)));
         }
         for (server_params) |param| {
             const parameter = parameter_of_server(param);
-            _ = try maker.of_project_add(facts.server_parameter_fact(under, parameter));
+            _ = try fact_add(maker, facts.server_parameter_fact(under, parameter));
         }
-        return query_seq;
+        for (maker.ann.prefetch_keys, 0..) |key, order| {
+            if (!std.mem.eql(u8, key.key, query.key)) continue;
+            _ = try fact_add(maker, key_make(under, key, order));
+            break;
+        } else unreachable; // `prefetch_queries_named`, or the struct's own field.
     }
 };
 
@@ -616,6 +669,42 @@ fn parameter_of_server(param: ServerParam) facts.ServerParameter {
     };
 }
 
+fn route_value_to(value: RouteValue) facts.RouteValue {
+    return switch (value) {
+        .unknown => .{ .source = .not_followed },
+        .path_param => |name| .{ .source = .path_parameter, .name = name },
+        .body_field => |field| .{
+            .source = .body_field,
+            .name = field.field,
+            .absent = absent_to(field.absent),
+        },
+        .query_param => |query| .{
+            .source = .query_parameter,
+            .name = query.name,
+            .text = query.fallback,
+            .absent = absent_to(query.absent),
+        },
+        .no_id => .{ .source = .no_id },
+    };
+}
+
+fn route_value_from(value: facts.RouteValue) RouteValue {
+    return switch (value.source) {
+        .not_followed => .unknown,
+        .path_parameter => .{ .path_param = value.name },
+        .body_field => .{ .body_field = .{
+            .field = value.name,
+            .absent = absent_from(value.absent),
+        } },
+        .query_parameter => .{ .query_param = .{
+            .name = value.name,
+            .absent = absent_from(value.absent),
+            .fallback = value.text,
+        } },
+        .no_id => .no_id,
+    };
+}
+
 const Absent = @FieldType(scanner.QueryValue, "absent");
 
 fn absent_to(absent: Absent) facts.ServerParameter.Absent {
@@ -636,7 +725,8 @@ fn absent_from(absent: facts.ServerParameter.Absent) Absent {
 
 /// The lists of `project`, whose files are `paths` in the order the lists
 /// are to have: the scan's, in which an output that is not sorted is
-/// written.
+/// written. Of files' own facts alone (`facts.facts_own`) no prefetch has a
+/// plan yet: `annotation_zig_plan.plans_join` makes it of these lists.
 pub fn scan_of_project(
     arena: std.mem.Allocator,
     project: *const facts.Project,
@@ -715,6 +805,7 @@ const Lists = struct {
                 .keys = std.ArrayList(facts.Key).init(lists.arena),
                 .statuses = std.ArrayList([]const u8).init(lists.arena),
                 .places = std.ArrayList(Span).init(lists.arena),
+                .fields = std.ArrayList(RouteTrace.Field).init(lists.arena),
             };
             for (own[start + 1 .. end], start + 1..) |*fact, seq| {
                 try taker.take(file.facts, fact, @intCast(seq));
@@ -778,6 +869,8 @@ const Taker = struct {
     keys: std.ArrayList(facts.Key),
     statuses: std.ArrayList([]const u8),
     places: std.ArrayList(Span),
+    /// The fields of the data a route gives.
+    fields: std.ArrayList(RouteTrace.Field),
 
     const Query = struct {
         query: PrefetchQuery,
@@ -819,10 +912,13 @@ const Taker = struct {
                     };
                     var queries = facts.facts_under(list, .query, plans.seq());
                     while (queries.next()) |query| {
-                        try taker.query_take(list, query, queries.seq());
+                        const taken = try taker.query_take(list, query, queries.seq());
+                        try taker.queries.append(taken);
                     }
                 }
             },
+            .asked => try taker.asked_take(list, fact, seq),
+            .route_value => try taker.route_value_take(list, fact),
             .declared => {
                 const declared = facts.declared_of(fact);
                 if (declared.what == .context_type) taker.read.context_type = declared.name;
@@ -836,13 +932,55 @@ const Taker = struct {
                 if (call.what != .action) return;
                 try taker.target_add(call.name, false, span_of(fact));
             },
-            .plan, .query, .parameter, .server_parameter => unreachable, // `facts_own`.
-            .key => try taker.keys.append(facts.key_of(fact)),
+            .plan, .server_parameter => unreachable, // `facts_own`.
+            .query, .parameter => {}, // Taken with what the prefetch asks.
+            .key => switch (list[fact.under].kind) {
+                .function => try taker.keys.append(facts.key_of(fact)),
+                .query => {}, // Taken with its query.
+                else => unreachable,
+            },
             .annotation => unreachable, // `file_take` cut before it.
             // No emitter asks for these yet.
             .import, .use => {},
             .table, .column, .constraint, .index, .migration => unreachable,
         }
+    }
+
+    fn asked_take(taker: *Taker, list: []const Fact, fact: *const Fact, seq: u32) !void {
+        const ann = &taker.ann;
+        assert(ann.phase == .prefetch);
+        assert(ann.asked == null);
+        ann.asked = switch (facts.asked_of(fact)) {
+            .queries => queries: {
+                var queries = std.ArrayList(PrefetchQuery).init(taker.lists.arena);
+                var given = facts.facts_under(list, .query, seq);
+                while (given.next()) |query| {
+                    const taken = try taker.query_take(list, query, given.seq());
+                    // Where the server takes them from is the plan's.
+                    assert(taken.server_params.len == 0);
+                    try queries.append(taken.query);
+                }
+                break :queries .{ .one_trip = queries.items };
+            },
+            inline else => |why| .{ .two_trips = @field(TwoTrips, @tagName(why)) },
+        };
+    }
+
+    /// The id, or the value of the field it is under.
+    fn route_value_take(taker: *Taker, list: []const Fact, fact: *const Fact) !void {
+        const ann = &taker.ann;
+        assert(ann.phase == .translate);
+        const value = route_value_from(facts.route_value_of(fact));
+        const over = &list[fact.under];
+        if (over.kind == .function) {
+            assert(ann.route_gives == null);
+            ann.route_gives = .{ .id = value, .body = .{ .fields = &.{} } };
+            return;
+        }
+        assert(ann.route_gives != null);
+        const field = facts.declared_of(over);
+        assert(field.what == .data_field);
+        try taker.fields.append(.{ .name = field.name, .value = value });
     }
 
     fn directive_take(taker: *Taker, fact: *const Fact) !void {
@@ -895,7 +1033,7 @@ const Taker = struct {
         });
     }
 
-    fn query_take(taker: *Taker, list: []const Fact, fact: *const Fact, seq: u32) !void {
+    fn query_take(taker: *Taker, list: []const Fact, fact: *const Fact, seq: u32) !Query {
         const arena = taker.lists.arena;
         const query = facts.query_of(fact);
         var params = std.ArrayList(ParamSpec).init(arena);
@@ -909,11 +1047,13 @@ const Taker = struct {
             try server_params.append(server_of_parameter(facts.server_parameter_of(parameter)));
         }
         assert(params.items.len == query.values.?);
-        assert(server_params.items.len == query.values.?);
+        // Of one the server runs, and not of what the file asks.
+        const planned = list[fact.under].kind == .plan;
+        assert(server_params.items.len == if (planned) query.values.? else 0);
         var keys = facts.facts_under(list, .key, seq);
         const key = facts.key_of(keys.next().?);
         assert(keys.next() == null);
-        try taker.queries.append(.{
+        return .{
             .query = .{
                 .sql = query.sql,
                 .mode = switch (query.gives) {
@@ -925,7 +1065,7 @@ const Taker = struct {
                 .key = key.name,
             },
             .server_params = server_params.items,
-        });
+        };
     }
 
     fn finish(taker: *Taker) !void {
@@ -948,6 +1088,7 @@ const Taker = struct {
             } };
         }
         ann.prefetch_keys = keys;
+        if (ann.route_gives) |*gives| gives.body = .{ .fields = taker.fields.items };
         if (ann.phase == .execute) try taker.lists.statuses.append(.{
             .operation = ann.operation,
             .statuses = taker.statuses.items,

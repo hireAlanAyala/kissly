@@ -53,6 +53,8 @@ comptime {
     _ = @import("compile_facts_scan_test.zig");
     _ = @import("compile_orchestrator.zig");
     _ = @import("compile_orchestrator_test.zig");
+    _ = @import("compile_read.zig");
+    _ = @import("compile_read_test.zig");
     _ = @import("annotation_scanner_worker_test.zig");
     _ = @import("annotation_code.zig");
     _ = @import("annotation_code_test.zig");

@@ -1,0 +1,31 @@
+test: a query is kept under what its file asks, and never under a plan
+
+kissly POST /builds/$build {"files": 1, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
+    -> name_files ok
+kissly POST /pieces {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "part": 0, "parts": 1, "bytes": 13, "text": "Y29uc3QgYSA9IDE7Cg=="}
+    -> put_piece ok
+kissly POST /pieces {"text_hash": "b26a0e364db4462e48c4fe3c6333446e", "part": 0, "parts": 1, "bytes": 148, "text": "W1swLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsxLDMsMiwwLDAsMCwwLDMsMSwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsyLDUsMiwxLDAsMSwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCJTRUxFQ1QgMSJdXQ=="}
+    -> put_piece ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "b26a0e364db4462e48c4fe3c6333446e", "facts_parts": 1, "facts_bytes": 148, "facts_hash": "9e336a14c7a47faa8ec803f9b930b297"}
+    -> save_file facts_damaged
+kissly POST /pieces {"text_hash": "5ddce835d38599ac45cafa91ee3820f0", "part": 0, "parts": 1, "bytes": 189, "text": "W1swLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsxLDMsMiwwLDAsMCwwLDMsMSwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsyLDMyLDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzMsNSwyLDEsMCwyLDAsMywxLDAsImdldF9vcmRlciIsIiIsIlNFTEVDVCAxIl1d"}
+    -> put_piece ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "5ddce835d38599ac45cafa91ee3820f0", "facts_parts": 1, "facts_bytes": 189, "facts_hash": "e4f717c6cf8e428e42ec0d1cf762d5f5"}
+    -> save_file facts_damaged
+kissly POST /pieces {"text_hash": "a386c920b9d9f699d648215354815b8b", "part": 0, "parts": 1, "bytes": 230, "text": "W1swLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsxLDMsMiwwLDAsMCwwLDMsMSwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsyLDEzLDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzMsNSwyLDEsMCwyLDAsMywxLDAsImdldF9vcmRlciIsIiIsIlNFTEVDVCAxIl0sWzQsMzIsMiwxLDAsMSwwLDMsMSwwLCJnZXRfb3JkZXIiLCIiLCIiXV0="}
+    -> put_piece ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "a386c920b9d9f699d648215354815b8b", "facts_parts": 1, "facts_bytes": 230, "facts_hash": "47f51e1723d1f028a49ffd9c81d63e7c"}
+    -> save_file facts_damaged
+expect SELECT count(*) FROM files
+    -> 0
+expect SELECT count(*) FROM facts
+    -> 0
+kissly POST /pieces {"text_hash": "0463acd70fe27f7607a5d3ce300e6e3f", "part": 0, "parts": 1, "bytes": 189, "text": "W1swLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsxLDMsMiwwLDAsMCwwLDMsMSwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsyLDEzLDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzMsNSwyLDEsMCwyLDAsMywxLDAsImdldF9vcmRlciIsIiIsIlNFTEVDVCAxIl1d"}
+    -> put_piece ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "0463acd70fe27f7607a5d3ce300e6e3f", "facts_parts": 1, "facts_bytes": 189, "facts_hash": "1d4f892c723a21f6b3f50d2da8cec507"}
+    -> save_file ok
+expect SELECT seq, kind, how, under, text FROM facts WHERE kind IN (5, 13) ORDER BY seq
+    -> 2, 13, 1, 1, ""
+    -> 3, 5, 1, 2, SELECT 1

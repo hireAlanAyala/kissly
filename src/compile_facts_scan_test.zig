@@ -122,9 +122,7 @@ fn statuses_of(
 
         read = handle_checks.handle_statuses(diagnostics, ann.*, code, &handle);
     } else {
-        const body = function.body.text(code);
-        read = scanner.extract_statuses_from_handle(body, adapter.handle_patterns);
-        try annotation_placement.statuses_chosen(arena, code, ann, &read);
+        read = try annotation_placement.statuses_read(arena, code, ann);
     }
     return read.owned(arena);
 }

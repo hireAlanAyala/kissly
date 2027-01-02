@@ -98,7 +98,8 @@ Counted also when small.
 19. The first `start_build` took any `made_by` above zero (number 12).
     Exposed by: a reviewer.
 20. `save_file` refused facts with a plan and let in a query or a parameter,
-    which are not a file's own either.
+    which were not a file's own either (a query under what its file asks,
+    `asked`, now is).
     Exposed by: a reviewer (the list of invariants).
 21. `save_file` asserted that the facts' pieces are parts 0 to n-1, and had
     only counted them. A piece says itself how many parts its text has, so
