@@ -50,6 +50,10 @@ const StandIn = struct {
         sends_max: u32 = std.math.maxInt(u32),
         /// Saves that find a piece missing.
         pieces_lost: u32 = 0,
+        /// Saves that find the pieces of the facts' text wrong.
+        facts_wrong: u32 = 0,
+        /// Every save finds other facts than the sender's.
+        facts_other: bool = false,
         /// Texts checked that find a piece missing.
         texts_lost: u32 = 0,
         /// Pieces of a source that are kept with another first byte.
@@ -249,6 +253,11 @@ const StandIn = struct {
             return "pieces_missing";
         }
         if (!app.texts.contains(sent.text_hash)) return "pieces_missing";
+        if (app.faults.facts_wrong > 0) {
+            app.faults.facts_wrong -= 1;
+            return "text_differs";
+        }
+        if (app.faults.facts_other) return "facts_differ";
         const text = try app.text_of(id, sent.facts_text_hash, sent.facts_parts) orelse
             return "pieces_missing";
         try testing.expectEqualStrings(sent.facts_text_hash, &limits.hash_of(text));
@@ -482,6 +491,43 @@ test "compile orchestrator: a wrong piece ends its build, and the next one is ri
             try testing.expectEqualStrings(&built.build, joined);
         }
     }
+}
+
+test "compile orchestrator: facts that came in wrong are sent again, and other facts are not" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    for (1..orchestrator.builds_max + 1) |wrong| {
+        var app = StandIn.init();
+        defer app.deinit();
+
+        var refused: []const u8 = "";
+        var project = try project_small(arena, 1, &.{});
+        app.faults.facts_wrong = @intCast(wrong);
+        const result = project.build(&app, &refused);
+        if (wrong == orchestrator.builds_max) {
+            try testing.expectError(error.FilesMissing, result);
+            try testing.expectEqualStrings("src/a00000.zig", refused);
+            try testing.expectEqual(orchestrator.builds_max, app.builds.count());
+            try testing.expectEqual(0, app.saves_ok);
+            continue;
+        }
+        try testing.expectEqual(1, (try result).sent);
+        try testing.expectEqual(1 + wrong, app.builds.count());
+        try testing.expectEqual(1, app.saves_ok);
+    }
+
+    // No second build mends a disagreement about what a text says.
+    var app = StandIn.init();
+    defer app.deinit();
+
+    var refused: []const u8 = "";
+    var project = try project_small(arena, 1, &.{});
+    app.faults.facts_other = true;
+    try testing.expectError(error.FactsDiffer, project.build(&app, &refused));
+    try testing.expectEqualStrings("src/a00000.zig", refused);
+    try testing.expectEqual(1, app.builds.count());
 }
 
 test "compile orchestrator: each limit of trying, and the one before it" {

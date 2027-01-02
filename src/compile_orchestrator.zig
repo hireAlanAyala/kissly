@@ -586,7 +586,7 @@ const FileSender = struct {
         file: *const File,
         own: *const facts.File,
         facts_text: *const Text,
-    ) Error!bool {
+    ) SendError!bool {
         const path = try std.fmt.allocPrint(arena, "/builds/{s}/files", .{sender.id});
         const body = try json(arena, .{
             .path = file.path,
@@ -607,6 +607,7 @@ const FileSender = struct {
                 build_sealed,
                 made_by_other,
                 pieces_missing,
+                text_differs,
                 facts_differ,
                 facts_damaged,
                 too_large,
@@ -623,6 +624,8 @@ const FileSender = struct {
             .pieces_missing => return false,
             .made_by_other => return error.MadeByOther,
             .too_large => return error.FactsTooLarge, // More lists than one action writes.
+            // A piece of the facts' text came in wrong, as one of a source can.
+            .text_differs => return error.PieceWrong,
             .facts_differ, .facts_damaged => return error.FactsDiffer,
             .build_unknown, .build_sealed => return error.AnswerUnknown,
             .malformed, .path_refused => return error.AnswerUnknown,

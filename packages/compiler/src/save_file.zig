@@ -16,6 +16,10 @@ pub const Status = enum {
     build_sealed,
     made_by_other,
     pieces_missing,
+    /// The pieces of the facts' text are wrong: this build's, and the next
+    /// one has its own.
+    text_differs,
+    /// The facts are not what the sender found, and no second build mends it.
     facts_differ,
     facts_damaged,
     too_large,
@@ -170,6 +174,7 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     const pieces = ctx.prefetched.pieces;
     const read = facts_given(memory.allocator(), pieces, &data) catch |err| switch (err) {
         error.OutOfMemory => @panic("no memory for the facts of one file"),
+        error.TextDiffers => return .{ .status = .text_differs },
         error.FactsDiffer => return .{ .status = .facts_differ },
         error.FactsDamaged => return .{ .status = .facts_damaged },
         error.TooManyLists => return .{ .status = .too_large },
@@ -242,12 +247,12 @@ fn facts_given(
     memory: std.mem.Allocator,
     pieces: []const PieceRow,
     data: *const Data,
-) error{ OutOfMemory, FactsDiffer, FactsDamaged, TooManyLists }!Read {
+) error{ OutOfMemory, TextDiffers, FactsDiffer, FactsDamaged, TooManyLists }!Read {
     const text = pieces_join(memory, pieces);
     // Each piece has its length: `pieces_there`.
     assert(text.len == data.facts_bytes);
     const text_hash = limits.hash_of(text);
-    if (!std.mem.eql(u8, &text_hash, data.facts_text_hash)) return error.FactsDiffer;
+    if (!std.mem.eql(u8, &text_hash, data.facts_text_hash)) return error.TextDiffers;
     const read = try facts_read(memory, text, data);
     // The hash kept is of the facts that are saved, and never the one that
     // came.
@@ -360,6 +365,7 @@ pub fn render(ctx: Context, page: *t.Page) void {
         .made_by_other => "<p id=\"answer\">made_by_other</p>",
         .build_sealed => "<p id=\"answer\">build_sealed</p>",
         .pieces_missing => "<p id=\"answer\">pieces_missing</p>",
+        .text_differs => "<p id=\"answer\">text_differs</p>",
         .facts_differ => "<p id=\"answer\">facts_differ</p>",
         .facts_damaged => "<p id=\"answer\">facts_damaged</p>",
         .too_large => "<p id=\"answer\">too_large</p>",

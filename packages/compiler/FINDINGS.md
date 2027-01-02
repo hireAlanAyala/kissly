@@ -119,6 +119,11 @@ Counted also when small.
     `check_text` and in `save_file`. (`one_cut.test`, `pieces_from_first.test`)
     Exposed by: writing the assert (every piece but the last is 12,000 bytes)
     and asking which request could reach it.
+23. `save_file` said `facts_differ` of two things: a piece of the facts' text
+    that changed on the way, which the next build mends, and facts that are
+    not the scanner's, which none does. Whoever sends stopped for both. The
+    first is `text_differs` now, as it is of a source. (`facts_differ.test`)
+    Exposed by: a reviewer.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes
