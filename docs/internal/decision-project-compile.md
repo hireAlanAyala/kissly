@@ -6,16 +6,24 @@ history is in git).
 
 ## The decision
 
-A project gets its own server binary, compiled from that project's
-handlers. `kissly build` scans the handlers, writes one generated Zig
-file, and runs the pinned Zig compiler on the framework source plus that
-file.
+A project gets its own server binary. It is linked of two objects: the
+framework, compiled once from source that names no project, and the
+project's tables, which are data. `kissly build` scans the handlers,
+writes one generated Zig file, and runs the pinned Zig compiler, which
+makes the tables' object of that file and links it to the framework's.
+(Until 2027-01-02 the two were one compile, so each changed query
+compiled the framework again.)
 
-**Why.** It is the only arrangement under which a mistake in a handler
-is a build error and never something a request finds: a status no
-`render` covers, a route that names no operation, a write in a read, a
-worker with a route. The alternative, one prebuilt server that loads a
-project's tables when it starts, gives that up.
+**Why a server for each project.** A mistake in a handler is a build
+error and never something a request finds: a status no `render` covers, a
+route that names no operation, a write in a read, a worker with a route.
+
+**Why an object that is linked, and not a file read at the start.** What
+runs is one program, whole. There is no second file to lose, to leave
+behind at a deployment or to be of another build; the compiler makes the
+types, the lengths and the texts, so nothing is parsed; and the tables are
+memory of the program like any other, with nothing between a request and
+what it reads.
 
 **What it replaced.** From 2026-04-20 the CLI carried one prebuilt
 server with the ecommerce shop compiled in. For any other project that
@@ -27,24 +35,103 @@ it went unnoticed. `zig build test-project` is the test that now holds
 it: scaffold a project, add a handler with a status of its own, build,
 run it with the real sidecar, and read the log.
 
-## What is compiled in, and how the framework reaches it
+## What is compiled once, and what for each project
 
-The scanner writes `framework/project.generated.zig`: `Operation` (with
-`is_mutation`, `is_worker`, `from_string`), `Status`, the registry
-checksum, the route table, the queries the server runs itself, and the
-table of native Zig handlers. It imports only `std` and the project's
-own native handlers. Its tables are functions that take the framework's
-types (`src/dte/project.zig`), so the text is the same wherever
-the project lives.
-
-`src/app.zig` is the binding for any project. It knows no particular
-one. The three kinds of project differ only in data:
-
-| Project | Native handler table | Dispatch |
+| Object | Made from | Compiled again when |
 |---|---|---|
-| No Zig code (a TypeScript project) | empty | every operation goes to the sidecar: one round trip where the query table has an entry, two where it does not |
-| Native only (the shop in `src/`) | every operation | in process |
-| Mixed | some | per operation (`try_dispatch`) |
+| The framework (`framework_add`, `build_project.zig`) | `src/main.zig`, or `src/check_main.zig` for `kissly check`, and all they import. In place of a project it is given `src/project_none.zig`, which has none | the version of Kissly, the mode, the processor or the language of the actions is another. Never for a project's change, and two projects on one machine share it |
+| The tables (`tables_link`) | the project file the scan wrote, through `src/tables_object.zig` | the project file changed |
+| SQLite | its one C file | as the framework |
+
+The scanner writes `framework/project.generated.zig`: `Operation`,
+`Status`, the registry checksum, the routes, the queries the server runs
+itself, the workers, the crons, the files, the schema. `tables_object.zig`
+turns it into one value of `Tables` (`src/dte/tables.zig`), in which an
+operation and a status are numbers with names beside them. **It is data
+only**: no function of it compiles, so nothing in it can panic and no trace
+is ever of it.
+
+**One symbol joins the two**: `framework_tables_<source id>`, a pointer to
+the value. The source id is 32 hex digits of the SHA-256 of the source the
+CLI carries (`src/source_archive.zig`). It stands for the layout of
+`Tables`, which is the compiler's choice and the same only in two objects of
+one source. It is held twice:
+
+- in the symbol's name, so objects of two sources do not link;
+- in the value, which every command reads first. Another id ends it with
+  `error[tables_other]` and exit code 1.
+
+The mode and the processor are not in the id: one run of one build makes
+both objects, and nobody is handed one alone. In this repository's own
+builds the id is 32 zeros, as there is one source.
+
+`src/app.zig` is the binding for every project. It imports none, and reads
+the linked tables when it runs (`App.tables()`). What is worked out of them
+(the routes' index, which operations are submitted) is made once at the
+start, in memory of a fixed size (`src/dte/tables_prepared.zig`).
+
+**Zig handlers compiled into a server stay one compile with it, by
+design.** They are code, typed by the project's own enums, that the
+framework calls in its own memory with its storage's types: no object of
+data can hold them. `src/native.zig` is the one file where the two meet.
+Only the reference shop, the sidecar simulation's one operation and the
+packs test's project have such handlers. A user's Zig actions are a program
+of their own, as a user's TypeScript is, so no user's server is built so.
+Which of the two a server is, whoever builds it says (`Handlers`,
+`build_project.zig`); it is not guessed from the file. Tests, simulations,
+fuzzers and benchmarks are about one project and are compiled with it, and
+read its tables by the same link.
+
+### Where each check is made
+
+What the scan refuses is refused at the developer's line, as before. Below
+is what holds the tables whoever wrote them. "The start" is every command of
+the server, and of the program `check` and `repl` run, before it reads a
+table for anything else (`src/tables_refusal.zig`). `kissly build` has the
+compiler run the same function on the same value (`tables_checked`), since a
+build may be for another machine and cannot always be started where it is
+made: a deployed server is not the first to refuse.
+
+| Check | Where | Refused as |
+|---|---|---|
+| The types of the project file, the operations and statuses it names, the lengths of fixed tables | the compiler, as it makes the object | its own error |
+| The tables are of this framework's source | the linker; the start | no such symbol; `tables_other` |
+| Counts, an entry for every operation, names, the registry checksum | `build` and the start | `Operations…`, `Status…`, `Entry…`, `RegistryChecksum` |
+| The limits of a body, and the routes | the same | `RequestBodyMax`, `RouteBody…`, `Route…`, `RoutesShared` |
+| The queries the server runs, and what a handle may answer | the same | `Prefetch…`, `Statuses…`, `OperationStatusesMany` |
+| Workers, and what they submit | the same | `Worker…` |
+| Crons | the same | `Cron…` |
+| Live pages and the engine's | the same | `Live…`, `EnginePage…` |
+| Files and migrations, but not their bytes | the same | `File…`, `EngineFile…`, `Schema…`, `Migration…` |
+| The bytes of files and migrations give their digests | `start`, and for migrations `create`, `backup` and `restore` | the start's own refusals |
+| What belongs to `dev` or to packs alone | `build` and the start | `PackDeleteAlone`, `Development…` |
+| A compiled-in Zig handler's phases and types | the compiler | its own error |
+| The handlers compiled in are the ones the tables name | the start | `handlers_other` |
+
+The names are of `Refusal` in `src/dte/tables_check.zig`, one for each rule,
+and a person reads the rule's sentence after `error[tables_refused]`. A
+project linked to a framework with no Zig handlers and naming one is refused
+by the last row; a build asks it too.
+
+**`dev` asks the new server before it ends the old one**: the server it just
+built is run with `--tables-check`, which makes the start's checks, starts
+nothing, and is no command. Refused, the one that serves goes on, as after a
+compile that failed.
+
+### Memory, and what was measured
+
+Buffers whose size follows the number of operations are at the ceilings
+(`src/dte/protocol.zig`), and those that follow a project's body limit are
+allocated once at the start, at its size. The example's server at rest
+held 54.25 MB before and 54.95 MB after; what a project does not use
+(packs, `dev`'s own) is in the binary, which grew from 21.7 MB to 27.5 MB,
+and allocates nothing.
+
+On a rented machine, a trial of this design built one read so (2027-01-01):
+as many requests a second as the server compiled whole (33,400 and 33,300 at
+50 actions, 19,800 both at 900). **This build's own throughput has not been
+measured yet**, nor have writes, reads of two trips, or a load where the
+server is the limit (`docs/plans/todo.md`, "How long a developer waits").
 
 ### The module layout, and the five compiler rules behind it
 
@@ -63,7 +150,8 @@ documentation:
 What follows from them:
 
 - A binary's root module holds the framework's files by path.
-- The project is a module, `project`. Its files reach the framework
+- Where a binary is compiled with its project, that is a module,
+  `project`. Its files reach the framework
   through one named import, `host`: the root file of the binary it is
   compiled into, which declares `dte`. The framework reaches the
   project only as `@import("project")`. No file of either side imports a
@@ -100,7 +188,7 @@ hub, and a rebuild of how the unit-test binaries run.
   imports it, and the CLI runs it as the build file on a user's
   machine, so a user's server is put together by the code CI tests.
 - **The source the CLI carries is not a list.** `src/source_archive.zig`
-  starts from the build file and the server's root and follows every
+  starts from the build file and the roots of what it builds and follows every
   import and embedded file, plus the SQLite directory. The proof that
   it is enough is `test-project`, which compiles a server from the
   unpacked archive.
@@ -138,7 +226,7 @@ hub, and a rebuild of how the unit-test binaries run.
   names of the same size, and not stripped with the data: a crash's trace
   keeps its files, lines and functions.
 
-### Cost, measured
+### Cost, measured before the framework was compiled once
 
 On an i7-14700K. Core count is not what limits it: SQLite is one C file
 and Zig analyses a module on one thread.
@@ -162,12 +250,9 @@ the time with it. Reading and checking takes 2 s, making machine code 7 to 8,
 linking none. An action costs 3 to 6 ms of it. No flag, linker or smaller cut
 is worth having. A release build takes 61 s at 3 actions and 99 s at 402.
 
-What could change it (`compile/DESIGN.md` in the owner's folder of designs):
-the newer Zig with its own code generator, which TigerBeetle has and does not
-trust yet for this; or a server that takes the project as tables and is
-compiled once, for everybody. A project without Zig actions gives the server
-tables only, no code, so the second is possible. It is not decided, and what it
-does to throughput has to be measured first.
+What changed it is the framework compiled once (2027-01-02, above): a new action
+compiles the tables and links. How long that takes is to be measured on the rented
+machine.
 
 What every save pays, compiled or not (scan, generate, restart to the first
 page), with a `kissly` built for release: 0.5 s for 3 actions, 0.6 s for 102,
@@ -185,8 +270,8 @@ digest of what its server is compiled from is compared with the last one's:
 | Result | What happens |
 |---|---|
 | The same (a handler body changed, or a page's own code, a file of `assets/`, the name of a bound function or of a handler's file) | restart the sidecar; the server keeps running |
-| Different (operation, route, status, prefetch SQL) | compile; restart server and sidecar on the same port |
-| Scan or compile failed | print it; restart nothing |
+| Different (operation, route, status, prefetch SQL) | compile the tables, link; have the new server check them; restart server and sidecar on the same port |
+| Scan or compile failed, or the new server refuses its tables | print it; restart nothing |
 
 **What a save changes and the server need not be compiled for is not in the
 server of `dev`** (owner, 2027-01-01). Each save of a page's own code makes

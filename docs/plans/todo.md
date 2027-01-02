@@ -624,7 +624,9 @@ how often it is met, times how long it is.
 | 7 | 65 s to 78 s | `build`, when the server is compiled for a deployment | The framework's part compiled once for a version |
 
 - The guide said "a few seconds" for the first. It says what was measured now.
-- [ ] 1: tried on 2027-01-01 (a stand-in for the third row). A query changed, from the save to the
+- [x] 1: built (2027-01-02): the framework is compiled once and a project's tables are linked to
+  it (`docs/internal/decision-project-compile.md`). Not measured yet; what is owed is below.
+- Tried before that, on 2027-01-01 (a stand-in for the third row). A query changed, from the save to the
   page, in a TypeScript project:
 
   | Actions | 10 | 50 | 250 | 900 |
@@ -639,13 +641,30 @@ how often it is met, times how long it is.
   900. Linked tables are the way. Not proved: writes, reads in two trips, and a load where the
   server and not the handlers' process is the limit. In order:
 
-  - [ ] The tables compile without the server's whole binding: that is 3.9 of the 7.9 s, and
+  - [x] The tables compile without the server's whole binding: that is 3.9 of the 7.9 s, and
     why it is not yet the stand-in's second. The aim (owner, 2027-01-01: "Lets aim for
     that"): every save on its page in under 1 s at 50 actions, and under 2 s at 900.
   - [ ] Writes and reads in two trips, measured the same way.
   - [ ] A load where the server is the limit, before anything is said in public.
-  - [ ] The rest: workers, crons, live pages, packs, Zig's actions, the other commands, the
+  - [x] The rest: workers, crons, live pages, packs, Zig's actions, the other commands, the
     simulations and the fuzzers. Three to five times the work of the one read.
+  - [ ] OWNER: throughput and a save, each measured once on the rented machine, against the
+    server compiled whole. Before the two rows above it can be said that nothing was lost, and
+    how long a save takes now. It costs money, so it waits for your word (2027-01-02).
+  - [ ] Three files still take the project's enum when they are compiled, though one number type
+    serves every project now: the `comptime` parameters of `src/dte/message.zig`,
+    `src/dte/worker.zig` and `src/dte/handler_dispatch.zig`. Simpler code, no gain to a user
+    (2027-01-02).
+  - [ ] When `dev` refuses a new server's tables, the old one goes on, but the program on the
+    disk is the new one already: should the old one end by itself, the next start says the
+    refusal and not the page. Only a fault of Kissly gets there (2027-01-02).
+  - [ ] `kissly build` has the compiler hold the tables to the rules of the start. In a project
+    at every limit at once that is the longest part of making the tables; in one of 900 plain
+    actions it is not felt. If a real project waits for it, run the check as a program of the
+    machine that builds (2027-01-02).
+  - [ ] After such a refusal the compiler adds two lines about a function compiled into the
+    tables' object, which are no mistake. They say so; better that they were not there
+    (2027-01-02).
 
   It stays one program, the same here and where it
   is deployed. A server of `dev`'s own is not built: it ends 0.2 s sooner and is another

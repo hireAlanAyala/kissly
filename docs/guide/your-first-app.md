@@ -427,8 +427,8 @@ export function prefetch() {
 }
 ```
 
-Save. `dev` compiles the server again, as there is a new action and a
-new query, which takes a few seconds. When it says `rebuilt`, reload the
+Save. `dev` compiles your part of the server again, as there is a new
+action and a new query. When it says `rebuilt`, reload the
 page, open it in a second window, and vote. The
 count goes up, in both windows, and the most votes come first. Vote for
 the same item again: "You have already voted for Milk."

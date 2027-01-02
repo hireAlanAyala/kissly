@@ -6,6 +6,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  Kissly's own part of your server is compiled once on a machine, for each version, and no longer
+  again for every changed query, route, status or action. What is made of your project is compiled
+  by itself and linked to it. What you deploy is one program, as before.
+
+  - `kissly build` also makes the checks the server makes as it starts, so a server that would
+    refuse to start is refused where it is built.
+  - `kissly dev` asks the new server whether it would start before it ends the one that serves.
+
 - [#296](https://github.com/hireAlanAyala/kissly/pull/296)
 
   Nothing you see changes: a test holds that what a build or the server writes is never taken by
