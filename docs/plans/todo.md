@@ -708,8 +708,33 @@ no license. Taking a file out hides it from now on; it stays in the history.
   public list. Every agent is told the new place for to-dos in the same change.
 - [ ] The hosting code is in a private repository already, and the plans for it go with the
   plans. Code that keeps files in a bucket stays: it is a feature.
-- [ ] OWNER: `docs/internal` too? Advised: the decisions stay, as they are the proof of care that
-  sells trust; the business pages (the mission, the dictator's page) go.
+- [ ] Our design thinking is hidden too, as competitors now copy with AI (ruled,
+  2027-01-01: "Yes, use your own recommendations"). No file moves before the rest of this
+  section does:
+  - Public, by a list: what Kissly promises, its limits, security, the sidecar's protocol,
+    `ADAPTER.md` and the DOTS paper.
+  - Private: the rest of `docs/internal` (decisions, experiments, findings, the mission),
+    and what our agents are told (`AGENTS.md`, `CLAUDE.md`).
+  - A comment stays when it says why the code is safe. It goes when it tells of strategy or
+    of a way we turned down.
+  - About 250 places in the code name a page of `docs/internal`. Each that names a hidden
+    one says the reason itself.
+- [ ] **Comments marked as philosophy are kept apart by a tool** (the owner's idea,
+  2027-01-01: "a step that extracts all of these comments if they're marked as philosophy
+  and puts them into a separate repo, but on the local development computer puts it all back
+  together and then separates it again at push"). To look into; nothing is ruled.
+  - The simplest shape to try first: the private repository holds the whole files, and the
+    public copy is made from it with the marked comments taken out. Nothing is ever put back
+    together, so nothing can be put back in the wrong place.
+  - The public copy is built and passes the gates itself, as its lines are not ours. A line
+    number in an error from a user must lead to ours: leave an empty line for each one taken
+    out, or keep a table.
+  - A forgotten mark gives the secret away. So the tool also refuses to publish a comment
+    that names a hidden page, and shows the comments that are new in each release.
+  - A change from outside is made against the public copy, and is carried back by hand or
+    by the tool.
+  - Made by one tool at release, not by a hook at push: a hook that is missing in one clone
+    would publish everything.
 - [ ] The history is rewritten (ruled), last, when the hidden parts have moved. Advised: the
   public repository starts again from one commit, and today's is made private and kept whole.
   The owner says "go" on the day: it cannot be taken back, and every clone is made again.
@@ -717,6 +742,26 @@ no license. Taking a file out hides it from now on; it stays in the history.
   parked by the owner until they say so.
 - `cloud-offerings.md` has an older line between open and private (the adapters and the
   scanner private too). A project cannot be built without those, so they are open.
+
+## Code from outside, in an action (2027-01-01)
+
+A TigerBeetle engineer's review: outside code is allowed in every language, by that language's
+own package file, and Kissly adds nothing beside it. The developer answers for what it does.
+
+- [ ] **The guide and `ADAPTER.md` say whose a package is**, and plainly that a package can
+  give a wrong answer that is then saved, and can open the database's file by itself.
+- [ ] **A changed package or SDK changes the fingerprint, by one rule in every language**: the
+  exact bytes, or the lockfile that pins them. Rust leaves out our SDK, the code the build
+  writes and the lockfile (`src/annotation_rust_glue.zig`), so a replay says "same code"
+  when it is not. TypeScript leaves out a package by path.
+- [ ] Two rules in the adapter kit: a package beside the project builds with no network and
+  works; one changed byte in an action, a package, the lockfile or the SDK changes the
+  fingerprint.
+- [ ] Packages in Zig (`build.zig.zon`) and Rust (`Cargo.toml`) actions: yes (ruled,
+  2027-01-01), last of these, and after Kissly compiles itself. Only TypeScript has them.
+  First settle the owner's question: "Is there a better way to program the sidecar
+  processes?" An action's folder as an ordinary project of its language may be the answer.
+- [ ] Later: the kernel keeps the actions' process out of the folder of the data.
 
 ## The privacy recipes (owner, 2027-01-01)
 
@@ -1017,6 +1062,20 @@ Where the rules live is decided (2027-01-01): each is one Zig function over fact
 today's scanner calls and a compiler built on Kissly will call too
 (`self-hosted-compiler.md`, step 1). So nothing waits any more.
 
+## What the second audit of the adapters found (2027-01-01)
+
+Mended as one batch, in this order. Each is read in the code; the first four were also run.
+
+- [ ] TypeScript: bytes given to a write are copied; `db` outside its handle, and after it,
+  is refused; what an action adds to its context does not stay for the next request; a
+  route that returns `true` or a list is refused.
+- [ ] The smaller ones in Zig and Rust, and the two fingerprints (above).
+- [ ] The kit runs on all three adapters in the gates and on GitHub, and Zig keeps its
+  report. Its application shows who is signed in, says `rows`, and signs out. The long run
+  compares answers.
+- [ ] The server refuses a page of nothing, and a write that can miss and says no rows.
+- [ ] Later, as it changes the protocol: a CALL names the action its route chose.
+
 ## Keeping adapters alive, ours and other people's (2027-01-01)
 
 The owner asked what a team that has kept official adapters for years, beside a market of
@@ -1266,6 +1325,14 @@ would break a promise.
   whole number as a query's value (checked when given), and `?` in a worker with
   `RunFailed`, which says the line. Later, with the change those calls are already owed:
   data handed over the same way in both of a worker's calls.
+
+## What designing Kissly's own compiler found (2027-01-01)
+
+- [ ] A large Zig project's actions stay one program; only the compiling is split (a
+  TigerBeetle engineer's advice). First: no action's code depends on all the others.
+- [ ] A server lives on when its `kissly dev` is killed.
+- [ ] Nobody can ask what a build that was refused or killed left behind.
+- [ ] Of 364 kinds of build error, building a project reaches only about 75: why not the rest?
 
 ## Zig: SQL that no one file writes out is not held to the tables (2027-01-01)
 
