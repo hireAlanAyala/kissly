@@ -3657,10 +3657,11 @@ fn build_ci(
     const CIMode = enum {
         smoke, // Fast-fail: fmt + compile-check + scripts --help. Mirrors TB.
         @"test", // Main test suite: scan, unit tests, sim tests, fuzz smoke.
-        // `test` in two halves of about as long, each for a machine of
-        // its own in CI. Each step of `test` is in one of the two.
+        // `test` in three parts of about as long, each for a machine of
+        // its own in CI. Each step of `test` is in one of the three.
         @"test-unit", // The scan and what is generated, unit tests.
         @"test-sim", // The simulations, adapter tests, fuzz smoke, bench.
+        @"test-compile", // Every project built two ways.
         fuzz, // Fuzz smoke + commit-SHA seeded fuzz run.
         clients, // Example project tests (adapter + integration), the browser engine.
         // `clients` without test-project, which CI divides over machines
@@ -3677,7 +3678,7 @@ fn build_ci(
     const mode: CIMode = if (b.args) |args| mode: {
         if (args.len != 1) {
             const usage = "ci: expected 1 argument " ++
-                "(smoke|test|test-unit|test-sim|fuzz|clients|examples|scan)";
+                "(smoke|test|test-unit|test-sim|test-compile|fuzz|clients|examples|scan)";
             step_ci.dependOn(&b.addFail(usage).step);
             return;
         }
@@ -3714,6 +3715,7 @@ fn build_ci(
 
     const test_unit = default or mode == .@"test" or mode == .@"test-unit";
     const test_sim = default or mode == .@"test" or mode == .@"test-sim";
+    const test_compile = default or mode == .@"test" or mode == .@"test-compile";
 
     if (test_unit or mode == .scan) {
         // Scan annotations — regenerate what the scanner writes for the
@@ -3841,11 +3843,13 @@ fn build_ci(
         // The core as a library, between separate processes
         // (`build_core`): the everyday count, and every planted fault.
         build_ci_step(b, step_ci, &.{"test-transfer"});
+    }
+
+    if (test_compile) {
         // Every project built two ways (`build_compile_compare`). Once: the
-        // files a build writes are the same on every processor.
-        if (b.graph.host.result.cpu.arch == .x86_64) {
-            build_ci_step(b, step_ci, &.{"test-compile"});
-        }
+        // files a build writes are the same on every processor, so CI's job
+        // on arm64 has no such part.
+        build_ci_step(b, step_ci, &.{"test-compile"});
     }
 
     if (test_sim) {

@@ -100,14 +100,14 @@ jobs:
   # in the `clients` job below, which is where platform-specific
   # breakage actually surfaces.
   #
-  # `ci -- test` on two machines, a half of it each (build.zig, `CIMode`).
+  # `ci -- test` on three machines, a part of it each (build.zig, `CIMode`).
   test:
     needs: changes
     if: needs.changes.outputs.suite == 'short' || needs.changes.outputs.suite == 'full'
     strategy:
       fail-fast: false
       matrix:
-        half: [test-unit, test-sim]
+        mode: [test-unit, test-sim, test-compile]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -121,13 +121,13 @@ jobs:
       # (src/handoff_tsan_test.zig); harmless where not needed (see
       # test-arm64).
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
-      # test-compile, in the first half, builds projects in Rust too.
-      - if: matrix.half == 'test-unit'
+      # Of the projects it builds some are in Rust.
+      - if: matrix.mode == 'test-compile'
         run: bash src/scripts/rust_toolchain.sh
-      - run: ./zig/zig build ci -- ${{ matrix.half }}
+      - run: ./zig/zig build ci -- ${{ matrix.mode }}
       # That the hand-off's test under ThreadSanitizer can fail: its
       # controls must each show a race (src/scripts/handoff_checks.sh).
-      - if: matrix.half == 'test-unit'
+      - if: matrix.mode == 'test-unit'
         run: bash src/scripts/handoff_checks.sh tsan
 
   # The same suite on 64-bit ARM Linux. Shared memory between the
@@ -143,9 +143,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        half: [test-unit, test-sim]
+        mode: [test-unit, test-sim]
     runs-on: ubuntu-24.04-arm
-    # Each half takes 11 to 14. A test that never ends stops itself
+    # Each part takes 11 to 14. A test that never ends stops itself
     # sooner, with its seed (src/test_runner.zig); this is for what no
     # test program holds.
     timeout-minutes: 45
@@ -159,7 +159,7 @@ jobs:
       # map its shadow memory with more than 28 bits of mmap randomness,
       # which arm64 runners may have.
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
-      - run: ./zig/zig build ci -- ${{ matrix.half }}
+      - run: ./zig/zig build ci -- ${{ matrix.mode }}
 
   # The Rust SDK (packages/rust/sdk/) on the toolchain
   # packages/rust/rust-toolchain.toml pins: rustfmt, clippy with every
