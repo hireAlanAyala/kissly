@@ -1548,6 +1548,22 @@ that does not exist is found when the action runs:
 - [ ] A write in a Zig helper that can miss and says no rows, `.{}`, is not refused
   (`write_rows_unstated`), nor is a refusal after such a write. An action's own is.
 
+## Work done once on the data that is there (owner's questions, 2027-01-02)
+
+Asked: "Sometimes applications need to process data as a one-time thing and save it into the
+database as part of a software update or a migration. Do we have a clean way to do this"
+"where the entire framework sees what happened as well?". What SQL can say goes in a
+migration today. What needs code is a cron that takes a few rows a run until none is left.
+
+- [ ] The guide says both in one place (`changing-a-live-site.md`): which to take, a cron that
+  ends by itself, how one sees how far it is, and that the cron is deleted in a later version.
+  Nothing says it today. Try it first on a copy with many rows, with people saving meanwhile.
+- [ ] Only if that turns out awkward: a run-once action of the framework's own, which starts
+  with a version, says how far it is, and is recorded as done. New syntax: the owner's.
+- [ ] A recipe, **"keep what happened beside what is"**: one action saves the event and its
+  result together, and a migration can make the results again from the events. For totals and
+  reports, not for what a person was already told. Offered to the owner, not ruled.
+
 ## Small ones, found while building (2027-01-01)
 
 - [ ] **One queue for the heavy runs of every worktree on one computer** (owner, 2027-01-02: "Is
