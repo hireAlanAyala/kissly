@@ -685,13 +685,16 @@ how often it is met, times how long it is.
 
 ## Ready to be open source (owner, 2027-01-01)
 
-"Add a todo get this open source ready. Hide tests and cloud stuff and clo" (the message
-ended there).
+"Add a todo get this open source ready. Hide tests and cloud stuff and clo", and then: "And
+CLI, and rewrite history".
 
 **Everything is public today**: the whole repository, with its tests, plans and history, and
 no license. Taking a file out hides it from now on; it stays in the history.
 
-- [ ] OWNER: what came after "and clo"?
+- [ ] The CLI is hidden. OWNER: its source, with the program still handed out to everyone?
+  Read so until they say otherwise. What it costs: nobody outside can build Kissly whole, or
+  see what the program on their computer does. It carries the server's source and compiles
+  it, so the server, the scanner and the adapters stay open to read either way.
 - [ ] OWNER: which tests are hidden? Advised: hide the attackers (fuzzers, simulations and
   the round-the-clock runner) and keep in the open the unit tests beside the code, the tests
   for a new language's adapter, which an outsider needs to write one, and the tests the
@@ -702,8 +705,9 @@ no license. Taking a file out hides it from now on; it stays in the history.
 - [ ] The plans for hosting leave the public repository: `cloud-offerings.md`,
   `cfo-as-service.md`, and the lines in other plans that speak of them. The hosting code is
   in a private repository already. Code that keeps files in a bucket stays: it is a feature.
-- [ ] A fresh public history, so that what is hidden is not in the old one: the public
-  repository starts again from one commit, and today's is made private and kept.
+- [ ] The history is rewritten (ruled), last, when the hidden parts have moved. Advised: the
+  public repository starts again from one commit, and today's is made private and kept whole.
+  The owner says "go" on the day: it cannot be taken back, and every clone is made again.
 - [ ] A license, the README and how a change from outside is taken: needed for this, and
   parked by the owner until they say so.
 - `cloud-offerings.md` has an older line between open and private (the adapters and the
