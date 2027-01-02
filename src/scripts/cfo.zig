@@ -112,6 +112,7 @@ const Fuzzer = enum {
     check_random,
     pack_name,
     pack_store,
+    tables_check,
     sidecar_answer,
     mutation_turn,
     streams,
@@ -222,6 +223,10 @@ const Fuzzer = enum {
         // effects, against what its answers prove: cheap per event, and
         // the server's simulation will rest on it.
         .pack_store = 2,
+        // A project's tables with a few things broken, against what a
+        // server relies on: cheap per event, and the one randomized test
+        // that broken tables are refused and never crash a start.
+        .tables_check = 1,
         // Every request through the whole server, with SQLite: the
         // slowest per event, and the boundary every sidecar answer
         // crosses.

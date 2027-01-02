@@ -376,7 +376,9 @@ pub const header_size_max = status_line.len +
 // No cookie and no `Vary`: a file is nobody's, the same for every
 // visitor. No `ETag` or `Last-Modified`: an address is never asked for
 // again, so nothing is revalidated.
-const content_type_size_max = 64;
+/// The most bytes of a content type: twice the longest of `content_types`.
+/// What it bounds: the header of a file's answer.
+pub const content_type_size_max = 64;
 const status_line = "HTTP/1.1 200 OK\r\n";
 const cache_line = "Cache-Control: " ++ cache_control ++ "\r\n";
 const nosniff_line = "X-Content-Type-Options: nosniff\r\n";

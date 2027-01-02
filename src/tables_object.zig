@@ -1,0 +1,170 @@
+//! A project's project file, turned into one value of `tables.Tables`.
+//!
+//! Data only. What a name means when the file does not declare it is what
+//! `src/app.zig` says of the same name. Nothing of the contents is checked
+//! here but what makes a number of the file the same number in the tables:
+//! the rest is `dte/tables_check.zig`'s. This is to be the root of an object
+//! of its own, which the server is linked with; for now `src/app.zig`
+//! imports it.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const project = @import("project");
+
+const files = @import("dte/files.zig");
+const http = @import("dte/http.zig");
+const migrations = @import("dte/migrations.zig");
+const project_shapes = @import("dte/project.zig");
+const protocol = @import("dte/protocol.zig");
+const tables = @import("dte/tables.zig");
+
+comptime {
+    assert(@intFromEnum(project.Operation.root) == 0);
+    assert(@intFromEnum(project.Status.ok) == 1);
+    assert(@typeInfo(project.Operation).@"enum".tag_type == protocol.OperationValue);
+    assert(@typeInfo(project.Operation).@"enum".tag_type ==
+        @typeInfo(tables.Operation).@"enum".tag_type);
+    assert(@typeInfo(project.Status).@"enum".tag_type ==
+        @typeInfo(tables.Status).@"enum".tag_type);
+}
+
+/// One more than the highest value of `Enum`: how long a table by value is.
+fn values_count(comptime Enum: type) comptime_int {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var highest: comptime_int = 0;
+    for (@typeInfo(Enum).@"enum".fields) |field| highest = @max(highest, field.value);
+    return highest + 1;
+}
+
+const operations: [values_count(project.Operation)]tables.OperationSaid = said: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    const absent: tables.OperationSaid = .{
+        .exists = false,
+        .native = false,
+        .mutation = false,
+        .worker = false,
+        .name = "",
+    };
+    var said = [_]tables.OperationSaid{absent} ** values_count(project.Operation);
+    for (@typeInfo(project.Operation).@"enum".fields) |field| {
+        const operation: project.Operation = @enumFromInt(field.value);
+        said[field.value] = .{
+            .exists = true,
+            .native = @hasDecl(project.handlers, field.name),
+            .mutation = operation.is_mutation(),
+            .worker = operation.is_worker(),
+            .name = field.name,
+        };
+    }
+    break :said said;
+};
+
+const status_names: [values_count(project.Status)][]const u8 = names: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var names = [_][]const u8{""} ** values_count(project.Status);
+    for (@typeInfo(project.Status).@"enum".fields) |field| names[field.value] = field.name;
+    break :names names;
+};
+
+const routes_said = project.routes(project_shapes.RouteType(project.Operation));
+
+const routes: [routes_said.len]tables.Route = made: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var made: [routes_said.len]tables.Route = undefined;
+    for (routes_said, &made) |route, *target| {
+        target.* = .{
+            .operation = @enumFromInt(@intFromEnum(route.operation)),
+            .method = route.method,
+            .pattern = route.pattern,
+            .query_params = route.query_params,
+        };
+    }
+    break :made made;
+};
+
+/// A list of the project's operations or statuses, as the tables' numbers.
+fn numbers(comptime Number: type, comptime list: anytype) []const Number {
+    comptime {
+        @setEvalBranchQuota(project_shapes.branches_max);
+        var made: [list.len]Number = undefined;
+        for (list, &made) |item, *target| target.* = @enumFromInt(@intFromEnum(item));
+        const kept = made;
+        return &kept;
+    }
+}
+
+const operation_statuses: [project.operation_statuses.len][]const tables.Status = made: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var made: [project.operation_statuses.len][]const tables.Status = undefined;
+    for (project.operation_statuses, &made) |list, *target| {
+        target.* = numbers(tables.Status, list);
+    }
+    break :made made;
+};
+
+const worker_operations: [project.worker_operations.len][]const tables.Operation = made: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var made: [project.worker_operations.len][]const tables.Operation = undefined;
+    for (project.worker_operations, &made) |list, *target| {
+        target.* = numbers(tables.Operation, list);
+    }
+    break :made made;
+};
+
+const worker_failures: [project.worker_failures.len]?tables.Operation = made: {
+    @setEvalBranchQuota(project_shapes.branches_max);
+    var made: [project.worker_failures.len]?tables.Operation = undefined;
+    for (project.worker_failures, &made) |failure_maybe, *target| {
+        target.* = if (failure_maybe) |failure| @enumFromInt(@intFromEnum(failure)) else null;
+    }
+    break :made made;
+};
+
+const prefetch_specs = project.prefetch_specs(project_shapes.PrefetchSpec);
+
+const engine_pages = if (@hasDecl(project, "engine_pages"))
+    project.engine_pages
+else
+    [_]bool{false} ** operations.len;
+
+const request_body_max: u32 = if (@hasDecl(project, "request_body_max"))
+    project.request_body_max
+else
+    http.body_max;
+
+pub const value: tables.Tables = .{
+    // No object is linked yet, so there is no source to tell apart.
+    .source_id = [_]u8{'0'} ** 32,
+    .registry_checksum = project.registry_checksum,
+    .build_digest = project.build_digest,
+    .request_body_max = request_body_max,
+    .route_body_max = if (@hasDecl(project, "body_max")) project.body_max else request_body_max,
+    .operations = &operations,
+    .status_names = &status_names,
+    .routes = &routes,
+    .prefetch_specs = &prefetch_specs,
+    .prefetch_keys = &project.prefetch_keys,
+    .operation_statuses = &operation_statuses,
+    .live_operations = &project.live_operations,
+    .worker_timeouts_ms = &project.worker_timeouts_ms,
+    .worker_failures = &worker_failures,
+    .worker_operations = &worker_operations,
+    .cron_intervals_ms = &project.cron_intervals_ms,
+    .engine_build = if (@hasDecl(project, "engine_build")) project.engine_build else 0,
+    .engine_pages = &engine_pages,
+    .files = if (@hasDecl(project, "files")) project.files(files.File) else &.{},
+    .schema = if (@hasDecl(project, "schema"))
+        project.schema(migrations.Schema, migrations.Migration)
+    else
+        migrations.Schema.empty,
+    .uses_pack = @hasDecl(project, "uses_pack") and project.uses_pack,
+    .uses_pack_delete = @hasDecl(project, "uses_pack_delete") and project.uses_pack_delete,
+    .development_assets = if (@hasDecl(project, "development_assets"))
+        project.development_assets
+    else
+        null,
+    .development_engine = if (@hasDecl(project, "development_engine"))
+        project.development_engine
+    else
+        null,
+};

@@ -34,6 +34,9 @@ const fw_worker = @import("dte/worker.zig");
 pub const Operation = project.Operation;
 pub const Status = project.Status;
 
+/// The project's tables as data. The server does not read it yet.
+pub const tables_value = @import("tables_object.zig").value;
+
 /// The most bytes of an HTTP request's body the server reads. A longer
 /// body is not read: its request is answered that it is too large, with
 /// this limit (`connection_refusal.zig`). The project's, if it

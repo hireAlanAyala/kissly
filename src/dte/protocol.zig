@@ -984,7 +984,13 @@ pub const RegistryEntry = struct {
     value: OperationValue,
 };
 
-fn registry_checksum_update(crc: *std.hash.Crc32, name: []const u8, value: OperationValue) void {
+/// Add one operation: the caller gives each once, in ascending value order,
+/// with a name of 1 to 255 bytes.
+pub fn registry_checksum_update(
+    crc: *std.hash.Crc32,
+    name: []const u8,
+    value: OperationValue,
+) void {
     assert(name.len > 0);
     assert(name.len <= std.math.maxInt(u8));
     var value_bytes: [2]u8 = undefined;
