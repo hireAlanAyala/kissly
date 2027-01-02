@@ -1,0 +1,52 @@
+# What each tool caught: counted for ourselves, then given to users
+
+The owner, 2027-01-01: "I feel like right away mistakes not being in snag is a big problem", and
+"make a plan for this and put it in the to-do. Far out. As a tool that we develop for ourselves and
+expose it back to the users." **Far out: nothing here is built before the work on the MVP.**
+
+## Why
+
+Our record of what goes wrong (Snag, on the owner's computer) holds what somebody noticed late. A
+mistake that the build refuses is mended in a minute and is in no record. So the tools that work
+best look as if they did nothing, and we cannot say which of them earn their place.
+
+## The idea
+
+Every refusal of Kissly's has a name (`error[write_before_refusal]`), and it is printed where the
+mistake was made. **Plain code counts them. No model is asked, and no tokens are spent.**
+
+Tried on 1 January over a week of our own sessions, in 16 seconds: of 1,766 commands that ran
+Kissly, 288 were refused by a name, 182 different names. That is a first count and not clean: it
+holds tests that ask for an error, and errors of the tools' own use (a path that is not there).
+
+## What is counted
+
+- **Caught at once:** a named refusal, the tool that said it (the build, the schema, an `assert`, a
+  test, `check`, the gates), and that the same refusal was gone at a later run.
+- **How many runs it took** until it was gone. A refusal that takes five has a bad text: this is
+  the best use of the count for us, as it says which error to write again.
+- **Never added to what was caught late**, or to what would have been caught. They are three
+  questions.
+- **Not proof of harm avoided.** A count says that a mistake was made and refused, not what it would
+  have cost.
+
+## The stages
+
+- [ ] **1. For ourselves, from the transcripts.** Snag counts the names while it collects: a number
+  for each day, project, tool and name. No text of the mistake is kept. Left out: what our own tests
+  ask for, and a wrong use of a command.
+- [ ] **2. Its place in Snag's report**, beside what was caught late. Then the audit of snags can
+  say of a tool both what it stopped and what it let through.
+- [ ] **3. The errors that take longest to mend**, listed. We write those again, and the count says
+  whether it helped.
+- [ ] **4. Kissly counts for itself**, in the project's folder, whoever runs it: a person, or an
+  agent that is not Claude. Nothing leaves the computer.
+- [ ] **5. For users.** Their own project's count: what Kissly stopped, by which tool, and which
+  errors come back. It shows a team where their agent goes wrong again and again, which is a rule
+  for their `AGENTS.md` or a `CHECK` in their schema. And it shows what Kissly is worth to them.
+
+Each is worth having alone. Stage 4 waits for the first three to show that the numbers say
+something.
+
+OWNER, when stage 4 is designed: its command, and whether it is on by default. Sending counts to us
+is the opt-in telemetry ("Attack the App", `todo.md`), a decision of its own.
