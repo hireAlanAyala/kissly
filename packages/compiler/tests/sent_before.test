@@ -1,0 +1,12 @@
+test: a source sent as a piece and then at once is kept once
+
+kissly POST /builds/$build {"files": 1, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
+    -> name_files ok
+kissly POST /builds/$build/pieces {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "part": 0, "parts": 1, "bytes": 13, "text": "Y29uc3QgYSA9IDE7Cg=="}
+    -> put_piece ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "caa3cb0b76be9571bf0048a62f21f04f", "facts_parts": 1, "facts_bytes": 501, "facts_hash": "aa6633cd2cb108aa65706634c1105651", "source": "Y29uc3QgYSA9IDE7Cg==", "facts": "W1swLDEsMSwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsxLDMsMSwwLDEsMCwwLDMsMiwyLCJnZXRfb3JkZXIiLCJyb3V0ZSIsIiJdLFsyLDIsMSwxLDAsMCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJnZXQiLCIvb3JkZXJzLzppZCJdLFszLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs0LDMsMiwwLDEsMywwLDMsMiwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFs1LDEzLDIsMSwwLDQsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzYsNSwyLDEsMyw1LDAsMywxLDEsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCBuYW1lIEZST00gb3JkZXJzIFdIRVJFIGlkID0gPzEiXSxbNyw2LDIsMSwwLDYsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzgsOCwyLDEsMCw2LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzksOCwyLDEsMCw0LDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> save_file ok
+expect SELECT (SELECT count(*) FROM pieces), (SELECT count(*) FROM texts), (SELECT count(*) FROM files), (SELECT count(*) FROM facts)
+    -> 1, 1, 1, 10

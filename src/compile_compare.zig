@@ -12,8 +12,8 @@
 //! Both ways are today's scanner unless `--second=app` is given, so what is
 //! proved is that a build is the same twice, and that this program would see
 //! one that is not. With it the second way is the application
-//! (`compile_compare_app.zig`), of every sample built from nothing: it makes
-//! the two generated files it can, and each sample it does not take is named.
+//! (`compile_compare_app.zig`): it makes the two generated files it can, and
+//! each sample it does not take is named.
 //!
 //! That it would is asked of it at each run (`Damage`): six faults are
 //! planted in what the second way left, one at a time, and each must be
@@ -24,7 +24,8 @@
 //! build is compared with one from nothing of the same source. A file that
 //! an earlier build left is seen there. Some of those builds are killed
 //! at a moment drawn from the seed: the source must be as it was, and the
-//! next build must be whole.
+//! next build must be whole. With the application, its server is killed in
+//! the middle of some builds too, and started again on the data it left.
 //!
 //! The samples are one list (`compile_compare_samples.zig`). Each says how
 //! its build ends, so two ways that both fail for a reason of this machine
@@ -36,6 +37,7 @@
 //!     ./zig/zig build test-compile -- --sample=examples/first-app --seed=1 --edits=14
 //!     ./zig/zig build test-compile -- --quick
 //!     ./zig/zig build test-compile -- --second=app
+//!     ./zig/zig build test-compile -- --second=app --quick
 //!
 //! Not in `fuzzers.zig` nor `cfo.zig`: a fuzzer there is one process, and
 //! this starts thousands. `test-transfer` is the precedent.
@@ -261,8 +263,17 @@ const seed_fixed = 1;
 
 /// How often a build of a series is killed: three of the quick thirty.
 const cut_chance = stdx.PRNG.ratio(1, 10);
-/// The moment is this part of how long the same build took from nothing.
+/// The moment is this part of how long the same build took from nothing, or
+/// of how often the last build asked the application.
 const cut_parts = 1024;
+/// With the application more are, half of them at a request: few builds of
+/// the quick form ask it, as a third of its builds is refused.
+const cut_chance_app = stdx.PRNG.ratio(1, 5);
+/// And how often its server is killed in the middle of one.
+const server_cut_chance = stdx.PRNG.ratio(1, 5);
+/// How many builds the series with a stale answer in it may take to show
+/// it. A change that is not in the project file shows nothing.
+const stale_builds_max = 20;
 
 const work_path = ".zig-cache/tmp/test-compile";
 const kinds_not_reached_path = work_path ++ "-kinds-not-reached.txt";
@@ -288,8 +299,8 @@ const CLIArgs = struct {
     /// With a seed: how many builds a series has.
     edits: ?u32 = null,
     /// The samples but the largest, which takes longer than all others:
-    /// `gates.sh --quick`; and few
-    /// small changes, of two projects.
+    /// `gates.sh --quick`; and few small changes, of two projects. With the
+    /// application, those changes alone.
     quick: bool = false,
 };
 
@@ -320,6 +331,8 @@ pub fn main() !u8 {
     var run = try Run.init(gpa, arena, &cli_args);
     defer run.deinit();
 
+    // Not in `init`: the application is given what is in `run`.
+    if (cli_args.second == .app) try run.app_start(arena);
     return if (try run.all(arena)) 0 else 1;
 }
 
@@ -351,6 +364,20 @@ const SeriesCounts = struct {
     different: u32 = 0,
     /// How many builds had each.
     known: std.EnumArray(FaultKnown, u32) = .initFill(0),
+    app: SeriesAppCounts = .{},
+};
+
+/// And of the application, when it is the second way.
+const SeriesAppCounts = struct {
+    /// Builds whose two generated files it made.
+    made: u32 = 0,
+    /// By its own counts.
+    files_sent: u32 = 0,
+    files_known: u32 = 0,
+    /// Builds killed after they had asked it, and before they ended.
+    cuts_asking: u32 = 0,
+    /// Builds in the middle of which its server was killed.
+    server_cuts: u32 = 0,
 };
 
 /// What the samples showed of the application, each counted once for each
@@ -390,8 +417,11 @@ const Run = struct {
     compared: u32 = 0,
     different: u32 = 0,
     kinds: std.EnumSet(diagnostic.Kind) = .{},
-    /// The second way, when it is the application, and what it showed.
-    app: ?compare_app.App = null,
+    /// The second way, when it is the application, and what it showed. The
+    /// samples are built with this one, all at once.
+    app: ?*compare_app.App = null,
+    app_made: []const u8 = "",
+    app_environment: std.process.EnvMap,
     app_expected: compare_app.Expected = .{ .lines = &.{} },
     app_counts: AppCounts = .{},
     /// The seeds of this run's series.
@@ -431,6 +461,7 @@ const Run = struct {
             .work = try cwd.openDir(work_path, .{ .iterate = true }),
             .bases = undefined,
             .environments = environments,
+            .app_environment = std.process.EnvMap.init(arena),
             .samples_all = samples,
             .samples = samples,
             .kept_path = try std.fmt.allocPrint(arena, "{s}/test-compile-{d}", .{
@@ -440,7 +471,6 @@ const Run = struct {
         errdefer run.work.close();
 
         try run.bases_make(arena);
-        if (cli_args.second == .app) try run.app_start(arena);
         return run;
     }
 
@@ -448,28 +478,53 @@ const Run = struct {
         assert(run.app == null);
         const cwd = std.fs.cwd();
         run.app_expected = try compare_app.Expected.read(arena);
-        try run.work.makeDir("app");
-        const environment = run.environments.getPtr(.app);
-        var environment_start = try std.process.getEnvMap(arena);
-        try environment_start.put(product.env_zig, environment.get(product.env_zig).?);
-        run.app = try compare_app.App.start(run.gpa, arena, &.{
+        const zig = run.environments.getPtrConst(.app).get(product.env_zig).?;
+        run.app_environment = try std.process.getEnvMap(arena);
+        try run.app_environment.put(product.env_zig, zig);
+        run.app_made = try compare_app.make(arena, &.{
             .cli = run.cli,
-            .zig = environment.get(product.env_zig).?,
+            .zig = zig,
             // As `zig build compiler-app` has it (build.zig).
             .cache = try std.fs.path.join(arena, &.{
                 try cwd.realpathAlloc(arena, "."), ".zig-cache/tmp/framework-cache",
             }),
-            .folder = try run.work.realpathAlloc(arena, "app"),
-            .environment = &environment_start,
         });
-        const port = try std.fmt.allocPrint(arena, "{d}", .{run.app.?.between.port()});
+        const app = try arena.create(compare_app.App);
+        try run.app_start_in(app, arena, "app");
+        run.app = app;
+        try app_environment_put(arena, run.environments.getPtr(.app), app);
+    }
+
+    /// One application more, with data of its own, in a folder of this name.
+    fn app_start_in(
+        run: *Run,
+        app: *compare_app.App,
+        arena: std.mem.Allocator,
+        name: []const u8,
+    ) !void {
+        try run.work.makeDir(name);
+        try app.start(run.gpa, &.{
+            .made = run.app_made,
+            .cli = run.cli,
+            .folder = try run.work.realpathAlloc(arena, name),
+            .environment = &run.app_environment,
+        });
+    }
+
+    /// What tells a build to ask this application.
+    fn app_environment_put(
+        arena: std.mem.Allocator,
+        environment: *std.process.EnvMap,
+        app: *const compare_app.App,
+    ) !void {
+        const port = try std.fmt.allocPrint(arena, "{d}", .{app.between.port()});
         try environment.put(product.env_compile_app, port);
         try environment.put(product.env_compile_said, compare_app.said_path);
     }
 
     fn deinit(run: *Run) void {
         run.app_counts.not_yet.deinit(run.gpa);
-        if (run.app) |*app| app.stop();
+        if (run.app) |app| app.stop();
         for (&run.bases.values) |*base| base.close();
         run.work.close();
     }
@@ -522,8 +577,8 @@ const Run = struct {
         try stdout.print("test-compile: {s} against {s}\n", .{
             @tagName(way_first), @tagName(run.cli_args.second),
         });
-        if (run.app != null) return run.app_all(arena, stdout);
         if (run.cli_args.seed) |seed| return run.series_again(arena, seed);
+        if (run.app != null) return run.app_all(arena, stdout);
         const damages_seen = try run.damages_check(arena, stdout);
         try run.jobs_run(job_run);
 
@@ -541,23 +596,39 @@ const Run = struct {
         if (!samples_same or !damages_seen or run.cli_args.sample != null) {
             return samples_same and damages_seen;
         }
+        return run.series_seeds_run(arena, stdout);
+    }
+
+    /// The series of a full run, or of a quick one.
+    fn series_seeds_run(run: *Run, arena: std.mem.Allocator, writer: anytype) !bool {
         const seed_new = std.crypto.random.int(u32);
         const seeds = [_]u64{ seed_fixed, seed_new };
         run.seeds = try arena.dupe(u64, if (run.cli_args.quick) seeds[0..1] else &seeds);
-        return run.series_all_run(stdout);
+        return run.series_all_run(writer);
     }
 
-    /// The samples with the application as the second way.
+    /// The samples with the application as the second way, and the series.
     fn app_all(run: *Run, arena: std.mem.Allocator, writer: anytype) !bool {
-        if (run.cli_args.seed != null or run.cli_args.damage != null) {
-            try writer.writeAll("test-compile: --seed and --damage are of the scanner against " ++
-                "itself\n");
+        if (run.cli_args.damage != null) {
+            try writer.writeAll("test-compile: --damage is of the scanner against itself\n");
             return false;
         }
         const names_known = try run.app_expected_check(writer);
         const faults_seen = run.cli_args.sample != null or
             try run.app_faults_check(arena, writer);
-        const fetched_before = run.app.?.between.fetched.load(.acquire);
+        if (run.cli_args.quick) {
+            try writer.writeAll("  not built from nothing, as this is --quick: the samples\n");
+        } else {
+            const samples_same = try run.app_samples_run(writer);
+            if (!samples_same or run.cli_args.sample != null) {
+                return samples_same and names_known and faults_seen;
+            }
+        }
+        if (!names_known or !faults_seen) return false;
+        return run.series_seeds_run(arena, writer);
+    }
+
+    fn app_samples_run(run: *Run, writer: anytype) !bool {
         try run.jobs_run(job_run);
 
         const counts = &run.app_counts;
@@ -566,7 +637,6 @@ const Run = struct {
             "({d} files sent to it, {d} it had read)\n" ++
             "  refused by the scan before it is asked: {d}\n" ++
             "  not yet, each made by the scanner: {d}\n{s}" ++
-            "  not yet: small changes in one folder, and builds that are killed\n" ++
             "  faults: {d}\n", .{
             run.samples.len,      run.compared,         counts.same,
             counts.files_sent,    counts.files_known,   counts.refused,
@@ -574,24 +644,27 @@ const Run = struct {
         });
         // Each in one of them.
         assert(run.compared == counts.same + counts.refused + counts.not_yet_count + counts.faults);
-        // Pair: what came back through `Between`, and what the builds said.
-        const fetched = run.app.?.between.fetched.load(.acquire) - fetched_before;
-        const made_all = fetched >= counts.same;
-        if (!made_all) try writer.print("  FAULT: {d} builds said that the application made " ++
-            "their files, and {d} fetched them\n", .{ counts.same, fetched });
         if (counts.same == 0 and run.cli_args.sample == null) {
             try writer.writeAll("  FAULT: the application made the files of no sample\n");
             return false;
         }
-        return names_known and faults_seen and made_all and counts.faults == 0;
+        return counts.faults == 0;
     }
 
-    /// Every line of the list is of a sample there is.
+    /// Every line of the list is of a sample there is, and of one that the
+    /// application would be asked about.
     fn app_expected_check(run: *const Run, writer: anytype) !bool {
         var known = true;
         for (run.app_expected.lines) |*line| {
             for (run.samples_all) |*sample| {
-                if (std.mem.eql(u8, sample.name, line.sample)) break;
+                if (!std.mem.eql(u8, sample.name, line.sample)) continue;
+                if (sample.refused == null) break;
+                known = false;
+                try writer.print("  FAULT: {s} names {s}, which the scan refuses before the " ++
+                    "application is asked: remove the line\n", .{
+                    compare_app.expected_path, line.sample,
+                });
+                break;
             } else {
                 known = false;
                 try writer.print("  FAULT: {s} names {s}, and no sample is that\n", .{
@@ -614,6 +687,10 @@ const Run = struct {
         const faults = std.enums.values(compare_app.Fault);
         var seen: u32 = 0;
         for (faults) |fault| {
+            if (fault == .output_stale) {
+                if (try run.app_stale_seen(arena, writer)) seen += 1;
+                continue;
+            }
             var folder = try run.work.makeOpenPath("fault", .{ .iterate = true });
             defer folder.close();
 
@@ -635,6 +712,43 @@ const Run = struct {
         return seen == faults.len;
     }
 
+    /// A series with one application, which from the second build on is
+    /// answered with the project file of the first. One of the builds must
+    /// show it, by another file or by its own word.
+    fn app_stale_seen(run: *Run, arena: std.mem.Allocator, writer: anytype) !bool {
+        const name = "series-stale";
+        const app = try arena.create(compare_app.App);
+        try run.app_start_in(app, arena, name ++ "-app");
+        defer app.stop();
+
+        const series = for (&series_all) |*series| {
+            if (std.mem.eql(u8, series.sample, compare_app.fault_sample)) break series;
+        } else return error.SampleOfFaultNotFound;
+        var state = try SeriesState.init(run, arena, name, series, seed_fixed, app);
+        defer state.folder.close();
+
+        state.cuts = false;
+        for (0..stale_builds_max) |index| {
+            if (index > 0) app.between.plant(.output_stale);
+            const compared = try state.build_next(arena, @intCast(index)) orelse continue;
+            const wrong = compared.wrong orelse .different;
+            if (index > 0 and compare_app.Fault.output_stale.seen(.{ .fault = wrong })) {
+                // What it counted is of a planted fault.
+                run.series = .{};
+                return true;
+            }
+            try writer.print("test-compile: another fault than the one planted: {s}\n", .{
+                wrong.words(),
+            });
+            try compared.print(writer);
+            return false;
+        }
+        try writer.print("test-compile: NOT SEEN  {s}, planted in {s}, in {d} builds\n", .{
+            @tagName(compare_app.Fault.output_stale), series.sample, stale_builds_max,
+        });
+        return false;
+    }
+
     fn app_verdict(
         run: *const Run,
         sample: *const Sample,
@@ -643,10 +757,19 @@ const Run = struct {
         return compare_app.Verdict.of(.{
             .said = compared.said,
             .same = compared.same() and end_expected(sample, &compared.a),
+            .fetched = fetched_of(run.app.?, compared.said),
             .refused = sample.refused != null,
             .scanned = sample.scan != null,
             .expected = run.app_expected.why(sample.name),
         });
+    }
+
+    /// What came back for the build that said this.
+    fn fetched_of(app: *const compare_app.App, said: compare_app.Said) compare_app.Fetched {
+        return switch (said) {
+            .made => |made| app.between.fetched_take(made.build),
+            .not_yet, .failed, .nothing => .{},
+        };
     }
 
     /// Count what a sample showed. Whether the two ways left something else,
@@ -679,23 +802,23 @@ const Run = struct {
             .fault => |wrong| {
                 counts.faults += 1;
                 if (counts.faults > samples_shown_max) return wrong == .different;
-                try std.io.getStdOut().writer().print("test-compile: FAULT  {s}, as {s}: {s}\n" ++
-                    "  the build said: {s} {s}\n", .{
-                    sample.name,
-                    @tagName(mode),
-                    wrong.words(),
-                    switch (compared.said) {
-                        .made => "the application made its files",
-                        .nothing => "nothing",
-                        .not_yet, .failed => |said| said.why,
-                    },
-                    switch (compared.said) {
-                        .made, .nothing => "",
-                        .not_yet, .failed => |said| said.file,
-                    },
+                const stdout = std.io.getStdOut().writer();
+                try stdout.print("test-compile: FAULT  {s}, as {s}: {s}\n", .{
+                    sample.name, @tagName(mode), wrong.words(),
                 });
+                try said_print(compared.said, stdout);
                 return wrong == .different;
             },
+        }
+    }
+
+    fn said_print(said: compare_app.Said, writer: anytype) !void {
+        switch (said) {
+            .made => try writer.writeAll("  the build said: the application made its files\n"),
+            .nothing => try writer.writeAll("  the build said nothing of the application\n"),
+            .not_yet, .failed => |why| try writer.print("  the build said: {s} {s}\n", .{
+                why.why, why.file,
+            }),
         }
     }
 
@@ -986,7 +1109,9 @@ const Run = struct {
             for (series_all) |series| std.debug.print("  {s}\n", .{series.sample});
             return false;
         };
-        try run.series_run(arena, 0, series, seed, run.cli_args.edits orelse series_builds_quick);
+        const builds = run.cli_args.edits orelse series_builds_quick;
+        // The one that is started already: nothing else asks it.
+        try run.series_run(arena, 0, series, seed, builds, run.app);
         try run.series_print(stdout);
         return run.series.different == 0;
     }
@@ -995,8 +1120,24 @@ const Run = struct {
         assert(run.seeds.len > 0);
         // Before the builds: a run that is killed has said its seeds.
         try writer.print("  small changes, seeds: {any}\n", .{run.seeds});
+        for (&series_all) |*series| {
+            const why = run.app_expected.why(series.sample) orelse continue;
+            if (run.cli_args.quick and !series.quick) continue;
+            try writer.print("  not yet, no small changes of it: {s}: {s}\n", .{
+                series.sample, why,
+            });
+        }
         try run.jobs_run(series_job);
         try run.series_print(writer);
+        const counts = &run.series.app;
+        if (run.app != null and run.cli_args.edits == null) {
+            // Each is what these series are for.
+            if (counts.files_known == 0 or counts.server_cuts == 0 or counts.cuts_asking == 0) {
+                try writer.writeAll("  FAULT: one of these never happened: a file it had read, " ++
+                    "its server killed, a build killed while it asked\n");
+                return false;
+            }
+        }
         return run.series.different == 0;
     }
 
@@ -1010,6 +1151,17 @@ const Run = struct {
             counts.cuts,    counts.cuts_early, counts.refused_changed,
             counts.refused,
         });
+        if (run.app != null) try writer.print(
+            "  both generated files made by the application: {d} ({d} files sent to it, {d} it " ++
+                "had read)\n" ++
+                "  builds killed while they asked it: {d}\n" ++
+                "  its server killed in the middle of a build: {d}, and started again on its " ++
+                "data each time\n",
+            .{
+                counts.app.made,        counts.app.files_sent,  counts.app.files_known,
+                counts.app.cuts_asking, counts.app.server_cuts,
+            },
+        );
         for (std.enums.values(FaultKnown)) |fault| {
             try writer.print("  known, in {d} builds: {s}\n", .{
                 counts.known.get(fault), fault.words(),
@@ -1018,11 +1170,38 @@ const Run = struct {
     }
 
     fn series_job(run: *Run, job: u32) void {
+        run.series_job_run(job) catch |err| {
+            run.mutex.lock();
+            defer run.mutex.unlock();
+
+            std.debug.print("test-compile: the application of series: {s}\n", .{@errorName(err)});
+            if (run.fault == null) run.fault = err;
+        };
+    }
+
+    /// One series after another. With an application of this thread's own:
+    /// it is killed without a build of another series failing by it, and
+    /// what it remembers is of all of them.
+    fn series_job_run(run: *Run, job: u32) !void {
+        var arena_state = std.heap.ArenaAllocator.init(run.gpa);
+        defer arena_state.deinit();
+
+        const arena = arena_state.allocator();
+        var app: ?*compare_app.App = null;
+        if (run.app != null) {
+            const started = try arena.create(compare_app.App);
+            try run.app_start_in(started, arena, try std.fmt.allocPrint(arena, "app-{d}", .{job}));
+            app = started;
+        }
+        defer if (app) |started| started.stop();
+
         while (true) {
             const index = run.series_next.fetchAdd(1, .monotonic);
             if (index >= series_all.len * run.seeds.len) return;
             const series = &series_all[index / run.seeds.len];
             if (run.cli_args.quick and !series.quick) continue;
+            // `series_all_run` named it.
+            if (run.app_expected.why(series.sample) != null) continue;
             {
                 run.mutex.lock();
                 defer run.mutex.unlock();
@@ -1037,10 +1216,10 @@ const Run = struct {
             else
                 series.builds;
             const seed = run.seeds[index % run.seeds.len];
-            var arena_state = std.heap.ArenaAllocator.init(run.gpa);
-            defer arena_state.deinit();
+            var series_arena = std.heap.ArenaAllocator.init(run.gpa);
+            defer series_arena.deinit();
 
-            run.series_run(arena_state.allocator(), job, series, seed, builds) catch |err| {
+            run.series_run(series_arena.allocator(), job, series, seed, builds, app) catch |err| {
                 run.mutex.lock();
                 defer run.mutex.unlock();
 
@@ -1063,28 +1242,12 @@ const Run = struct {
         series: *const Series,
         seed: u64,
         builds: u32,
+        app: ?*compare_app.App,
     ) !void {
-        const sample = for (run.samples_all) |*sample| {
-            if (std.mem.eql(u8, sample.name, series.sample)) break sample;
-        } else return error.SampleOfSeriesNotFound;
         const name = try std.fmt.allocPrint(arena, "series-{d}", .{job});
-        try run.work.deleteTree(name);
-        var folder = try run.work.makeOpenPath(name, .{ .iterate = true });
-        defer folder.close();
+        var series_state = try SeriesState.init(run, arena, name, series, seed, app);
+        defer series_state.folder.close();
 
-        {
-            var project = try folder.makeOpenPath("p", .{});
-            defer project.close();
-
-            try samples_list.prepare(arena, sample, &run.bases, project);
-        }
-        var series_state: SeriesState = .{
-            .run = run,
-            .folder = folder,
-            .folder_name = name,
-            .sample = sample,
-            .edits = Edits.init(arena, seed, try mistakes_of(arena, series.language)),
-        };
         for (0..builds) |index| {
             var arena_state = std.heap.ArenaAllocator.init(run.gpa);
             defer arena_state.deinit();
@@ -1115,21 +1278,36 @@ const Run = struct {
     ) !void {
         const stdout = std.io.getStdOut().writer();
         const name = series_state.sample.name;
-        try stdout.print("test-compile: DIFFERENT  {s}, as {s}\n  A: {s}, from nothing\n" ++
+        try stdout.print("test-compile: {s}  {s}, as {s}\n  A: {s}, from nothing\n" ++
             "  B: {s}, build {d} in one folder (seed {d})\n", .{
-            name,   @tagName(series_state.mode), @tagName(way_first), @tagName(way_first),
-            builds, seed,
+            if (compared.same()) "FAULT" else "DIFFERENT",
+            name,
+            @tagName(series_state.mode),
+            @tagName(way_first),
+            @tagName(run.cli_args.second),
+            builds,
+            seed,
         });
+        if (compared.wrong) |wrong| {
+            try stdout.print("  {s}\n", .{wrong.words()});
+            try said_print(compared.said, stdout);
+        }
         try compared.print(stdout);
         const kept = try run.keep(arena, series_state.folder, &.{ "before", "a", "p", "cut" });
         try std.fs.cwd().writeFile(.{
             .sub_path = try std.fs.path.join(arena, &.{ kept, "edits.txt" }),
             .data = series_state.edits.said.items,
         });
+        if (series_state.app) |app| try std.fs.cwd().copyFile(
+            try app.log_path(),
+            std.fs.cwd(),
+            try std.fs.path.join(arena, &.{ kept, "app-log.txt" }),
+            .{},
+        );
         try stdout.print("  kept:  {s}/  (a/, p/: B's, before/, edits.txt, cut/: as the last " ++
             "killed build left it)\n" ++
-            "  again: ./zig/zig build test-compile -- --sample={s} --seed={d} --edits={d}\n", .{
-            kept, name, seed, builds,
+            "  again: ./zig/zig build test-compile -- --sample={s} --seed={d} --edits={d}{s}\n", .{
+            kept, name, seed, builds, if (run.app == null) "" else " --second=app",
         });
     }
 };
@@ -1171,9 +1349,111 @@ const SeriesState = struct {
     mode: Mode = .build,
     /// A build in this folder was killed.
     killed: bool = false,
+    /// The second way, when it is the application, and what its builds are
+    /// told.
+    app: ?*compare_app.App,
+    environment: std.process.EnvMap,
+    /// How often the last build that it made asked it.
+    asked_last: u32 = 0,
+    /// Nothing runs beside it in this series, so how long the source took
+    /// from nothing is what the next build takes. With the application it is
+    /// how long the last build took that it made: a part of it is its.
+    time_ms: u64 = 0,
+    /// The server is to be killed in the next build that asks it.
+    server_cut_due: bool = false,
+    /// Whether any build is cut.
+    cuts: bool = true,
 
     const project_built = "framework";
     const numbers_path = "operations.json";
+
+    /// The project as its sample is, in an empty folder of this name.
+    fn init(
+        run: *Run,
+        arena: std.mem.Allocator,
+        name: []const u8,
+        series: *const Series,
+        seed: u64,
+        app: ?*compare_app.App,
+    ) !SeriesState {
+        const sample = for (run.samples_all) |*sample| {
+            if (std.mem.eql(u8, sample.name, series.sample)) break sample;
+        } else return error.SampleOfSeriesNotFound;
+        const second: Way = if (app == null) .scanner else .app;
+        var environment = try env_map_copy(arena, run.environments.getPtrConst(second));
+        if (app) |some| try Run.app_environment_put(arena, &environment, some);
+        try run.work.deleteTree(name);
+        var folder = try run.work.makeOpenPath(name, .{ .iterate = true });
+        errdefer folder.close();
+
+        {
+            var project = try folder.makeOpenPath("p", .{});
+            defer project.close();
+
+            try samples_list.prepare(arena, sample, &run.bases, project);
+        }
+        return .{
+            .run = run,
+            .folder = folder,
+            .folder_name = name,
+            .sample = sample,
+            .edits = Edits.init(arena, seed, try mistakes_of(arena, series.language)),
+            .app = app,
+            .environment = environment,
+        };
+    }
+
+    /// Who is killed in a build, and when.
+    const Cut = union(enum) {
+        none,
+        /// The build, after this part of `cut_parts` of its time.
+        time: u32,
+        /// The build or the application's server, at a request.
+        request: compare_app.Between.Cut,
+
+        fn of_build(cut: *const Cut) bool {
+            return switch (cut.*) {
+                .none => false,
+                .time => true,
+                .request => |request| request.what == .build,
+            };
+        }
+
+        fn words(cut: *const Cut) []const u8 {
+            if (cut.of_build()) return ", killed";
+            return if (cut.* == .none) "" else ", the application's server killed";
+        }
+    };
+
+    /// As much is drawn where nothing can be cut as where something is: the
+    /// changes of a seed are the same whatever took place. `refused`: the source
+    /// is, built from nothing.
+    fn cut_draw(series: *SeriesState, index: u32, refused: bool) Cut {
+        const random = &series.edits.random;
+        const build = random.chance(if (series.app == null) cut_chance else cut_chance_app);
+        const part = random.int_inclusive(u32, cut_parts - 1);
+        // The first build makes the folder that the others are built over.
+        const possible = series.cuts and index > 0;
+        // Nothing more is drawn for the scanner alone: the changes of its
+        // seeds stay as they were.
+        if (series.app == null) return if (build and possible) .{ .time = part } else .none;
+
+        const server = random.chance(server_cut_chance);
+        const by_request = random.boolean();
+        const sent = random.boolean();
+        if (!possible) return .none;
+        if (build and !by_request) return .{ .time = part };
+        if (server) series.server_cut_due = true;
+        if (!build and !series.server_cut_due) return .none;
+        // The scan refuses it, so it asks nothing; or no build asked yet.
+        if (refused or series.asked_last == 0) return .none;
+        if (!build) series.server_cut_due = false;
+        return .{ .request = .{
+            .what = if (build) .build else .server,
+            .at = 1 + series.asked_last * part / cut_parts,
+            .sent = sent,
+        } };
+    }
 
     /// Change the project, build it, and compare. Null: all is as it must
     /// be. What is drawn does not depend on how long a build took, so a
@@ -1186,31 +1466,18 @@ const SeriesState = struct {
 
         if (index > 0) try series.edits.change(project);
         series.mode = if (random.boolean()) .build else .dev;
-        const cut = random.chance(cut_chance);
-        const cut_at = random.int_inclusive(u32, cut_parts - 1);
-        const killed = cut and index > 0;
-        try series.edits.say("-- build {d}, as {s}{s}", .{
-            index + 1, @tagName(series.mode), if (killed) ", killed" else "",
-        });
-
         // The source, and what the builds before this one made of it.
         try series.part_copy(arena, project, "before", .source);
         try series.part_copy(arena, project, "made_before", .made);
-        // Nothing runs beside it in this series, so how long it takes is what
-        // the next takes: a cut is drawn from that.
-        var timer = try std.time.Timer.start();
         const a = try series.build_from_nothing(arena);
-        const time_ms = timer.read() / std.time.ns_per_ms;
-        const b = try command_run(arena, .{
-            .argv = &.{ run.cli, @tagName(series.mode) },
-            .cwd = try std.fs.path.join(arena, &.{ work_path, series.folder_name, "p" }),
-            // Small changes are of the scanner against itself, as yet.
-            .environment = run.environments.getPtrConst(.scanner),
-            .kill_after_ms = if (killed) time_ms * cut_at / cut_parts else null,
-        });
-        if (killed) return series.cut_check(arena, project, a, b);
-
         const refused = a.code() != 0;
+        const cut = series.cut_draw(index, refused);
+        try series.edits.say("-- build {d}, as {s}{s}", .{
+            index + 1, @tagName(series.mode), cut.words(),
+        });
+        const b = try series.build_used(arena, &cut);
+        if (cut.of_build()) return series.cut_check(arena, project, a, b);
+
         try series.edits.build_ended(project, refused);
         var compared = try Compared.make(arena, series.folder, "a", "p", a, b);
         // A refused build makes nothing that is to be as if from nothing.
@@ -1226,6 +1493,8 @@ const SeriesState = struct {
             compared.files = try std.mem.concat(arena, Difference, &.{ compared.files, changes });
         }
 
+        if (series.app) |app| try series.app_judge(arena, app, refused, &cut, &compared);
+
         run.mutex.lock();
         defer run.mutex.unlock();
 
@@ -1234,7 +1503,85 @@ const SeriesState = struct {
         run.series.builds += 1;
         if (refused) run.series.refused += 1;
         if (changes.len > 0) run.series.refused_changed += 1;
-        return if (compared.same()) null else compared;
+        return if (compared.same() and compared.wrong == null) null else compared;
+    }
+
+    /// The build in the used folder, and who is to be killed in it.
+    fn build_used(series: *SeriesState, arena: std.mem.Allocator, cut: *const Cut) !Ended {
+        const said_name = std.fs.path.basename(compare_app.said_path);
+        // Of a killed build: it may be half a line.
+        series.folder.deleteFile(said_name) catch |err| switch (err) {
+            error.FileNotFound => {},
+            else => return err,
+        };
+        if (series.app) |app| app.between.cut_set(switch (cut.*) {
+            .none, .time => null,
+            .request => |request| request,
+        });
+        var timer = try std.time.Timer.start();
+        const ended = try command_run(arena, .{
+            .argv = &.{ series.run.cli, @tagName(series.mode) },
+            .cwd = try std.fs.path.join(arena, &.{ work_path, series.folder_name, "p" }),
+            .environment = &series.environment,
+            .kill_after_ms = switch (cut.*) {
+                .time => |part| series.time_ms * part / cut_parts,
+                .none, .request => null,
+            },
+            .kill_when = if (cut.of_build() and cut.* == .request)
+                &series.app.?.between.cut_now
+            else
+                null,
+        });
+        const app = series.app orelse return ended;
+        // Asked only by this series. A request of a build that was killed may
+        // be on its way still: that is one of the things the next one meets.
+        if (cut.* == .none and ended.code() == 0) {
+            series.asked_last = app.between.asked.load(.acquire);
+            series.time_ms = timer.read() / std.time.ns_per_ms;
+        }
+        if (server_cut(app, cut)) try app.start_again();
+        return ended;
+    }
+
+    fn server_cut(app: *const compare_app.App, cut: *const Cut) bool {
+        if (cut.* != .request or cut.request.what != .server) return false;
+        return app.between.cut_now.load(.acquire);
+    }
+
+    /// What the build said of the application, beside what it left.
+    fn app_judge(
+        series: *SeriesState,
+        arena: std.mem.Allocator,
+        app: *compare_app.App,
+        refused: bool,
+        cut: *const Cut,
+        compared: *Compared,
+    ) !void {
+        compared.said = try compare_app.Said.take(arena, series.folder);
+        const verdict = compare_app.Verdict.of(.{
+            .said = compared.said,
+            .same = compared.same(),
+            .fetched = Run.fetched_of(app, compared.said),
+            .refused = refused,
+            .scanned = false,
+            .expected = null,
+        });
+        // It is to fail then, and to leave what the scanner makes.
+        const cut_there = server_cut(app, cut);
+        if (verdict == .fault and !(cut_there and verdict.fault == .failed)) {
+            compared.wrong = verdict.fault;
+        }
+
+        series.run.mutex.lock();
+        defer series.run.mutex.unlock();
+
+        const counts = &series.run.series.app;
+        if (compared.said == .made) {
+            counts.made += 1;
+            counts.files_sent += compared.said.made.sent;
+            counts.files_known += compared.said.made.known;
+        }
+        if (cut_there) counts.server_cuts += 1;
     }
 
     /// The source built in an empty folder, whose path is `p/` while it is
@@ -1242,6 +1589,7 @@ const SeriesState = struct {
     fn build_from_nothing(series: *SeriesState, arena: std.mem.Allocator) !Ended {
         try series.folder.rename("p", "used");
         try series.folder.deleteTree("a");
+        var timer = try std.time.Timer.start();
         const ended = try series.run.way_run(
             arena,
             series.folder,
@@ -1251,6 +1599,9 @@ const SeriesState = struct {
             series.mode,
             way_first,
         );
+        if (series.app == null or series.time_ms == 0) {
+            series.time_ms = timer.read() / std.time.ns_per_ms;
+        }
         try series.folder.rename("used", "p");
         return ended;
     }
@@ -1286,7 +1637,11 @@ const SeriesState = struct {
         defer series.run.mutex.unlock();
 
         series.run.series.cuts += 1;
-        if (b.term == .Signal) series.run.series.cuts_early += 1;
+        if (b.term == .Signal) {
+            series.run.series.cuts_early += 1;
+            const asked = if (series.app) |app| app.between.asked.load(.acquire) else 0;
+            if (asked > 0) series.run.series.app.cuts_asking += 1;
+        }
         return if (same) null else old;
     }
 
@@ -1387,6 +1742,8 @@ const Compared = struct {
     /// What the second build said of the application, when it is the second
     /// way.
     said: compare_app.Said = .nothing,
+    /// A fault of it in a series, where the files may be the same.
+    wrong: ?compare_app.Verdict.Wrong = null,
 
     fn make(
         arena: std.mem.Allocator,
@@ -1477,7 +1834,30 @@ const Command = struct {
     environment: *const std.process.EnvMap,
     /// Killed after this long, if it runs still.
     kill_after_ms: ?u64 = null,
+    /// Killed when this is true, if it runs still.
+    kill_when: ?*const std.atomic.Value(bool) = null,
+
+    /// How often `kill_when` is looked at.
+    const poll_ms = 1;
+
+    fn kill_now(command: *const Command, time_ms: u64) bool {
+        if (command.kill_after_ms) |after| if (time_ms >= after) return true;
+        return if (command.kill_when) |when| when.load(.acquire) else false;
+    }
+
+    /// How long its output may be waited for before this is asked again.
+    fn wait_ms(command: *const Command, time_ms: u64) u64 {
+        if (command.kill_when != null) return poll_ms;
+        return (command.kill_after_ms orelse build_time_max_ms) -| time_ms;
+    }
 };
+
+fn env_map_copy(arena: std.mem.Allocator, from: *const std.process.EnvMap) !std.process.EnvMap {
+    var copy = std.process.EnvMap.init(arena);
+    var entries = from.iterator();
+    while (entries.next()) |entry| try copy.put(entry.key_ptr.*, entry.value_ptr.*);
+    return copy;
+}
 
 /// Run a command to its end, in a process group of its own, which is killed
 /// when it passes its time: a build starts `node`, and that one others.
@@ -1506,19 +1886,17 @@ fn command_run(arena: std.mem.Allocator, command: Command) !Ended {
     var timer = try std.time.Timer.start();
     var killed = false;
     while (true) {
-        const time_max_ms = if (killed) build_time_max_ms else command.kill_after_ms orelse
-            build_time_max_ms;
-        const time_left = time_max_ms * std.time.ns_per_ms -| timer.read();
-        if (time_left == 0) {
-            if (killed or command.kill_after_ms == null) return error.BuildTookTooLong;
+        const time_ms = timer.read() / std.time.ns_per_ms;
+        if (time_ms >= build_time_max_ms) return error.BuildTookTooLong;
+        if (!killed and command.kill_now(time_ms)) {
             // Then read on to the end of what it printed: that comes when
             // the last process of the group is gone, and nothing of it
             // writes in the project any more.
             try std.posix.kill(-child.id, std.posix.SIG.KILL);
             killed = true;
-            continue;
         }
-        if (!try poller.pollTimeout(time_left)) break;
+        const wait_ms = if (killed) build_time_max_ms - time_ms else command.wait_ms(time_ms);
+        if (!try poller.pollTimeout(wait_ms * std.time.ns_per_ms)) break;
         inline for (comptime std.enums.values(Streams)) |stream| {
             if (poller.fifo(stream).count > printed_max) return error.BuildPrintedTooMuch;
         }

@@ -97,8 +97,11 @@
 #                         CI's test job, on x86-64: the same projects, each
 #                         built once more with the application of
 #                         packages/compiler/ making the two files it can,
-#                         and every project it does not take yet by name
-#                         (src/compile_compare_app.zig)
+#                         and every project it does not take yet by name;
+#                         then the small changes, with that application's
+#                         server killed in the middle of some builds
+#                         (src/compile_compare_app.zig). --quick runs the
+#                         planted faults and the changes of two projects
 #   example               CI's clients job's example script
 #                         (src/scripts/ci.zig): the CLI built, the
 #                         TypeScript example's production build
@@ -212,6 +215,7 @@ gates_quick=(
     "build test-kit"
     "build test-surface"
     "build test-compile -- --quick"
+    "build test-compile -- --second=app --quick"
 )
 # One at a time again: these measure time. The benchmarks do nothing
 # else, and the browser tests wait fixed times, of 100 ms and up, for a

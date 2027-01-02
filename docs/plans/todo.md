@@ -1056,11 +1056,12 @@ framework's, and mended there, never by an exception for the compiler.
   files, and with `app` two more name its port and a file to say in what it did
   (`KISSLY_COMPILE_APP`, `KISSLY_COMPILE_SAID`). None is in a help or the guide. Say if you
   want them another way.
-- [ ] With the application as the second way (`--second=app`) every project is built from
-  nothing only. Still to come: small changes in one folder, builds that are killed, and the
-  application's own server killed in the middle of a build.
 - [ ] The projects it does not take are in `src/testdata/compile_compare_app.txt`, each with
   why. The list is to become empty.
+- [ ] One case stays the scanner's when projects of any size are taken: a single action whose own
+  facts pass about 1,300 (`ActionTooLarge`). Kissly's limits allow about 8,000, and nobody
+  writes one near it. It stays in that list by name; a lower limit of parameters for one
+  action would end it.
 
 What its series found in today's build: three things a used `framework/` keeps that one
 from nothing does not have. Nothing reads any of them, so no build and no running site is
@@ -1080,11 +1081,6 @@ its name goes from there when it is mended.
 
 From the review of the application as the second way (2027-01-02), none of it urgent:
 
-- [ ] `--second=app` counts the fetches of the whole run against the builds that said `made`. Pair
-  them by build: `made` says the build's id, and the proxy sees it in each fetch.
-- [ ] Plant a changed byte in the manifest too. Today only the project file gets one.
-- [ ] A line of the "not yet" list for a sample that the scan refuses is never looked at, and can
-  go stale. Say so.
 - [ ] Before the application makes a user's build: when it fails, the build says it on the
   screen. In the test it falls back to the scanner and writes that only in a file, which for
   a user would be a hidden default.
@@ -1637,6 +1633,20 @@ that people open; here other programs call it, all day, and it calls them.
 
 **Sooner (owner, 2027-01-02):** the list and a short form of the test, an hour in place of a day,
 by 3 January. The day-long run and what is missing come after the first outside person.
+
+**The short form ran the same night** (an hour on a rented machine, about a million calls): no
+save that was answered was lost, done twice or mixed with another, through a slow, deaf and
+dead service behind it, two kills of the server, an update with a migration and a full disk.
+42 checks of 43 passed; the other was the test's own, a caller that gives up sooner than the
+two minutes the disk was full. What came of it:
+
+- [ ] OWNER: four things that a platform team names first, each needs a ruling: a failure
+  is told with the status 200; an action is not told which program calls; there is no
+  address that says the server is well; a lost machine means the last backup.
+- [ ] A reference that a page shows while the disk is full cannot be looked up: the server keeps
+  the first such failure and counts the rest, so that they do not push out every other
+  one. Right, and nobody is told. Leave the reference off that page, or say it there.
+- [ ] Before the day-long run: a caller that waits longer than the longest thing that is broken.
 
 ## Work done once on the data that is there (owner's questions, 2027-01-02)
 
