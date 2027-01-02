@@ -952,7 +952,8 @@ says which, and does not start: try it before you replace the site's.
 
 When a page or a save is slow, trace the server while it is asked for, and
 read which part of the work took the time. In the project directory, with the server
-running:
+running, as `kissly start` or `kissly dev` runs it (`dev`'s server is the slower of the two, so
+compare its times with each other only):
 
 ```
 kissly trace --port=3000 --seconds=60

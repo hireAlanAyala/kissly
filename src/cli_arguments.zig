@@ -346,9 +346,10 @@ pub const BenchmarkArgs = struct {
 pub const server_commands = std.meta.fieldNames(server_arguments.Command);
 
 /// The commands that are the same from either of the project's servers:
-/// they read, copy or delete files a server left. A project that has only
-/// been run with `dev` has only the Debug one. The others run or measure
-/// as the server that ships, and take only that one.
+/// they read, copy or delete files a server left, or ask one that runs
+/// (`trace`). A project that has only been run with `dev` has only the
+/// Debug one. The others run or measure as the server that ships, and take
+/// only that one.
 pub const server_commands_either = [_][]const u8{
-    "reset", "backup", "restore", "failures", "replay",
+    "reset", "backup", "restore", "failures", "replay", "trace",
 };

@@ -24,6 +24,20 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   --second=app` builds every project of the repository with it and with the scanner, and compares
   every file. What it does not take yet is a list of names.
 
+- [#289](https://github.com/hireAlanAyala/kissly/pull/289)
+
+  `kissly trace` works again for a project in TypeScript or Rust. The server put a line only
+  `kissly benchmark` reads into every trace, so the file was refused as damaged, by `kissly
+  trace` and by a browser. Those lines also held a number of each visitor's, which a trace
+  never should. It also traces the server `kissly dev` runs, in a project that was never built.
+
+- [#289](https://github.com/hireAlanAyala/kissly/pull/289)
+
+  Inside the build, and nothing you see changes: the compiler that is a Kissly application
+  (`packages/compiler`) closes a build when every file is named and read, and the lists and the
+  text of a project's generated files are made by functions both compilers use. Nothing uses it
+  yet. It sends each request in one write.
+
 - [#288](https://github.com/hireAlanAyala/kissly/pull/288)
 
   `kissly check` no longer says now and then, on a busy computer, that a worker sent nothing and
