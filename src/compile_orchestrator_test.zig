@@ -675,6 +675,30 @@ const OneRead = struct {
     }
 };
 
+test "compile orchestrator: the largest request fits what the application takes" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const settings = try std.fs.cwd().readFileAlloc(arena, "packages/compiler/.framework", 4096);
+    const key = "\nbody_max = ";
+    const start = std.mem.indexOf(u8, settings, key).? + key.len;
+    const end = std.mem.indexOfScalarPos(u8, settings, start, '\n').?;
+    const body_max = try std.fmt.parseInt(u32, settings[start..end], 10);
+
+    const number = std.math.maxInt(u32);
+    const piece = try std.json.stringifyAlloc(arena, .{
+        .text_hash = "f" ** 32,
+        .part = number,
+        .parts = number,
+        .bytes = number,
+        .text = "x" ** limits.piece_text_bytes,
+    }, .{});
+    try testing.expect(piece.len <= body_max);
+    // Not twice as much either: nothing larger is ever sent.
+    try testing.expect(body_max < 2 * piece.len);
+}
+
 test "compile orchestrator: a request is one write, and all go over one connection" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
