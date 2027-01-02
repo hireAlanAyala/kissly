@@ -757,11 +757,26 @@ own package file, and Kissly adds nothing beside it. The developer answers for w
 - [ ] Two rules in the adapter kit: a package beside the project builds with no network and
   works; one changed byte in an action, a package, the lockfile or the SDK changes the
   fingerprint.
-- [ ] Packages in Zig (`build.zig.zon`) and Rust (`Cargo.toml`) actions: yes (ruled,
-  2027-01-01), last of these, and after Kissly compiles itself. Only TypeScript has them.
-  First settle the owner's question: "Is there a better way to program the sidecar
-  processes?" An action's folder as an ordinary project of its language may be the answer.
-- [ ] Later: the kernel keeps the actions' process out of the folder of the data.
+- [ ] **The package file is the developer's in every language, used where it lies**, and the
+  build writes one ordinary project for each language around it (the owner's shape,
+  2027-01-01: "compiled it into different projects that made the inversion the end result").
+  TypeScript works so already. Designed, with small trials; begins after Kissly compiles
+  itself, and after the three above.
+  - Rust: the developer's `Cargo.toml` is the root, and the build writes none. An outside
+    package and `cargo test` worked in a trial with a stand-in for our SDK.
+  - Zig: the developer's `build.zig` and `build.zig.zon`, tried the same way.
+  - Pointed at, not copied in: with a copy the editor finds nothing, and the lockfile lives
+    twice. No editor was tried yet: the first thing to try, as it may change the design.
+  - Each language's program is built again only when its own files change. Today any save
+    builds all.
+  - The build never downloads: its error names the language's own command.
+  - OWNER: does a new Rust or Zig project have its package file from the first day, as a
+    TypeScript one has? Advised: yes.
+- [ ] **The server keeps the actions' process out of the folder of the data**, by the kernel
+  (Linux's Landlock), in every language, with nothing asked of an adapter. A trial worked
+  with no special rights. It stops a mistake, not an attacker. The data then needs a folder
+  of its own, which it does not have in development. Not ruled: when it is built, and what a
+  machine without it does.
 
 ## The privacy recipes (owner, 2027-01-01)
 
