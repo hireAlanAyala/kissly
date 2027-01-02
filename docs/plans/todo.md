@@ -701,7 +701,32 @@ how often it is met, times how long it is.
   - `patrol`: the same, until it is stopped, on the newest code, and it tells when it finds one.
   - What TigerBeetle's reviewer and GPT said is in the design folder (`attack-the-app/`). Both:
     an `assert` is not enough, a few rules over all the rows are needed (`expect` exists).
-  - `check` keeps its name and what it does until the owner says otherwise.
+- [ ] **The command line's tools, as agreed with the owner** (2027-01-01: "make a to-do to fix
+  the CLI tools like we agreed"). Theirs: "the micro tools all take a file by name. Then the
+  macro tools can be configured in the settings." Of the names: "I like these."
+
+  | Takes a file | What it does | Today |
+  |---|---|---|
+  | `play a.test` | plays the steps, shows each answer | `repl` |
+  | `attack a.test` | goes on from those steps at random | part of `check` |
+  | `shrink found.test` | leaves the steps that matter | inside `check` |
+  | `diff a.test` | the steps on the old code and the new | none |
+
+  | Takes the project, and its settings | What it does | Today |
+  |---|---|---|
+  | `test` | everything before shipping | `check` |
+  | `attack` | attacks the whole app, once | part of `check` |
+  | `patrol` | attacks until it is stopped | none |
+  | `sabotage` | takes the rules out one at a time | none |
+  | `rehearse` | new code on a copy of the live data | `restore --as=trial`, by hand |
+
+  Two take neither: `capture <reference>` makes steps of a recorded request, and `audit` asks
+  the rules about the data there is.
+  - In this order: `attack` and `patrol`; then `check` is `test` and `repl` is `play`, and the
+    old names answer with the new ones; then the others, each when it is wanted.
+  - `steal`, `race` and `crash` are no commands: `attack` does them.
+  - Settings say how much and where to begin, never what is right: rules stay in the code.
+  - Help shows the few a beginner needs, and where the others are.
 - [ ] **Telemetry, only for who turns it on, tells us when a gap we reported was fixed**
   (owner, 2027-01-01: "opt in telemetry should tell us when we reported a gap and the user
   fixed it in their code"). It is the proof that an attack finds what matters. After `attack`.
