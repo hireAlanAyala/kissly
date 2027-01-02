@@ -380,6 +380,10 @@ fn places_check(files: []const File, diagnostic: *const Diagnostic) void {
 pub fn write(writer: anytype, files: []const File, list: *List, unreadable: u32) !void {
     assert(files.len <= files_max);
     for (list.errors_slice()) |*diagnostic| places_check(files, diagnostic);
+    // Whole: no line of a step that goes on comes between (`working.zig`).
+    std.debug.lockStdErr();
+    defer std.debug.unlockStdErr();
+
     sort(files, list.errors[0..list.errors_count]);
     for (list.errors_slice()) |*diagnostic| {
         try diagnostic_write(writer, files, diagnostic);
