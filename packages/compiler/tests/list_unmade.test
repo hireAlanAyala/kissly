@@ -1,0 +1,22 @@
+test: facts no build could be made of are not kept
+
+kissly POST /builds/$build {"files": 1, "zig": 2}
+    -> start_build ok
+kissly POST /builds/$build/names {"files": [["src/a.zig", "b79b14bd2584dd52b0f0ef042a2a4f10"]]}
+    -> name_files ok
+kissly POST /builds/$build/pieces {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "part": 0, "parts": 1, "bytes": 13, "text": "Y29uc3QgYSA9IDE7Cg=="}
+    -> put_piece ok
+kissly POST /builds/$build/texts {"text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1}
+    -> check_text ok
+kissly POST /builds/$build/pieces {"text_hash": "885c770eb844a9cdec6567cab681163c", "part": 0, "parts": 1, "bytes": 240, "text": "W1swLDEsMiwxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsxLDMsMiwwLDAsMCwwLDMsMSwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsyLDEzLDIsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzMsNSwyLDEsMywyLDAsMywxLDAsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCAxIl0sWzQsOCwyLDEsMCwxLDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> put_piece ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "885c770eb844a9cdec6567cab681163c", "facts_parts": 1, "facts_bytes": 240, "facts_hash": "3dd2ca8a512d65d2f34647ae96506dcb"}
+    -> save_file facts_damaged
+kissly POST /builds/$build/pieces {"text_hash": "209e49995c7facf5c009f0933dd54440", "part": 0, "parts": 1, "bytes": 285, "text": "W1swLDEsMywxLDAsbnVsbCwwLDMsMSwwLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsxLDMsMywwLDAsMCwwLDMsMSwyLCJnZXRfb3JkZXIiLCJwcmVmZXRjaCIsIiJdLFsyLDEzLDMsMSwwLDEsMCwzLDEsMCwiZ2V0X29yZGVyIiwiIiwiIl0sWzMsNSwzLDEsMywyLDAsMywxLDAsImdldF9vcmRlciIsInNlbGVjdCIsIlNFTEVDVCAxIl0sWzQsOCwzLDEsMCwzLDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl0sWzUsOCwzLDEsMCwxLDAsMywxLDAsImdldF9vcmRlciIsIm9yZGVyIiwiIl1d"}
+    -> put_piece ok
+kissly POST /builds/$build/files {"path": "src/a.zig", "text_hash": "b79b14bd2584dd52b0f0ef042a2a4f10", "bytes": 13, "parts": 1, "language": 2, "facts_text_hash": "209e49995c7facf5c009f0933dd54440", "facts_parts": 1, "facts_bytes": 285, "facts_hash": "f0865842346bb0f72c9ac00ed61bc2af"}
+    -> save_file facts_damaged
+expect SELECT count(*) FROM files
+    -> 0
+expect SELECT count(*) FROM facts
+    -> 0

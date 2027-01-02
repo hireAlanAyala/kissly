@@ -20,7 +20,7 @@
 //!
 //! Only `std` is imported, and no string here holds markup: the file is a
 //! helper of the compiler's own actions, which are given no more, and the
-//! scanner takes the same file as a module (`compile_facts_add` in
+//! scanner takes the same file as a module (`compile_add` in
 //! build.zig).
 
 const std = @import("std");
@@ -34,7 +34,7 @@ pub const format: u16 = 1;
 /// `src/compile_facts_test.zig` hashes it. That test fails with the value
 /// to write here when one of the files changed: facts that an older reader
 /// made are then read again and not taken for this one's.
-pub const readers_digest: u64 = 0xacf84f489aa54744;
+pub const readers_digest: u64 = 0x0f6ecfe90c0d8d2f;
 
 /// Which Kissly read a file: kept with its facts, and facts of another are
 /// never used. 63 bits, because SQLite's whole numbers are signed.
@@ -65,6 +65,8 @@ pub const Kind = enum(u8) {
     import = 9,
     use = 10,
     declared = 11,
+    route_value = 12,
+    asked = 13,
     // Worked out from the facts above. Of the same file:
     mutation = 34,
     // Of the project, for they follow an action's route, which may be in
@@ -512,6 +514,8 @@ pub const Declared = struct {
         context_type = 1,
         status_enum = 2,
         prefetch_struct = 3,
+        /// A field of the data a route gives, with its `route_value` under it.
+        data_field = 4,
     };
 };
 
@@ -521,6 +525,80 @@ pub fn declared_of(fact: *const Fact) Declared {
 
 pub fn declared_fact(place: Place, declared: Declared) Fact {
     return fact_make(.declared, place, declared.what, {}, .{ .name = declared.name });
+}
+
+/// Where a route takes one value it gives from in the request. Under the
+/// route's function: the action's id. Under a field of the data it gives:
+/// the field's. A route whose data is not followed gives no field.
+pub const RouteValue = struct {
+    source: Source,
+    /// The path's parameter, the body's field or the query's parameter.
+    name: []const u8 = "",
+    /// What stands for a query parameter that is absent.
+    text: []const u8 = "",
+    absent: ServerParameter.Absent = .null_value,
+
+    pub const Source = enum(u8) {
+        not_followed = 1,
+        path_parameter = 2,
+        body_field = 3,
+        query_parameter = 4,
+        /// The action is given no id.
+        no_id = 5,
+    };
+};
+
+pub fn route_value_of(fact: *const Fact) RouteValue {
+    return .{
+        .source = how_of(.route_value, fact),
+        .name = fact.name,
+        .text = fact.text,
+        .absent = ServerParameter.absent_of(flags_of(.route_value, fact)),
+    };
+}
+
+pub fn route_value_fact(place: Place, value: RouteValue) Fact {
+    return fact_make(.route_value, place, value.source, ServerParameter.flags_for(value.absent), .{
+        .name = value.name,
+        .text = value.text,
+    });
+}
+
+/// What each kind of value can say of an absent one: a path's parameter is
+/// always there, and a field of the body has no other text in its place.
+fn route_value_valid(fact: *const Fact) bool {
+    const value = route_value_of(fact);
+    const fallback = value.absent == .fallback or value.absent == .fallback_or_empty;
+    if (value.text.len > 0 and !fallback) return false;
+    return switch (value.source) {
+        .not_followed, .no_id => value.name.len == 0 and value.absent == .null_value,
+        .path_parameter => value.name.len > 0 and value.absent == .null_value,
+        .body_field => value.name.len > 0 and !fallback,
+        .query_parameter => value.name.len > 0,
+    };
+}
+
+/// What a prefetch asks as far as its own file says, whatever its action's
+/// route gives: every query it makes, which are under this, or why they
+/// could not be read. The plan follows from it and the route.
+pub const Asked = enum(u8) {
+    queries = 1,
+    // As the plans of these names:
+    loop = 2,
+    sql_built = 3,
+    sometimes = 4,
+    database_given = 5,
+    queries_many = 6,
+    parameter = 7,
+    returned_object = 8,
+};
+
+pub fn asked_of(fact: *const Fact) Asked {
+    return how_of(.asked, fact);
+}
+
+pub fn asked_fact(place: Place, asked: Asked) Fact {
+    return fact_make(.asked, place, asked, {}, .{});
 }
 
 /// Whether the server runs an action's prefetch before the handler is
@@ -582,32 +660,36 @@ pub const ServerParameter = struct {
         absent_fallback_or_empty: bool,
         unused: u5 = 0,
     };
+
+    fn absent_of(flags: Flags) Absent {
+        if (flags.absent_empty) return .empty;
+        if (flags.absent_fallback) return .fallback;
+        if (flags.absent_fallback_or_empty) return .fallback_or_empty;
+        return .null_value;
+    }
+
+    fn flags_for(absent: Absent) Flags {
+        return .{
+            .absent_empty = absent == .empty,
+            .absent_fallback = absent == .fallback,
+            .absent_fallback_or_empty = absent == .fallback_or_empty,
+        };
+    }
 };
 
 pub fn server_parameter_of(fact: *const Fact) ServerParameter {
-    const flags = flags_of(.server_parameter, fact);
     return .{
         .source = how_of(.server_parameter, fact),
         .literal = fact.number,
         .name = fact.name,
         .text = fact.text,
-        .absent = if (flags.absent_empty)
-            .empty
-        else if (flags.absent_fallback)
-            .fallback
-        else if (flags.absent_fallback_or_empty)
-            .fallback_or_empty
-        else
-            .null_value,
+        .absent = ServerParameter.absent_of(flags_of(.server_parameter, fact)),
     };
 }
 
 pub fn server_parameter_fact(place: Place, parameter: ServerParameter) Fact {
-    return fact_make(.server_parameter, place, parameter.source, .{
-        .absent_empty = parameter.absent == .empty,
-        .absent_fallback = parameter.absent == .fallback,
-        .absent_fallback_or_empty = parameter.absent == .fallback_or_empty,
-    }, .{
+    const flags = ServerParameter.flags_for(parameter.absent);
+    return fact_make(.server_parameter, place, parameter.source, flags, .{
         .name = parameter.name,
         .text = parameter.text,
         .number = parameter.literal,
@@ -714,15 +796,20 @@ pub fn migration_fact(place: Place, migration: Migration) Fact {
 /// hold for this project only: each plan, and under it what the server runs
 /// for it, which is nothing when the route makes it two trips.
 ///
-/// A query is of the project for no other reason than that: a reader gives
-/// a prefetch's only when the server runs them. It is the file's own once a
-/// reader gives every call it sees.
+/// A query is in both: under what its prefetch asks (`Asked`), which its
+/// own file says, and again under the plan that has the server run it.
+/// Only a Zig prefetch beside the server says what it asks. Of another
+/// language's the plan's queries are the only ones.
 pub fn facts_own(facts: []const Fact) []const Fact {
     const own = for (facts, 0..) |fact, seq| {
         if (fact.kind == .plan) break seq;
     } else facts.len;
     for (facts[0..own]) |fact| switch (fact.kind) {
-        .plan, .query, .parameter, .server_parameter => unreachable,
+        .plan, .server_parameter => unreachable,
+        // By what each is under, all of these are of what the file asks: a
+        // query of the project's is under a plan, and comes after it.
+        .query => assert(facts[fact.under].kind == .asked),
+        .parameter => assert(facts[facts[fact.under].under].kind == .asked),
         else => {},
     };
     for (facts[own..]) |fact| switch (fact.kind) {
@@ -774,6 +861,8 @@ pub fn HowType(comptime kind: Kind) type {
         .key => Key.Gives,
         .import => Import.From,
         .declared => Declared.What,
+        .route_value => RouteValue.Source,
+        .asked => Asked,
         .plan => Plan,
         .server_parameter => ServerParameter.Source,
         .mutation => Mutation,
@@ -788,11 +877,11 @@ fn FlagsType(comptime kind: Kind) type {
         .annotation => Annotation.Flags,
         .function => Function.Flags,
         .query => Query.Flags,
-        .server_parameter => ServerParameter.Flags,
+        .server_parameter, .route_value => ServerParameter.Flags,
         .column => Column.Flags,
         .directive, .call, .parameter, .status, .key => void,
         .import, .use, .declared => void,
-        .plan, .mutation, .table, .constraint, .index, .migration => void,
+        .asked, .plan, .mutation, .table, .constraint, .index, .migration => void,
     };
 }
 
@@ -880,6 +969,7 @@ fn fact_valid(fact: *const Fact) bool {
             named == (how_of(.annotation, fact) == .function),
         // One way at most of saying what stands for an absent value.
         .server_parameter => @popCount(fact.flags) <= 1,
+        .route_value => @popCount(fact.flags) <= 1 and route_value_valid(fact),
         .function => named and fact.start < fact.number and fact.number <= fact.end,
         .call => switch (how_of(.call, fact)) {
             .worker, .action => named,
@@ -888,7 +978,7 @@ fn fact_valid(fact: *const Fact) bool {
         .directive, .query, .parameter, .constraint, .index => true,
         .status, .key, .use, .declared, .table, .column, .migration => named,
         .import => fact.text.len > 0,
-        .plan, .mutation => fact.action.len > 0,
+        .asked, .plan, .mutation => fact.action.len > 0,
     };
 }
 
@@ -914,6 +1004,7 @@ pub fn under_allows(kind: Kind, under: ?Kind) bool {
         .call, .query => false,
         .directive, .parameter, .status, .key, .mutation, .plan => false,
         .server_parameter, .column, .constraint, .index => false,
+        .route_value, .asked => false,
     };
     return switch (kind) {
         .annotation, .import, .table, .migration => false,
@@ -921,9 +1012,12 @@ pub fn under_allows(kind: Kind, under: ?Kind) bool {
         // Of a [handle] with no function, which has one status.
         .status => over == .annotation or over == .function,
         .function => over == .annotation,
-        .call, .use, .declared, .plan => over == .function,
-        // One that the server runs is under the plan that says so.
-        .query => over == .function or over == .plan,
+        .call, .use, .declared, .asked, .plan => over == .function,
+        // The id a route gives, or a field of its data.
+        .route_value => over == .function or over == .declared,
+        // What a prefetch's file says it asks, or what the plan has the
+        // server run (`facts_own`).
+        .query => over == .asked or over == .plan,
         .key => over == .function or over == .query,
         .parameter, .server_parameter => over == .query,
         .column, .constraint, .index => over == .table,

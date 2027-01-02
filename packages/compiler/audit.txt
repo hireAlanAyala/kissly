@@ -22,55 +22,78 @@ note     `NOT KNOWN`: how the query finds its rows hangs on more than the code, 
 note     `step`: seen in a test, not all that can be. Migrations and other programs are not seen
 note     `step` is about columns whose CHECK lists their values. No other column's are looked at
 note     `NOT SEEN`, `NEVER ENTERED`, `NEVER LEFT`: no test saw the action change the column, or a row take or leave the value. It may still be possible
+note     src/check_text.zig is Zig: its asserts are not listed, nor whether a test ran them
+note     src/compile_emit.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/compile_facts.zig is Zig: its asserts are not listed, nor whether a test ran them
+note     src/compile_scan.zig is Zig: its asserts are not listed, nor whether a test ran them
+note     src/compile_take.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/limits.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/name_files.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/put_piece.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/save_file.zig is Zig: its asserts are not listed, nor whether a test ran them
+note     src/seal_build.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/show_build.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     src/start_build.zig is Zig: its asserts are not listed, nor whether a test ran them
 note     `reached from kept rows by`: only tests that begin from kept rows (`from`) got there. A rule for rows of before: when no such row is left, it goes with its tests and their file
+rule     check_text build_unknown  src/check_text.zig                   reached by text_checked.test, once
+rule     check_text build_sealed  src/check_text.zig                    reached by sealed.test, sealed_read.test
+rule     check_text malformed  src/check_text.zig                       reached by one_cut.test, text_checked.test
+rule     check_text too_large  src/check_text.zig                       reached by text_checked.test, once
+rule     check_text text_differs  src/check_text.zig                    reached by piece_wrong.test, text_checked.test
+rule     check_text known  src/check_text.zig                           reached by read_by_another.test, read_once.test, text_checked.test and more
+rule     check_text pieces_missing  src/check_text.zig                  reached by one_cut.test, pieces_from_first.test, text_checked.test
+rule     check_text ok  src/check_text.zig                              reached by asked_kept.test, facts_differ.test, facts_whole.test and more
 rule     name_files build_unknown  src/name_files.zig                   reached by build_limits.test, once
-rule     name_files build_sealed  src/name_files.zig                    reached from kept rows by sealed_read.test, once
+rule     name_files build_sealed  src/name_files.zig                    reached by sealed.test, sealed_read.test
 rule     name_files malformed  src/name_files.zig                       reached by build_limits.test
 rule     name_files too_many  src/name_files.zig                        reached by build_limits.test
 rule     name_files path_refused  src/name_files.zig                    reached by build_limits.test, once
 rule     name_files path_twice  src/name_files.zig                      reached by build_limits.test, once
-rule     name_files ok  src/name_files.zig                              reached by build_limits.test, facts_differ.test, facts_whole.test and more
+rule     name_files ok  src/name_files.zig                              reached by asked_kept.test, build_limits.test, facts_differ.test and more
 rule     name_files named_other  src/name_files.zig                     reached by name_unchanged.test
+rule     put_piece build_unknown  src/put_piece.zig                     reached by text_checked.test, once
+rule     put_piece build_sealed  src/put_piece.zig                      reached by sealed.test, sealed_read.test
 rule     put_piece malformed  src/put_piece.zig                         reached by one_cut.test, piece_is_the_text.test
 rule     put_piece too_large  src/put_piece.zig                         reached by piece_is_the_text.test, once
 rule     put_piece text_differs  src/put_piece.zig                      reached by piece_is_the_text.test, once
-rule     put_piece piece_differs  src/put_piece.zig                     reached by piece_unchanged.test, once
+rule     put_piece piece_differs  src/put_piece.zig                     reached by piece_unchanged.test, piece_wrong.test
 rule     put_piece known  src/put_piece.zig                             reached by piece_unchanged.test, once
-rule     put_piece ok  src/put_piece.zig                                reached by facts_differ.test, facts_whole.test, no_facts.test and more
+rule     put_piece ok  src/put_piece.zig                                reached by asked_kept.test, facts_differ.test, facts_whole.test and more
 rule     save_file build_unknown  src/save_file.zig                     reached by file_refused.test, once
-rule     save_file build_sealed  src/save_file.zig                      reached from kept rows by sealed_read.test, once
+rule     save_file build_sealed  src/save_file.zig                      reached by sealed.test, sealed_read.test
 rule     save_file made_by_other  src/save_file.zig                     reached from kept rows by read_by_another.test, once
 rule     save_file path_refused  src/save_file.zig                      reached by file_refused.test, once
 rule     save_file malformed  src/save_file.zig                         reached by file_refused.test
 rule     save_file too_large  src/save_file.zig                         reached by file_refused.test
 rule     save_file facts_differ  src/save_file.zig                      reached by facts_differ.test
 rule     save_file known  src/save_file.zig                             reached by no_facts.test, read_by_text.test, read_once.test and more
-rule     save_file pieces_missing  src/save_file.zig                    reached by facts_whole.test, pieces_from_first.test
-rule     save_file facts_damaged  src/save_file.zig                     reached by facts_whole.test
-rule     save_file ok  src/save_file.zig                                reached by facts_differ.test, facts_whole.test, no_facts.test and more
+rule     save_file pieces_missing  src/save_file.zig                    reached by facts_whole.test, piece_wrong.test, pieces_from_first.test and more
+rule     save_file text_differs  src/save_file.zig                      reached by facts_differ.test, once
+rule     save_file facts_damaged  src/save_file.zig                     reached by asked_kept.test, facts_whole.test, list_unmade.test
+rule     save_file ok  src/save_file.zig                                reached by asked_kept.test, facts_differ.test, facts_whole.test and more
+rule     seal_build build_unknown  src/seal_build.zig                   reached by seal_refused.test, once
+rule     seal_build exists  src/seal_build.zig                          reached by sealed.test, once
+rule     seal_build made_by_other  src/seal_build.zig                   reached from kept rows by read_by_another.test, once
+rule     seal_build names_short  src/seal_build.zig                     reached by seal_refused.test
+rule     seal_build files_missing  src/seal_build.zig                   reached by read_by_another.test, seal_refused.test
+rule     seal_build ok  src/seal_build.zig                              reached by seal_refused.test, sealed.test, two_builds.test
 rule     show_build not_found  src/show_build.zig                       reached by unsealed_unread.test, once
-rule     show_build not_sealed  src/show_build.zig                      reached by unsealed_unread.test, once
-rule     show_build ok  src/show_build.zig                              reached from kept rows by sealed_read.test, once
+rule     show_build not_sealed  src/show_build.zig                      reached by seal_refused.test, sealed.test, two_builds.test and more
+rule     show_build ok  src/show_build.zig                              reached by seal_refused.test, sealed.test, sealed_read.test and more
 rule     start_build malformed  src/start_build.zig                     reached by build_limits.test, once
 rule     start_build too_many  src/start_build.zig                      reached by build_limits.test, once
 rule     start_build made_by_other  src/start_build.zig                 reached from kept rows by read_by_another.test, once
 rule     start_build other_build  src/start_build.zig                   reached from kept rows by numbers_grow.test
-rule     start_build exists  src/start_build.zig                        reached from kept rows by numbers_grow.test, once
-rule     start_build ok  src/start_build.zig                            reached by build_limits.test, facts_differ.test, facts_whole.test and more
+rule     start_build exists  src/start_build.zig                        reached by numbers_grow.test, sealed.test
+rule     start_build ok  src/start_build.zig                            reached by asked_kept.test, build_limits.test, facts_differ.test and more
 rule     builds build PRIMARY KEY  schema.sql                           held by the database
 rule     builds id UNIQUE  schema.sql                                   held by the database
 rule     builds build_sealed_or_not CHECK (sealed IN (0, 1))  schema.sql  held by the database
 rule     named PRIMARY KEY (build, path)  schema.sql                    held by the database
 rule     files version PRIMARY KEY  schema.sql                          held by the database
 rule     files UNIQUE (path, text_hash, made_by, zig)  schema.sql       held by the database
-rule     pieces PRIMARY KEY (text_hash, part)  schema.sql               held by the database
+rule     pieces PRIMARY KEY (build, text_hash, part)  schema.sql        held by the database
+rule     texts text_hash PRIMARY KEY  schema.sql                        held by the database
 rule     facts PRIMARY KEY (version, seq)  schema.sql                   held by the database
 rule     diagnostics PRIMARY KEY (build, version, seq)  schema.sql      held by the database
 rule     outputs PRIMARY KEY (build, path, part)  schema.sql            held by the database
@@ -80,6 +103,7 @@ writes   builds.made_by start_build  src/start_build.zig                in a new
 writes   builds.zig start_build  src/start_build.zig                    in a new row
 writes   builds.started start_build  src/start_build.zig                in a new row
 writes   builds.files start_build  src/start_build.zig                  in a new row
+writes   builds.sealed seal_build  src/seal_build.zig                   in a row there is
 writes   builds.sealed start_build  src/start_build.zig                 in a new row
 writes   builds.errors start_build  src/start_build.zig                 in a new row
 writes   named.build name_files  src/name_files.zig                     in a new row
@@ -93,9 +117,15 @@ writes   files.language save_file  src/save_file.zig                    in a new
 writes   files.bytes save_file  src/save_file.zig                       in a new row
 writes   files.facts_hash save_file  src/save_file.zig                  in a new row
 writes   files.zig save_file  src/save_file.zig                         in a new row
+writes   files.pieces_build save_file  src/save_file.zig                in a new row
+writes   pieces.build put_piece  src/put_piece.zig                      in a new row
 writes   pieces.text_hash put_piece  src/put_piece.zig                  in a new row
 writes   pieces.part put_piece  src/put_piece.zig                       in a new row
 writes   pieces.part_bytes put_piece  src/put_piece.zig                 in a new row
+writes   texts.text_hash check_text  src/check_text.zig                 in a new row
+writes   texts.build check_text  src/check_text.zig                     in a new row
+writes   texts.bytes check_text  src/check_text.zig                     in a new row
+writes   texts.parts check_text  src/check_text.zig                     in a new row
 writes   facts.version save_file  src/save_file.zig                     in a new row
 writes   facts.seq save_file  src/save_file.zig                         in a new row
 writes   facts.kind save_file  src/save_file.zig                        in a new row
@@ -124,60 +154,95 @@ writes   outputs.build                                                  NO ACTIO
 writes   outputs.path                                                   NO ACTION WRITES IT
 writes   outputs.part                                                   NO ACTION WRITES IT
 writes   outputs.text                                                   NO ACTION WRITES IT
+reads    builds.build check_text  src/check_text.zig                    in its SQL
 reads    builds.build name_files  src/name_files.zig                    in its SQL
+reads    builds.build put_piece  src/put_piece.zig                      in its SQL
+reads    builds.build save_file  src/save_file.zig                      in its SQL
+reads    builds.build seal_build  src/seal_build.zig                    in its SQL
 reads    builds.build show_build  src/show_build.zig                    in its SQL
 reads    builds.build start_build  src/start_build.zig                  in its SQL
+reads    builds.id check_text  src/check_text.zig                       in its SQL
 reads    builds.id name_files  src/name_files.zig                       in its SQL
+reads    builds.id put_piece  src/put_piece.zig                         in its SQL
 reads    builds.id save_file  src/save_file.zig                         in its SQL
+reads    builds.id seal_build  src/seal_build.zig                       in its SQL
 reads    builds.id show_build  src/show_build.zig                       in its SQL
 reads    builds.id start_build  src/start_build.zig                     in its SQL
 reads    builds.made_by name_files  src/name_files.zig                  in its SQL
 reads    builds.made_by save_file  src/save_file.zig                    in its SQL
+reads    builds.made_by seal_build  src/seal_build.zig                  in its SQL
 reads    builds.made_by show_build  src/show_build.zig                  in its SQL
 reads    builds.made_by start_build  src/start_build.zig                in its SQL
 reads    builds.zig name_files  src/name_files.zig                      in its SQL
 reads    builds.zig save_file  src/save_file.zig                        in its SQL
+reads    builds.zig seal_build  src/seal_build.zig                      in its SQL
 reads    builds.zig show_build  src/show_build.zig                      in its SQL
 reads    builds.zig start_build  src/start_build.zig                    in its SQL
 reads    builds.started                                                 NO ACTION OR WORKER READS IT
 reads    builds.files name_files  src/name_files.zig                    in its SQL
+reads    builds.files seal_build  src/seal_build.zig                    in its SQL
 reads    builds.files show_build  src/show_build.zig                    in its SQL
 reads    builds.files start_build  src/start_build.zig                  in its SQL
+reads    builds.sealed check_text  src/check_text.zig                   in its SQL
 reads    builds.sealed name_files  src/name_files.zig                   in its SQL
+reads    builds.sealed put_piece  src/put_piece.zig                     in its SQL
 reads    builds.sealed save_file  src/save_file.zig                     in its SQL
+reads    builds.sealed seal_build  src/seal_build.zig                   in its SQL
 reads    builds.sealed show_build  src/show_build.zig                   in its SQL
 reads    builds.errors show_build  src/show_build.zig                   in its SQL
 reads    builds start_build  src/start_build.zig                        whether it has rows, or how many
 reads    named.build name_files  src/name_files.zig                     in its SQL
+reads    named.build seal_build  src/seal_build.zig                     in its SQL
 reads    named.build show_build  src/show_build.zig                     in its SQL
 reads    named.path name_files  src/name_files.zig                      in its SQL
+reads    named.path seal_build  src/seal_build.zig                      in its SQL
 reads    named.path show_build  src/show_build.zig                      in its SQL
 reads    named.text_hash name_files  src/name_files.zig                 in its SQL
+reads    named.text_hash seal_build  src/seal_build.zig                 in its SQL
 reads    named.text_hash show_build  src/show_build.zig                 in its SQL
 reads    files.version save_file  src/save_file.zig                     in its SQL
 reads    files.version show_build  src/show_build.zig                   in its SQL
 reads    files.path name_files  src/name_files.zig                      in its SQL
 reads    files.path save_file  src/save_file.zig                        in its SQL
+reads    files.path seal_build  src/seal_build.zig                      in its SQL
 reads    files.path show_build  src/show_build.zig                      in its SQL
 reads    files.text_hash name_files  src/name_files.zig                 in its SQL
 reads    files.text_hash save_file  src/save_file.zig                   in its SQL
+reads    files.text_hash seal_build  src/seal_build.zig                 in its SQL
 reads    files.text_hash show_build  src/show_build.zig                 in its SQL
 reads    files.made_by name_files  src/name_files.zig                   in its SQL
 reads    files.made_by save_file  src/save_file.zig                     in its SQL
+reads    files.made_by seal_build  src/seal_build.zig                   in its SQL
 reads    files.made_by show_build  src/show_build.zig                   in its SQL
 reads    files.language                                                 NO ACTION OR WORKER READS IT
 reads    files.bytes                                                    NO ACTION OR WORKER READS IT
 reads    files.facts_hash save_file  src/save_file.zig                  in its SQL
 reads    files.zig name_files  src/name_files.zig                       in its SQL
 reads    files.zig save_file  src/save_file.zig                         in its SQL
+reads    files.zig seal_build  src/seal_build.zig                       in its SQL
 reads    files.zig show_build  src/show_build.zig                       in its SQL
+reads    files.pieces_build                                             NO ACTION OR WORKER READS IT
 reads    files save_file  src/save_file.zig                             whether it has rows, or how many
+reads    pieces.build check_text  src/check_text.zig                    in its SQL
+reads    pieces.build put_piece  src/put_piece.zig                      in its SQL
+reads    pieces.build save_file  src/save_file.zig                      in its SQL
+reads    pieces.text_hash check_text  src/check_text.zig                in its SQL
 reads    pieces.text_hash put_piece  src/put_piece.zig                  in its SQL
 reads    pieces.text_hash save_file  src/save_file.zig                  in its SQL
+reads    pieces.part check_text  src/check_text.zig                     in its SQL
 reads    pieces.part put_piece  src/put_piece.zig                       in its SQL
 reads    pieces.part save_file  src/save_file.zig                       in its SQL
+reads    pieces.part_bytes check_text  src/check_text.zig               in its SQL
 reads    pieces.part_bytes put_piece  src/put_piece.zig                 in its SQL
 reads    pieces.part_bytes save_file  src/save_file.zig                 in its SQL
+reads    texts.text_hash check_text  src/check_text.zig                 in its SQL
+reads    texts.text_hash save_file  src/save_file.zig                   in its SQL
+reads    texts.build check_text  src/check_text.zig                     in its SQL
+reads    texts.build save_file  src/save_file.zig                       in its SQL
+reads    texts.bytes check_text  src/check_text.zig                     in its SQL
+reads    texts.bytes save_file  src/save_file.zig                       in its SQL
+reads    texts.parts check_text  src/check_text.zig                     in its SQL
+reads    texts.parts save_file  src/save_file.zig                       in its SQL
 reads    facts.version show_build  src/show_build.zig                   in its SQL
 reads    facts.seq                                                      NO ACTION OR WORKER READS IT
 reads    facts.kind                                                     NO ACTION OR WORKER READS IT
@@ -206,6 +271,11 @@ reads    outputs.build                                                  NO ACTIO
 reads    outputs.path                                                   NO ACTION OR WORKER READS IT
 reads    outputs.part                                                   NO ACTION OR WORKER READS IT
 reads    outputs.text                                                   NO ACTION OR WORKER READS IT
+query    check_text build  src/check_text.zig                           finds by builds.id
+query    check_text text  src/check_text.zig                            finds by texts.text_hash
+query    check_text pieces  src/check_text.zig                          finds by builds.id
+query    check_text pieces  src/check_text.zig                          finds by pieces.build, pieces.text_hash
+query    check_text INSERT texts  src/check_text.zig                    finds by builds.id
 query    name_files build  src/name_files.zig                           NOT KNOWN: SQLite says `SEARCH named USING PRIMARY KEY (build=?)` of it, which is not read here
 query    name_files before  src/name_files.zig                          finds by named.build, named.path
 query    name_files before  src/name_files.zig                          finds by builds.id
@@ -213,18 +283,27 @@ query    name_files unread  src/name_files.zig                          finds by
 query    name_files unread  src/name_files.zig                          finds by files.path, files.text_hash, files.made_by, files.zig
 query    name_files unread  src/name_files.zig                          sorts for ORDER BY
 query    name_files INSERT named  src/name_files.zig                    finds by builds.id
-query    put_piece piece  src/put_piece.zig                             finds by pieces.text_hash, pieces.part
+query    put_piece build  src/put_piece.zig                             finds by builds.id
+query    put_piece piece  src/put_piece.zig                             finds by builds.id
+query    put_piece piece  src/put_piece.zig                             finds by pieces.build, pieces.text_hash, pieces.part
+query    put_piece INSERT pieces  src/put_piece.zig                     finds by builds.id
 query    save_file build  src/save_file.zig                             finds by builds.id
 query    save_file build  src/save_file.zig                             reads all of files
-query    save_file pieces  src/save_file.zig                            finds by pieces.text_hash
-query    save_file source  src/save_file.zig                            finds by pieces.text_hash
+query    save_file pieces  src/save_file.zig                            finds by builds.id
+query    save_file pieces  src/save_file.zig                            finds by pieces.build, pieces.text_hash
+query    save_file source  src/save_file.zig                            finds by texts.text_hash
 query    save_file reading  src/save_file.zig                           finds by builds.id
 query    save_file reading  src/save_file.zig                           finds by files.path, files.text_hash, files.made_by, files.zig
 query    save_file INSERT files  src/save_file.zig                      finds by builds.id
+query    seal_build build  src/seal_build.zig                           NOT KNOWN: SQLite says `SEARCH named USING PRIMARY KEY (build=?)` of it, which is not read here
+query    seal_build unread  src/seal_build.zig                          finds by builds.id
+query    seal_build unread  src/seal_build.zig                          finds by named.build
+query    seal_build unread  src/seal_build.zig                          finds by files.path, files.text_hash, files.made_by, files.zig
+query    seal_build UPDATE builds  src/seal_build.zig                   finds by builds.id
 query    show_build build  src/show_build.zig                           finds by builds.id
 query    show_build files  src/show_build.zig                           NOT KNOWN: SQLite says `SEARCH facts USING PRIMARY KEY (version=?)` of it, which is not read here
 query    start_build same  src/start_build.zig                          finds by builds.id
 query    start_build highest  src/start_build.zig                       reads all of builds
-step     builds.sealed (new) -> 0 start_build                           seen in build_limits.test, facts_differ.test, facts_whole.test and more
-step     builds.sealed 0                                                NEVER LEFT in a test
-step     builds.sealed 1                                                NEVER ENTERED in a test
+step     builds.sealed (new) -> 0 start_build                           seen in asked_kept.test, build_limits.test, facts_differ.test and more
+step     builds.sealed 0 -> 1 seal_build                                seen in seal_refused.test, sealed.test, two_builds.test
+step     builds.sealed 1                                                NEVER LEFT in a test

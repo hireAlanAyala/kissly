@@ -1,0 +1,14 @@
+# The version of Kissly this project is built with. Another refuses to build it,
+# and the repository's tests build it with the Kissly of their own commit: a
+# version that is left behind here fails them.
+version = 0.1.0
+# The largest request is a piece of a text, 12,000 bytes, which are 16,000 in
+# base64, beside a hash and three numbers (`piece_bytes`, src/limits.zig).
+body_max = 16384
+# The newest 16 failures, about 8 MB of disk. One here is a fault of Kissly's:
+# what it was given is to be read and run again (`kissly failures`, `kissly
+# replay`), and the first tells as much as the hundredth. The default is 256,
+# 130 MB, for an application that is the only one of its machine.
+failures_max = 16
+# The tests of plain functions, beside those of tests/.
+unit_tests = zig test src/unit_tests.zig

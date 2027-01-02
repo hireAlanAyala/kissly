@@ -5,21 +5,32 @@ What must hold in the record of builds, whoever asks. Each has a test in
 
 1. Nothing reads a build that is not sealed. (`unsealed_unread.test`,
    `sealed_read.test`)
-2. No row is changed once written but a build's `sealed`, from 0 to 1.
-   (`piece_unchanged.test`, `name_unchanged.test`)
+2. No row is changed once written but a build's `sealed`, from 0 to 1, and
+   a sealed build takes nothing more. (`piece_unchanged.test`,
+   `name_unchanged.test`, `sealed.test`)
 3. A text has one way of being cut in pieces: every piece but the last is
    12,000 bytes. (`one_cut.test`)
 4. A file's facts are saved whole or not at all. (`facts_whole.test`)
 5. A build's number is greater than every earlier one. (`numbers_grow.test`)
 6. A reading is never made twice for one path, text, reader and place where
    the project's Zig runs. (`read_once.test`, `read_by_another.test`)
+7. A text counts only once its pieces were joined and hash to its name, and
+   a piece counts only in the build that sent it. (`text_checked.test`,
+   `piece_wrong.test`, `read_by_text.test`)
+8. A build is sealed only when every file it said it has is named, and each
+   was read by the Kissly the build is of. (`seal_refused.test`,
+   `read_by_another.test`)
 
 ## Assumptions
 
-- Whoever sends knows the hash of a whole text. A text of one piece is
-  compared with it at once. A piece of a longer text cannot be, so one with
-  wrong bytes stays under that hash: facts are then refused
-  (`facts_differ`), and a source is not noticed until an action reads it.
-  Nobody but our own build sends here.
+- Whoever sends knows the hash of a whole text. A wrong piece is found when
+  the text is checked. It stays, and with it that build cannot end: the next
+  one sends pieces of its own.
+- What a file's facts are follows from its path, its text, the Kissly that
+  read it and where the project's Zig runs, and from nothing else. If that is
+  ever false, a build that finds other facts than the ones kept is refused
+  (`facts_differ`), and so is every later one of that text: loud, and for
+  good. Then throw the database away, which is a cache, and report it as a
+  fault of Kissly's.
 - A file need not be named by the build it is saved in: a reading belongs to
   the text, and not to the build.

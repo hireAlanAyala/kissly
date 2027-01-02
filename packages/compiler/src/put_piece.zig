@@ -1,6 +1,7 @@
 //! One piece of a text that is too long for one request: a source file, or
-//! the facts of one. It is kept under the whole text's hash, so pieces of
-//! two versions of a file never mix.
+//! the facts of one. It is kept under the build that sent it and the whole
+//! text's hash, so a wrong piece is that build's alone, and pieces of two
+//! versions of a file never mix.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -8,11 +9,21 @@ const t = @import("kissly");
 
 const limits = @import("limits.zig");
 
-pub const Status = enum { ok, known, malformed, too_large, text_differs, piece_differs };
+pub const Status = enum {
+    ok,
+    known,
+    build_unknown,
+    build_sealed,
+    malformed,
+    too_large,
+    text_differs,
+    piece_differs,
+};
 
+const BuildRow = struct { sealed: bool };
 const PieceRow = struct { part_bytes: t.Blob };
 
-pub const Prefetch = struct { piece: ?PieceRow };
+pub const Prefetch = struct { build: ?BuildRow, piece: ?PieceRow };
 /// `bytes` and `parts` are of the whole text; `text` is this part of it, as
 /// base64.
 pub const Data = struct {
@@ -30,37 +41,44 @@ pub const Context = t.HandlerContext(Prefetch, Data, Status);
 const body_memory = 2 * 16_384;
 
 // [route] .put_piece
-// match POST /pieces
-pub fn route(_: t.RouteParams, body: []const u8) ?t.Message {
+// match POST /builds/:id/pieces
+pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
     var buffer: [body_memory]u8 = undefined;
     var memory = std.heap.FixedBufferAllocator.init(&buffer);
     const sent = std.json.parseFromSliceLeaky(Data, memory.allocator(), body, .{}) catch
         return null;
-    return t.Message.init(.put_piece, null, sent);
+    return t.Message.init(.put_piece, params.get("id"), sent);
 }
 
 // [prefetch] .put_piece
 pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
-    return .{ .piece = storage.query(
-        PieceRow,
-        "SELECT part_bytes FROM pieces WHERE text_hash = ?1 AND part = ?2",
-        .{ ctx.data.text_hash, ctx.data.part },
-    ) };
+    return .{
+        .build = storage.query(
+            BuildRow,
+            "SELECT sealed FROM builds WHERE id = ?1",
+            .{ctx.id},
+        ),
+        .piece = storage.query(
+            PieceRow,
+            "SELECT part_bytes FROM builds JOIN pieces ON pieces.build = builds.build " ++
+                "WHERE builds.id = ?1 AND pieces.text_hash = ?2 AND pieces.part = ?3",
+            .{ ctx.id, ctx.data.text_hash, ctx.data.part },
+        ),
+    };
 }
 
 // [handle] .put_piece
 pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     const data = ctx.data;
+    const build = ctx.prefetched.build orelse return .{ .status = .build_unknown };
+    if (build.sealed) return .{ .status = .build_sealed };
     if (!limits.hash_valid(data.text_hash)) return .{ .status = .malformed };
     if (data.bytes > limits.facts_bytes_max) return .{ .status = .too_large };
     // Rule 3: a text has one way of being cut in pieces.
     if (data.parts != limits.parts_of(data.bytes)) return .{ .status = .malformed };
     if (data.part >= data.parts) return .{ .status = .malformed };
-    const last = data.part == data.parts - 1;
-    const size = if (last) data.bytes - data.part * limits.piece_bytes else limits.piece_bytes;
+    const size = limits.piece_bytes_of(data.bytes, data.part);
     assert(size <= limits.piece_bytes);
-    // Only an empty text has an empty piece.
-    if (size == 0) assert(data.bytes == 0);
 
     var buffer: [limits.piece_bytes]u8 = undefined;
     const decoder = std.base64.standard.Decoder;
@@ -69,7 +87,7 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     const piece = buffer[0..size];
     decoder.decode(piece, data.text) catch return .{ .status = .malformed };
     // A text of one piece is all here. One of more is compared with its hash
-    // by who reads it.
+    // when all of it is (`check_text`; the facts' in `save_file`).
     if (data.parts == 1 and !std.mem.eql(u8, &limits.hash_of(piece), data.text_hash)) {
         return .{ .status = .text_differs };
     }
@@ -81,9 +99,10 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
         return .{ .status = .known };
     }
     db.execute(
-        "INSERT INTO pieces (text_hash, part, part_bytes) VALUES (?1, ?2, ?3)",
-        .{ data.text_hash, data.part, t.Blob{ .bytes = piece } },
-        .{},
+        "INSERT INTO pieces (build, text_hash, part, part_bytes) SELECT build, " ++
+            "?2, ?3, ?4 FROM builds WHERE id = ?1 AND sealed = 0",
+        .{ ctx.id, data.text_hash, data.part, t.Blob{ .bytes = piece } },
+        .{ .rows = 1 },
     );
     return .{ .status = .ok };
 }
@@ -93,6 +112,8 @@ pub fn render(ctx: Context, page: *t.Page) void {
     page.html(switch (ctx.status) {
         .ok => "<p id=\"answer\">ok</p>",
         .known => "<p id=\"answer\">known</p>",
+        .build_unknown => "<p id=\"answer\">build_unknown</p>",
+        .build_sealed => "<p id=\"answer\">build_sealed</p>",
         .malformed => "<p id=\"answer\">malformed</p>",
         .too_large => "<p id=\"answer\">too_large</p>",
         .text_differs => "<p id=\"answer\">text_differs</p>",

@@ -91,12 +91,17 @@ pub fn check(
 /// be named at the file's top, `const action = t.action;`, and then is that
 /// word. What is started is a [worker] of the scan; what a worker names is held to
 /// `annotation_binding.worker_targets_check`.
+///
+/// `read` says what `annotations` are of: of the `project`, or of this
+/// `file` alone. Which workers there are, the file alone does not say: one
+/// it does not have may be another's.
 pub fn uses_check(
     arena: std.mem.Allocator,
     diagnostics: *Diagnostics,
     file_index: u16,
     file: scanner.CodeRecord,
     annotations: []const Annotation,
+    read: enum { file, project },
 ) error{OutOfMemory}!void {
     // Most files have neither word: they are not parsed again.
     if (std.mem.indexOf(u8, file.code, body_checks.primitive_worker) == null and
@@ -131,7 +136,8 @@ pub fn uses_check(
             if (starts) .worker_used_outside_handle else .action_used_outside_worker
         else if (named == null)
             if (starts) .worker_not_called else .action_not_called
-        else if (starts and !scanner.worker_declared(annotations, named.?.text(file.code)))
+        else if (starts and read == .project and
+            !scanner.worker_declared(annotations, named.?.text(file.code)))
             .worker_not_declared
         else
             continue;
@@ -1157,7 +1163,7 @@ fn refusals_expect(source: []const u8, expected: []const Refused) !void {
     errdefer std.debug.print("in:\n{s}\n", .{source});
     for (annotations.items) |*phase| try check(arena, &diagnostics, phase, source);
     const file: scanner.CodeRecord = .{ .path = "src/a.zig", .code = source };
-    try uses_check(arena, &diagnostics, 0, file, annotations.items);
+    try uses_check(arena, &diagnostics, 0, file, annotations.items, .project);
     try testing.expectEqual(expected.len, diagnostics.errors_total);
     for (expected, diagnostics.errors[0..expected.len]) |wanted, found| {
         const kind, const at, const name = wanted;
