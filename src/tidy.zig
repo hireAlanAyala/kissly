@@ -2972,7 +2972,7 @@ test "tidy extensions" {
         // Our additions:
         .{".sh"}, // shell scripts (zig/download.sh, scripts/*.sh, loadtest.sh)
         .{".sql"}, // storage/schema.sql, templates/ts/schema.sql
-        .{".mjs"}, // packages/pages: node modules run by `check` alone, with no build step
+        .{".mjs"}, // node modules with no build step: packages/pages, framework-build.mjs
         .{".bin"}, // packages/vectors/*.bin (cross-language test vectors)
         .{".litmus"}, // docs/internal/models/handoff/*.litmus (herd7's tests of rule H)
         .{".lock"}, // packages/rust/sdk/Cargo.lock (the Rust SDK's committed lockfile)

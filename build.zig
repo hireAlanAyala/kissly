@@ -3268,6 +3268,7 @@ fn build_adapter_tests(
         "packages/ts/test/round_trip_test.ts",
         "packages/ts/test/fuzz_test.ts",
         "packages/ts/test/fingerprint_test.ts",
+        "packages/ts/test/package_build_test.ts",
         "packages/ts/test/load_failure_test.ts",
         "packages/ts/test/import_resolution_test.ts",
     }) |test_file| {

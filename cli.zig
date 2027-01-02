@@ -1172,7 +1172,8 @@ fn tools_refused(missing: project_tools.Missing) error{ProjectRefused} {
 
 /// The program that writes `framework/handlers.generated.ts` and
 /// `framework/operations.ts` from the scan's manifest: the SDK's own, by
-/// `node` itself. What it refuses it has said.
+/// `node` itself, which makes its JavaScript first. What it refuses it has
+/// said.
 fn codegen_run(allocator: std.mem.Allocator, generated: *const Generated) !void {
     var environment = try secrets.project_environment(allocator);
     defer environment.deinit();
@@ -1182,8 +1183,7 @@ fn codegen_run(allocator: std.mem.Allocator, generated: *const Generated) !void 
     environment.remove(pack_start.env_secret);
 
     var child = std.process.Child.init(&.{
-        "node",             "--import",
-        "tsx",              package_dir ++ "/src/bin/framework-codegen.ts",
+        "node",             package_dir ++ "/src/bin/framework-build.mjs",
         generated.manifest, generated.handlers,
         registry_path,      generated.operations,
     }, allocator);
@@ -3029,6 +3029,10 @@ const package_files = .{
     },
     .{ package_dir ++ "/src/worker_clock.ts", @embedFile("packages/ts/src/worker_clock.ts") },
     .{ package_dir ++ "/src/worker_run.ts", @embedFile("packages/ts/src/worker_run.ts") },
+    .{
+        package_dir ++ "/src/bin/framework-build.mjs",
+        @embedFile("packages/ts/src/bin/framework-build.mjs"),
+    },
     .{
         package_dir ++ "/src/bin/framework-codegen.ts",
         @embedFile("packages/ts/src/bin/framework-codegen.ts"),

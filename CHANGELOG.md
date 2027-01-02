@@ -6,6 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- #0
+
+  A save under `kissly dev`, and a `kissly build`, writes the generated files 0.2 s sooner: the
+  generator is started as plain JavaScript, made once from the framework's own TypeScript, where
+  a TypeScript loader was started at each save. What it writes is the same, and a project
+  installs nothing more.
+
 - [#284](https://github.com/hireAlanAyala/kissly/pull/284)
 
   A page of a large application is served as fast as one of a small application. The server and
