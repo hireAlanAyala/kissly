@@ -16,6 +16,7 @@ const take_test = @import("compile_take_test.zig");
 const emit = compile.emit;
 const facts = compile.facts;
 const files = compile.files;
+const lines = compile.lines;
 const scan = compile.scan;
 const take = compile.take;
 const Annotation = scan.Annotation;
@@ -41,6 +42,8 @@ const Whole = struct {
     read: []const facts.File,
     /// A number for every action.
     registry: []const facts.Numbered,
+    /// Whether the facts of a file are not as they were read.
+    damaged: bool = false,
 
     fn of(arena: std.mem.Allocator, sample: Sample) !Whole {
         var reading = scan_test.Reading.init(arena);
@@ -80,13 +83,24 @@ const Whole = struct {
     fn given(whole: *const Whole, arena: std.mem.Allocator) !files.Given {
         const own = try arena.dupe(facts.File, whole.read);
         for (own) |*file| file.facts = facts.facts_own(file.facts);
+        const versions = try arena.alloc(i64, own.len);
         var plans = std.ArrayList(files.Plan).init(arena);
-        for (whole.read) |*file| {
+        for (whole.read, own, versions) |*file, *alone, *version| {
+            version.* = version_of(alone);
             const apart = try facts.plan_apart(arena, file.facts);
-            if (apart.len > 0) try plans.append(.{ .path = file.path, .facts = apart });
+            if (apart.len == 0) continue;
+            // Of this source, as its text says: other facts, or of another.
+            var plan = file.*;
+            plan.facts = apart;
+            try plans.append(.{
+                .path = file.path,
+                .facts = apart,
+                .version = version_of(&plan),
+            });
         }
         return .{
             .files = own,
+            .versions = versions,
             .zig = whole.sample.zig,
             .operations = try whole.operations(arena),
             .options = "{\"body_max\":8192,\"folder\":\"examples/out/framework\"}",
@@ -94,6 +108,16 @@ const Whole = struct {
         };
     }
 };
+
+/// A number for a reading that no other has: in the application each row of
+/// `files` has its own.
+fn version_of(file: *const facts.File) i64 {
+    var hasher = std.hash.Wyhash.init(file.facts.len);
+    hasher.update(file.path);
+    hasher.update(std.mem.asBytes(&file.text_hash));
+    hasher.update(std.mem.asBytes(&facts.facts_hash(file.facts)));
+    return @intCast(hasher.final() >> 1);
+}
 
 test "compile files: they are the scan's, byte for byte" {
     for (samples) |sample| {
@@ -105,6 +129,7 @@ test "compile files: they are the scan's, byte for byte" {
         const whole = try Whole.of(arena, sample);
         const made = try files.files_make(arena, &try whole.given(arena));
         try testing.expect(made == .made);
+        const texts = try lines.texts_join(arena, &made.made);
 
         const registry = try arena.alloc(OperationEntry, whole.registry.len);
         for (whole.registry, registry) |*from, *entry| {
@@ -127,7 +152,7 @@ test "compile files: they are the scan's, byte for byte" {
         const tables = try emit.operation_statuses_text(arena, given.statuses, registry);
         try testing.expectEqualStrings(
             try std.mem.concat(arena, u8, &.{ project, tables }),
-            made.made.project,
+            texts.project,
         );
         try testing.expectEqualStrings(
             try annotation_emit.manifest_text(
@@ -137,7 +162,7 @@ test "compile files: they are the scan's, byte for byte" {
                 given.statuses,
                 8192,
             ),
-            made.made.manifest,
+            texts.manifest,
         );
     }
 }
@@ -162,19 +187,12 @@ test "compile files: a project that is let in is refused or written" {
         const base = &bases[prng.index(bases)];
         const changed = try arena.dupe(facts.File, base.read);
         const file = &changed[prng.index(changed)];
-        const text = try take_test.list_text(
-            arena,
-            try take_test.damaged(arena, &prng, file.facts),
-        );
-        file.facts = facts.json_read(arena, &.{text}) catch |err| switch (err) {
-            error.FactsDamaged => continue,
-            error.OutOfMemory => return err,
-        };
-        if (!take.takeable(file.facts)) continue;
+        file.facts = try file_damaged(arena, &prng, file.facts) orelse continue;
         // Where its handlers run, and its language, follow from no fact.
         if (prng.chance(.{ .numerator = 1, .denominator = 8 })) {
             file.language = prng.enum_uniform(facts.Language);
         }
+        const text = try take_test.list_text(arena, file.facts);
         errdefer std.debug.print("{s}: {s}\n", .{ file.path, text });
         const paths = try arena.alloc([]const u8, changed.len);
         for (changed, paths) |*one, *path| path.* = one.path;
@@ -191,8 +209,7 @@ test "compile files: a project that is let in is refused or written" {
         switch (try emit.input_of_scan(arena, &lists, folder)) {
             .refused => |why| refused.getPtr(why).* += 1,
             .input => |input| {
-                const texts = try emit.texts_of(arena, &input);
-                try testing.expect(texts.project.len > 0);
+                try lines_check(arena, &input, changed);
                 written += 1;
             },
         }
@@ -202,6 +219,173 @@ test "compile files: a project that is let in is refused or written" {
     var sum: u32 = 0;
     for (refused.values) |count| sum += count;
     try testing.expect(sum > 0);
+}
+
+// No sample is without an action that writes, or has workers and nothing else:
+// the end of an arm that no action is in hangs on it.
+test "compile files: with no action of a kind, its arm has no end" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const read = [_]facts.File{.{
+        .path = "src/a.zig",
+        .language = .zig,
+        .bytes = 0,
+        .text_hash = 0,
+        .made_by = facts.made_by(),
+        .facts = &.{},
+    }};
+    try lines_check(arena, &input_good, &read);
+    for ([_]bool{ false, true }) |writes| {
+        var input = input_good;
+        input.annotations = input.annotations[0..1];
+        input.registry = &.{
+            registry_good[0],
+            .{ .name = "get_order", .value = 1, .mutation = writes },
+        };
+        input.targets = &.{};
+        try lines_check(arena, &input, &read);
+    }
+}
+
+/// The lines, joined, are what is written at once, whatever the project: also
+/// of lists that no scanner gives.
+fn lines_check(
+    arena: std.mem.Allocator,
+    input: *const emit.Input,
+    read: []const facts.File,
+) !void {
+    const readings = try arena.alloc(lines.Reading, read.len);
+    for (read, readings) |*file, *reading| {
+        reading.* = .{ .path = file.path, .version = 1, .plan = null };
+    }
+    const joined = try lines.texts_join(arena, &try lines.whole_of(arena, &.{
+        .input = input,
+        .zig = .server,
+        .options = &compile.limits.hash_of("options"),
+        .readings = readings,
+    }));
+    const texts = try emit.texts_of(arena, input);
+    try testing.expectEqualStrings(texts.project, joined.project);
+    try testing.expectEqualStrings(texts.manifest, joined.manifest);
+}
+
+// An action's lines are found by what they were made of (`lines.MadeOf`). Were
+// an input left out of it, two projects that differ in it alone would have one
+// name for two lines.
+test "compile files: what is made of the same has the same lines" {
+    var prng = PRNG.from_seed_testing();
+    var bases_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer bases_state.deinit();
+
+    const bases_arena = bases_state.allocator();
+    var bases: [samples.len]Whole = undefined;
+    for (samples, &bases) |sample, *base| base.* = try Whole.of(bases_arena, sample);
+
+    var made = std.AutoHashMap([32]u8, [32]u8).init(testing.allocator);
+    defer made.deinit();
+
+    var again: u32 = 0;
+    var damaged: u32 = 0;
+    for (0..1000) |_| {
+        var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena_state.deinit();
+
+        const arena = arena_state.allocator();
+        var whole = bases[prng.index(bases)];
+        try whole_change(arena, &prng, &whole);
+        var given = try whole.given(arena);
+        if (prng.boolean()) given.zig = .process;
+        if (prng.boolean()) given.options = "{\"body_max\":null,\"folder\":\"framework\"}";
+        const all = switch (try files.files_make(arena, &given)) {
+            .made => |all| all,
+            .input_damaged, .not_emittable => continue,
+        };
+        damaged += @intFromBool(whole.damaged);
+        for (all.actions) |*action| {
+            const there = try made.getOrPut(action.made_of);
+            if (there.found_existing) {
+                again += 1;
+                errdefer std.debug.print("action {d}\n", .{action.number});
+                try testing.expectEqualStrings(there.value_ptr, &action.lines.hash);
+            } else there.value_ptr.* = action.lines.hash;
+        }
+    }
+    // Most of a project is as it was, and is found.
+    try testing.expect(again > made.count());
+    // Some of it was not. Of a thousand about 45 are, and a generator that gave
+    // none would leave the test green.
+    try testing.expect(damaged > 10);
+}
+
+/// A change or a few that leave a project one: a file is gone, its facts are
+/// damaged, an action has another number, two have each other's, or there is
+/// one that no file has.
+fn whole_change(arena: std.mem.Allocator, prng: *PRNG, whole: *Whole) !void {
+    for (0..prng.range_inclusive(u32, 0, 2)) |_| switch (prng.int_inclusive(u32, 4)) {
+        0 => {
+            if (whole.read.len < 2) continue;
+            var left = std.ArrayList(facts.File).init(arena);
+            try left.appendSlice(whole.read);
+            _ = left.orderedRemove(prng.index(left.items));
+            whole.read = left.items;
+        },
+        1 => {
+            const changed = try arena.dupe(facts.File, whole.read);
+            const file = &changed[prng.index(changed)];
+            file.facts = try file_damaged(arena, prng, file.facts) orelse continue;
+            whole.read = changed;
+            whole.damaged = true;
+        },
+        2 => {
+            // Those after it move up, or into a gap.
+            const registry = try arena.dupe(facts.Numbered, whole.registry);
+            const from = prng.range_inclusive(usize, 1, registry.len - 1);
+            for (registry[from..]) |*entry| entry.value += 1;
+            whole.registry = registry;
+        },
+        3 => {
+            const last = whole.registry[whole.registry.len - 1];
+            whole.registry = try std.mem.concat(arena, facts.Numbered, &.{ whole.registry, &.{.{
+                .name = if (prng.boolean()) "gone" else "gone_too",
+                .value = last.value + prng.range_inclusive(u16, 1, 3),
+            }} });
+        },
+        4 => {
+            // Whoever names one of them, and nothing else of it, is changed.
+            const registry = try arena.dupe(facts.Numbered, whole.registry);
+            const a = &registry[prng.range_inclusive(usize, 1, registry.len - 1)];
+            const b = &registry[prng.range_inclusive(usize, 1, registry.len - 1)];
+            std.mem.swap([]const u8, &a.name, &b.name);
+            whole.registry = registry;
+        },
+        else => unreachable,
+    };
+}
+
+/// A file's facts damaged, and still a list that a reader could give. Null:
+/// they are none. Whatever takes a file's facts whole is given no other: the
+/// application lets in more, but never a plan in the list of its file.
+fn file_damaged(
+    arena: std.mem.Allocator,
+    prng: *PRNG,
+    list: []const facts.Fact,
+) !?[]const facts.Fact {
+    const changed = try list_damaged(arena, prng, list) orelse return null;
+    if (!take.takeable(changed)) return null;
+    // Each plan has no number, as where its function is says what it is under,
+    // and all that is under it is there before the next.
+    var plan: ?u32 = null;
+    for (changed, 0..) |*fact, seq| {
+        if (fact.kind == .plan) {
+            if (fact.number != 0) return null;
+            plan = @intCast(seq);
+        } else if (plan) |last| {
+            if (fact.under < last) return null;
+        }
+    }
+    return changed;
 }
 
 /// A text with a few of its bytes changed, left out, or said twice.

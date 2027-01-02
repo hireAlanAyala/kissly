@@ -70,9 +70,9 @@ kissly POST /builds/$large/texts {"text_hash": "719f56523f4e50a6648336ef830cb2d8
     -> check_text ok
 kissly POST /builds/$large/seal {"options": "eb5df04a06ac2b6bcc2e6dfedf86b5ed"}
     -> seal_build too_large
-expect SELECT count(*) FROM outputs
+expect SELECT count(*) FROM build_lines
     -> 0
 kissly POST /builds/$large/seal {"options": "719f56523f4e50a6648336ef830cb2d8"}
     -> seal_build ok
-expect SELECT count(*) FROM outputs
-    -> 2
+expect SELECT count(*) FROM build_lines
+    -> 3

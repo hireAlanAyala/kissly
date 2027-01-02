@@ -38,7 +38,7 @@ kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
     -> seal_build ok
 kissly GET /builds/$build/outputs/project/0
     -> get_output ok
-    shows "ok 1"
+    shows "ok "
 kissly POST /builds/$next {"files": 1, "zig": 2, "plans": 0}
     -> start_build ok
 kissly POST /builds/$next/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "part": 1, "parts": 2, "bytes": 12050, "text": "eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXl5eXk="}

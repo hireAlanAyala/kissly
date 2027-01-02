@@ -48,7 +48,7 @@ kissly POST /builds/$other/names {"files": [[":plan/src/b.zig", "f32774842fd06b3
     -> name_files too_many
 kissly POST /builds/$other/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
     -> seal_build names_short
-expect SELECT count(*), (SELECT max(sealed) FROM builds) FROM outputs
+expect SELECT count(*), (SELECT max(sealed) FROM builds) FROM build_lines
     -> 0, 0
 kissly POST /builds/$build/names {"files": [[":plan/src/a.zig", "693bb7ddc53a479878ca4fa3b5d66e91"]]}
     -> name_files ok

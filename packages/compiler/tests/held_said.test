@@ -1,4 +1,4 @@
-test: a seal says which texts it lacks, and takes two hashes of files the caller holds or none
+test: a seal says which texts it lacks, and takes the id of a build the caller holds the files of or none
 
 kissly POST /builds/$build {"files": 2, "zig": 2, "plans": 1}
     -> start_build ok
@@ -34,17 +34,17 @@ kissly POST /builds/$build/pieces {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45
     -> put_piece ok
 kissly POST /builds/$build/texts {"text_hash": "d3e930dc9cf80a14cd731ebfad4bb45f", "bytes": 38, "parts": 1}
     -> check_text ok
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held_project": "00000000000000000000000000000000"}
+kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held": "x"}
     -> seal_build malformed
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held_manifest": "00000000000000000000000000000000"}
+kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held": ""}
     -> seal_build malformed
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held_project": "00000000000000000000000000000000", "held_manifest": "x"}
+kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held": "0000000000000000000000000000000"}
     -> seal_build malformed
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held_project": "x", "held_manifest": "00000000000000000000000000000000"}
+kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
     -> seal_build malformed
-expect SELECT count(*), (SELECT count(*) FROM outputs), (SELECT sealed FROM builds) FROM named
+expect SELECT count(*), (SELECT count(*) FROM build_lines), (SELECT sealed FROM builds) FROM named
     -> 4, 0, 0
-kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held_project": "00000000000000000000000000000000", "held_manifest": "00000000000000000000000000000000"}
+kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f", "held": "00000000000000000000000000000000"}
     -> seal_build ok
 kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
     -> seal_build exists

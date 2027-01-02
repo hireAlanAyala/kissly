@@ -1,21 +1,24 @@
 //! A build is ended: every file it said it is made of is named, and each was
 //! read by the Kissly the build is of; so are the numbers of its actions, and
 //! what follows from more than one file. Its generated files are made here, of
-//! the facts of all of them and of one text, and are kept with it. From here
-//! on it is shown, and takes nothing more.
+//! the facts of all of them and of one text: the lines that are new are kept,
+//! and the build says which are its own. From here on it is shown, and takes
+//! nothing more.
 
 const std = @import("std");
 const assert = std.debug.assert;
 const t = @import("kissly");
 
 const facts = @import("compile_facts.zig");
-const emit = @import("compile_emit.zig");
 const files_made = @import("compile_files.zig");
 const limits = @import("limits.zig");
+const Run = @import("parts.zig").Run;
+const lines = @import("compile_lines.zig");
 
 pub const Status = enum {
     ok,
-    /// Both generated files are, byte for byte, the ones the caller holds.
+    /// Both generated files are, line for line, those of the build whose
+    /// files the caller holds.
     ok_held,
     exists,
     inputs_differ,
@@ -57,6 +60,8 @@ const FileRow = struct {
     facts_hash: []const u8,
 };
 const PieceRow = struct { part: u32, part_bytes: t.Blob };
+/// The lines of one action, or with the number -1 those of the whole build.
+const LinesRow = struct { number: i64, lines_hash: []const u8 };
 
 pub const Prefetch = struct {
     build: ?BuildRow,
@@ -66,21 +71,22 @@ pub const Prefetch = struct {
     files: []const FileRow,
     facts: []const facts.Row,
     pieces: []const PieceRow,
+    /// The lines of the sealed build the caller holds the files of.
+    held: []const LinesRow,
 };
 /// `options` is the hash of the text `:options`, which is sent in pieces and
 /// checked as a file's is (`check_text`).
 pub const Data = struct {
     options: []const u8,
-    /// The hashes of two generated files the caller has, of an earlier build:
-    /// both or neither. When they are this build's, nobody need fetch them.
-    held_project: ?[]const u8 = null,
-    held_manifest: ?[]const u8 = null,
+    /// The id of an earlier build, when the caller has both files of it. When
+    /// this build's are the same, nobody need fetch them.
+    held: ?[]const u8 = null,
 };
 
 pub const Request = t.RequestContext(Data);
 pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
-/// Room to read a request's body in: three hashes.
+/// Room to read a request's body in: a hash and an id.
 const body_memory = 4096;
 
 /// What a row takes of an action's room beside its texts: nine bytes for a
@@ -97,6 +103,8 @@ comptime {
     assert(limits.seal_bytes_max == 150_000);
     assert(limits.seal_bytes_max / file_row_bytes == 1500);
     assert(limits.seal_bytes_max / fact_row_bytes == 1388);
+    // Every action, and the build itself.
+    assert(limits.operations_max + 1 == 1001);
     // Every piece of the text but the last is whole.
     assert(limits.seal_bytes_max / limits.piece_bytes + 1 == 13);
 }
@@ -179,6 +187,14 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
                 " <= 150000 ORDER BY part LIMIT 13",
             .{ ctx.id, ctx.data.options },
         ),
+        .held = storage.query_all(
+            LinesRow,
+            1001,
+            "SELECT number, lines_hash FROM builds " ++
+                "JOIN build_lines ON build_lines.build = builds.build " ++
+                "WHERE builds.id = ?1 AND builds.sealed = 1 ORDER BY number LIMIT 1001",
+            .{ctx.data.held},
+        ),
     };
 }
 
@@ -187,7 +203,9 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     const data = ctx.data;
     const build = ctx.prefetched.build orelse return .{ .status = .build_unknown };
     build_check(&build);
-    if (!hashes_valid(&data)) return .{ .status = .malformed };
+    if (!limits.hash_valid(data.options)) return .{ .status = .malformed };
+    // An id is written as a hash is.
+    if (data.held) |id| if (!limits.hash_valid(id)) return .{ .status = .malformed };
     // The same request again, whose answer was lost. What it asked for holds,
     // and no action takes a row away.
     if (build.sealed) {
@@ -217,11 +235,15 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
         error.OutOfMemory => @panic("no memory for the files of a build"),
         error.InputsMissing => return .{ .status = .inputs_missing },
     };
-    const texts = switch (made) {
-        .made => |texts| texts,
+    const whole = switch (made) {
+        .made => |whole| whole,
         .input_damaged => return .{ .status = .input_damaged },
         .not_emittable => return .{ .status = .not_emittable },
-        .too_large => return .{ .status = .too_large },
+    };
+    const held = held_hashes(arena, ctx.prefetched.held);
+    const written = lines.written_of(arena, &whole, held) catch |err| switch (err) {
+        error.OutOfMemory => @panic("no memory for the lines of a build"),
+        error.TooLarge => return .{ .status = .too_large },
     };
     // Rule 9: a build says what it was made of.
     db.execute(
@@ -230,14 +252,16 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
         .{ ctx.id, data.options },
         .{ .rows = 1 },
     );
-    for (outputs_of(arena, &texts)) |*output| {
-        db.execute(
-            "INSERT INTO outputs (build, path, part, text) SELECT build, ?2, ?3, ?4 " ++
-                "FROM builds WHERE id = ?1 AND sealed = 0",
-            .{ ctx.id, output.name, output.part, output.text },
-            .{ .rows = 1 },
-        );
-    }
+    // Lines that are there are the ones a build has: their name is their hash.
+    for (written.lines) |list| db.execute(lines_insert, .{list}, .{ .rows = .any });
+    // Rule 10: where these are there with other lines, the row is not, and
+    // its key is: the action fails.
+    for (written.made) |list| db.execute(made_insert, .{list}, .{ .rows = .any });
+    db.execute(
+        build_lines_insert,
+        .{ ctx.id, written.build },
+        .{ .rows = @as(u32, @intCast(whole.actions.len + 1)) },
+    );
     // Rule 2: the one row that is ever changed, once and from 0 to 1. It is
     // the last write of a build: every action that writes asks for 0.
     db.execute(
@@ -247,23 +271,47 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     );
     // Said of what was made, whatever the caller thinks has changed. It is
     // `ok` said with more: a render is given no more than a status.
-    const project_held = is_held(data.held_project, texts.project);
-    if (project_held and is_held(data.held_manifest, texts.manifest)) {
-        return .{ .status = .ok_held, .keep = true };
-    }
+    if (is_held(&whole, ctx.prefetched.held)) return .{ .status = .ok_held, .keep = true };
     return .{ .status = .ok };
 }
 
-/// Whether the text made is the one the caller has.
-fn is_held(hash: ?[]const u8, made: []const u8) bool {
-    return std.mem.eql(u8, hash orelse return false, &limits.hash_of(made));
+// A list of `[hash, [[section, place, piece, text], ...]]`.
+const lines_insert =
+    "INSERT INTO lines (lines_hash, section, place, piece, text) " ++
+    "SELECT lines_of.value->>0, row.value->>0, row.value->>1, row.value->>2, row.value->>3 " ++
+    "FROM json_each(?1) AS lines_of, json_each(lines_of.value, '$[1]') AS row " ++
+    "WHERE NOT EXISTS (SELECT 1 FROM lines WHERE lines.lines_hash = lines_of.value->>0 " ++
+    "AND lines.section = row.value->>0 AND lines.place = row.value->>1 " ++
+    "AND lines.piece = row.value->>2)";
+
+const made_insert =
+    "INSERT INTO made (made_of, action, lines_hash) " ++
+    "SELECT value->>0, value->>1, value->>2 FROM json_each(?1) " ++
+    "WHERE NOT EXISTS (SELECT 1 FROM made WHERE made.made_of = value->>0 " ++
+    "AND made.action = value->>1 AND made.lines_hash = value->>2)";
+
+const build_lines_insert =
+    "INSERT INTO build_lines (build, number, lines_hash) " ++
+    "SELECT builds.build, value->>0, value->>1 FROM builds, json_each(?2) " ++
+    "WHERE builds.id = ?1 AND builds.sealed = 0";
+
+fn held_hashes(arena: std.mem.Allocator, held: []const LinesRow) []const []const u8 {
+    const hashes = arena.alloc([]const u8, held.len) catch
+        @panic("no memory for the lines of a build");
+    for (held, hashes) |*row, *hash| hash.* = row.lines_hash;
+    return hashes;
 }
 
-fn hashes_valid(data: *const Data) bool {
-    if (!limits.hash_valid(data.options)) return false;
-    if ((data.held_project == null) != (data.held_manifest == null)) return false;
-    for ([_]?[]const u8{ data.held_project, data.held_manifest }) |hash| {
-        if (!limits.hash_valid(hash orelse continue)) return false;
+/// Whether the build has the lines of the one the caller holds, action for
+/// action. With none held, or one that is not sealed, there are no rows.
+fn is_held(whole: *const lines.Whole, held: []const LinesRow) bool {
+    if (held.len != whole.actions.len + 1) return false;
+    // In the order of their numbers, the build's own first.
+    assert(held[0].number == lines.number_build);
+    if (!std.mem.eql(u8, held[0].lines_hash, &whole.build.hash)) return false;
+    for (held[1..], whole.actions) |*row, *action| {
+        if (row.number != action.number) return false;
+        if (!std.mem.eql(u8, row.lines_hash, &action.lines.hash)) return false;
     }
     return true;
 }
@@ -279,7 +327,7 @@ fn build_check(build: *const BuildRow) void {
     assert(build.bytes >= 0);
 }
 
-/// The generated files, of every row.
+/// The lines of the generated files, of every row.
 fn files_of(
     arena: std.mem.Allocator,
     build: *const BuildRow,
@@ -289,6 +337,7 @@ fn files_of(
     // All were given: they take no more than is given at once.
     assert(rows.files.len == build.files + build.plans + 1);
     var files = std.ArrayList(facts.File).init(arena);
+    var versions = std.ArrayList(i64).init(arena);
     var plans = std.ArrayList(Planned).init(arena);
     var operations: ?[]const facts.Fact = null;
     var next: usize = 0;
@@ -300,14 +349,17 @@ fn files_of(
         const hash = std.fmt.parseInt(u128, row.facts_hash, 16) catch unreachable;
         assert(facts.facts_hash(list) == hash);
         switch (limits.reading_of(row.path).?) { // `name_files` asked it.
-            .file => try files.append(.{
-                .path = row.path,
-                .language = @enumFromInt(row.language),
-                .bytes = row.bytes,
-                .text_hash = std.fmt.parseInt(u128, row.text_hash, 16) catch unreachable,
-                .made_by = facts.made_by(),
-                .facts = list,
-            }),
+            .file => {
+                try versions.append(row.version);
+                try files.append(.{
+                    .path = row.path,
+                    .language = @enumFromInt(row.language),
+                    .bytes = row.bytes,
+                    .text_hash = std.fmt.parseInt(u128, row.text_hash, 16) catch unreachable,
+                    .made_by = facts.made_by(),
+                    .facts = list,
+                });
+            },
             .operations => {
                 assert(operations == null);
                 operations = list;
@@ -320,6 +372,7 @@ fn files_of(
     facts.files_check(files.items);
     return files_made.files_make(arena, &.{
         .files = files.items,
+        .versions = versions.items,
         .zig = if (build.zig == 1) .server else .process,
         .operations = operations.?,
         .options = try text_of(arena, rows.pieces, data.options),
@@ -351,7 +404,7 @@ fn plans_of(
         );
         const text = limits.reading_text(&buffer, &source_hash, from.row.facts_hash);
         if (!std.mem.eql(u8, &limits.hash_of(text), from.row.text_hash)) return null;
-        plan.* = .{ .path = path, .facts = from.facts };
+        plan.* = .{ .path = path, .facts = from.facts, .version = from.row.version };
     }
     return plans;
 }
@@ -364,41 +417,20 @@ fn text_of(
 ) error{ OutOfMemory, InputsMissing }![]const u8 {
     // Nobody checked it: no build holds it whole.
     if (pieces.len == 0) return error.InputsMissing;
-    var text = std.ArrayList(u8).init(arena);
-    for (pieces, 0..) |*piece, part| {
-        assert(piece.part == part);
-        try text.appendSlice(piece.part_bytes.bytes);
+    var bytes: u32 = 0;
+    for (pieces) |*piece| bytes += @intCast(piece.part_bytes.bytes.len);
+    assert(bytes <= limits.seal_bytes_max);
+    var run = Run.from(limits.pieces(bytes), 0);
+    var text = try std.ArrayList(u8).initCapacity(arena, bytes);
+    for (pieces) |*piece| {
+        // They were joined once (`check_text`), and no row is changed.
+        run.take(piece.part, piece.part_bytes.bytes.len) catch unreachable;
+        text.appendSliceAssumeCapacity(piece.part_bytes.bytes);
     }
+    assert(run.whole());
     // Rule 7: joined, these pieces hashed to its name when the row was written.
     assert(std.mem.eql(u8, &limits.hash_of(text.items), hash));
     return text.items;
-}
-
-const Output = struct { name: []const u8, part: u32, text: []const u8 };
-
-/// Both generated files, in parts.
-fn outputs_of(arena: std.mem.Allocator, texts: *const emit.Texts) []const Output {
-    var outputs = std.ArrayList(Output).init(arena);
-    for ([_]Output{
-        .{ .name = "project", .part = 0, .text = texts.project },
-        .{ .name = "manifest", .part = 0, .text = texts.manifest },
-    }) |file| {
-        assert(file.text.len > 0);
-        assert(file.text.len <= limits.outputs_bytes_max);
-        var parts: files_made.PartIterator = .{ .rest = file.text };
-        var written: usize = 0;
-        var part: u32 = 0;
-        while (parts.next()) |text| : (part += 1) {
-            assert(part < limits.output_parts_max);
-            // Joined, the parts are the text that was made.
-            assert(text.ptr == file.text[written..].ptr);
-            written += text.len;
-            outputs.append(.{ .name = file.name, .part = part, .text = text }) catch
-                @panic("no memory for the parts of a generated file");
-        }
-        assert(written == file.text.len);
-    }
-    return outputs.items;
 }
 
 // [render] .seal_build

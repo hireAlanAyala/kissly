@@ -42,4 +42,8 @@ Sources: [SpacetimeDB on saves](https://spacetimedb.com/docs/databases/transacti
 [its SQL](https://spacetimedb.com/docs/reference/sql/),
 [Convex on saves](https://docs.convex.dev/database/advanced/occ).
 
+The SQL is the developer's: Kissly never rewrites it, so moving to another database can mean changing
+some of it. Data that is already in Convex or SpacetimeDB is reached from a worker, like any outside
+service.
+
 The whole list an adapter is held to: [decision-database-adapter.md](decision-database-adapter.md).

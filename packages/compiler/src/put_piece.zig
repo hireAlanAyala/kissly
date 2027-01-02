@@ -78,16 +78,15 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     if (!limits.hash_valid(data.text_hash)) return .{ .status = .malformed };
     if (data.bytes > limits.source_bytes_max) return .{ .status = .too_large };
     // Rule 3: a text has one way of being cut in pieces.
-    if (data.parts != limits.parts_of(data.bytes)) return .{ .status = .malformed };
-    if (data.part >= data.parts) return .{ .status = .malformed };
-    const size = limits.piece_bytes_of(data.bytes, data.part);
-    assert(size <= limits.piece_bytes);
+    const cut = limits.pieces(data.bytes);
+    if (data.parts != cut.count()) return .{ .status = .malformed };
 
     var buffer: [limits.piece_bytes]u8 = undefined;
     const decoder = std.base64.standard.Decoder;
     const sent = decoder.calcSizeForSlice(data.text) catch return .{ .status = .malformed };
-    if (sent != size) return .{ .status = .malformed };
-    const piece = buffer[0..size];
+    cut.place_check(data.part, sent) catch return .{ .status = .malformed };
+    assert(sent <= limits.piece_bytes);
+    const piece = buffer[0..sent];
     decoder.decode(piece, data.text) catch return .{ .status = .malformed };
     // A text of one piece is all here. One of more is compared with its hash
     // when all of it is (`check_text`; the facts' in `save_file`).

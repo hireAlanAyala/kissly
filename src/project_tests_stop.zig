@@ -339,9 +339,15 @@ test "scaffolded project: a stop for an update answers every save, or never bega
     try std.testing.expect(counts.get(.refused) > 0);
 }
 
+/// What the server says when a wait ran on until the handler was given
+/// up on, and when a wait was ended before. Not a time: on a busy
+/// machine a process may take a second or two to die.
+pub const given_up = "response timeout";
+pub const cut_short = "connections were not done after";
+
 /// A request whose handler never returns, sent and left: its connection,
 /// to close.
-fn hang_send(port: u16) !std.net.Stream {
+pub fn hang_send(port: u16) !std.net.Stream {
     const socket = try std.net.tcpConnectToAddress(address(port));
     errdefer socket.close();
 
@@ -365,11 +371,6 @@ test "scaffolded project: a stop ends at its limit, at a second signal, and at o
     const ended_term: std.process.Child.Term = .{ .Signal = std.posix.SIG.TERM };
     const ended_int: std.process.Child.Term = .{ .Signal = std.posix.SIG.INT };
     const waits = "connections are answered first";
-    // What the server says when a wait ran on until the handler was given
-    // up on, and when a wait was ended before. Not a time: on a busy
-    // machine a process may take a second or two to die.
-    const given_up = "response timeout";
-    const cut_short = "connections were not done after";
     {
         // A handler that hangs: the stop waits for it, takes no caller
         // meanwhile, and ends within its limit.

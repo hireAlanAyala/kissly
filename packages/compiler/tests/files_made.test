@@ -38,21 +38,25 @@ kissly POST /builds/$build/seal {"options": "d3e930dc9cf80a14cd731ebfad4bb45f"}
     -> seal_build ok
 kissly GET /builds/$build/outputs/project/0
     -> get_output ok
-    shows "ok 1"
+    shows "ok "
 kissly GET /builds/$build/outputs/manifest/0
     -> get_output ok
-    shows "ok 1"
-kissly GET /builds/$build/outputs/manifest/1
+    shows "ok "
+kissly GET /builds/$build/outputs/manifest/3
+    -> get_output ok
+    shows "ok 4 4"
+    shows "CiAgXQp9Cg=="
+kissly GET /builds/$build/outputs/manifest/4
     -> get_output not_found
 kissly GET /builds/$build/outputs/schema/0
     -> get_output not_found
 kissly GET /builds/$other/outputs/project/0
     -> get_output not_found
-expect SELECT instr(text, 'get_order = 1,') > 0 FROM outputs WHERE path = 'project'
+expect SELECT instr(text, 'get_order = 1,') > 0 FROM lines WHERE section = 1 AND place = '00001'
     -> 1
-expect SELECT instr(text, '.sql = "SELECT name FROM orders WHERE id = ?1"') > 0 FROM outputs WHERE path = 'project'
+expect SELECT instr(text, '.sql = "SELECT name FROM orders WHERE id = ?1"') > 0 FROM lines WHERE section = 9 AND place = '00001'
     -> 1
-expect SELECT instr(text, '"statuses": ["not_found", "ok"]') > 0 FROM outputs WHERE path = 'manifest'
+expect SELECT instr(text, '"statuses": ["not_found", "ok"]') > 0 FROM lines WHERE section = 50 AND place LIKE 'src/b.zig%' AND instr(text, 'statuses') > 0
     -> 1
 expect SELECT path, text_hash FROM named WHERE path LIKE ':%' ORDER BY path
     -> ":operations", "66dd0521f2fa1b7b41168b0c91456651"

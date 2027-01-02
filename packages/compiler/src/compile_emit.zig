@@ -389,7 +389,7 @@ pub fn route_before(a: []const u8, b: []const u8) std.math.Order {
 }
 
 /// The segments of a pattern, those of fixed text counted twice.
-fn route_exactness(pattern: []const u8) u32 {
+pub fn route_exactness(pattern: []const u8) u32 {
     assert(pattern[0] == '/');
     var score: u32 = 0;
     var segments = std.mem.tokenizeScalar(u8, pattern, '/');
@@ -447,9 +447,20 @@ pub fn statuses_collect(
 }
 
 /// The `Status` enum of the project file.
-fn emit_status_enum(w: anytype, statuses: []const []const u8) !void {
-    assert(statuses.len >= statuses_framework.len);
+pub fn emit_status_enum(w: anytype, statuses: []const []const u8) !void {
     assert(statuses.len <= limits.statuses_max);
+    for (statuses_framework, statuses[0..statuses_framework.len]) |own, name| {
+        assert(std.mem.eql(u8, own, name));
+    }
+    try status_enum_head(w);
+    for (statuses[statuses_framework.len..], statuses_framework.len + 1..) |name, value| {
+        try status_row(w, name, value);
+    }
+    try w.writeAll(status_enum_end);
+}
+
+/// With the framework's own, which are first whatever the others are.
+pub fn status_enum_head(w: anytype) !void {
     try w.writeAll(
         \\/// Every status a handler of this project returns, plus the framework's
         \\/// own. A status crosses the wire as its name; the numbers are not
@@ -457,21 +468,39 @@ fn emit_status_enum(w: anytype, statuses: []const []const u8) !void {
         \\pub const Status = enum(u16) {
         \\
     );
-    // A status may be a word of Zig's (`error`, `test`): quoted then.
-    for (statuses, 1..) |name, value| {
-        try w.print("    {} = {d},\n", .{ std.zig.fmtId(name), value });
-    }
-    try w.writeAll(
-        \\};
-        \\
-        \\
-    );
+    for (statuses_framework, 1..) |name, value| try status_row(w, name, value);
 }
+
+pub fn status_row(w: anytype, name: []const u8, value: usize) !void {
+    assert(value > 0);
+    assert(value <= limits.statuses_max);
+    // It may be a word of Zig's (`error`, `test`): quoted then.
+    try w.print("    {} = {d},\n", .{ std.zig.fmtId(name), value });
+}
+
+pub const status_enum_end = "};\n\n";
 
 /// `Operation.is_worker`, as a method body inside the enum.
 pub fn emit_is_worker(w: anytype, registry: []const OperationEntry) !void {
     assert(registry.len > 0);
     assert(!registry[0].worker);
+    try is_worker_head(w);
+    for (arms_worker) |worker| {
+        var count: u32 = 0;
+        for (registry) |entry| {
+            if (entry.worker != worker) continue;
+            try arm_row(w, entry);
+            count += 1;
+        }
+        // An arm with no operations is not valid Zig. Root is never a
+        // worker, so only the worker arm can be empty.
+        if (count > 0) try arm_end(w, worker);
+        if (count == 0) assert(worker);
+    }
+    try w.writeAll(switch_end);
+}
+
+pub fn is_worker_head(w: anytype) !void {
     try w.writeAll(
         \\    /// The operation is a worker: it has a [worker] phase, and is run
         \\    /// for a dispatch. A request never runs it. An operation with no
@@ -480,24 +509,23 @@ pub fn emit_is_worker(w: anytype, registry: []const OperationEntry) !void {
         \\        return switch (op) {
         \\
     );
-    for ([_]bool{ true, false }) |worker| {
-        var count: u32 = 0;
-        for (registry) |entry| {
-            if (entry.worker != worker) continue;
-            try w.print("            .{},\n", .{std.zig.fmtId(entry.name)});
-            count += 1;
-        }
-        // An arm with no operations is not valid Zig. Root is never a
-        // worker, so only the worker arm can be empty.
-        if (count > 0) try w.print("            => {},\n", .{worker});
-        if (count == 0) assert(worker);
-    }
-    try w.writeAll(
-        \\        };
-        \\    }
-        \\
-    );
 }
+
+/// The arms of `is_mutation` and of `is_worker`, in the order they are in.
+pub const arms_mutation = [_]bool{ false, true };
+pub const arms_worker = [_]bool{ true, false };
+
+/// An action in an arm.
+pub fn arm_row(w: anytype, entry: OperationEntry) !void {
+    try w.print("            .{},\n", .{std.zig.fmtId(entry.name)});
+}
+
+pub fn arm_end(w: anytype, answer: bool) !void {
+    try w.print("            => {},\n", .{answer});
+}
+
+/// The end of either, after its last arm.
+pub const switch_end = "        };\n    }\n";
 
 fn emit_operations_section(
     w: anytype,
@@ -510,6 +538,29 @@ fn emit_operations_section(
     assert(registry[0].value == registry_value_root);
     assert(!registry[0].mutation);
 
+    try operations_head(w);
+    for (registry) |entry| try operation_row(w, entry);
+    try is_mutation_head(w);
+    for (arms_mutation) |mutation| {
+        var count: u32 = 0;
+        for (registry) |entry| {
+            if (entry.mutation != mutation) continue;
+            try arm_row(w, entry);
+            count += 1;
+        }
+        // An arm with no operations is not valid Zig. Root is always a
+        // read, so only the write arm can be empty.
+        if (count > 0) try arm_end(w, mutation);
+        if (count == 0) assert(mutation);
+    }
+    try w.writeAll(switch_end ++ "\n");
+    try emit_is_worker(w, registry);
+    try operations_end(w);
+    try emit_status_enum(w, statuses);
+    try emit_registry_checksum(w, registry);
+}
+
+pub fn operations_head(w: anytype) !void {
     try w.writeAll(
         \\/// The project's operations, from operations.json. A value stands for
         \\/// its operation on the wire and in every WAL entry, so it never
@@ -518,11 +569,15 @@ fn emit_operations_section(
         \\pub const Operation = enum(u16) {
         \\
     );
-    for (registry) |entry| {
-        // So may an action (`resume`): quoted here and wherever the
-        // file writes `.name`.
-        try w.print("    {} = {d},\n", .{ std.zig.fmtId(entry.name), entry.value });
-    }
+}
+
+pub fn operation_row(w: anytype, entry: OperationEntry) !void {
+    // So may an action (`resume`): quoted here and wherever the
+    // file writes `.name`.
+    try w.print("    {} = {d},\n", .{ std.zig.fmtId(entry.name), entry.value });
+}
+
+pub fn is_mutation_head(w: anytype) !void {
     try w.writeAll(
         \\
         \\    /// Derived by the scanner from each [handle]: an operation is a
@@ -532,25 +587,9 @@ fn emit_operations_section(
         \\        return switch (op) {
         \\
     );
-    for ([_]bool{ false, true }) |mutation| {
-        var count: u32 = 0;
-        for (registry) |entry| {
-            if (entry.mutation != mutation) continue;
-            try w.print("            .{},\n", .{std.zig.fmtId(entry.name)});
-            count += 1;
-        }
-        // An arm with no operations is not valid Zig. Root is always a
-        // read, so only the write arm can be empty.
-        if (count > 0) try w.print("            => {},\n", .{mutation});
-        if (count == 0) assert(mutation);
-    }
-    try w.writeAll(
-        \\        };
-        \\    }
-        \\
-        \\
-    );
-    try emit_is_worker(w, registry);
+}
+
+pub fn operations_end(w: anytype) !void {
     try w.writeAll(
         \\
         \\    pub fn from_string(name: []const u8) ?Operation {
@@ -565,7 +604,9 @@ fn emit_operations_section(
         \\
         \\
     );
-    try emit_status_enum(w, statuses);
+}
+
+pub fn emit_registry_checksum(w: anytype, registry: []const OperationEntry) !void {
     try w.writeAll(
         \\/// Checksum of the registry above, as the scanner computed it from
         \\/// operations.json. A sidecar reports the checksum of its registry
@@ -604,107 +645,125 @@ pub fn manifest_text(
     var buf = std.ArrayList(u8).init(arena);
     const w = buf.writer();
 
+    try manifest_head(w, body_max);
+    for (sorted, 0..) |ann, index| {
+        try manifest_entry(w, ann, targets, op_statuses, index == 0);
+    }
+    try w.writeAll(manifest_end);
+    return buf.items;
+}
+
+pub const manifest_end = "\n  ]\n}\n";
+
+pub fn manifest_head(w: anytype, body_max: ?u32) !void {
     // The project's body limit, for the SDK to refuse at `route` what
     // the server refuses (codegen.ts). Only when set: without it the
     // SDK has the framework's default.
     try w.writeAll("{\n");
     if (body_max) |limit| try w.print("  \"body_max\": {d},\n", .{limit});
     try w.writeAll("  \"annotations\": [\n");
-    for (sorted, 0..) |ann, i| {
-        if (i > 0) try w.writeAll(",\n");
-        // Line numbers are intentionally omitted from the committed manifest.
-        // They churn on every unrelated handler edit and pollute the CI
-        // `git diff --exit-code` drift check. Codegen locates function
-        // bodies by searching for the `// [phase] .operation` annotation
-        // marker, which is stable under line-number drift.
-        // `runtime` is the language-runtime tag from the LanguageAdapter
-        // that owns this file's extension. Recorded per-annotation so
-        // downstream consumers (Phase 2's dispatcher table) can route
-        // each operation to the right runtime.
-        //
-        // Every annotation is of a file an adapter of the scanner claims.
-        const runtime = runtime_of(ann.file);
-        try w.print("    {{ \"phase\": \"{s}\", \"operation\": \"{s}\", " ++
-            "\"file\": \"{s}\", \"runtime\": \"{s}\", \"has_body\": {s}", .{
-            @tagName(ann.phase),
-            ann.operation,
-            ann.file,
-            if (ann.zig_in_process) "sidecar" else @tagName(runtime),
-            if (ann.binding == .function) "true" else "false",
+}
+
+/// One annotation. Each but the first has a comma before it, and no line's
+/// end after it: that is the next one's, or the list's.
+pub fn manifest_entry(
+    w: anytype,
+    ann: Annotation,
+    targets: []const WorkerTarget,
+    op_statuses: []const OperationStatuses,
+    is_first: bool,
+) !void {
+    if (!is_first) try w.writeAll(",\n");
+    // Line numbers are intentionally omitted from the committed manifest.
+    // They churn on every unrelated handler edit and pollute the CI
+    // `git diff --exit-code` drift check. Codegen locates function
+    // bodies by searching for the `// [phase] .operation` annotation
+    // marker, which is stable under line-number drift.
+    // `runtime` is the language-runtime tag from the LanguageAdapter
+    // that owns this file's extension. Recorded per-annotation so
+    // downstream consumers (Phase 2's dispatcher table) can route
+    // each operation to the right runtime.
+    //
+    // Every annotation is of a file an adapter of the scanner claims.
+    const runtime = runtime_of(ann.file);
+    try w.print("    {{ \"phase\": \"{s}\", \"operation\": \"{s}\", " ++
+        "\"file\": \"{s}\", \"runtime\": \"{s}\", \"has_body\": {s}", .{
+        @tagName(ann.phase),
+        ann.operation,
+        ann.file,
+        if (ann.zig_in_process) "sidecar" else @tagName(runtime),
+        if (ann.binding == .function) "true" else "false",
+    });
+    try emit_manifest_function(w, ann);
+
+    // Include route match for translate (route) phase annotations.
+    if (ann.route_match) |rm| {
+        try w.print(", \"route_match\": {{ \"method\": \"{s}\", \"pattern\": \"{s}\"", .{
+            @tagName(rm.method), rm.pattern,
         });
-        try emit_manifest_function(w, ann);
-
-        // Include route match for translate (route) phase annotations.
-        if (ann.route_match) |rm| {
-            try w.print(", \"route_match\": {{ \"method\": \"{s}\", \"pattern\": \"{s}\"", .{
-                @tagName(rm.method), rm.pattern,
-            });
-            if (rm.query_params.len > 0) {
-                try w.writeAll(", \"query_params\": [");
-                for (rm.query_params, 0..) |name, qi| {
-                    if (qi > 0) try w.writeAll(", ");
-                    try w.print("\"{s}\"", .{name});
-                }
-                try w.writeAll("]");
-            }
-            try w.writeAll(" }");
-        }
-        // Whether a page of the operation held open is sent again (the
-        // project file holds the same, `live_operations`).
-        if (ann.phase == .translate) try w.print(", \"live\": {}", .{ann.live});
-
-        // The queries the server runs itself for a sidecar operation
-        // (one round trip), as the parameters each is given, in terms
-        // of the routed message. The server runs them before `route`
-        // has run, on parameters it took from the request; the sidecar
-        // works out from this list what `route`'s result calls for and
-        // refuses the server's rows if the two differ. Absent when the
-        // operation takes two round trips.
-        const beside = runtime == .sidecar or ann.zig_in_process;
-        if (ann.phase == .prefetch and beside and ann.two_trips == null) {
-            try emit_manifest_queries(w, ann.prefetch_queries);
-        }
-
-        // The names a sidecar handler's prefetch returns its queries
-        // under, in the order it makes them: how the sidecar names the
-        // row sets it is given, whoever ran the queries.
-        if (ann.phase == .prefetch and beside) {
-            try w.writeAll(", \"keys\": [");
-            for (ann.prefetch_keys, 0..) |key, key_index| {
-                if (key_index > 0) try w.writeAll(", ");
-                try w.print("{{ \"key\": \"{s}\", \"mode\": \"{s}\" }}", .{
-                    key.key,
-                    switch (key.mode) {
-                        .query => "query",
-                        .query_all => "queryAll",
-                    },
-                });
+        if (rm.query_params.len > 0) {
+            try w.writeAll(", \"query_params\": [");
+            for (rm.query_params, 0..) |name, qi| {
+                if (qi > 0) try w.writeAll(", ");
+                try w.print("\"{s}\"", .{name});
             }
             try w.writeAll("]");
         }
-
-        if (ann.phase == .worker) try emit_manifest_worker(w, ann, targets);
-        if (ann.phase == .cron) try emit_manifest_cron(w, ann);
-
-        // Include statuses for execute (handle) phase annotations.
-        if (ann.phase == .execute) {
-            for (op_statuses) |os| {
-                if (std.mem.eql(u8, os.operation, ann.operation)) {
-                    try w.writeAll(", \"statuses\": [");
-                    for (os.statuses, 0..) |s, j| {
-                        if (j > 0) try w.writeAll(", ");
-                        try w.print("\"{s}\"", .{s});
-                    }
-                    try w.writeAll("]");
-                    break;
-                }
-            }
-        }
-
         try w.writeAll(" }");
     }
-    try w.writeAll("\n  ]\n}\n");
-    return buf.items;
+    // Whether a page of the operation held open is sent again (the
+    // project file holds the same, `live_operations`).
+    if (ann.phase == .translate) try w.print(", \"live\": {}", .{ann.live});
+
+    // The queries the server runs itself for a sidecar operation
+    // (one round trip), as the parameters each is given, in terms
+    // of the routed message. The server runs them before `route`
+    // has run, on parameters it took from the request; the sidecar
+    // works out from this list what `route`'s result calls for and
+    // refuses the server's rows if the two differ. Absent when the
+    // operation takes two round trips.
+    const beside = runtime == .sidecar or ann.zig_in_process;
+    if (ann.phase == .prefetch and beside and ann.two_trips == null) {
+        try emit_manifest_queries(w, ann.prefetch_queries);
+    }
+
+    // The names a sidecar handler's prefetch returns its queries
+    // under, in the order it makes them: how the sidecar names the
+    // row sets it is given, whoever ran the queries.
+    if (ann.phase == .prefetch and beside) {
+        try w.writeAll(", \"keys\": [");
+        for (ann.prefetch_keys, 0..) |key, key_index| {
+            if (key_index > 0) try w.writeAll(", ");
+            try w.print("{{ \"key\": \"{s}\", \"mode\": \"{s}\" }}", .{
+                key.key,
+                switch (key.mode) {
+                    .query => "query",
+                    .query_all => "queryAll",
+                },
+            });
+        }
+        try w.writeAll("]");
+    }
+
+    if (ann.phase == .worker) try emit_manifest_worker(w, ann, targets);
+    if (ann.phase == .cron) try emit_manifest_cron(w, ann);
+
+    // Include statuses for execute (handle) phase annotations.
+    if (ann.phase == .execute) {
+        for (op_statuses) |os| {
+            if (std.mem.eql(u8, os.operation, ann.operation)) {
+                try w.writeAll(", \"statuses\": [");
+                for (os.statuses, 0..) |s, j| {
+                    if (j > 0) try w.writeAll(", ");
+                    try w.print("\"{s}\"", .{s});
+                }
+                try w.writeAll("]");
+                break;
+            }
+        }
+    }
+
+    try w.writeAll(" }");
 }
 
 /// The name of the function an annotation binds, in its manifest
@@ -826,40 +885,34 @@ pub fn emit_routes_section(
     annotations: []const Annotation,
 ) !void {
     // Collect route entries from translate-phase annotations.
-    const RouteEntry = struct {
-        operation: []const u8,
-        method: []const u8,
-        pattern: []const u8,
-        query_params: []const []const u8,
-    };
-    var routes = std.ArrayList(RouteEntry).init(allocator);
+    var routes = std.ArrayList(Annotation).init(allocator);
     defer routes.deinit();
 
     for (annotations) |ann| {
-        if (ann.phase != .translate) continue;
-        const rm = ann.route_match orelse continue;
-        // A route is data for every language: the method and pattern
-        // that select an operation. Which runtime then serves the
-        // operation is the dispatch table's business, not the route's.
-        try routes.append(.{
-            .operation = ann.operation,
-            .method = @tagName(rm.method),
-            .pattern = rm.pattern,
-            .query_params = rm.query_params,
-        });
+        if (is_routed(&ann)) try routes.append(ann);
     }
 
     // Of two that match one address, the one that wins it first
     // (`route_before`); then by name, for one order everywhere.
     const Order = struct {
-        fn less_than(_: void, a: RouteEntry, b: RouteEntry) bool {
-            const order = route_before(a.pattern, b.pattern);
+        fn less_than(_: void, a: Annotation, b: Annotation) bool {
+            const order = route_before(a.route_match.?.pattern, b.route_match.?.pattern);
             if (order != .eq) return order == .lt;
             return std.mem.order(u8, a.operation, b.operation) == .lt;
         }
     };
-    std.mem.sort(RouteEntry, routes.items, {}, Order.less_than);
+    std.mem.sort(Annotation, routes.items, {}, Order.less_than);
 
+    try routes_head(w, routes.items.len);
+    for (routes.items) |route| try route_row(w, route);
+    try routes_end(w, routes.items.len);
+}
+
+pub fn is_routed(ann: *const Annotation) bool {
+    return ann.phase == .translate and ann.route_match != null;
+}
+
+pub fn routes_head(w: anytype, count: usize) !void {
     try w.writeAll(
         \\/// The routes, from the handlers' `// match` directives, most specific
         \\/// pattern first. `Route` is the framework's route type for this
@@ -867,31 +920,34 @@ pub fn emit_routes_section(
         \\pub fn routes(comptime Route: type) []const Route {
         \\
     );
-    if (routes.items.len == 0) {
-        try w.writeAll("    return &.{};\n}\n");
-        return;
-    }
-    try w.writeAll("    return &[_]Route{\n");
+    if (count > 0) try w.writeAll("    return &[_]Route{\n");
+}
 
-    for (routes.items) |route| {
-        try w.print("        .{{ .operation = .{}, .method = .{s}, " ++
-            ".pattern = \"{s}\", .query_params = &.{{", .{
-            std.zig.fmtId(route.operation), route.method, route.pattern,
-        });
-        // As `zig fmt` writes a list: spaces inside the braces once
-        // there are two elements. The committed file must pass both
-        // the format check and the freshness check.
-        const names = route.query_params;
-        if (names.len > 1) try w.writeAll(" ");
-        for (names, 0..) |name, qi| {
-            if (qi > 0) try w.writeAll(", ");
-            try w.print("\"{s}\"", .{name});
-        }
-        if (names.len > 1) try w.writeAll(" ");
-        try w.writeAll("} },\n");
-    }
+pub fn routes_end(w: anytype, count: usize) !void {
+    try w.writeAll(if (count > 0) "    };\n}\n" else "    return &.{};\n}\n");
+}
 
-    try w.writeAll("    };\n}\n");
+/// A route is data for every language: the method and pattern
+/// that select an operation. Which runtime then serves the
+/// operation is the dispatch table's business, not the route's.
+pub fn route_row(w: anytype, ann: Annotation) !void {
+    assert(is_routed(&ann));
+    const match = &ann.route_match.?;
+    try w.print("        .{{ .operation = .{}, .method = .{s}, " ++
+        ".pattern = \"{s}\", .query_params = &.{{", .{
+        std.zig.fmtId(ann.operation), @tagName(match.method), match.pattern,
+    });
+    // As `zig fmt` writes a list: spaces inside the braces once
+    // there are two elements. The committed file must pass both
+    // the format check and the freshness check.
+    const names = match.query_params;
+    if (names.len > 1) try w.writeAll(" ");
+    for (names, 0..) |name, qi| {
+        if (qi > 0) try w.writeAll(", ");
+        try w.print("\"{s}\"", .{name});
+    }
+    if (names.len > 1) try w.writeAll(" ");
+    try w.writeAll("} },\n");
 }
 
 /// A phase of a native operation as the generated table names it: the
@@ -960,38 +1016,51 @@ pub fn handler_bindings_collect(
 ) ![]const HandlerBinding {
     var bindings = std.ArrayList(HandlerBinding).init(arena);
     for (registry) |entry| {
-        const first: Annotation = for (annotations) |ann| {
-            if (std.mem.eql(u8, ann.operation, entry.name)) break ann;
-        } else continue;
-        // Every annotation came through the walk, from a file an
-        // adapter claims.
-        const runtime = runtime_of(first.file);
-        if (runtime != .native or first.zig_in_process) continue;
-
-        // A native operation is a request: a `[worker]` and a `[cron]`
-        // in a Zig file are refused (`phases_check`, `cron_check`), and
-        // so is a worker that names one (`worker_targets_check`).
-        const kind = operation_kind(annotations, targets, entry.name);
-        assert(kind == .request);
-        const name = entry.name;
-        const route = try handler_phase_bound(arena, annotations, name, .translate, out_dir);
-        const prefetch = try handler_phase_bound(arena, annotations, name, .prefetch, out_dir);
-        const handle = try handler_phase_bound(arena, annotations, name, .execute, out_dir);
-        const render = try handler_phase_bound(arena, annotations, name, .render, out_dir);
-        // A request's route, prefetch and render are functions; only its
-        // handle may have none (`phase_need`).
-        assert(route != null);
-        assert(prefetch != null);
-        assert(render != null);
-        try bindings.append(.{
-            .operation = entry.name,
-            .route = route.?,
-            .prefetch = prefetch.?,
-            .handle = handle,
-            .render = render.?,
-        });
+        const binding = try handler_binding(arena, annotations, targets, out_dir, entry.name);
+        try bindings.append(binding orelse continue);
     }
     return bindings.items;
+}
+
+/// Whether an operation runs in the server. One with no annotation does not.
+pub fn is_native(annotations: []const Annotation, name: []const u8) bool {
+    const first = annotation_find(annotations, name, null) orelse return false;
+    // Every annotation came through the walk, from a file an
+    // adapter claims.
+    return runtime_of(first.file) == .native and !first.zig_in_process;
+}
+
+/// Null: an operation that does not run natively.
+pub fn handler_binding(
+    arena: std.mem.Allocator,
+    annotations: []const Annotation,
+    targets: []const WorkerTarget,
+    out_dir: Folder,
+    name: []const u8,
+) !?HandlerBinding {
+    if (!is_native(annotations, name)) return null;
+
+    // A native operation is a request: a `[worker]` and a `[cron]`
+    // in a Zig file are refused (`phases_check`, `cron_check`), and
+    // so is a worker that names one (`worker_targets_check`).
+    const kind = operation_kind(annotations, targets, name);
+    assert(kind == .request);
+    const route = try handler_phase_bound(arena, annotations, name, .translate, out_dir);
+    const prefetch = try handler_phase_bound(arena, annotations, name, .prefetch, out_dir);
+    const handle = try handler_phase_bound(arena, annotations, name, .execute, out_dir);
+    const render = try handler_phase_bound(arena, annotations, name, .render, out_dir);
+    // A request's route, prefetch and render are functions; only its
+    // handle may have none (`phase_need`).
+    assert(route != null);
+    assert(prefetch != null);
+    assert(render != null);
+    return .{
+        .operation = name,
+        .route = route.?,
+        .prefetch = prefetch.?,
+        .handle = handle,
+        .render = render.?,
+    };
 }
 
 /// The function under `phase` of a native request, as the table names
@@ -1077,33 +1146,36 @@ pub fn worker_target_find(targets: []const WorkerTarget, operation: []const u8) 
 /// their annotations. Zig requires string literals for `@import`, so
 /// this is the one part of dispatch that cannot be derived.
 pub fn emit_handlers(w: anytype, bindings: []const HandlerBinding) !void {
+    try handlers_head(w, bindings.len);
+    for (bindings) |binding| try handler_row(w, binding);
+    if (bindings.len > 0) try w.writeAll(table_end);
+}
+
+pub fn handlers_head(w: anytype, count: usize) !void {
     try w.writeAll(
         \\/// The project's native (Zig) handlers, by operation: each phase is the
         \\/// function under its annotation. An operation that is not here runs in
         \\/// the sidecar. The framework derives dispatch from this table.
         \\
     );
-    if (bindings.len == 0) {
-        // As `zig fmt` writes an empty struct.
-        try w.writeAll("pub const handlers = struct {};\n");
-        return;
-    }
+    // As `zig fmt` writes an empty struct.
+    if (count == 0) return w.writeAll("pub const handlers = struct {};\n");
     try w.writeAll("pub const handlers = struct {\n");
-    for (bindings) |binding| {
-        try w.print("    pub const {} = struct {{\n", .{std.zig.fmtId(binding.operation)});
-        try emit_handler_phase(w, "route", binding.route);
-        try emit_handler_phase(w, "prefetch", binding.prefetch);
-        if (binding.handle) |handle| {
-            try emit_handler_phase(w, "handle", handle);
-        } else {
-            // No function: the framework answers `ok` and writes
-            // nothing (`handler.handle_skipped`).
-            try w.writeAll("        pub const handle = null;\n");
-        }
-        try emit_handler_phase(w, "render", binding.render);
-        try w.writeAll("    };\n");
+}
+
+pub fn handler_row(w: anytype, binding: HandlerBinding) !void {
+    try w.print("    pub const {} = struct {{\n", .{std.zig.fmtId(binding.operation)});
+    try emit_handler_phase(w, "route", binding.route);
+    try emit_handler_phase(w, "prefetch", binding.prefetch);
+    if (binding.handle) |handle| {
+        try emit_handler_phase(w, "handle", handle);
+    } else {
+        // No function: the framework answers `ok` and writes
+        // nothing (`handler.handle_skipped`).
+        try w.writeAll("        pub const handle = null;\n");
     }
-    try w.writeAll("};\n");
+    try emit_handler_phase(w, "render", binding.render);
+    try w.writeAll("    };\n");
 }
 
 pub fn emit_handler_phase(w: anytype, phase: []const u8, bound: BoundPhase) !void {
@@ -1190,31 +1262,7 @@ pub fn project_zig_text(
     var buf = std.ArrayList(u8).init(arena);
     const w = buf.writer();
 
-    try w.writeAll(
-        \\// Auto-generated by annotation scanner — do not edit.
-        \\//
-        \\// This project as its server is compiled with it: operations,
-        \\// statuses, routes, the queries the server runs itself, the
-        \\// workers' timeouts, failure operations and the operations they
-        \\// name, the crons' intervals, the live operations, and the native
-        \\// handlers. The framework supplies the table types.
-        \\
-        \\const std = @import("std");
-        \\
-        \\
-    );
-    if (body_max) |limit| {
-        // One number for both: the body of a request to a sidecar
-        // handler is its message's on one trip (`src/app.zig`).
-        try w.print(
-            \\/// `body_max` in `.framework`: the most bytes of a request's body,
-            \\/// and of the data `route` returns, as JSON.
-            \\pub const request_body_max = {d};
-            \\pub const body_max = {d};
-            \\
-            \\
-        , .{ limit, limit });
-    }
+    try project_head(w, body_max);
     try emit_operations_section(w, registry, statuses);
     try w.writeAll("\n");
     try emit_routes_section(arena, w, annotations);
@@ -1240,6 +1288,37 @@ pub fn project_zig_text(
     return buf.items;
 }
 
+pub fn project_head(w: anytype, body_max: ?u32) !void {
+    try w.writeAll(
+        \\// Auto-generated by annotation scanner — do not edit.
+        \\//
+        \\// This project as its server is compiled with it: operations,
+        \\// statuses, routes, the queries the server runs itself, the
+        \\// workers' timeouts, failure operations and the operations they
+        \\// name, the crons' intervals, the live operations, and the native
+        \\// handlers. The framework supplies the table types.
+        \\
+        \\const std = @import("std");
+        \\
+        \\
+    );
+    if (body_max) |limit| {
+        // One number for both: the body of a request to a sidecar
+        // handler is its message's on one trip (`src/app.zig`).
+        try w.print(
+            \\/// `body_max` in `.framework`: the most bytes of a request's body,
+            \\/// and of the data `route` returns, as JSON.
+            \\pub const request_body_max = {d};
+            \\pub const body_max = {d};
+            \\
+            \\
+        , .{ limit, limit });
+    }
+}
+
+/// The end of a table, and of any list of the project file.
+pub const table_end = "};\n";
+
 /// Each worker's timeout, in milliseconds: its directive's. One entry
 /// per operation value, as the prefetch table; null for an operation
 /// that is not a worker, or a value no operation has.
@@ -1251,6 +1330,22 @@ pub fn emit_worker_timeouts_section(
     assert(registry.len > 0);
     const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
 
+    try worker_timeouts_head(w, value_count);
+    var registry_next: usize = 0;
+    for (0..value_count) |value| {
+        // Sorted by value, no value twice (`registry_parse`).
+        if (registry[registry_next].value != value) {
+            try worker_timeouts_unused(w, value);
+            continue;
+        }
+        try worker_timeouts_row(w, annotations, registry[registry_next]);
+        registry_next += 1;
+    }
+    assert(registry_next == registry.len);
+    try w.writeAll(table_end);
+}
+
+pub fn worker_timeouts_head(w: anytype, value_count: usize) !void {
     try w.writeAll(
         \\/// Each worker's timeout in milliseconds: how long the server waits
         \\/// for a run of it to answer. Its `// timeout` directive's. Indexed
@@ -1258,28 +1353,27 @@ pub fn emit_worker_timeouts_section(
         \\
     );
     try w.print("pub const worker_timeouts_ms = [{d}]?u32{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    null, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        if (!entry.worker) {
-            // Not `null, // .name`, which is how the prefetch table
-            // marks an operation of two round trips.
-            try w.print("    null, // not a worker: .{s}\n", .{entry.name});
-            continue;
-        }
-        const worker = for (annotations) |ann| {
-            if (ann.phase == .worker and std.mem.eql(u8, ann.operation, entry.name)) break ann;
-        } else unreachable; // `registry_derive_mutations` found it.
-        try w.print("    {d}, // .{s}\n", .{ worker_timeout_ms(worker), entry.name });
+}
+
+pub fn worker_timeouts_unused(w: anytype, value: usize) !void {
+    try w.print("    null, // unused value {d}\n", .{value});
+}
+
+pub fn worker_timeouts_row(
+    w: anytype,
+    annotations: []const Annotation,
+    entry: OperationEntry,
+) !void {
+    if (!entry.worker) {
+        // Not `null, // .name`, which is how the prefetch table
+        // marks an operation of two round trips.
+        try w.print("    null, // not a worker: .{s}\n", .{entry.name});
+        return;
     }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
+    const worker = for (annotations) |ann| {
+        if (ann.phase == .worker and std.mem.eql(u8, ann.operation, entry.name)) break ann;
+    } else unreachable; // `registry_derive_mutations` found it.
+    try w.print("    {d}, // .{s}\n", .{ worker_timeout_ms(worker), entry.name });
 }
 
 /// Each worker's failure operation: its `// failed` directive's, the
@@ -1294,6 +1388,22 @@ pub fn emit_worker_failures_section(
     assert(registry.len > 0);
     const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
 
+    try worker_failures_head(w, value_count);
+    var registry_next: usize = 0;
+    for (0..value_count) |value| {
+        // Sorted by value, no value twice (`registry_parse`).
+        if (registry[registry_next].value != value) {
+            try worker_failures_unused(w, value);
+            continue;
+        }
+        try worker_failures_row(w, annotations, registry, registry[registry_next]);
+        registry_next += 1;
+    }
+    assert(registry_next == registry.len);
+    try w.writeAll(table_end);
+}
+
+pub fn worker_failures_head(w: anytype, value_count: usize) !void {
     try w.writeAll(
         \\/// Each worker's failure operation: its `// failed` directive's, the
         \\/// operation the framework submits when a run of it fails. Indexed
@@ -1301,34 +1411,34 @@ pub fn emit_worker_failures_section(
         \\
     );
     try w.print("pub const worker_failures = [{d}]?Operation{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    null, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        if (!entry.worker) {
-            try w.print("    null, // not a worker: .{s}\n", .{entry.name});
-            continue;
-        }
-        const worker = for (annotations) |ann| {
-            if (ann.phase == .worker and std.mem.eql(u8, ann.operation, entry.name)) break ann;
-        } else unreachable; // `registry_derive_mutations` found it.
-        const failure = worker.failed.?;
-        // An operation of the scan (`worker_targets_check`), so of the
-        // registry (`registry_assign`), and submitted.
-        const failure_entry = for (registry) |candidate| {
-            if (std.mem.eql(u8, candidate.name, failure)) break candidate;
-        } else unreachable;
-        assert(failure_entry.submitted);
-        assert(!failure_entry.worker);
-        try w.print("    .{}, // .{s}\n", .{ std.zig.fmtId(failure), entry.name });
+}
+
+pub fn worker_failures_unused(w: anytype, value: usize) !void {
+    try w.print("    null, // unused value {d}\n", .{value});
+}
+
+pub fn worker_failures_row(
+    w: anytype,
+    annotations: []const Annotation,
+    registry: []const OperationEntry,
+    entry: OperationEntry,
+) !void {
+    if (!entry.worker) {
+        try w.print("    null, // not a worker: .{s}\n", .{entry.name});
+        return;
     }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
+    const worker = for (annotations) |ann| {
+        if (ann.phase == .worker and std.mem.eql(u8, ann.operation, entry.name)) break ann;
+    } else unreachable; // `registry_derive_mutations` found it.
+    const failure = worker.failed.?;
+    // An operation of the scan (`worker_targets_check`), so of the
+    // registry (`registry_assign`), and submitted.
+    const failure_entry = for (registry) |candidate| {
+        if (std.mem.eql(u8, candidate.name, failure)) break candidate;
+    } else unreachable;
+    assert(failure_entry.submitted);
+    assert(!failure_entry.worker);
+    try w.print("    .{}, // .{s}\n", .{ std.zig.fmtId(failure), entry.name });
 }
 
 /// The operations each worker's body names (`action.<name>(`), in
@@ -1344,6 +1454,22 @@ pub fn emit_worker_operations_section(
     assert(registry.len > 0);
     const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
 
+    try worker_operations_head(w, value_count);
+    var registry_next: usize = 0;
+    for (0..value_count) |value| {
+        // Sorted by value, no value twice (`registry_parse`).
+        if (registry[registry_next].value != value) {
+            try worker_operations_unused(w, value);
+            continue;
+        }
+        try worker_operations_row(w, registry, targets, registry[registry_next]);
+        registry_next += 1;
+    }
+    assert(registry_next == registry.len);
+    try w.writeAll(table_end);
+}
+
+pub fn worker_operations_head(w: anytype, value_count: usize) !void {
     try w.writeAll(
         \\/// The operations each worker's body names, `action.<name>(`, in
         \\/// operation value order: the ones a run of it may submit. Indexed
@@ -1351,43 +1477,43 @@ pub fn emit_worker_operations_section(
         \\
     );
     try w.print("pub const worker_operations = [{d}][]const Operation{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    &.{{}}, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        if (!entry.worker) {
-            try w.print("    &.{{}}, // not a worker: .{s}\n", .{entry.name});
-            continue;
-        }
-        // Read once: the targets are of every worker, and looking through
-        // them for each action of the registry took seconds at the
-        // project's limits.
-        var names_buffer: [limits.worker_operations_max][]const u8 = undefined;
-        const names = worker_operations_names(entry.name, targets, &names_buffer);
-        // As `zig fmt` writes it: no spaces inside the braces of none or
-        // one, a space inside those of several.
-        const padding = if (names.len > 1) " " else "";
-        try w.print("    &.{{{s}", .{padding});
-        // In value order: the registry's.
-        var written: u32 = 0;
-        for (registry) |named| {
-            if (!string_in(names, named.name)) continue;
-            assert(named.submitted);
-            assert(!named.worker);
-            const separator = if (written == 0) "" else ", ";
-            try w.print("{s}.{}", .{ separator, std.zig.fmtId(named.name) });
-            written += 1;
-        }
-        assert(written == names.len);
-        try w.print("{s}}}, // .{s}\n", .{ padding, entry.name });
+}
+
+pub fn worker_operations_unused(w: anytype, value: usize) !void {
+    try w.print("    &.{{}}, // unused value {d}\n", .{value});
+}
+
+pub fn worker_operations_row(
+    w: anytype,
+    registry: []const OperationEntry,
+    targets: []const WorkerTarget,
+    entry: OperationEntry,
+) !void {
+    if (!entry.worker) {
+        try w.print("    &.{{}}, // not a worker: .{s}\n", .{entry.name});
+        return;
     }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
+    // Read once: the targets are of every worker, and looking through
+    // them for each action of the registry took seconds at the
+    // project's limits.
+    var names_buffer: [limits.worker_operations_max][]const u8 = undefined;
+    const names = worker_operations_names(entry.name, targets, &names_buffer);
+    // As `zig fmt` writes it: no spaces inside the braces of none or
+    // one, a space inside those of several.
+    const padding = if (names.len > 1) " " else "";
+    try w.print("    &.{{{s}", .{padding});
+    // In value order: the registry's.
+    var written: u32 = 0;
+    for (registry) |named| {
+        if (!string_in(names, named.name)) continue;
+        assert(named.submitted);
+        assert(!named.worker);
+        const separator = if (written == 0) "" else ", ";
+        try w.print("{s}.{}", .{ separator, std.zig.fmtId(named.name) });
+        written += 1;
+    }
+    assert(written == names.len);
+    try w.print("{s}}}, // .{s}\n", .{ padding, entry.name });
 }
 
 /// The operations `worker`'s body names, in `buffer`: `worker_targets`
@@ -1428,6 +1554,22 @@ pub fn emit_cron_intervals_section(
     assert(registry.len > 0);
     const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
 
+    try cron_intervals_head(w, value_count);
+    var registry_next: usize = 0;
+    for (0..value_count) |value| {
+        // Sorted by value, no value twice (`registry_parse`).
+        if (registry[registry_next].value != value) {
+            try cron_intervals_unused(w, value);
+            continue;
+        }
+        try cron_intervals_row(w, annotations, registry[registry_next]);
+        registry_next += 1;
+    }
+    assert(registry_next == registry.len);
+    try w.writeAll(table_end);
+}
+
+pub fn cron_intervals_head(w: anytype, value_count: usize) !void {
     try w.writeAll(
         \\/// Each cron's interval in milliseconds: its `// every` directive's,
         \\/// from the end of one run to the start of the next. Indexed by
@@ -1435,26 +1577,25 @@ pub fn emit_cron_intervals_section(
         \\
     );
     try w.print("pub const cron_intervals_ms = [{d}]?u32{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    null, // unused value {d}\n", .{value});
-            continue;
-        }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        const cron: Annotation = for (annotations) |ann| {
-            if (ann.phase == .cron and std.mem.eql(u8, ann.operation, entry.name)) break ann;
-        } else {
-            try w.print("    null, // not a cron: .{s}\n", .{entry.name});
-            continue;
-        };
-        assert(!entry.worker); // `cron_check` refused a [worker] on a cron.
-        try w.print("    {d}, // .{s}\n", .{ cron.every_ms.?, entry.name });
-    }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
+}
+
+pub fn cron_intervals_unused(w: anytype, value: usize) !void {
+    try w.print("    null, // unused value {d}\n", .{value});
+}
+
+pub fn cron_intervals_row(
+    w: anytype,
+    annotations: []const Annotation,
+    entry: OperationEntry,
+) !void {
+    const cron: Annotation = for (annotations) |ann| {
+        if (ann.phase == .cron and std.mem.eql(u8, ann.operation, entry.name)) break ann;
+    } else {
+        try w.print("    null, // not a cron: .{s}\n", .{entry.name});
+        return;
+    };
+    assert(!entry.worker); // `cron_check` refused a [worker] on a cron.
+    try w.print("    {d}, // .{s}\n", .{ cron.every_ms.?, entry.name });
 }
 
 /// Written only where it is so: a project with no file of its own has a
@@ -1496,6 +1637,22 @@ pub fn emit_live_section(
     assert(registry.len > 0);
     const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
 
+    try live_head(w, value_count);
+    var registry_next: usize = 0;
+    for (0..value_count) |value| {
+        // Sorted by value, no value twice (`registry_parse`).
+        if (registry[registry_next].value != value) {
+            try live_unused(w, value);
+            continue;
+        }
+        try live_row(w, annotations, registry[registry_next]);
+        registry_next += 1;
+    }
+    assert(registry_next == registry.len);
+    try w.writeAll(table_end);
+}
+
+pub fn live_head(w: anytype, value_count: usize) !void {
     try w.writeAll(
         \\/// Whether each operation is live: its `[route]` has `// live`, and a
         \\/// page of it that a browser holds open is sent again when a table
@@ -1503,27 +1660,26 @@ pub fn emit_live_section(
         \\
     );
     try w.print("pub const live_operations = [{d}]bool{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    false, // unused value {d}\n", .{value});
-            continue;
+}
+
+pub fn live_unused(w: anytype, value: usize) !void {
+    try w.print("    false, // unused value {d}\n", .{value});
+}
+
+pub fn live_row(
+    w: anytype,
+    annotations: []const Annotation,
+    entry: OperationEntry,
+) !void {
+    const live = for (annotations) |ann| {
+        if (ann.phase == .translate and std.mem.eql(u8, ann.operation, entry.name)) {
+            break ann.live;
         }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        const live = for (annotations) |ann| {
-            if (ann.phase == .translate and std.mem.eql(u8, ann.operation, entry.name)) {
-                break ann.live;
-            }
-        } else false;
-        // `live_check` refused a live worker or mutation.
-        if (live) assert(!entry.worker);
-        if (live) assert(!entry.mutation);
-        try w.print("    {}, // .{s}\n", .{ live, entry.name });
-    }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
+    } else false;
+    // `live_check` refused a live worker or mutation.
+    if (live) assert(!entry.worker);
+    if (live) assert(!entry.mutation);
+    try w.print("    {}, // .{s}\n", .{ live, entry.name });
 }
 
 /// The names each sidecar operation's prefetch returns its queries
@@ -1543,6 +1699,22 @@ pub fn emit_prefetch_keys_section(
     assert(registry.len > 0);
     const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
 
+    try prefetch_keys_head(w, value_count);
+    var registry_next: usize = 0;
+    for (0..value_count) |value| {
+        // Sorted by value, no value twice (`registry_parse`).
+        if (registry[registry_next].value != value) {
+            try prefetch_keys_unused(w, value);
+            continue;
+        }
+        try prefetch_keys_row(w, annotations, registry[registry_next]);
+        registry_next += 1;
+    }
+    assert(registry_next == registry.len);
+    try w.writeAll(table_end);
+}
+
+pub fn prefetch_keys_head(w: anytype, value_count: usize) !void {
     try w.writeAll(
         \\/// The names each operation's prefetch returns its queries under, in
         \\/// the order it makes them: the names its handlers give the row sets
@@ -1550,35 +1722,34 @@ pub fn emit_prefetch_keys_section(
         \\
     );
     try w.print("pub const prefetch_keys = [{d}][]const []const u8{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        if (registry[registry_next].value != value) {
-            try w.print("    &.{{}}, // unused value {d}\n", .{value});
-            continue;
+}
+
+pub fn prefetch_keys_unused(w: anytype, value: usize) !void {
+    try w.print("    &.{{}}, // unused value {d}\n", .{value});
+}
+
+pub fn prefetch_keys_row(
+    w: anytype,
+    annotations: []const Annotation,
+    entry: OperationEntry,
+) !void {
+    const keys: []const PrefetchKey = for (annotations) |ann| {
+        if (ann.phase == .prefetch and std.mem.eql(u8, ann.operation, entry.name)) {
+            break ann.prefetch_keys;
         }
-        const entry = registry[registry_next];
-        registry_next += 1;
-        const keys: []const PrefetchKey = for (annotations) |ann| {
-            if (ann.phase == .prefetch and std.mem.eql(u8, ann.operation, entry.name)) {
-                break ann.prefetch_keys;
-            }
-        } else &.{};
-        // As `zig fmt` writes it: no spaces inside the braces of none or
-        // one, a space inside those of several.
-        const padding = if (keys.len > 1) " " else "";
-        try w.print("    &.{{{s}", .{padding});
-        for (keys, 0..) |key, index| {
-            assert(key.key.len > 0);
-            try w.print("{s}\"{}\"", .{
-                if (index == 0) "" else ", ",
-                std.zig.fmtEscapes(key.key),
-            });
-        }
-        try w.print("{s}}}, // .{s}\n", .{ padding, entry.name });
+    } else &.{};
+    // As `zig fmt` writes it: no spaces inside the braces of none or
+    // one, a space inside those of several.
+    const padding = if (keys.len > 1) " " else "";
+    try w.print("    &.{{{s}", .{padding});
+    for (keys, 0..) |key, index| {
+        assert(key.key.len > 0);
+        try w.print("{s}\"{}\"", .{
+            if (index == 0) "" else ", ",
+            std.zig.fmtEscapes(key.key),
+        });
     }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
+    try w.print("{s}}}, // .{s}\n", .{ padding, entry.name });
 }
 
 /// The queries the server runs itself before a sidecar handler, so that
@@ -1596,8 +1767,24 @@ fn emit_prefetch_section(
     // registry never reuses one), so the table is as long as the
     // highest value and unused values are null. The registry is sorted
     // by value.
-    const spec_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
+    const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
 
+    try prefetch_specs_head(w, value_count);
+    var registry_next: usize = 0;
+    for (0..value_count) |value| {
+        // Sorted by value, no value twice (`registry_parse`).
+        if (registry[registry_next].value != value) {
+            try prefetch_specs_unused(w, value);
+            continue;
+        }
+        try prefetch_specs_row(w, annotations, registry[registry_next]);
+        registry_next += 1;
+    }
+    assert(registry_next == registry.len);
+    try w.writeAll(prefetch_specs_end);
+}
+
+pub fn prefetch_specs_head(w: anytype, value_count: usize) !void {
     try w.writeAll(
         \\/// What the server may run itself before a sidecar handler, so that
         \\/// the request takes one round trip: the SQL of the handler's
@@ -1608,90 +1795,86 @@ fn emit_prefetch_section(
     );
     try w.print(
         "pub fn prefetch_specs(comptime PrefetchSpec: type) [{d}]?PrefetchSpec {{\n",
-        .{spec_count},
+        .{value_count},
     );
     try w.writeAll("    return .{\n");
+}
 
-    var registry_next: usize = 0;
-    for (0..spec_count) |val| {
-        // The registry is sorted by value and no value is listed twice
-        // (`registry_parse`), so one pass finds each value's name.
-        var maybe_name: ?[]const u8 = null;
-        if (registry[registry_next].value == val) {
-            maybe_name = registry[registry_next].name;
-            registry_next += 1;
-        }
-        if (maybe_name == null) {
-            try w.print("        null, // unused value {d}\n", .{val});
-            continue;
-        }
-        if (std.mem.eql(u8, maybe_name.?, registry_name_root)) {
-            try w.print("        null, // .root\n", .{});
-            continue;
-        }
+pub fn prefetch_specs_unused(w: anytype, value: usize) !void {
+    try w.print("        null, // unused value {d}\n", .{value});
+}
 
-        const name = maybe_name.?;
-        // A native handler prefetches for itself, in the server.
-        const native = for (annotations) |ann| {
-            if (ann.phase != .execute or ann.zig_in_process) continue;
-            if (!std.mem.eql(u8, ann.operation, name)) continue;
-            break std.mem.endsWith(u8, ann.file, ".zig");
-        } else false;
-        if (native) {
-            try w.print("        null, // .{s} — native\n", .{name});
-            continue;
-        }
-        const prefetch_ann: ?Annotation = for (annotations) |ann| {
-            if (ann.phase == .prefetch and std.mem.eql(u8, ann.operation, name)) break ann;
-        } else null;
-
-        if (prefetch_ann) |ann| {
-            if (ann.two_trips != null) {
-                // Extraction failed — use 2-RT.
-                try w.print("        null, // .{s} — 2-RT\n", .{name});
-                continue;
-            }
-            if (ann.prefetch_queries.len == 0) {
-                // No SQL queries — 1-RT with no prefetch (handle_render only).
-                try w.print("        .{{ .queries = &.{{}} }}, // .{s} — no SQL\n", .{name});
-                continue;
-            }
-
-            // Emit the spec.
-            try w.print("        .{{ .queries = &.{{\n", .{});
-            assert(ann.prefetch_server_queries.len == ann.prefetch_queries.len);
-            for (ann.prefetch_queries, ann.prefetch_server_queries) |q, server_params| {
-                try w.print("            .{{\n", .{});
-                // The SQL as the SDK sends it, written as Zig writes
-                // a string: a template's line breaks, a quote.
-                try w.print("                .sql = \"{}\",\n", .{std.zig.fmtEscapes(q.sql)});
-                try w.print("                .mode = .{s},\n", .{@tagName(q.mode)});
-
-                // Params, as the server takes them from the request. As
-                // `zig fmt` writes a list, as the routes' query params
-                // are: spaces inside the braces once there are two.
-                try w.writeAll("                .params = &.{");
-                if (server_params.len > 1) try w.writeAll(" ");
-                for (server_params, 0..) |p, pi| {
-                    if (pi > 0) try w.writeAll(", ");
-                    try emit_server_param(w, p);
-                }
-                if (server_params.len > 1) try w.writeAll(" ");
-                try w.writeAll("},\n");
-
-                try w.print("                .key = \"{s}\",\n", .{q.key});
-                try w.print("            }},\n", .{});
-            }
-            try w.print("        }} }}, // .{s}\n", .{name});
-        } else {
-            // No prefetch annotation — some operations have none (e.g., logout).
-            // Emit a spec with no queries (framework skips prefetch).
-            try w.print("        .{{ .queries = &.{{}} }}, // .{s} — no prefetch\n", .{name});
-        }
+pub fn prefetch_specs_row(
+    w: anytype,
+    annotations: []const Annotation,
+    entry: OperationEntry,
+) !void {
+    if (std.mem.eql(u8, entry.name, registry_name_root)) {
+        try w.print("        null, // .root\n", .{});
+        return;
     }
 
-    try w.writeAll("    };\n}\n");
+    const name = entry.name;
+    // A native handler prefetches for itself, in the server.
+    const native = for (annotations) |ann| {
+        if (ann.phase != .execute or ann.zig_in_process) continue;
+        if (!std.mem.eql(u8, ann.operation, name)) continue;
+        break std.mem.endsWith(u8, ann.file, ".zig");
+    } else false;
+    if (native) {
+        try w.print("        null, // .{s} — native\n", .{name});
+        return;
+    }
+    const prefetch_ann: ?Annotation = for (annotations) |ann| {
+        if (ann.phase == .prefetch and std.mem.eql(u8, ann.operation, name)) break ann;
+    } else null;
+
+    if (prefetch_ann) |ann| {
+        if (ann.two_trips != null) {
+            // Extraction failed — use 2-RT.
+            try w.print("        null, // .{s} — 2-RT\n", .{name});
+            return;
+        }
+        if (ann.prefetch_queries.len == 0) {
+            // No SQL queries — 1-RT with no prefetch (handle_render only).
+            try w.print("        .{{ .queries = &.{{}} }}, // .{s} — no SQL\n", .{name});
+            return;
+        }
+
+        // Emit the spec.
+        try w.print("        .{{ .queries = &.{{\n", .{});
+        assert(ann.prefetch_server_queries.len == ann.prefetch_queries.len);
+        for (ann.prefetch_queries, ann.prefetch_server_queries) |q, server_params| {
+            try w.print("            .{{\n", .{});
+            // The SQL as the SDK sends it, written as Zig writes
+            // a string: a template's line breaks, a quote.
+            try w.print("                .sql = \"{}\",\n", .{std.zig.fmtEscapes(q.sql)});
+            try w.print("                .mode = .{s},\n", .{@tagName(q.mode)});
+
+            // Params, as the server takes them from the request. As
+            // `zig fmt` writes a list, as the routes' query params
+            // are: spaces inside the braces once there are two.
+            try w.writeAll("                .params = &.{");
+            if (server_params.len > 1) try w.writeAll(" ");
+            for (server_params, 0..) |p, pi| {
+                if (pi > 0) try w.writeAll(", ");
+                try emit_server_param(w, p);
+            }
+            if (server_params.len > 1) try w.writeAll(" ");
+            try w.writeAll("},\n");
+
+            try w.print("                .key = \"{s}\",\n", .{q.key});
+            try w.print("            }},\n", .{});
+        }
+        try w.print("        }} }}, // .{s}\n", .{name});
+    } else {
+        // No prefetch annotation — some operations have none (e.g., logout).
+        // Emit a spec with no queries (framework skips prefetch).
+        try w.print("        .{{ .queries = &.{{}} }}, // .{s} — no prefetch\n", .{name});
+    }
 }
+
+pub const prefetch_specs_end = "    };\n}\n";
 
 /// The table of each operation's statuses in the project file
 /// (`operation_statuses`): the literals its `[handle]`'s returns name, and
@@ -1708,6 +1891,23 @@ pub fn operation_statuses_text(
     var text = std.ArrayList(u8).init(arena);
     const w = text.writer();
     const value_count: usize = @as(usize, registry[registry.len - 1].value) + 1;
+    try operation_statuses_head(w, value_count);
+    var registry_next: usize = 0;
+    for (0..value_count) |value| {
+        // Sorted by value, no value twice (`registry_parse`).
+        if (registry[registry_next].value != value) {
+            try operation_statuses_unused(w, value);
+            continue;
+        }
+        try operation_statuses_row(w, op_statuses, registry[registry_next]);
+        registry_next += 1;
+    }
+    assert(registry_next == registry.len);
+    try w.writeAll(table_end);
+    return text.items;
+}
+
+pub fn operation_statuses_head(w: anytype, value_count: usize) !void {
     try w.writeAll(
         \\
         \\/// The statuses each operation's handle may return: those the build
@@ -1715,29 +1915,27 @@ pub fn operation_statuses_text(
         \\
     );
     try w.print("pub const operation_statuses = [{d}][]const Status{{\n", .{value_count});
-    var registry_next: usize = 0;
-    for (0..value_count) |value| {
-        // Sorted by value, no value twice (`registry_parse`).
-        const entry = registry[registry_next];
-        if (entry.value != value) {
-            try w.print("    &.{{}}, // unused value {d}\n", .{value});
-            continue;
-        }
-        registry_next += 1;
-        const statuses: []const []const u8 = for (op_statuses) |operation| {
-            if (std.mem.eql(u8, operation.operation, entry.name)) break operation.statuses;
-        } else &.{};
-        // As `zig fmt` writes it: no spaces inside the braces of none or
-        // one, a space inside those of several.
-        const padding = if (statuses.len > 1) " " else "";
-        try w.print("    &.{{{s}", .{padding});
-        for (statuses, 0..) |status, index| {
-            assert(status.len > 0);
-            try w.print("{s}.{}", .{ if (index == 0) "" else ", ", std.zig.fmtId(status) });
-        }
-        try w.print("{s}}}, // .{s}\n", .{ padding, entry.name });
+}
+
+pub fn operation_statuses_unused(w: anytype, value: usize) !void {
+    try w.print("    &.{{}}, // unused value {d}\n", .{value});
+}
+
+pub fn operation_statuses_row(
+    w: anytype,
+    op_statuses: []const OperationStatuses,
+    entry: OperationEntry,
+) !void {
+    const statuses: []const []const u8 = for (op_statuses) |operation| {
+        if (std.mem.eql(u8, operation.operation, entry.name)) break operation.statuses;
+    } else &.{};
+    // As `zig fmt` writes it: no spaces inside the braces of none or
+    // one, a space inside those of several.
+    const padding = if (statuses.len > 1) " " else "";
+    try w.print("    &.{{{s}", .{padding});
+    for (statuses, 0..) |status, index| {
+        assert(status.len > 0);
+        try w.print("{s}.{}", .{ if (index == 0) "" else ", ", std.zig.fmtId(status) });
     }
-    assert(registry_next == registry.len);
-    try w.writeAll("};\n");
-    return text.items;
+    try w.print("{s}}}, // .{s}\n", .{ padding, entry.name });
 }
