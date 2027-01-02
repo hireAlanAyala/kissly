@@ -49,6 +49,18 @@ pub fn parts_of(bytes: u32) u32 {
     return @max(1, std.math.divCeil(u32, bytes, piece_bytes) catch unreachable);
 }
 
+/// The bytes of one piece of a text of `bytes`: rule 3, from which every
+/// action that writes or joins pieces takes it.
+pub fn piece_bytes_of(bytes: u32, part: u32) u32 {
+    assert(part < parts_of(bytes));
+    const size = @min(bytes - part * piece_bytes, piece_bytes);
+    // Every piece but the last is whole, and only an empty text has an
+    // empty one.
+    if (part + 1 < parts_of(bytes)) assert(size == piece_bytes);
+    if (size == 0) assert(bytes == 0);
+    return size;
+}
+
 /// A hash as it is sent and kept: 32 lowercase hex digits.
 pub fn hash_valid(text: []const u8) bool {
     if (text.len != 32) return false;
@@ -61,8 +73,14 @@ pub fn hash_valid(text: []const u8) bool {
 
 /// The hash of a text: SHA-256, its first 16 bytes.
 pub fn hash_of(text: []const u8) [32]u8 {
-    var digest: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(text, &digest, .{});
+    var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+    hasher.update(text);
+    return hash_end(&hasher);
+}
+
+/// The hash of a text given to `hasher` piece by piece.
+pub fn hash_end(hasher: *std.crypto.hash.sha2.Sha256) [32]u8 {
+    const digest = hasher.finalResult();
     return std.fmt.bytesToHex(digest[0..16], .lower);
 }
 
@@ -101,6 +119,15 @@ test "parts: a text has one way of being cut" {
         .{ 0, 1 },      .{ 1, 1 },      .{ 11_999, 1 },   .{ 12_000, 1 }, .{ 12_001, 2 },
         .{ 24_000, 2 }, .{ 24_001, 3 }, .{ 200_000, 17 },
     }) |case| try std.testing.expectEqual(case[1], parts_of(case[0]));
+}
+
+test "pieces: their bytes add to the text's" {
+    for ([_]u32{ 0, 1, 11_999, 12_000, 12_001, 24_000, 24_001, 200_000 }) |bytes| {
+        var sum: u32 = 0;
+        for (0..parts_of(bytes)) |part| sum += piece_bytes_of(bytes, @intCast(part));
+        try std.testing.expectEqual(bytes, sum);
+    }
+    try std.testing.expectEqual(1, piece_bytes_of(12_001, 1));
 }
 
 test "hash: 32 lowercase hex digits" {

@@ -25,13 +25,13 @@ pub const Status = enum {
 
 const BuildRow = struct { made_by: i64, zig: u8, sealed: bool, version_highest: i64 };
 const PieceRow = struct { part: u32, part_bytes: t.Blob };
-/// `part_last` is -1 when there is no piece.
-const SourceRow = struct { parts: u32, part_last: i64, bytes: u32 };
+/// The source, whose pieces were joined and hash to its name (`check_text`).
+const SourceRow = struct { build: i64, bytes: u32, parts: u32 };
 const ReadingRow = struct { version: i64, facts_hash: []const u8 };
 
 pub const Prefetch = struct {
     build: ?BuildRow,
-    /// Of the facts' text.
+    /// Of the facts' text, as this build sent them.
     pieces: []const PieceRow,
     source: ?SourceRow,
     /// There already: who reads this text again gets the same facts.
@@ -96,14 +96,13 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
         .pieces = storage.query_all(
             PieceRow,
             limits.facts_parts_max,
-            "SELECT part, part_bytes FROM pieces WHERE text_hash = ?1 ORDER BY part LIMIT 17",
-            .{ctx.data.facts_text_hash},
+            "SELECT part, part_bytes FROM builds JOIN pieces ON pieces.build = builds.build " ++
+                "WHERE builds.id = ?1 AND pieces.text_hash = ?2 ORDER BY part LIMIT 17",
+            .{ ctx.id, ctx.data.facts_text_hash },
         ),
         .source = storage.query(
             SourceRow,
-            "SELECT count(*) AS parts, coalesce(max(part), -1) AS part_last, " ++
-                "coalesce(sum(length(part_bytes)), 0) AS bytes " ++
-                "FROM pieces WHERE text_hash = ?1",
+            "SELECT build, bytes, parts FROM texts WHERE text_hash = ?1",
             .{ctx.data.text_hash},
         ),
         .reading = storage.query(
@@ -154,7 +153,14 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
         }
         return .{ .status = .known };
     }
-    if (!pieces_there(&ctx.prefetched, &data)) return .{ .status = .pieces_missing };
+    // Rule 7: a source counts once it was joined and hashed.
+    const source = ctx.prefetched.source orelse return .{ .status = .pieces_missing };
+    if (source.bytes != data.bytes) return .{ .status = .pieces_missing };
+    // `check_text` wrote the row, of a build that had begun and a text that is
+    // cut in the one way (rule 3).
+    assert(source.build > 0);
+    assert(source.parts == data.parts);
+    if (!pieces_there(ctx.prefetched.pieces, &data)) return .{ .status = .pieces_missing };
 
     // Emptied when the action ends. What is read into it follows from a
     // text of at most 200,000 bytes.
@@ -173,11 +179,11 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     assert(version > build.version_highest);
     db.execute(
         "INSERT INTO files (version, path, text_hash, made_by, zig, language, bytes, " ++
-            "facts_hash) SELECT ?1, ?2, ?3, made_by, zig, ?4, ?5, ?6 FROM builds " ++
-            "WHERE id = ?7 AND sealed = 0",
+            "facts_hash, pieces_build) SELECT ?1, ?2, ?3, made_by, zig, ?4, ?5, ?6, ?8 " ++
+            "FROM builds WHERE id = ?7 AND sealed = 0",
         .{
             version,    data.path,                   data.text_hash, data.language,
-            data.bytes, @as([]const u8, &read.hash), ctx.id,
+            data.bytes, @as([]const u8, &read.hash), ctx.id,         source.build,
         },
         .{ .rows = 1 },
     );
@@ -217,20 +223,16 @@ fn request_read(data: *const Data) enum { good, path_refused, malformed, too_lar
     return .good;
 }
 
-/// Whether every piece is there, of the source and of its facts' text: the
-/// first, the last, and each between them. Their number alone does not say
-/// it: what a text's last part is, each request claims for itself, so part 1
-/// can be there without part 0.
-fn pieces_there(given: *const Prefetch, data: *const Data) bool {
-    const source = given.source.?;
-    if (source.parts != data.parts) return false;
-    // No part is twice (the table's key), so as many as the last one's number
-    // and one more are all of them.
-    if (source.part_last != data.parts - 1) return false;
-    if (source.bytes != data.bytes) return false;
-    if (given.pieces.len != data.facts_parts) return false;
-    for (given.pieces, 0..) |piece, part| {
+/// Whether every piece of the facts' text is there: the first, the last,
+/// and each between them, each as long as it is to be. Their number alone
+/// does not say it: how long a text is, each request claims for itself, so
+/// part 1 can be there without part 0, or be a shorter text's last.
+fn pieces_there(pieces: []const PieceRow, data: *const Data) bool {
+    if (pieces.len != data.facts_parts) return false;
+    for (pieces, 0..) |piece, part| {
         if (piece.part != part) return false;
+        const size = limits.piece_bytes_of(data.facts_bytes, piece.part);
+        if (piece.part_bytes.bytes.len != size) return false;
     }
     return true;
 }
@@ -242,7 +244,8 @@ fn facts_given(
     data: *const Data,
 ) error{ OutOfMemory, FactsDiffer, FactsDamaged, TooManyLists }!Read {
     const text = pieces_join(memory, pieces);
-    if (text.len != data.facts_bytes) return error.FactsDiffer;
+    // Each piece has its length: `pieces_there`.
+    assert(text.len == data.facts_bytes);
     const text_hash = limits.hash_of(text);
     if (!std.mem.eql(u8, &text_hash, data.facts_text_hash)) return error.FactsDiffer;
     const read = try facts_read(memory, text, data);
