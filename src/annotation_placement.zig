@@ -28,6 +28,7 @@ const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const mistakes = @import("annotation_mistakes.zig");
 const product = @import("product.zig");
+const annotation_emit = @import("annotation_emit.zig");
 const scanner = @import("annotation_scanner.zig");
 const zig_phases = @import("annotation_zig_phases.zig");
 
@@ -214,14 +215,14 @@ fn actions_text(
         const kind = binding.operation_kind(annotations, targets, entry.name);
         for (phases_of(kind)) |phase| {
             // Each has its function, or was refused (`annotation_binding.zig`).
-            const bound = (try scanner.handler_phase_bound(
+            const bound = (try annotation_emit.handler_phase_bound(
                 arena,
                 annotations,
                 entry.name,
                 phase,
                 scan_dir,
             )).?;
-            try scanner.emit_handler_phase(w, scanner.user_phase_name(phase), bound);
+            try annotation_emit.emit_handler_phase(w, scanner.user_phase_name(phase), bound);
         }
         const named = binding.worker_target_find(targets, entry.name) != null;
         if (kind == .cron or named) {
@@ -261,7 +262,7 @@ fn unasked_emit(
             if (ann.phase != phase or !std.mem.eql(u8, ann.operation, operation)) continue;
             const code = files[ann.file_index].code;
             const name = try zig_phases.context_type(arena, code, ann) orelse continue;
-            const bound = (try scanner.handler_phase_bound(
+            const bound = (try annotation_emit.handler_phase_bound(
                 arena,
                 annotations,
                 operation,
@@ -642,7 +643,7 @@ test "placement: Zig in the server is a native handler, in a process a sidecar's
         for (annotations) |ann| try testing.expectEqual(process, ann.zig_in_process);
 
         // The server's table of native handlers.
-        const bindings = try scanner.handler_bindings_collect(
+        const bindings = try annotation_emit.handler_bindings_collect(
             arena,
             annotations,
             &registry_test,
@@ -653,7 +654,7 @@ test "placement: Zig in the server is a native handler, in a process a sidecar's
 
         // The names of a CALL's rows.
         var keys = std.ArrayList(u8).init(arena);
-        try scanner.emit_prefetch_keys_section(keys.writer(), annotations, &registry_test);
+        try annotation_emit.emit_prefetch_keys_section(keys.writer(), annotations, &registry_test);
         const named = "    &.{ \"order\", \"items\" }, // .get_order\n";
         try testing.expectEqual(process, std.mem.indexOf(u8, keys.items, named) != null);
         try testing.expectEqual(
@@ -665,7 +666,7 @@ test "placement: Zig in the server is a native handler, in a process a sidecar's
         // server to run: this prefetch asks for nothing it is known by.
         const plans_set = @import("annotation_zig_plan.zig").plans_set;
         try plans_set(arena, annotations, scanned.files[0..1]);
-        const manifest = try scanner.manifest_text(arena, annotations, &.{}, &.{}, null);
+        const manifest = try annotation_emit.manifest_text(arena, annotations, &.{}, &.{}, null);
         const sidecar = std.mem.count(u8, manifest, "\"runtime\": \"sidecar\"");
         const native = std.mem.count(u8, manifest, "\"runtime\": \"native\"");
         try testing.expectEqual(@as(usize, if (process) 4 else 0), sidecar);
