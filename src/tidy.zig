@@ -2489,6 +2489,8 @@ const DeadFilesDetector = struct {
             // The scan of the replay's Zig application, a program of its own
             // (`adapter_app_pages`).
             "adapter_scan.zig",
+            // Each project built two ways (`build_compile_compare`).
+            "compile_compare.zig",
             // The adapter kit's runner (`build_kit` in build.zig).
             "kit_runner.zig",
             // Benchmark binaries — each is its own build.addExecutable root.
