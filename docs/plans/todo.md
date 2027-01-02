@@ -683,6 +683,20 @@ how often it is met, times how long it is.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
+## Why an action is slow (owner, 2027-01-01: a profile primitive?)
+
+Advised, not ruled: no profiler of ours, and no new command. We say which action, which part
+and which request was slow; the language's own profiler says which line.
+
+- [ ] `kissly trace` tells `handle` from `render`, names each query with its time and how many
+  rows it read, and says how long a request waited behind another. Today `handle` and
+  `render` are one line, and the queries the server runs by itself are not in it.
+- [ ] A slow request that was kept is run again, many times, under the language's own profiler
+  (`kissly replay` with a count). The same request each time, with no traffic needed. Found
+  on a live site only where requests are kept: [recent requests](recent-requests.md).
+- [ ] The same numbers for every language, as the server takes them: nothing is asked of an
+  adapter.
+
 ## Kissly open source ready (owner, 2027-01-01)
 
 "Add a todo get this open source ready. Hide tests and cloud stuff and clo", and then: "And
