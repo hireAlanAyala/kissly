@@ -387,7 +387,7 @@ fn failing() -> Vec<(Vec<u8>, FailureClass, &'static str)> {
         (
             place(case::ASSERTION),
             FailureClass::Assertion,
-            "[handle] .place_order: assertion failed (",
+            "[handle] .place_order: assertion failed: quantity != case::ASSERTION (",
         ),
         (
             place(case::LIMIT),
@@ -407,7 +407,7 @@ fn failing() -> Vec<(Vec<u8>, FailureClass, &'static str)> {
         (
             place(case::CAUGHT),
             FailureClass::Assertion,
-            "[handle] .place_order: assertion failed (",
+            "[handle] .place_order: assertion failed: quantity != case::ASSERTION (",
         ),
         (
             place(case::FORGED),
@@ -442,7 +442,7 @@ fn failing() -> Vec<(Vec<u8>, FailureClass, &'static str)> {
         (
             place(case::CAUGHT_THEN_THREW),
             FailureClass::Assertion,
-            "[handle] .place_order: assertion failed (",
+            "[handle] .place_order: assertion failed: quantity != case::ASSERTION (",
         ),
         (
             place(case::LONG),
@@ -538,11 +538,14 @@ fn a_failed_call_of_each_class_then_one_answered_as_the_first() {
             assert!(process.failed().is_none());
         }
     }
-    // An assertion's place is its file and line, and its message, none.
+    // An assertion's text is what Rust said of it, and its place its file
+    // and line.
     let (_, text) = failure(&answer(&project::TABLE, &failing()[1].0));
     let place = format!("(at {}:{})", project::FILE, project::ASSERT_LINE + 1);
     assert!(
-        text == format!("[handle] .place_order: assertion failed {place}"),
+        text == format!(
+            "[handle] .place_order: assertion failed: quantity != case::ASSERTION {place}"
+        ),
         "{text}"
     );
     let (_, text) = failure(&answer(&project::TABLE, &failing()[2].0));
@@ -554,6 +557,43 @@ fn a_failed_call_of_each_class_then_one_answered_as_the_first() {
     let (_, text) = failure(&answer(&project::TABLE, &failing()[0].0));
     let place = format!("(at {}:{}:", project::FILE, project::THREW_LINE);
     assert!(text.contains(&place), "{text}");
+}
+
+/// What an assertion says is kept: the developer's words, or the two
+/// values. A panic in its condition is not its own: it is `threw`.
+#[test]
+fn an_assertion_keeps_its_words() {
+    let (order, products) = place_rows();
+    let sets: &[&[u8]] = &[&order, &products];
+    let asserted = |quantity| {
+        let call = handle_render(1, project::PLACE_ORDER_VALUE, true, &body(quantity), sets);
+        let (class, text) = failure(&answer(&project::TABLE, &call));
+        let text = text.strip_prefix("[handle] .place_order: ").unwrap();
+        (class, text.to_owned())
+    };
+    let at = |after: u32| format!("(at {}:{}", project::FILE, project::ASSERTED_LINE + after);
+
+    let (class, text) = asserted(case::ASSERT_SAID);
+    assert!(class == FailureClass::Assertion, "{text}");
+    assert!(text == format!("stock is -1 {})", at(0)), "{text}");
+
+    let (class, text) = asserted(case::ASSERT_EQUAL);
+    assert!(class == FailureClass::Assertion, "{text}");
+    let said = "assertion `left == right` failed\n  left: 1\n right: 0";
+    assert!(text == format!("{said} {})", at(1)), "{text}");
+
+    let (class, text) = asserted(case::ASSERT_UNWRAPS);
+    assert!(class == FailureClass::Threw, "{text}");
+    let said = "called `Option::unwrap()` on a `None` value";
+    // With its column, as any other panic.
+    assert!(text.starts_with(&format!("{said} {}:", at(2))), "{text}");
+
+    let (class, text) = asserted(case::ASSERT_LONG);
+    assert!(class == FailureClass::Assertion, "{class:?}");
+    let (message, place) = text.rsplit_once(" (at ").unwrap();
+    assert!(message.chars().all(|c| c == 'é') && at(3).ends_with(&place[..place.len() - 1]));
+    let cut = "[handle] .place_order: ".len() + message.len();
+    assert!(cut <= FAILURE_TEXT_MAX && cut + 2 > FAILURE_TEXT_MAX);
 }
 
 /// A message longer than a failure's text: cut on a character, its place

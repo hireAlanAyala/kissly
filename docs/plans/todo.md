@@ -927,6 +927,14 @@ that does not exist is found when the action runs:
   `worker_names_zig_action`, `action_in_two_languages`). Neutral names.
 - [ ] `annotation_audit.zig` says asserts are not listed for Zig only; Rust's are not
   either.
+- [ ] **In Rust and Zig, a render whose page is not named `page` loses its client
+  code.** With `render(ctx: .., p: &mut Page)`, the calls `p.run(..)` and `p.sig(..)`
+  are not read (`client_literals_rust.zig`, `method_read`; `client_literals_zig.zig`,
+  `call_read`), so the code is not compiled, the build says nothing, and the browser
+  refuses it. TypeScript refuses the name (`render_page_not_named`). Mend it by reading
+  the parameter by its place, not by its name, in every language: not by refusing the
+  name in two more. It waits for the same change to `db`, among the refusals that are
+  too wide. Asked 2027-01-01, from the review of the Rust adapter.
 - [ ] The page of build errors shows another language's "help" and not its "why".
 - [ ] **`sql_parameters_not_list` can show the wrong line to write.** For a list that
   comes from a function, `stock_values(a, b)`, it shows `[stock_values(a, b)]`, a

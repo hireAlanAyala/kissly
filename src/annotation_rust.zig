@@ -55,14 +55,50 @@ pub const Token = struct {
 
     pub const Tag = enum { name, lifetime, number, text, character, punctuation };
 
+    /// As the source has it, but for a name: one written `r#name` is the
+    /// same name as `name`, and is that here, unless it is a word of the
+    /// language, which is a name only with its `r#`. So a name is always
+    /// one text, equal to no word of the language, and as Rust takes it.
     pub fn text(token: Token, source: []const u8) []const u8 {
-        return source[token.start..token.end];
+        const written = source[token.start..token.end];
+        if (token.tag != .name or !std.mem.startsWith(u8, written, "r#")) return written;
+        const plain = name_plain(written);
+        return if (keyword(plain)) written else plain;
     }
 
     pub fn is(token: Token, source: []const u8, word: []const u8) bool {
         return token.tag != .text and std.mem.eql(u8, token.text(source), word);
     }
 };
+
+/// A name without the `r#` it may be written with: as the page, a column or
+/// a request's JSON has it.
+pub fn name_plain(name: []const u8) []const u8 {
+    return if (std.mem.startsWith(u8, name, "r#")) name[2..] else name;
+}
+
+/// A name as Rust code writes it: `r#type` for `type`.
+pub fn name_code(arena: std.mem.Allocator, plain: []const u8) Error![]const u8 {
+    if (!keyword(plain)) return plain;
+    return std.fmt.allocPrint(arena, "r#{s}", .{plain});
+}
+
+/// Rust's own words, which name no module, function or constant, and a
+/// field only as `r#word`.
+const keywords = [_][]const u8{
+    "abstract", "as",    "async",  "await",  "become", "box",     "break",    "const",
+    "continue", "crate", "do",     "dyn",    "else",   "enum",    "extern",   "false",
+    "final",    "fn",    "for",    "gen",    "if",     "impl",    "in",       "let",
+    "loop",     "macro", "match",  "mod",    "move",   "mut",     "override", "priv",
+    "pub",      "ref",   "return", "self",   "static", "struct",  "super",    "trait",
+    "true",     "try",   "type",   "typeof", "unsafe", "unsized", "use",      "virtual",
+    "where",    "while", "yield",
+};
+
+pub fn keyword(name: []const u8) bool {
+    for (keywords) |word| if (std.mem.eql(u8, word, name)) return true;
+    return false;
+}
 
 /// The tokens of Rust source, comments left out. `::`, `->` and `=>` are
 /// one token each; every other punctuation mark is a token of its own, so
@@ -88,7 +124,9 @@ pub fn tokens_read(arena: std.mem.Allocator, source: []const u8) Error![]const T
             at = end;
             continue;
         } else if (name_start(char)) name: {
-            var end = at + 1;
+            const raw = rest.len > 2 and std.mem.startsWith(u8, rest, "r#") and
+                name_start(rest[2]);
+            var end = at + @as(usize, if (raw) 3 else 1);
             while (end < source.len and name_char(source[end])) end += 1;
             try tokens.append(.{ .tag = .name, .start = @intCast(at), .end = @intCast(end) });
             break :name end;
@@ -237,7 +275,12 @@ pub fn text_read(arena: std.mem.Allocator, literal: []const u8) Error!TextRead {
     var at = start;
     while (at < end) {
         const from = at;
-        if (raw or literal[at] != '\\') {
+        // A line end as Windows writes it is `\n` to the Rust compiler, in a
+        // raw text too.
+        if (std.mem.startsWith(u8, literal[at..end], "\r\n")) {
+            try value.append('\n');
+            at += 2;
+        } else if (raw or literal[at] != '\\') {
             try value.append(literal[at]);
             at += 1;
         } else {
@@ -305,9 +348,15 @@ fn escape_read(text: []const u8, start: usize, value: *std.ArrayList(u8)) Error!
 // =====================================================================
 
 pub const Field = struct {
+    /// As Rust code names it: `r#type` for one called `type`.
     name: []const u8,
     /// Its type, as the tokens between.
     type: Range,
+
+    /// Its name as a column's, a key's or a JSON member's: `type`.
+    pub fn key(field: Field) []const u8 {
+        return name_plain(field.name);
+    }
 };
 
 /// Tokens, from `start` to before `end`.
@@ -643,7 +692,8 @@ pub fn status_enum(file: *const File, header: Header) ?*const Enum {
 }
 
 /// `NotFound` as the status it is to the server: `not_found`.
-pub fn status_name(arena: std.mem.Allocator, variant: []const u8) Error![]const u8 {
+pub fn status_name(arena: std.mem.Allocator, written: []const u8) Error![]const u8 {
+    const variant = name_plain(written);
     var name = std.ArrayList(u8).init(arena);
     for (variant, 0..) |char, at| {
         if (!std.ascii.isUpper(char)) {
@@ -674,8 +724,9 @@ fn function_of(ann: *const Annotation) ?@FieldType(@TypeOf(ann.binding), "functi
 /// Mark every annotation of a Rust file as one that runs beside the
 /// server, hold each file to the rules of workers
 /// (`annotation_rust_workers.zig`), and give each prefetch the names of
-/// its reads: the fields, in their order, of the struct it returns, each
-/// an `Option` of a row or a `Vec` of rows.
+/// its reads: the fields of the struct it returns, each an `Option` of a
+/// row or a `Vec` of rows, in the order the body's struct literal writes
+/// them (`keys_ordered`).
 pub fn place(
     arena: std.mem.Allocator,
     diagnostics: *diagnostic.List,
@@ -715,18 +766,51 @@ pub fn place(
                 const span = file.span_of(field.type);
                 diagnostics.add(diagnostic.make(.prefetch_field_unread, ann.file_index, span, .{
                     .annotation = ann.span,
-                    .name = field.name,
+                    .name = field.key(),
                 }));
                 break;
             }
-            key.* = .{ .key = field.name, .mode = if (one) .query else .query_all };
-        } else ann.prefetch_keys = keys;
+            key.* = .{ .key = field.key(), .mode = if (one) .query else .query_all };
+        } else ann.prefetch_keys = try keys_ordered(arena, &file, ann, keys) orelse keys;
     }
     // Helpers too: a worker is started in no file but its handle's.
     for (files, 0..) |file, index| {
         if (!rust_file(file.path)) continue;
         try workers.uses_check(arena, diagnostics, @intCast(index), file, annotations);
     }
+}
+
+/// `keys`, which are in the struct's order, in the order its literal
+/// writes the fields: Rust runs the reads in that one, and it is free. Null
+/// when the body ends with no literal of just these fields, which is
+/// refused where the reads are read (`prefetch_reads`), or by the Rust
+/// compiler.
+fn keys_ordered(
+    arena: std.mem.Allocator,
+    file: *const File,
+    prefetch: *const Annotation,
+    keys: []const PrefetchKey,
+) Error!?[]const PrefetchKey {
+    const function = prefetch.binding.function;
+    const header = try header_read(arena, file, function.header) orelse return null;
+    const fields = try literal_fields(arena, file, prefetch, header) orelse return null;
+    if (fields.len != keys.len) return null;
+    const ordered = try arena.alloc(PrefetchKey, keys.len);
+    for (fields, ordered, 0..) |field, *ordered_key, index| {
+        const name = field_name(file, field) orelse return null;
+        ordered_key.* = for (keys) |key| {
+            if (std.mem.eql(u8, key.key, name)) break key;
+        } else return null;
+        for (ordered[0..index]) |before| if (std.mem.eql(u8, before.key, name)) return null;
+    }
+    return ordered;
+}
+
+/// The key a field of a struct literal is given a value for, `name: value`.
+fn field_name(file: *const File, field: Range) ?[]const u8 {
+    if (field.len() < 3 or !file.is(field.start + 1, ":")) return null;
+    if (file.tokens[field.start].tag != .name) return null;
+    return name_plain(file.word(field.start));
 }
 
 /// Whether a field's `Option` or `Vec` holds what may name a row. A path
@@ -839,11 +923,12 @@ pub const Read = struct {
     arguments: [2]Range,
 };
 
-/// The reads of a prefetch, one for each field of the struct it returns,
-/// in the fields' order. The SDK holds a prefetch to this shape, and so
-/// does the build: the body ends with the struct, written out, each of
-/// its fields one `db.query(..)` or `db.query_all(..)`, and nothing before
-/// it reads or returns. Null for any other body.
+/// The reads of a prefetch, one for each of its keys, in their order, which
+/// is the order Rust runs them in (`keys_ordered`). The SDK holds a
+/// prefetch to this shape, and so does the build: the body ends with the
+/// struct, written out, each of its fields one `db.query(..)` or
+/// `db.query_all(..)`, and nothing before it reads or returns. Null for
+/// any other body.
 pub fn prefetch_reads(
     arena: std.mem.Allocator,
     file: *const File,
@@ -854,8 +939,32 @@ pub fn prefetch_reads(
     if (header.parameters.len != 2) return null;
     const db = header.parameters[1].name;
     const keys = prefetch.prefetch_keys;
+    const fields = try literal_fields(arena, file, prefetch, header) orelse return null;
+    if (fields.len != keys.len) return null;
 
-    const body = body_range(file, function.body);
+    const reads = try arena.alloc(Read, keys.len);
+    for (fields, keys, reads) |field, key, *read| {
+        const name = field_name(file, field) orelse return null;
+        if (!std.mem.eql(u8, name, key.key)) return null;
+        const value: Range = .{ .start = field.start + 2, .end = field.end };
+        read.* = try read_of(arena, file, value, db) orelse return null;
+        if ((read.mode == .query) != (key.mode == .query)) return null;
+    }
+    return reads;
+}
+
+/// The fields of the struct literal that a prefetch's body ends with, as
+/// they are written; null for a body that ends with none, or that reads or
+/// returns before it.
+fn literal_fields(
+    arena: std.mem.Allocator,
+    file: *const File,
+    prefetch: *const Annotation,
+    header: Header,
+) Error!?[]const Range {
+    if (header.parameters.len != 2) return null;
+    const db = header.parameters[1].name;
+    const body = body_range(file, prefetch.binding.function.body);
     const returned = file.named(header.returned) orelse return null;
     // The struct is what the body ends with. What stands before it may
     // fail the request, and neither reads nor returns.
@@ -878,20 +987,7 @@ pub fn prefetch_reads(
         if (file.is(before, db) or file.is(before, "return")) return null;
     }
     const inner: Range = .{ .start = at + 2, .end = body.end - 1 };
-    const fields = try file.parts(arena, inner, false);
-    if (fields.len != keys.len) return null;
-
-    const reads = try arena.alloc(Read, keys.len);
-    for (keys, reads) |key, *read| {
-        const value = for (fields) |field| {
-            if (field.len() < 3 or !file.is(field.start + 1, ":")) return null;
-            if (!file.is(field.start, key.key)) continue;
-            break Range{ .start = field.start + 2, .end = field.end };
-        } else return null;
-        read.* = try read_of(arena, file, value, db) orelse return null;
-        if ((read.mode == .query) != (key.mode == .query)) return null;
-    }
-    return reads;
+    return try file.parts(arena, inner, false);
 }
 
 /// `db.query("SELECT ...", params![...])`, and nothing round it.
@@ -1019,7 +1115,7 @@ fn param_read(file: *const File, range: Range, ctx: []const u8) ?ParamSpec {
     }
     if (range.len() != 5 or !file.is(at + 2, "data") or !file.is(at + 3, ".")) return null;
     if (file.tokens[at + 4].tag != .name) return null;
-    return .{ .source = .body_field, .field = file.word(at + 4), .int_val = 0 };
+    return .{ .source = .body_field, .field = name_plain(file.word(at + 4)), .int_val = 0 };
 }
 
 fn route_trace_for(
@@ -1134,6 +1230,10 @@ test "text_read: each byte of a text is at its place in the literal" {
         .{ "\"\\x41\\u{e9}!\"", "A\u{e9}!", &.{ 1, 5, 5, 11 } },
         .{ "r#\"a\"\\n\"#", "a\"\\n", &.{ 3, 4, 5, 6 } },
         .{ "\"\"", "", &.{} },
+        // Windows' line end is one `\n`, and a `\r` alone is kept.
+        .{ "\"a\r\nb\rc\"", "a\nb\rc", &.{ 1, 2, 4, 5, 6 } },
+        .{ "r#\"a\r\nb\"#", "a\nb", &.{ 3, 4, 6 } },
+        .{ "\"a\\\r\n  b\\r\\n\"", "ab\r\n", &.{ 1, 7, 8, 10 } },
     }) |case| {
         const literal, const value, const offsets = case;
         const read = (try text_read(arena, literal)).text;
@@ -1189,6 +1289,33 @@ test "file: structs, enums and a header" {
     const arguments = try type_arguments(arena, &file, header.parameters[0].type);
     try testing.expectEqual(@as(usize, 2), arguments.len);
     try testing.expectEqualStrings("Prefetched", file.text(arguments[1]));
+}
+
+test "file: a name written with r#" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const source =
+        \\pub struct r#Row { pub r#type: String, r#name: String }
+        \\fn f(r#in: u8) { let r#struct = Inner { r#type: r#"r#a"# }; }
+        \\pub enum Status { Ok }
+    ;
+    const file = try file_read(arena, source);
+    // No name is taken for a word of the language: one struct, one enum.
+    try testing.expectEqual(1, file.structs.len);
+    try testing.expectEqual(1, file.enums.len);
+    const fields = file.struct_find("Row").?.fields.?;
+    try testing.expectEqual(2, fields.len);
+    // As the code must write it, and as its column is called.
+    try testing.expectEqualStrings("r#type", fields[0].name);
+    try testing.expectEqualStrings("type", fields[0].key());
+    try testing.expectEqualStrings("name", fields[1].name);
+    try testing.expectEqualStrings("name", fields[1].key());
+    const at = fields[0].type.start - 2;
+    try testing.expectEqualStrings("r#type", file.span_of(.{ .start = at, .end = at + 1 })
+        .text(source));
+    try testing.expect(!file.is(at, "type"));
 }
 
 test "status_name: a variant as its status" {
@@ -1275,17 +1402,18 @@ test "place and plan: a prefetch's keys, its reads and the server's" {
     const prefetch = prefetch_of(annotations);
     for (annotations) |ann| try testing.expect(ann.zig_in_process);
     try testing.expectEqual(@as(usize, 2), prefetch.prefetch_keys.len);
-    try testing.expectEqualStrings("one", prefetch.prefetch_keys[0].key);
-    try testing.expect(prefetch.prefetch_keys[1].mode == .query_all);
+    try testing.expectEqualStrings("many", prefetch.prefetch_keys[0].key);
+    try testing.expect(prefetch.prefetch_keys[0].mode == .query_all);
+    try testing.expect(prefetch.prefetch_keys[1].mode == .query);
     try testing.expectEqual(@as(?scanner.TwoTrips, null), prefetch.two_trips);
-    // In the struct's order, whatever order the code asks in.
+    // In the order the code asks in, whatever order the struct has.
     const queries = prefetch.prefetch_queries;
     try testing.expectEqual(@as(usize, 2), queries.len);
-    try testing.expectEqualStrings("SELECT name FROM a WHERE id = ?1 AND at < ?2", queries[0].sql);
-    try testing.expect(queries[0].params[0].source == .id);
-    try testing.expect(queries[0].params[1].source == .now);
-    try testing.expect(queries[1].params[0].source == .visitor);
-    try testing.expect(prefetch.prefetch_server_queries[0][0] == .path_id);
+    try testing.expectEqualStrings("SELECT name FROM a WHERE id = ?1 AND at < ?2", queries[1].sql);
+    try testing.expect(queries[1].params[0].source == .id);
+    try testing.expect(queries[1].params[1].source == .now);
+    try testing.expect(queries[0].params[0].source == .visitor);
+    try testing.expect(prefetch.prefetch_server_queries[1][0] == .path_id);
 
     var statuses: scanner.StatusSet = .{};
     for (annotations) |*ann| {

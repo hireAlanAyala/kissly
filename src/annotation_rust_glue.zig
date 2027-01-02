@@ -13,7 +13,10 @@
 //!   and a function that hands the lifecycles to the SDK. A struct another
 //!   file uses too, a row or data, has its reader in the glue of the file
 //!   that declares it, which alone reaches its private fields: once,
-//!   whoever uses it;
+//!   whoever uses it. Each name of the glue's own there has a capital
+//!   letter, `rowsOf_order`, which no action's name can have
+//!   (`snake_case_valid`, `annotation_scanner.zig`): the function of an
+//!   action has its name;
 //! - `src/main.rs`: the modules, the table of actions and of workers,
 //!   `main`, and two modules of names, `worker` with a constant for each
 //!   worker and `action` with one for each action a worker names
@@ -207,7 +210,10 @@ fn assertions_write(
     for (0..file.tokens.len) |at| {
         const asserts = file.is(at, "assert") or file.is(at, "assert_eq") or
             file.is(at, "assert_ne");
-        if (asserts and file.is(at + 1, "!")) try lines.append(file.line_of(at));
+        if (!asserts or !file.is(at + 1, "!")) continue;
+        // Each line once: two may stand on one.
+        const line = file.line_of(at);
+        if (lines.getLastOrNull() != line) try lines.append(line);
     }
     if (lines.items.len == 0) return;
     try text.writer().print("        Assertions {{ file: \"src/{s}\", lines: &[", .{relative});
@@ -309,17 +315,18 @@ const Glue = struct {
         };
 
         try glue.print(
-            "pub(crate) fn read_{s}(o: &mut glue::Object) -> " ++
+            "pub(crate) fn readOf_{s}(o: &mut glue::Object) -> " ++
                 "Result<super::{s}, glue::ReadError> {{\n    Ok(super::{s} {{\n",
             .{ name, name, name },
         );
         for (data.fields) |field| {
             const n = field.name;
+            const k = field.key();
             const place = glue.mark(file.line_of(field.type.start));
             const inner = switch (try glue.nested(field)) {
                 .type => |inner| inner,
                 .none => {
-                    try glue.print("        {s}: glue::field(o, \"{s}\")?,{}\n", .{ n, n, place });
+                    try glue.print("        {s}: glue::field(o, \"{s}\")?,{}\n", .{ n, k, place });
                     continue;
                 },
                 .unread, .refused => unreachable,
@@ -327,24 +334,25 @@ const Glue = struct {
             const reader = try glue.data_function(.read, inner.type);
             switch (inner.wrap) {
                 .none => try glue.print("        {s}: glue::field_with(o, \"{s}\", " ++
-                    "|v| glue::object(v, {s}))?,{}\n", .{ n, n, reader, place }),
+                    "|v| glue::object(v, {s}))?,{}\n", .{ n, k, reader, place }),
                 .option => try glue.print("        {s}: glue::field_option_with(o, \"{s}\", " ++
-                    "|v| glue::object(v, {s}))?,{}\n", .{ n, n, reader, place }),
+                    "|v| glue::object(v, {s}))?,{}\n", .{ n, k, reader, place }),
                 .vec => try glue.print("        {s}: glue::field_with(o, \"{s}\", " ++
-                    "|v| glue::vec(v, |v| glue::object(v, {s})))?,{}\n", .{ n, n, reader, place }),
+                    "|v| glue::vec(v, |v| glue::object(v, {s})))?,{}\n", .{ n, k, reader, place }),
             }
         }
         try glue.print("    }})\n}}\n" ++
-            "pub(crate) fn write_{s}(d: &super::{s}, out: &mut glue::Out) {{\n", .{ name, name });
+            "pub(crate) fn writeOf_{s}(d: &super::{s}, out: &mut glue::Out) {{\n", .{ name, name });
         for (data.fields) |field| {
             const n = field.name;
+            const k = field.key();
             const object = "glue::object_write(out, |out| ";
             const place = glue.mark(file.line_of(field.type.start));
             const inner = switch (try glue.nested(field)) {
                 .type => |inner| inner,
                 .none => {
                     try glue.print("    glue::field_write(out, \"{s}\", &d.{s});{}\n", .{
-                        n, n, place,
+                        k, n, place,
                     });
                     continue;
                 },
@@ -353,13 +361,13 @@ const Glue = struct {
             const writer = try glue.data_function(.write, inner.type);
             switch (inner.wrap) {
                 .none => try glue.print("    glue::field_write_with(out, \"{s}\", |out| " ++
-                    object ++ "{s}(&d.{s}, out)));{}\n", .{ n, writer, n, place }),
+                    object ++ "{s}(&d.{s}, out)));{}\n", .{ k, writer, n, place }),
                 .option => try glue.print("    glue::field_write_with(out, \"{s}\", |out| " ++
                     "glue::option_write(out, &d.{s}, |item, out| " ++ object ++
-                    "{s}(item, out))));{}\n", .{ n, n, writer, place }),
+                    "{s}(item, out))));{}\n", .{ k, n, writer, place }),
                 .vec => try glue.print("    glue::field_write_with(out, \"{s}\", |out| " ++
                     "glue::vec_write(out, &d.{s}, |item, out| " ++ object ++
-                    "{s}(item, out))));{}\n", .{ n, n, writer, place }),
+                    "{s}(item, out))));{}\n", .{ k, n, writer, place }),
             }
         }
         try glue.print("}}\n", .{});
@@ -379,7 +387,7 @@ const Glue = struct {
         data: Type,
     ) ![]const u8 {
         const owner = &glue.all[data.file_index];
-        const name = @tagName(what) ++ "_{s}";
+        const name = (if (what == .read) "readOf" else "writeOf") ++ "_{s}";
         if (owner.file_index == glue.file_index) {
             return std.fmt.allocPrint(glue.arena, name, .{data.name});
         }
@@ -403,7 +411,7 @@ const Glue = struct {
         for (row.fields) |field| {
             const n = field.name;
             try glue.print("            {s}: glue::cell(c, \"{s}\")?,{}\n", .{
-                n, n, glue.mark(file.line_of(field.type.start)),
+                n, field.key(), glue.mark(file.line_of(field.type.start)),
             });
         }
         try glue.print("        }})\n    }}\n}}\n", .{});
@@ -548,15 +556,15 @@ const Glue = struct {
         for (read.rows) |row| try glue.row_write(row);
 
         try glue.print(
-            "fn {s}_rows(s: &mut glue::Sets) -> Result<super::{s}, glue::ReadError> {{\n" ++
+            "fn rowsOf_{s}(s: &mut glue::Sets) -> Result<super::{s}, glue::ReadError> {{\n" ++
                 "    Ok(super::{s} {{\n",
             .{ operation, prefetched, prefetched },
         );
         for (keys, 0..) |key, index| try glue.print("        {s}: glue::{s}(s, {d})?,\n", .{
-            key.key, if (key.mode == .query) "one" else "many", index,
+            try rust.name_code(arena, key.key), if (key.mode == .query) "one" else "many", index,
         });
         try glue.print("    }})\n}}\n" ++
-            "fn {s}_status(s: &super::{s}) -> &'static str {{\n    match s {{\n", .{
+            "fn statusOf_{s}(s: &super::{s}) -> &'static str {{\n    match s {{\n", .{
             operation, status.name,
         });
         for (variants) |variant| try glue.print("        super::{s}::{s} => \"{s}\",\n", .{
@@ -586,9 +594,8 @@ const Glue = struct {
                 file.line_of(key_read.call),
             });
         }
-        try glue.print("    ],\n    rows: {s}_rows,\n    status: {s}_status,\n    statuses: &[", .{
-            operation, operation,
-        });
+        try glue.print("    ],\n    rows: rowsOf_{s},\n    status: statusOf_{s},\n" ++
+            "    statuses: &[", .{ operation, operation });
         for (variants, 0..) |variant, index| try glue.print("{s}\"{s}\"", .{
             if (index == 0) "" else ", ", try rust.status_name(arena, variant),
         });
@@ -910,6 +917,104 @@ const test_user =
     \\
 ;
 
+test "glue: no name of its own is one an action can have" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    // Each after something the glue writes for `order`, or for its data.
+    const names = [_][]const u8{
+        "order",      "order_rows", "order_status", "rows_order",
+        "glue_order", "read_order", "write_order",
+    };
+    const types_end = comptime std.mem.indexOf(u8, test_user, "// [route]").?;
+    var code = std.ArrayList(u8).init(arena);
+    // A struct may have a name in small letters: Rust warns, and compiles.
+    try code.appendSlice("pub struct order { name: String }\nstruct Row { id: Id }\n" ++
+        test_user["use crate::list::rows::{Order, Row};\n".len..types_end]);
+    var registry: [names.len]scanner.OperationEntry = undefined;
+    for (names, &registry, 1..) |name, *entry, value| {
+        entry.* = .{ .name = name, .value = @intCast(value) };
+        const action = try std.mem.replaceOwned(u8, arena, test_user[types_end..], "NAME", name);
+        try code.appendSlice(try std.mem.replaceOwned(u8, arena, action, "Order", "order"));
+    }
+    const glues = try test_glues(
+        arena,
+        &.{.{ .path = "src/a.rs", .code = code.items }},
+        &registry,
+    );
+
+    const text = glues[0].text.items;
+    for (names) |name| {
+        const function = try std.fmt.allocPrint(arena, "pub fn {s}(call: ", .{name});
+        try testing.expectEqual(1, std.mem.count(u8, text, function));
+    }
+    // Every function and constant of the file, each of one name.
+    var seen = std.StringHashMap(void).init(arena);
+    var words = std.mem.tokenizeAny(u8, text, " \n(:<");
+    while (words.next()) |word| {
+        const declares = std.mem.eql(u8, word, "fn") or std.mem.eql(u8, word, "static");
+        if (!declares) continue;
+        const name = words.next().?;
+        // The one of each `impl`.
+        if (std.mem.eql(u8, name, "read")) continue;
+        errdefer std.debug.print("{s}\n", .{name});
+        try testing.expect(!(try seen.getOrPut(name)).found_existing);
+    }
+    try testing.expectEqual(names.len * 4 + 2, seen.count());
+}
+
+test "glue: an assertion's line is in the table once" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const file = try rust.file_read(arena,
+        \\fn f(a: u8) {
+        \\    assert!(a > 1); assert!(a > 2); assert_eq!(a, 3);
+        \\    assert_ne!(a, 4);
+        \\}
+        \\
+    );
+    var text = std.ArrayList(u8).init(arena);
+    try assertions_write(arena, &text, &file, "a.rs");
+    try testing.expectEqualStrings(
+        "        Assertions { file: \"src/a.rs\", lines: &[2, 3] },\n",
+        text.items,
+    );
+}
+
+test "glue: a field named by a word of Rust is written as Rust takes it" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var code: []const u8 = "pub struct Order { r#type: String, r#in: Option<Part> }\n" ++
+        "pub struct Part { r#name: String }\nstruct Row { r#type: String }\n" ++
+        test_user["use crate::list::rows::{Order, Row};\n".len..];
+    code = try std.mem.replaceOwned(u8, arena, code, "one: ", "r#match: ");
+    code = try std.mem.replaceOwned(u8, arena, code, "NAME", "ask");
+    const glues = try test_glues(
+        arena,
+        &.{.{ .path = "src/a.rs", .code = code }},
+        &.{.{ .name = "ask", .value = 1 }},
+    );
+    const text = glues[0].text.items;
+    for ([_][]const u8{
+        "r#type: glue::field(o, \"type\")?, ",
+        "r#in: glue::field_option_with(o, \"in\", |v| ",
+        "glue::field_write(out, \"type\", &d.r#type); ",
+        "glue::field_write_with(out, \"in\", |out| glue::option_write(out, &d.r#in, ",
+        " name: glue::field(o, \"name\")?, ",
+        "r#type: glue::cell(c, \"type\")?, ",
+        "r#match: glue::one(s, 0)?,\n",
+        "            name: \"match\",\n",
+    }) |line| {
+        errdefer std.debug.print("{s}\n{s}\n", .{ line, text });
+        try testing.expectEqual(1, std.mem.count(u8, text, line));
+    }
+}
+
 test "glue: a struct that others use is read in its own file's glue, once" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -939,35 +1044,35 @@ test "glue: a struct that others use is read in its own file's glue, once" {
     for (glues[0..2]) |glue| {
         const text = glue.text.items;
         for ([_][]const u8{
-            "    data_read: crate::list::rows::__sdk::read_Order,\n",
-            "    data_write: crate::list::rows::__sdk::write_Order,\n",
+            "    data_read: crate::list::rows::__sdk::readOf_Order,\n",
+            "    data_write: crate::list::rows::__sdk::writeOf_Order,\n",
             "glue::Glue<super::Order, super::Prefetched, super::Status>",
         }) |line| try testing.expectEqual(1, std.mem.count(u8, text, line));
-        for ([_][]const u8{ "fn read_", "fn write_", "impl glue::Row" }) |written| {
+        for ([_][]const u8{ "fn readOf_", "fn writeOf_", "impl glue::Row" }) |written| {
             try testing.expectEqual(0, std.mem.count(u8, text, written));
         }
     }
     // Its own has each once, at its own lines, and names the third file's.
     for ([_][]const u8{
-        "pub(crate) fn read_Order(o: &mut glue::Object) -> " ++
+        "pub(crate) fn readOf_Order(o: &mut glue::Object) -> " ++
             "Result<super::Order, glue::ReadError> {\n",
-        "pub(crate) fn write_Order(d: &super::Order, out: &mut glue::Out) {\n",
+        "pub(crate) fn writeOf_Order(d: &super::Order, out: &mut glue::Out) {\n",
         "impl glue::Row for super::Row {\n",
         "id: glue::cell(c, \"id\")?, // src/list/rows.rs:2\n",
         "        name: glue::field(o, \"name\")?, // src/list/rows.rs:4\n",
-        "glue::object(v, crate::parts::__sdk::read_Part))?, // src/list/rows.rs:5\n",
-        "glue::object(v, crate::parts::__sdk::read_Part))?, // src/list/rows.rs:6\n",
-        "glue::object(v, crate::parts::__sdk::read_Part)))?, // src/list/rows.rs:7\n",
-        "glue::object(v, read_Order)))?, // src/list/rows.rs:8\n",
-        "crate::parts::__sdk::write_Part(&d.first, out))); // src/list/rows.rs:5\n",
-        "crate::parts::__sdk::write_Part(item, out)))); // src/list/rows.rs:6\n",
-        "crate::parts::__sdk::write_Part(item, out)))); // src/list/rows.rs:7\n",
-        "write_Order(item, out)))); // src/list/rows.rs:8\n",
+        "glue::object(v, crate::parts::__sdk::readOf_Part))?, // src/list/rows.rs:5\n",
+        "glue::object(v, crate::parts::__sdk::readOf_Part))?, // src/list/rows.rs:6\n",
+        "glue::object(v, crate::parts::__sdk::readOf_Part)))?, // src/list/rows.rs:7\n",
+        "glue::object(v, readOf_Order)))?, // src/list/rows.rs:8\n",
+        "crate::parts::__sdk::writeOf_Part(&d.first, out))); // src/list/rows.rs:5\n",
+        "crate::parts::__sdk::writeOf_Part(item, out)))); // src/list/rows.rs:6\n",
+        "crate::parts::__sdk::writeOf_Part(item, out)))); // src/list/rows.rs:7\n",
+        "writeOf_Order(item, out)))); // src/list/rows.rs:8\n",
     }) |line| {
         errdefer std.debug.print("{s}\n{s}\n", .{ line, glues[2].text.items });
         try testing.expectEqual(1, std.mem.count(u8, glues[2].text.items, line));
     }
     const parts = glues[3].text.items;
-    try testing.expectEqual(1, std.mem.count(u8, parts, "pub(crate) fn read_Part("));
-    try testing.expectEqual(1, std.mem.count(u8, parts, "pub(crate) fn write_Part("));
+    try testing.expectEqual(1, std.mem.count(u8, parts, "pub(crate) fn readOf_Part("));
+    try testing.expectEqual(1, std.mem.count(u8, parts, "pub(crate) fn writeOf_Part("));
 }

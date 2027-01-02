@@ -114,8 +114,8 @@ fn status(s: &Status) -> &'static str {
 const SQL: &str = "SELECT id FROM todos WHERE title = ?1";
 // The line of each prefetch's `query` in this file: the plan's.
 const ADD_TODO_LINE: u32 = 54;
-const COUNT_LINE: u32 = 420;
-const SWEEP_LINE: u32 = 479;
+const COUNT_LINE: u32 = 419;
+const SWEEP_LINE: u32 = 478;
 
 static ADD_TODO: Glue<AddTodo, Prefetched, Status> = Glue {
     action: "add_todo",
@@ -211,7 +211,6 @@ fn a_request_through_its_four_phases() {
     phases_of(add_todo, |phases| {
         let plan = phases.plan();
         assert!(plan.action == "add_todo" && plan.keys == ADD_TODO.keys);
-        assert!(plan.statuses == ["ok", "taken"]);
         assert!(plan.routes && plan.renders);
 
         let route = Route {

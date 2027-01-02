@@ -100,6 +100,10 @@ pub mod case {
     pub const RENDER_NOTHING: i64 = 116;
     pub const RENDER_LIMIT: i64 = 117;
     pub const RENDER_SIGNAL: i64 = 118;
+    pub const ASSERT_SAID: i64 = 119;
+    pub const ASSERT_EQUAL: i64 = 120;
+    pub const ASSERT_UNWRAPS: i64 = 121;
+    pub const ASSERT_LONG: i64 = 122;
 }
 
 fn positive(quantity: i64) {
@@ -107,6 +111,19 @@ fn positive(quantity: i64) {
     assert!(quantity != case::ASSERTION);
 }
 pub const ASSERT_LINE: u32 = line!() - 3;
+
+/// An `assert!` with the developer's words, one of two values, one whose
+/// condition panics before it is known, and one with a long message.
+fn asserted(quantity: i64, products: &[Product]) {
+    let stock = case::ASSERT_SAID - quantity - 1;
+    let long = "é".repeat(LONG_MESSAGE / 2);
+    let taken = i64::from(quantity == case::ASSERT_EQUAL);
+    assert!(stock != -1, "stock is {stock}");
+    assert_eq!(taken, 0);
+    assert!(quantity != case::ASSERT_UNWRAPS || products.get(9).unwrap().price_cents > 0);
+    assert!(quantity != case::ASSERT_LONG, "{long}");
+}
+pub const ASSERTED_LINE: u32 = line!() - 5;
 
 /// An index out of range, on the line `THREW_LINE`.
 fn threw(products: &[Product]) -> i64 {
@@ -129,6 +146,7 @@ fn place_handle(ctx: &HandleCtx<PlaceOrder, Prefetched>, db: &mut WriteDb) -> Ou
     let quantity = ctx.data.items.first().map_or(0, |line| line.quantity);
     positive(quantity);
     let products = &ctx.prefetched.products;
+    asserted(quantity, products);
     let write = |db: &mut WriteDb| db.execute("DELETE FROM holds", params![], Written::default());
     match quantity {
         case::THREW => _ = threw(products),
@@ -462,7 +480,14 @@ static ASSERTIONS: &[Assertions] = &[
     },
     Assertions {
         file: FILE,
-        lines: &[ASSERT_LINE, ASSERT_LINE + 1],
+        lines: &[
+            ASSERT_LINE,
+            ASSERT_LINE + 1,
+            ASSERTED_LINE,
+            ASSERTED_LINE + 1,
+            ASSERTED_LINE + 2,
+            ASSERTED_LINE + 3,
+        ],
     },
 ];
 

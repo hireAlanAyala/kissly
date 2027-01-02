@@ -7,5 +7,5 @@ version = 0.1.0
 # body_max = 4096
 # failures_max: how many failures the server keeps, the newest ones (0 to 16384; default 256, which take 130 MB of disk).
 # failures_max = 256
-# unit_tests: the command of the tests of plain functions, which are in the function's own file. `check` runs it beside the tests of tests/, with the compiler it has.
-# unit_tests = cargo test
+# unit_tests: the command of the tests of plain functions, which are in the function's own file. `check` runs it beside the tests of tests/; the package it names is the one `build`, `dev` and `check` write.
+# unit_tests = cargo test --manifest-path framework/rust/Cargo.toml

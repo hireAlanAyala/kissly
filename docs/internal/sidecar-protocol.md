@@ -780,7 +780,11 @@ message or the type, which a handler can make itself. The mark stays when
 the function's name is put before the text. An assertion the handler
 caught still fails the CALL: the adapter keeps it and answers with it
 when the function ends. The text is `assertion failed`, and the place is
-the line that called `assert`.
+the line that called `assert`. Rust's `assert!` is the language's own: the
+adapter knows it by its line, which the build read, and the text is what
+the panic said (`assertion failed: n >= 0`, or the developer's words). What
+that cannot tell apart is beside the code
+(`packages/rust/sdk/src/boundary.rs`, `assertion_said`).
 
 A sidecar that sends `failure` is alive and ran the request, so the
 same request fails the same way: the client is told trying again will

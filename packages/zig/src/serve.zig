@@ -12,7 +12,9 @@
 //! whole and whose args are cut is the adapter's to refuse, with an answer.
 //!
 //! A failure's reason is not printed: the server logs it with the
-//! request's reference, and twice would read as two failures.
+//! request's reference, and twice would read as two failures. Nor is why
+//! this process could not start, when the server asks for that in a file
+//! (`start_failure_say`).
 //!
 //! One process, one CALL at a time. The server starts this program for
 //! requests and, for a project with a worker, again for workers
@@ -61,6 +63,13 @@ const store_wait_step_ms = 50;
 /// a path of at most 108 bytes in it, and room for twice that.
 const refusal_size_max = 512;
 
+/// The environment variable that names the file the server made for why
+/// this process could not start (`src/dte/start_failure.zig`).
+const start_failure_variable = "FRAMEWORK_START_FAILURE";
+/// The most bytes of a reason: the core's words, or this file's, and the
+/// "serve: " before them. The server reads up to 8 KiB.
+const start_failure_size_max = refusal_size_max + 64;
+
 /// Serve until the server closes its socket, and return the code to exit
 /// with: 1, as the TypeScript adapter's. A process with no server to serve
 /// has not done what it was started for, whoever closed.
@@ -68,8 +77,8 @@ pub fn serve(comptime Adapter: type, comptime Runner: type) u8 {
     const opened = open() orelse return 1;
     const core = opened.core;
     if (opened.worker and Runner.workers_count == 0) {
-        std.debug.print("serve: this project has no [worker], and this process was started " ++
-            "as one of workers (FRAMEWORK_ROLE)\n", .{});
+        start_failure_say("this project has no [worker], and this process was started as " ++
+            "one of workers (FRAMEWORK_ROLE)");
         return 1;
     }
     var frame: ?*c.sidecar_frame = null;
@@ -125,7 +134,7 @@ fn open() ?Opened {
     switch (c.sidecar_open(&options, &core)) {
         c.SIDECAR_OK => {},
         c.SIDECAR_REFUSED => {
-            std.debug.print("serve: {s}\n", .{std.mem.sliceTo(&words, 0)});
+            start_failure_say(std.mem.sliceTo(&words, 0));
             return null;
         },
         else => unreachable,
@@ -134,6 +143,28 @@ fn open() ?Opened {
     expect_ok(c.sidecar_info_read(core, &info));
     assert(info.role == c.SIDECAR_ROLE_REQUESTS or info.role == c.SIDECAR_ROLE_WORKER);
     return .{ .core = core.?, .worker = info.role == c.SIDECAR_ROLE_WORKER };
+}
+
+/// Leave why this process could not start with the server that started it,
+/// in the file it made, which it reads as this process ends and says once,
+/// however many starts fail for it. One that is not there (no server that
+/// makes one, or another file system) is not made, and the reason is
+/// printed.
+fn start_failure_say(why: []const u8) void {
+    assert(why.len <= refusal_size_max);
+    var buffer: [start_failure_size_max]u8 = undefined;
+    const text = std.fmt.bufPrint(&buffer, "serve: {s}\n", .{why}) catch unreachable;
+    if (std.posix.getenv(start_failure_variable)) |path| {
+        if (start_failure_write(path, text)) return else |_| {} // Printed instead.
+    }
+    std.debug.print("{s}", .{text});
+}
+
+fn start_failure_write(path: []const u8, text: []const u8) !void {
+    const file = try std.fs.cwd().openFile(path, .{ .mode = .write_only });
+    defer file.close();
+
+    try file.writeAll(text);
 }
 
 fn call_serve(comptime Adapter: type, core: *c.sidecar_core, call: *const c.sidecar_call) void {

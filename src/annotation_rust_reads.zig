@@ -41,8 +41,8 @@ pub const Action = struct {
     render: ?*const Annotation,
     /// The struct of its data; null for `NoData`.
     data: ?Type,
-    /// The struct its prefetch returns, and its reads in its fields' order,
-    /// each with its SQL and its parameters.
+    /// The struct its prefetch returns, and its reads in the order of the
+    /// prefetch's keys, each with its SQL and its parameters.
     prefetched: []const u8,
     reads: []const rust.Read,
     /// The structs of its rows, one for each read.
@@ -362,7 +362,11 @@ fn prefetched_read(
     };
     assert(reads.len == fields.len);
     const rows = try arena.alloc(Type, fields.len);
-    for (fields, reads, rows) |field, read, *row| {
+    for (prefetch.prefetch_keys, reads, rows) |key, read, *row| {
+        // The keys are this struct's fields, in the order the reads run in.
+        const field = for (fields) |field| {
+            if (std.mem.eql(u8, field.key(), key.key)) break field;
+        } else unreachable;
         const named = file.inner_of(field.type, "Option") orelse file.inner_of(field.type, "Vec").?;
         row.* = switch (try row_read(project, prefetch, named, field.type)) {
             .read => |read_into| read_into,
@@ -404,29 +408,13 @@ fn body_last(file: *const File, prefetch: *const Annotation) Span {
 // Names
 // =====================================================================
 
-/// Rust's own words, which name no module, function or constant.
-const keywords = [_][]const u8{
-    "abstract", "as",    "async",  "await",  "become", "box",     "break",    "const",
-    "continue", "crate", "do",     "dyn",    "else",   "enum",    "extern",   "false",
-    "final",    "fn",    "for",    "gen",    "if",     "impl",    "in",       "let",
-    "loop",     "macro", "match",  "mod",    "move",   "mut",     "override", "priv",
-    "pub",      "ref",   "return", "self",   "static", "struct",  "super",    "trait",
-    "true",     "try",   "type",   "typeof", "unsafe", "unsized", "use",      "virtual",
-    "where",    "while", "yield",
-};
-
-fn keyword(name: []const u8) bool {
-    for (keywords) |word| if (std.mem.eql(u8, word, name)) return true;
-    return false;
-}
-
 fn module_word(name: []const u8) bool {
     if (name.len == 0 or std.ascii.isDigit(name[0])) return false;
     for (name) |char| {
         const good = std.ascii.isLower(char) or std.ascii.isDigit(char) or char == '_';
         if (!good) return false;
     }
-    return !std.mem.eql(u8, name, "_") and !keyword(name);
+    return !std.mem.eql(u8, name, "_") and !rust.keyword(name);
 }
 
 /// What the glue's own module in each file is called.
@@ -486,7 +474,7 @@ fn names_check(
         }, .{ .annotation = null, .name = wrong }));
     }
     for (scan.annotations) |ann| {
-        if (!rust.rust_file(ann.file) or !keyword(ann.operation)) continue;
+        if (!rust.rust_file(ann.file) or !rust.keyword(ann.operation)) continue;
         diagnostics.add(
             scanner.annotation_diagnostic(.action_name_reserved, ann, ann.operation),
         );
@@ -666,6 +654,17 @@ test "reads: each thing the glue cannot be written from is said at its own text"
                 "-> Prefetched {\n    Prefetched { order: db.query(\"SELECT 1\", &given), " ++
                 "all: db.query_all(\"SELECT 1\", params![]) }\n}\n",
         }, .said = "rust_parameters_unread: &given" },
+        // A read is held against the field it is given to, in any order: the
+        // first is `all`, whose rows are of no struct that is read.
+        .{ .parts = .{
+            .types = "pub struct NewOrder { name: String }\nstruct Bad(Id);\n" ++
+                "struct Row { id: Id }\n" ++
+                "pub struct Prefetched { order: Option<Row>, all: Vec<Bad> }\n" ++
+                "pub enum Status { Ok, SoldOut }\n",
+            .prefetch = "pub fn prefetch(ctx: &PrefetchCtx<NewOrder>, db: &mut PrefetchDb) " ++
+                "-> Prefetched {\n    Prefetched { all: db.query_all(ALL, params![]), " ++
+                "order: db.query(\"SELECT 1\", params![]) }\n}\n",
+        }, .said = "rust_row_unread: Vec<Bad>" },
         // Said already, and once.
         .{ .parts = .{
             .prefetch = "pub fn prefetch(ctx: &PrefetchCtx<NewOrder>) -> Row2 { a }\n",

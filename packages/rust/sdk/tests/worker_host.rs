@@ -318,6 +318,10 @@ fn a_run_that_replaces_the_hook_ends_the_process() {
     assert!(ran.status.success(), "{:?}", ran.status);
     let (class, text) = failure(&ran.answers[0]);
     assert!(class == FailureClass::Assertion, "{text}");
+    assert!(
+        text.contains("assertion failed: quantity != case::ASSERTION (at "),
+        "{text}"
+    );
     assert!(ran.answers[1] == fresh);
 }
 

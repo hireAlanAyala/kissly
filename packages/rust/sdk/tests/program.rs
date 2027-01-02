@@ -8,7 +8,8 @@
 //! - `worker-run`: a worker's runs, commanded and said in lines on the
 //!   descriptor `FRAMEWORK_WORKER_RUN_FD` names, as `kissly check` runs
 //!   them;
-//! - `serve` with no server: the core's own words for why, and 1;
+//! - `serve` with no server: the core's own words for why, and 1, printed
+//!   or in the file `FRAMEWORK_START_FAILURE` names;
 //! - started any other way: what it takes, and 2.
 
 mod json;
@@ -45,6 +46,7 @@ fn run(arguments: &str, environment: &[(&str, &str)], input: &[u8]) -> Output {
         .env_remove("SOCK")
         .env_remove("FRAMEWORK_REPLAY_FD")
         .env_remove("FRAMEWORK_WORKER_RUN_FD")
+        .env_remove("FRAMEWORK_START_FAILURE")
         .envs(environment.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -290,6 +292,28 @@ fn serve_with_no_server_says_the_cores_words() {
         said.starts_with("serve: ") && said.contains("SHM"),
         "{said}"
     );
+}
+
+/// Why it cannot start is left in the server's file, when there is one,
+/// and not printed; the file is never made.
+#[test]
+fn serve_leaves_why_it_cannot_start_with_the_server() {
+    let name = format!("framework-start-failure-{}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    _ = std::fs::remove_file(&path);
+    let environment = [("FRAMEWORK_START_FAILURE", path.to_str().unwrap())];
+
+    let missing = run("serve", &environment, b"");
+    assert!(missing.status.code() == Some(1), "{missing:?}");
+    assert!(missing.stderr.starts_with(b"serve: ") && !path.exists());
+
+    std::fs::write(&path, "").unwrap();
+    let left = run("serve", &environment, b"");
+    let said = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(left.status.code() == Some(1), "{left:?}");
+    assert!(left.stderr.is_empty(), "{left:?}");
+    assert!(said == missing.stderr, "{}", String::from_utf8_lossy(&said));
 }
 
 #[test]

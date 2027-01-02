@@ -138,7 +138,8 @@ function boundFile(project: string, alias: string): string | null {
   return file === null ? null : file[1];
 }
 
-/** `src/send_mail.ts:9:1`, the function of `worker`: for a run that
+/** `src/send_mail.ts:9:1`, where `worker` is declared, whatever form it
+ *  has (the first line of code under its annotation): for a run that
  *  returned and named no action, whose stack holds no line of the
  *  project's. Which of its paths it took is not known: only that one of
  *  them names nothing. Read from the files only when a run has failed so;
@@ -151,7 +152,7 @@ export function workerPlace(worker: string): string {
     const lines = readFileSync(join(project, file), "utf8").split("\n");
     const annotation = lines.findIndex((line) =>
       /^\s*\/\/ \[worker\] \.(\w+)/.exec(line)?.[1] === worker);
-    const start = lines.findIndex((line, at) => at > annotation && /\bfunction\b/.test(line));
+    const start = lines.findIndex((line, at) => at > annotation && !/^\s*(\/\/|$)/.test(line));
     if (annotation < 0 || start < 0) return "";
     return `${file}:${start + 1}:${lines[start].search(/\S/) + 1}`;
   } catch {

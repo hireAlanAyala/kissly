@@ -173,7 +173,7 @@ fn table_check(table: &Table) -> Result<(), String> {
             return Err(format!("{name}: its function hands over .{}", plan.action));
         }
         let routes = operation.kind.routes();
-        if plan.routes != routes || plan.renders != routes || !plan.statuses.contains(&"ok") {
+        if plan.routes != routes || plan.renders != routes {
             return Err(format!(
                 "{name}: its phases are not a {:?}'s",
                 operation.kind

@@ -306,9 +306,10 @@ const Tail = struct {
 };
 
 /// How many tests ran, from the last line that says it as Node's test
-/// tool does, `# tests 12` or `ℹ tests 12`, or as Zig's, `All 12 tests
-/// passed.`. Null when none does: another tool's, of which we say that we
-/// do not know.
+/// tool does, `# tests 12` or `ℹ tests 12`, as Zig's, `All 12 tests
+/// passed.`, or as Rust's, `test result: ok. 12 passed; 0 failed; ...`.
+/// Null when none does: another tool's, of which we say that we do not
+/// know.
 fn tests_count(output: []const u8) ?u64 {
     var found: ?u64 = null;
     var lines = std.mem.splitScalar(u8, output, '\n');
@@ -317,6 +318,12 @@ fn tests_count(output: []const u8) ?u64 {
             if (!std.mem.startsWith(u8, line, start)) continue;
             const number = std.mem.trimRight(u8, line[start.len..], " \r");
             found = std.fmt.parseInt(u64, number, 10) catch continue;
+        }
+        const result = "test result: ok. ";
+        if (std.mem.startsWith(u8, line, result)) {
+            const rest = line[result.len..];
+            const close = std.mem.indexOf(u8, rest, " passed; ") orelse continue;
+            found = std.fmt.parseInt(u64, rest[0..close], 10) catch continue;
         }
         const end = " tests passed.";
         if (std.mem.startsWith(u8, line, "All ") and std.mem.endsWith(u8, line, end)) {
@@ -386,6 +393,8 @@ test "units: how the command ended is one line, and a failure shows what it prin
     _ = try run_expect(long, "echo \"# tests 12\"; echo x >&2", "12 unit tests passed\n");
     _ = try run_expect(long, "echo 'ℹ tests 1'", "1 unit test passed\n");
     _ = try run_expect(long, "echo 'All 4 tests passed.' >&2", "4 unit tests passed\n");
+    _ = try run_expect(long, "echo 'test result: ok. 3 passed; 0 failed; 1 ignored; 0 " ++
+        "measured; 0 filtered out; finished in 0.00s'", "3 unit tests passed\n");
     _ = try run_expect(long, "echo '# tests 0'", "no unit test ran: `node t` found none\n");
     _ = try run_expect(long, "true", "unit tests passed, and `node t` did not say how many\n");
     _ = try run_expect(long, "echo '# tests 3'; echo $TZ >&2; printf last; exit 3", "# tests 3\n" ++
@@ -394,6 +403,23 @@ test "units: how the command ended is one line, and a failure shows what it prin
         "9\n");
     // Its input is empty, and not the terminal's.
     _ = try run_expect(long, "cat; exit 1", "unit tests failed: `node t` exited with 1\n");
+}
+
+test "units: the command named for a language is the one its new project names" {
+    defer _ = testing_arena.reset(.free_all);
+
+    const arena = testing_arena.allocator();
+    for ([_]struct { []const u8, []const u8 }{
+        .{ "ts", command_example },
+        .{ "zig", command_example_zig },
+        .{ "rust", command_example_rust },
+    }) |case| {
+        const folder, const command = case;
+        const path = try std.fmt.allocPrint(arena, "templates/{s}/dot-framework", .{folder});
+        const settings = try std.fs.cwd().readFileAlloc(arena, path, 1 << 16);
+        const line = try std.fmt.allocPrint(arena, "unit_tests = {s}\n", .{command});
+        try testing.expectEqual(1, std.mem.count(u8, settings, line));
+    }
 }
 
 test "units: over its time, the command and what it started are killed" {

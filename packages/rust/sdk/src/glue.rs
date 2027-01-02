@@ -56,7 +56,7 @@ pub struct Glue<D, P, S: 'static> {
     pub action: &'static str,
     pub data_read: fn(&mut Object<'_>) -> Result<D, ReadError>,
     pub data_write: fn(&D, &mut Out),
-    /// The prefetch's queries, in the order of its struct's fields.
+    /// The prefetch's queries, in the order its struct is written out in.
     pub keys: &'static [Key],
     pub rows: fn(&mut Sets<'_, '_>) -> Result<P, ReadError>,
     /// A status's name on the wire.
@@ -216,7 +216,6 @@ pub(crate) trait Runner {
 pub(crate) struct Plan {
     pub action: &'static str,
     pub keys: &'static [Key],
-    pub statuses: &'static [&'static str],
     pub routes: bool,
     pub renders: bool,
 }
@@ -373,7 +372,6 @@ where
         Plan {
             action: self.glue.action,
             keys: self.glue.keys,
-            statuses: self.glue.statuses,
             routes: self.route.is_some(),
             renders: self.render.is_some(),
         }

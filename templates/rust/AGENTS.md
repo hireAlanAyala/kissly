@@ -106,8 +106,8 @@ assert!(refund_cents <= booking.paid_cents - booking.refunded_cents);
 db.execute("INSERT INTO refunds ...", params![ctx.id, refund_cents], Written::default());
 ```
 
-One that does not hold ends the process the action runs in: nothing of the
-action is saved, and the next request is answered by a new one.
+One that does not hold ends the action there: nothing of it is saved, and the
+request is answered with the failure page.
 
 - Assert the rows you were given before you rely on them, and each amount,
   time and count you worked out before you save it.
@@ -137,8 +137,8 @@ rounds, and who gains by it. No short names.
 **Keep the flow plain.** Check, decide, then write, from top to bottom. A
 `handle` fits on a screen, 70 lines at most, and all its decisions are in it:
 a helper works something out and returns it, and changes nothing. Split
-`if (a and b or c)` into cases a reader can tick off. In `handle` and in `render`,
-name every state in a `switch`, with no `else`: the compiler says which one is
+`if a && b || c` into cases a reader can tick off. In `handle` and in `render`,
+name every state in a `match`, with no `_` arm: the compiler says which one is
 missing when a new one is added.
 
 **Work a value out where it is used**, from the rows, not from a second copy
@@ -156,8 +156,9 @@ something you did not expect. Each has a branch and a test.
 **Say why.** A comment gives the reason and the rule's number, not what the
 line does.
 
-**Use `std`, and the project's own files.** Nothing else can be imported.
-Memory is a buffer of a size you chose, in the function that needs it.
+**Use `std`, and the project's own files.** No other crate can be
+used yet, so a worker cannot call its service with an HTTP client crate today.
+A `String` and a `Vec` are fine, made in the function that needs them.
 
 ## Always
 

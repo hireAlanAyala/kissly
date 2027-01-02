@@ -2,8 +2,11 @@
 //! makes it, the files of `src/testdata/rust_workers` are added (a request
 //! that asks a worker for a price, the worker, the action it names, the
 //! one of a run that failed, and a cron), and it is run under `dev`, its
-//! recorded calls are run again, and `check` plays its test. One project
-//! and one test, so that Rust's package is compiled once.
+//! recorded calls are run again, and `check` plays its test.
+//!
+//! A second project (`src/testdata/rust_forms`) is Rust written in the
+//! forms its compiler takes and a build that reads by tokens could miss: it
+//! holds what the build reads of a file to what the SDK finds when it runs.
 //!
 //! It needs `cargo` on the machine (CI: `src/scripts/rust_toolchain.sh`).
 
@@ -25,6 +28,45 @@ fn run(shell: *Shell, folder: []const u8, argv: []const []const u8) !std.process
         .env_map = &shell.env,
         .max_output_bytes = 4 * 1024 * 1024,
     });
+}
+
+/// A `#[test]` beside the function it is of, run by the line that `new`
+/// wrote of it in `.framework`, as a person sets it: without its `#`.
+fn unit_test_write(shell: *Shell, project: []const u8) !void {
+    const arena = shell.arena.allocator();
+    const settings_path = try shell.fmt("{s}/.framework", .{project});
+    const settings = try std.fs.cwd().readFileAlloc(arena, settings_path, 1 << 16);
+    try std.testing.expectEqual(1, std.mem.count(u8, settings, "\n# unit_tests = "));
+    try std.fs.cwd().writeFile(.{
+        .sub_path = settings_path,
+        .data = try std.mem.replaceOwned(
+            u8,
+            arena,
+            settings,
+            "\n# unit_tests = ",
+            "\nunit_tests = ",
+        ),
+    });
+    const source_path = try shell.fmt("{s}/src/list_items.rs", .{project});
+    const source = try std.fs.cwd().readFileAlloc(arena, source_path, 1 << 20);
+    try std.fs.cwd().writeFile(.{ .sub_path = source_path, .data = try std.mem.concat(
+        arena,
+        u8,
+        &.{
+            source,
+            \\
+            \\#[cfg(test)]
+            \\mod tests {
+            \\    use super::*;
+            \\
+            \\    #[test]
+            \\    fn a_list_without_an_item_says_so() {
+            \\        assert!(format!("{:?}", item_list(&[])).contains("No items yet."));
+            \\    }
+            \\}
+            \\
+        },
+    ) });
 }
 
 /// What a mistake in a file is answered with: the build's own words, then
@@ -157,14 +199,18 @@ test "rust project: new, dev with a page, a worker, a failed run and a cron, rep
 
     try mistakes_expect(shell, project);
 
+    try unit_test_write(shell, project);
     const checked = try run(shell, project, &.{"check"});
     errdefer std.debug.print("{s}\n{s}\n", .{ checked.stdout, checked.stderr });
     try std.testing.expectEqual(exited, checked.term);
     try std.testing.expect(std.mem.indexOf(u8, checked.stdout, "1 test passed") != null);
+    try std.testing.expect(std.mem.endsWith(u8, checked.stdout, "\n1 unit test passed\n"));
     // A machine that lets no program make a network of its own runs no
-    // worker's own code, and says so.
+    // worker's own code, and says so. CI's lets one (`ci.yml`, `sysctl`).
     const refused = "note: no worker's own code was run, and workers.txt is as it was: ";
-    if (std.mem.indexOf(u8, checked.stderr, refused) != null) return;
+    if (std.mem.indexOf(u8, checked.stderr, refused) != null) {
+        return if (shell.ci) error.WorkersNotRunInCi else error.SkipZigTest;
+    }
     const list = try tmp.dir.readFileAlloc(arena, "app/workers.txt", 1 << 20);
     errdefer std.debug.print("{s}\n", .{list});
     for ([_][]const u8{
@@ -172,4 +218,52 @@ test "rust project: new, dev with a page, a worker, a failed run and a cron, rep
         "\nprice_item  read  SELECT name FROM items WHERE id = ?1\n",
         "-> priced {\"cents\": 12, \"name\": \"Lamp\"}\n",
     }) |line| try std.testing.expect(std.mem.indexOf(u8, list, line) != null);
+}
+
+test "rust project: the forms Rust may be written in are read as they run" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = shell.arena.allocator();
+    const project = try tmp.dir.realpathAlloc(arena, ".");
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.exec("cp -r src/testdata/rust_forms/. {project}", .{ .project = project });
+    try tmp.dir.writeFile(.{ .sub_path = ".framework", .data = "version = 0.1.0\n" });
+    // As an editor on Windows keeps it: each line ends with `\r\n`.
+    const list = try tmp.dir.readFileAlloc(arena, "src/list_items.rs", 1 << 20);
+    try tmp.dir.writeFile(.{
+        .sub_path = "src/list_items.rs",
+        .data = try std.mem.replaceOwned(u8, arena, list, "\n", "\r\n"),
+    });
+    {
+        var dev = try ProjectServer.start(shell, project);
+        defer dev.stop();
+
+        const lamp = "/items/000000000000000000000000000000a1";
+        const desk = "/items/000000000000000000000000000000a2";
+        const lamp_body = "{\"type\":\"lamp\",\"cents\":50}";
+        const desk_body = "{\"type\":\"desk\",\"cents\":900}";
+        for ([_]struct { path: []const u8, body: ?[]const u8 = null, said: []const u8 }{
+            .{ .path = lamp, .said = "<p id=\"item\">none</p>" },
+            .{ .path = lamp, .body = lamp_body, .said = ">added alike=0<" },
+            .{ .path = desk, .body = desk_body, .said = ">added alike=0<" },
+            .{ .path = desk, .body = desk_body, .said = ">taken alike=1<" },
+            .{ .path = lamp, .said = "<p id=\"item\">lamp dear: desk</p>" },
+            .{ .path = lamp ++ "/status", .said = "<p id=\"status\">found</p>" },
+            .{ .path = "/items", .said = "<p id=\"items\">50 900 total=950</p>" },
+        }) |asked| {
+            const method: std.http.Method = if (asked.body == null) .GET else .POST;
+            const answer = try dev.request(method, asked.path, asked.body);
+            errdefer std.debug.print("{s}\n", .{answer.body});
+            try std.testing.expect(std.mem.indexOf(u8, answer.body, asked.said) != null);
+        }
+    }
+    const again = try run(shell, project, &.{ "replay", "--all" });
+    try project_tests.replay_expect(again, 0, &.{" 0 different; skipped "}, &.{});
 }

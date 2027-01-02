@@ -14,7 +14,10 @@
 //! and its queries wait for the server's answers.
 //!
 //! A failure's reason is not printed by `serve`: the server logs it with
-//! the request's reference, and twice would read as two failures.
+//! the request's reference, and twice would read as two failures. Nor is
+//! why it could not start, when the server asks for that in a file
+//! (`start_failure_say`): the server says it once, however many starts
+//! fail for it.
 
 use std::io::{self, Write as _};
 use std::process::ExitCode;
@@ -23,6 +26,7 @@ use crate::answer::Ready;
 use crate::binding::{Asked, Core, Frame, Role, Stop, Taken, Ticket, answers_file};
 use crate::crc;
 use crate::dispatch::{Process, Table};
+use crate::failure::text_cut;
 use crate::protocol_generated::ProcessRole;
 use crate::replay::replay;
 use crate::worker_host::{Ended, Turns, Unserved, WorkerProcess, WorkerTable};
@@ -52,6 +56,14 @@ const WORKER_RUN_ANSWERS: &str = "FRAMEWORK_WORKER_RUN_FD";
 /// Set to 1 by `kissly check` when it reads what an action printed: it
 /// has said already why the CALL failed.
 const REPLAY_QUIET: &str = "FRAMEWORK_REPLAY_QUIET";
+
+/// The one that names the file the server made for why this process could
+/// not start (`docs/internal/sidecar-protocol.md`, READY).
+const START_FAILURE: &str = "FRAMEWORK_START_FAILURE";
+
+/// The most bytes of that reason: the server reads as many (`size_max`,
+/// `src/dte/start_failure.zig`). Ours are a few lines.
+const START_FAILURE_SIZE_MAX: usize = 8 * 1024;
 
 /// The process replay's READY names: never a live one's.
 const REPLAY_PROCESS: u64 = 1;
@@ -159,12 +171,28 @@ fn replay_command(program: &Program) -> u8 {
     }
 }
 
+/// Leaves why this process could not start with the server that started
+/// it, in the file it made, which it reads as this process ends. One that
+/// is not there (no server that makes one, or another file system) is not
+/// made, and the reason is printed.
+fn start_failure_say(why: &str) {
+    let text = format!("serve: {why}\n");
+    let text = text_cut(&text, START_FAILURE_SIZE_MAX);
+    let left = std::env::var_os(START_FAILURE).is_some_and(|path| {
+        let file = std::fs::OpenOptions::new().write(true).open(path);
+        file.is_ok_and(|mut file| file.write_all(text.as_bytes()).is_ok())
+    });
+    if !left {
+        eprint!("{text}");
+    }
+}
+
 fn serve(program: &Program) -> u8 {
     // Before the tables are checked: the core finds the server first.
     let core = match Core::open() {
         Ok(core) => core,
         Err(why) => {
-            eprintln!("serve: {why}");
+            start_failure_say(&why);
             return SERVED;
         }
     };
@@ -174,8 +202,9 @@ fn serve(program: &Program) -> u8 {
     };
     match served {
         Ok(code) => code,
+        // Each is from before READY: after it nothing is refused so.
         Err(why) => {
-            eprintln!("serve: {why}");
+            start_failure_say(&why);
             SERVED
         }
     }

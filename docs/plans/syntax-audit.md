@@ -1445,6 +1445,10 @@ as the verdict:
    `assert(promise)` are type errors.
 2. **An assertion has no message.** `assert(products.length <=
    items.length)`. Adopted from TigerBeetle, for the reasons below.
+   This is the `assert` our SDK gives. Where the language has its
+   own (Rust's `assert!`), the code inside a handler is the
+   developer's (`packages/kit/ADAPTER.md`): its words are kept, and go
+   where a thrown error's go, never on a visitor's page.
 3. **`unreachable` is removed from the SDK.** The hand-written throw
    that closes a render stays until the source rewriting removes it
    (piece 6, Owed); the build's check that a render covers its

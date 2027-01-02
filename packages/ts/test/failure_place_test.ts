@@ -200,7 +200,17 @@ console.log("the line a route returns its id at:");
     const here = "." + "/";
     writeFileSync(join(project, "framework/handlers.generated.ts"), ["one", "several", "gone"]
       .map((name) => `import { route as route__${name} } from "${here}run/src/${name}.ts";\n`)
-      .join("") + `import { mail as worker__mail } from "${here}run/src/mail.ts";\n`);
+      .join("") + ["mail", "send"].map((name) =>
+        `import { ${name} as worker__${name} } from "${here}run/src/${name}.ts";\n`).join(""));
+    writeFileSync(join(project, "src/send.ts"), `// [worker] .send
+// timeout 30s
+// failed .send_failed
+
+// Sends it.
+  export const send = async (ctx: any) => { helper(ctx); };
+
+function helper(ctx: any) { return ctx.id; }
+`);
     writeFileSync(join(project, "src/mail.ts"), `// [worker] .mail_all
 export async function all() {}
 
@@ -239,6 +249,9 @@ export function route(req: any) {
     check("an action that is not there says none", routeIdPlace("nosuch") === "");
     const unnamed = workerPlace("mail");
     check("a worker that named none: its function", unnamed === "src/mail.ts:7:1", unnamed);
+    const arrow = workerPlace("send");
+    check("one that is no `function`: its own line, not a helper's", arrow === "src/send.ts:6:3",
+      arrow);
     check("a worker that is not there says none", workerPlace("nosuch") === "");
   } finally {
     process.chdir(back);
