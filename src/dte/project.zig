@@ -220,10 +220,8 @@ pub const PrefetchSpec = struct {
 /// Exhaustiveness (every operation has a route) is not checked: worker
 /// operations have none. The scanner validates it.
 ///
-/// Shared route patterns are allowed: handlers disambiguate at run time
-/// (GET /products is list or search, by the `q` query parameter).
-/// Filtering a collection by a query parameter is the same endpoint,
-/// not a sub-resource.
+/// Two routes of one method that take the same addresses are refused
+/// where the table's index is made (`route_table.zig`, `index_of`).
 pub fn routes_check(comptime routes: anytype) void {
     comptime {
         @setEvalBranchQuota(branches_max + routes.len * protocol.route_pattern_max * 4);
