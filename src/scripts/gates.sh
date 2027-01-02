@@ -49,6 +49,12 @@
 #                         real server, each CALL it answered given to the
 #                         Zig one, every byte compared
 #                         (src/adapter_replay.zig)
+#   build test-compiler-app
+#                         CI's test job, on x86-64: the application of
+#                         packages/compiler/ built as a user's project is,
+#                         its own `kissly check`, and the repository's Zig
+#                         projects sent to it as it runs
+#                         (src/compiler_app_test.zig)
 #   build scripts -- coverage --skip-kcov
 #                         what CI's coverage job runs under kcov, without
 #                         it: each fuzzer with that job's events and its
@@ -182,6 +188,7 @@ gates_together=(
     "build test-adapter"
     "build test-zig-adapter"
     "build test-adapter-replay"
+    "build test-compiler-app"
     "build test-surface"
     "build test-install"
     "build test-rust"

@@ -68,6 +68,7 @@ rule     save_file too_large  src/save_file.zig                         reached 
 rule     save_file facts_differ  src/save_file.zig                      reached by facts_differ.test
 rule     save_file known  src/save_file.zig                             reached by no_facts.test, read_by_text.test, read_once.test and more
 rule     save_file pieces_missing  src/save_file.zig                    reached by facts_whole.test, piece_wrong.test, pieces_from_first.test and more
+rule     save_file text_differs  src/save_file.zig                      reached by facts_differ.test, once
 rule     save_file facts_damaged  src/save_file.zig                     reached by asked_kept.test, facts_whole.test, list_unmade.test
 rule     save_file ok  src/save_file.zig                                reached by asked_kept.test, facts_differ.test, facts_whole.test and more
 rule     seal_build build_unknown  src/seal_build.zig                   reached by seal_refused.test, once

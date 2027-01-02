@@ -588,7 +588,7 @@ const FileSender = struct {
         file: *const File,
         own: *const facts.File,
         facts_text: *const Text,
-    ) Error!bool {
+    ) SendError!bool {
         const path = try std.fmt.allocPrint(arena, "/builds/{s}/files", .{sender.id});
         const body = try json(arena, .{
             .path = file.path,
@@ -609,6 +609,7 @@ const FileSender = struct {
                 build_sealed,
                 made_by_other,
                 pieces_missing,
+                text_differs,
                 facts_differ,
                 facts_damaged,
                 too_large,
@@ -625,6 +626,8 @@ const FileSender = struct {
             .pieces_missing => return false,
             .made_by_other => return error.MadeByOther,
             .too_large => return error.FactsTooLarge, // More lists than one action writes.
+            // A piece of the facts' text came in wrong, as one of a source can.
+            .text_differs => return error.PieceWrong,
             .facts_differ, .facts_damaged => return error.FactsDiffer,
             .build_unknown, .build_sealed => return error.AnswerUnknown,
             .malformed, .path_refused => return error.AnswerUnknown,
@@ -702,6 +705,31 @@ pub const Http = struct {
         };
     }
 
+    /// A whole request, as it is written.
+    fn request_text(
+        arena: std.mem.Allocator,
+        method: Method,
+        path: []const u8,
+        body: []const u8,
+    ) error{OutOfMemory}![]const u8 {
+        // Ours: an id in hex, and the names of actions.
+        for (path) |byte| assert(byte > ' ' and byte < 0x7f);
+        assert(path[0] == '/');
+        if (method == .GET) assert(body.len == 0);
+        return switch (method) {
+            .GET => std.fmt.allocPrint(
+                arena,
+                "GET {s} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                .{path},
+            ),
+            .POST => std.fmt.allocPrint(
+                arena,
+                "POST {s} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {d}\r\n\r\n{s}",
+                .{ path, body.len, body },
+            ),
+        };
+    }
+
     fn request(
         http: *Http,
         arena: std.mem.Allocator,
@@ -735,10 +763,13 @@ pub const Http = struct {
         });
         defer sent.deinit();
 
-        if (method == .POST) sent.transfer_encoding = .{ .content_length = body.len };
-        try sent.send();
-        if (method == .POST) try sent.writeAll(body);
-        try sent.finish();
+        // The head and the body in one write, which the library's own `send`
+        // does not do. Of several, the kernel holds each back until the
+        // one before is acknowledged, and the other side acknowledges on a timer
+        // when it has nothing to say: that wait was nearly all of a build.
+        // With one there is nothing to hold, whatever the connection's
+        // options are.
+        try connection.stream.writeAll(try request_text(arena, method, path, body));
         try sent.wait();
         if (sent.response.status != .ok) return error.StatusUnknown;
         return sent.reader().readAllAlloc(arena, answer_bytes_max);

@@ -130,6 +130,11 @@ Counted also when small.
     Exposed by: the builder's reading, while moving the code the seal will run.
     The good list of `asked_kept.test` was such a list itself: it was written
     by hand, and passed for one a reader makes until the function refused it.
+24. `save_file` said `facts_differ` of two things: a piece of the facts' text
+    that changed on the way, which the next build mends, and facts that are
+    not the scanner's, which none does. Whoever sends stopped for both. The
+    first is `text_differs` now, as it is of a source. (`facts_differ.test`)
+    Exposed by: a reviewer.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes

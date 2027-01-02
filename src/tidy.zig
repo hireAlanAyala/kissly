@@ -2568,6 +2568,10 @@ const DeadFilesDetector = struct {
             "kit_app_test.zig",
             "mistakes.zig",
             "fingerprint.zig",
+            // The application that keeps the record of builds: the program
+            // that builds it is imported by its test, a root of its own
+            // (`build_compiler_app`).
+            "compiler_app_test.zig",
             // The cross-language replay: a test root (`build_adapter_replay`).
             "adapter_replay.zig",
             // The server's side of the Zig adapter's live loop: a test root.
@@ -2791,11 +2795,13 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         return "the adapter's tests do not run on the newest Node";
     }
 
-    // The halves of `ci -- test`, on both machines.
-    if (mem.count(u8, text, "\n        half: [test-unit, test-sim]\n") != 2 or
-        mem.count(u8, text, "zig build ci -- ${{ matrix.half }}\n") != 2)
+    // The parts of `ci -- test`: all of them on x86-64, and on arm64 those
+    // that say something of the processor.
+    if (mem.count(u8, text, "\n        mode: [test-unit, test-sim, test-compile]\n") != 1 or
+        mem.count(u8, text, "\n        mode: [test-unit, test-sim]\n") != 1 or
+        mem.count(u8, text, "zig build ci -- ${{ matrix.mode }}\n") != 2)
     {
-        return "a half of `ci -- test` is not run";
+        return "a part of `ci -- test` is not run";
     }
 
     // The halves of `dry-run`, each a step's.
@@ -2984,7 +2990,8 @@ test "tidy ci workflow: a lost part is seen" {
         .{ "'8/8']", "'8/9']" },
         .{ "'8/8']", "'9/8']" },
         .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/8" },
-        .{ "half: [test-unit, test-sim]", "half: [test-unit]" },
+        .{ "mode: [test-unit, test-sim, test-compile]", "mode: [test-unit, test-sim]" },
+        .{ "mode: [test-unit, test-sim]\n", "mode: [test-unit]\n" },
         .{
             "node-version: '26' }\n" ++ retried ++ "npm ci\n      - run: ./zig/zig build test-pr",
             "node-version: '22' }\n" ++ retried ++ "npm ci\n      - run: ./zig/zig build test-pr",

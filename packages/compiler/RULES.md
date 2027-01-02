@@ -26,5 +26,20 @@ What must hold in the record of builds, whoever asks. Each has a test in
 - Whoever sends knows the hash of a whole text. A wrong piece is found when
   the text is checked. It stays, and with it that build cannot end: the next
   one sends pieces of its own.
+- What a file's facts are follows from its path, its text, the Kissly that
+  read it and where the project's Zig runs, and from nothing else. If that is
+  ever false, a build that finds other facts than the ones kept is refused
+  (`facts_differ`), and so is every later one of that text: loud, and for
+  good. Then throw the database away, which is a cache, and report it as a
+  fault of Kissly's.
 - A file need not be named by the build it is saved in: a reading belongs to
   the text, and not to the build.
+
+## What the application itself is held to
+
+It is a Kissly project like anyone's, built by `zig build compiler-app`.
+
+- It uses only what a user's Zig project may use, and no limit is raised for
+  it. What it needs and a project has not is mended for every project first.
+- The scanner of the same commit accepts its source. It never reads itself
+  first, so it cannot wait for a feature that only it would understand.
