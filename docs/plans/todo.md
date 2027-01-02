@@ -1503,6 +1503,11 @@ would break a promise.
   about 910 would do. The source and its facts of most files fit one request together, and
   `name_files` can say which texts are hashed already. After the application hands back the
   project's files, and before `dev` uses it. The counts test shows it fall.
+- [ ] **The application refuses a project whose facts pass 150,000 bytes** (`too_large`), some
+  hundreds of files; the scanner builds it. The seal is given every fact in one action. Make
+  it several actions, or make the plans inside the application. Before `dev` uses it.
+- [ ] A build with nothing changed asks 8 requests, and 3 would do: the seal is asked first,
+  and a generated file is fetched only when its hash is another.
 - [ ] The application is given every source again when one changed, for the same reason the
   counts test says: its own reader is not wired in yet. After that step too.
 
