@@ -63,14 +63,15 @@ pub fn SupervisionType(comptime Server: type, comptime Supervisor: type) type {
         /// the loop, before the supervisor's tick reaps anything and
         /// before the server runs again; `Server.tick` asserts all were
         /// taken. How many.
-        pub fn kills_carry_out(
-            supervision: *Supervision,
-            server: *Server,
-            reason: Supervisor.Process.KillReason,
-        ) u8 {
+        pub fn kills_carry_out(supervision: *Supervision, server: *Server) u8 {
             var count: u8 = 0;
-            while (server.sidecar_kill_take()) |id| {
-                supervision.supervisor.kill_process(id, reason);
+            while (server.sidecar_kill_take()) |kill| {
+                supervision.supervisor.kill_process(kill.process, switch (kill.cause) {
+                    .closed => .closed,
+                    .violation => .violation,
+                    .late => .late,
+                    .restart => .restart,
+                });
                 count += 1;
             }
             assert(count <= connections_max);
@@ -87,14 +88,13 @@ pub fn SupervisionType(comptime Server: type, comptime Supervisor: type) type {
         /// (`Supervisor.restart`). How many connections were given up on.
         pub fn restart(supervision: *Supervision, server: *Server, tick_count: u64) u8 {
             const connections = Server.Processes.sidecars_restart(server);
-            _ = supervision.kills_carry_out(server, .restart);
+            _ = supervision.kills_carry_out(server);
             supervision.supervisor.restart(tick_count);
             return connections;
         }
 
         /// Tell the supervisor of each sidecar process the server paired
-        /// since the last look (`Supervisor.notify_paired`): it started,
-        /// and its backoff is reset.
+        /// since the last look (`Supervisor.notify_paired`): it started.
         fn paired_notify(supervision: *Supervision, server: *const Server) void {
             for (&server.processes.channels, &supervision.paired) |*channel, *seen| {
                 const process: u64 = if (channel.ready) channel.process else 0;

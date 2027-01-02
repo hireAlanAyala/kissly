@@ -2044,6 +2044,9 @@ pub const TestHarness = struct {
     /// a fuzzer's model checks the server between any two ticks,
     /// those the harness's helpers run included. None in the tests.
     tick_observer: ?*const fn (h: *TestHarness) void,
+    /// Called after every tick of the supervisor, before the simulated
+    /// processes follow it.
+    supervision_observer: ?*const fn (h: *TestHarness) void,
     /// Called around each carrying out of the kills the server asked
     /// for (`kills_take`): before it, with `before` set, and after it. A
     /// fuzzer checks what the supervisor signalled against what was
@@ -2110,6 +2113,11 @@ pub const TestHarness = struct {
     /// convergence, generous enough for partial delivery + timeout.
     pub const max_wait_ticks: usize = 600;
 
+    /// The most ticks until the supervisor has started a place again:
+    /// the longest wait, and a spawn that fails on the way (`SimOS`
+    /// fails one at a time), which waits as long once more.
+    pub const place_wait_ticks: usize = 2 * (Supervisor.Process.max_backoff_ticks + 2);
+
     /// In-place init — the harness must be at its final address
     /// before init because Server stores &io and &sm pointers.
     /// Caller: `var h: TestHarness = undefined; try h.init();`
@@ -2164,6 +2172,7 @@ pub const TestHarness = struct {
         h.wal_path = options.wal_path;
         h.seed = options.seed;
         h.tick_observer = null;
+        h.supervision_observer = null;
         h.kills_observer = null;
         h.storage = try Storage.init(options.database);
         // A page was read just after each tick's check, as on a busy
@@ -2556,7 +2565,7 @@ pub const TestHarness = struct {
     pub fn connect_workers(h: *TestHarness) void {
         for (h.workers, 0..) |*worker, index| {
             if (worker.connected()) continue;
-            for (0..max_wait_ticks) |_| {
+            for (0..place_wait_ticks) |_| {
                 if (h.os.running(worker.os_serial) != null) break;
                 h.tick_all();
             } else @panic("connect_workers: the worker process's place was not started again");
@@ -3111,9 +3120,9 @@ pub const TestHarness = struct {
     /// started again (`actors_follow`).
     pub fn kills_take(h: *TestHarness) void {
         for (h.server.processes.kills) |kill| {
-            const id = kill orelse continue;
+            const asked = kill orelse continue;
             assert(h.killed_count < killed_max);
-            h.killed[h.killed_count] = id;
+            h.killed[h.killed_count] = asked.process;
             h.killed_count += 1;
         }
         if (!h.supervised) {
@@ -3122,7 +3131,7 @@ pub const TestHarness = struct {
             return;
         }
         if (h.kills_observer) |observe| observe(h, true);
-        const count = h.supervision.kills_carry_out(&h.server, .server_asked);
+        const count = h.supervision.kills_carry_out(&h.server);
         assert(count <= killed_max);
         if (h.kills_observer) |observe| observe(h, false);
         h.actors_follow();
@@ -3145,6 +3154,7 @@ pub const TestHarness = struct {
         if (!h.supervised) return;
         h.supervisor_ticks += 1;
         h.supervision.tick(&h.server, h.supervisor_ticks);
+        if (h.supervision_observer) |observe| observe(h);
         h.actors_follow();
     }
 
@@ -3223,7 +3233,7 @@ pub const TestHarness = struct {
 
     /// Wait, ticking the supervisor alone, until its `place` runs a
     /// process other than `id_before`: it was reaped, and started again
-    /// after its backoff, which is at most `max_backoff_ticks`.
+    /// after its backoff (`place_wait_ticks`).
     /// A sidecar whose process ended connects as the process its place
     /// is started as next: the server asks the kill of every process
     /// whose connection closed (`SidecarProcesses.sidecar_process_closed`), so
@@ -3239,7 +3249,7 @@ pub const TestHarness = struct {
 
     fn place_restarted_wait(h: *TestHarness, place: u8, id_before: u64) void {
         const process = &h.supervision.supervisor.processes[place];
-        for (0..Supervisor.Process.max_backoff_ticks + 2) |_| {
+        for (0..place_wait_ticks) |_| {
             if (process.state == .running and process.id != id_before) return;
             h.supervision_tick();
         }

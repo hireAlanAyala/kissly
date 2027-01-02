@@ -16,6 +16,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   connection. It ended the server. No adapter of ours sends one: only a faulty adapter of your own
   could.
 
+  A process of your handlers that hangs as it is started again, or as a worker's is started, is
+  killed after 30 seconds and another is started. It held its place until the server was restarted.
+  `kissly dev` says so instead and waits, as a debugger may hold it.
+
+  A process that ends within 5 seconds of being ready, again and again, is started again after
+  longer waits, up to 5 seconds, and the log says at most once a minute that it keeps ending and how
+  often. It was started again at once, every time, with no word of how often.
+
 - [#296](https://github.com/hireAlanAyala/kissly/pull/296)
 
   Nothing you see changes: a test holds that what a build or the server writes is never taken by

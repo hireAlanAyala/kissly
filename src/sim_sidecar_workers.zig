@@ -2746,7 +2746,9 @@ fn worker_socket_broken(how: TestHarness.SocketBreak) !void {
         try std.testing.expect(!h.server.sidecar_kill_waits());
     } else return error.TestUnexpectedResult;
     try asked.expect_hit();
-    try std.testing.expectEqual(@as(?u64, killed_id), h.server.processes.kills[channel]);
+    const kill = h.server.processes.kills[channel].?;
+    try std.testing.expectEqual(killed_id, kill.process);
+    try std.testing.expectEqual(.closed, kill.cause);
     try std.testing.expect(h.worker_channel_index(process) == null);
     try std.testing.expectEqual(process, entry.owner);
     if (h.server.worker_dispatch.acquire_slot()) |free| try std.testing.expect(free != index);

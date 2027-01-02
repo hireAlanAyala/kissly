@@ -1945,7 +1945,7 @@ pub fn tick(env: *Env) void {
 pub fn kills_take(env: *Env) bool {
     var killed = false;
     for (0..2 + 1) |_| {
-        const process = env.server.sidecar_kill_take() orelse return killed;
+        const process = (env.server.sidecar_kill_take() orelse return killed).process;
         const worker = &env.io.clients[worker_client];
         if (process == env.worker_process) {
             if (worker.connected) {

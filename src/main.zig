@@ -699,6 +699,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             state.first_start = .{ .development = opts.development };
             server.accepting = false;
             state.supervision.?.supervisor.failures_hold = !opts.development;
+            state.supervision.?.supervisor.development = opts.development;
         }
         // Before the first child: what a handler file prints as it loads
         // is on the same stdout, and the port is its first line.
@@ -3022,7 +3023,7 @@ fn sidecars_restart(state: *RunState, client: admin.Client) void {
 /// none (`Server.Processes.terminate_sidecar_connection`).
 fn sidecar_kills_carry_out(state: *RunState) void {
     if (state.supervision) |*supervision| {
-        _ = supervision.kills_carry_out(state.server, .server_asked);
+        _ = supervision.kills_carry_out(state.server);
     } else {
         assert(state.server.sidecar_kill_take() == null);
     }

@@ -15,8 +15,8 @@
 807952 memset x1 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
 807952 memset x1 dte.pending_dispatch.PendingIndexType.create  # startup: the index of dispatches, allocated once: 32 a worker
 807952 memset x1 dte.server.ServerType.init  # startup: the same, for a server given no index that the log was read into
-639264 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
-639264 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+639408 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
+639408 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 262144 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
@@ -60,7 +60,7 @@
 8328 memcpy x1 dte.supervision.SupervisionType.init  # startup: the supervisor, given to the supervision
 8328 memcpy x1 main.server_run  # startup: the supervisor, returned by `init`
 8320 memcpy x1 main.server_run  # startup: the state machine, returned by `init`
-8249 memset x1 dte.supervisor.SupervisorType.init  # startup: the place of why a first start failed, empty
+8250 memset x1 dte.supervisor.SupervisorType.init  # startup: the place of why a first start failed, empty
 8224 memcpy x1 dte.revocations.RevocationsType.init  # startup: the revoked sessions, returned by `init`
 8224 memcpy x1 main.tables_open  # startup: the revoked sessions, read once the tables are the project's
 8224 memcpy x1 state_machine.StateMachineType.init_before_tables  # startup: the revoked sessions the server keeps, none yet

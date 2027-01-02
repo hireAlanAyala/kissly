@@ -121,8 +121,9 @@ Decided with the limits, built 2026-12-10.
 Every error on a unix domain socket means one of:
 
 1. **Kernel bug / hardware fault** — machine is broken. Restart
-   won't help, but SIGKILL is harmless. Hypervisor restart
-   counter trips, escalates to human.
+   won't help, but SIGKILL is harmless: the supervisor counts
+   the starts that come to nothing, waits longer before each
+   next one, up to 5 s, and says so in the log.
 
 2. **Sidecar memory corruption** — V8 heap corruption (native
    addon bug, JIT bug, prototype pollution). Restart WILL help
@@ -131,8 +132,12 @@ Every error on a unix domain socket means one of:
 
 3. **Sidecar code bug** (e.g., sendFrame builds a bad frame) —
    restart won't help (same code, same bug). But SIGKILL is
-   harmless — hypervisor restart counter trips after repeated
-   failures, escalates to human.
+   harmless: a process that breaks the protocol, or ends, within
+   5 s of being ready is counted as a start that failed, with
+   the same longer waits, and from the second in a row the log
+   says at most once a minute that it keeps ending, and how
+   often. Nothing stops the server or tells anyone else: an
+   operator who wants to be told watches the log for that line.
 
 You can't distinguish case 2 from case 3 without debugging.
 Case 2 is the one where SIGKILL + restart IS the recovery.
@@ -489,9 +494,24 @@ replace them all:
   paired with the server, and that nobody killed, did not start (a
   start command that does not run, handlers that do not load): the
   next start waits 1, 2, 4 ... ticks, up to 5 s, as long as `dev`
-  waited. Its pairing, which main.zig tells the supervisor
+  waited. Having been ready for 5 s (`Process.settled_ticks`), from
+  its pairing, which main.zig tells the supervisor
   (`Supervisor.notify_paired`, by the id it paired with), resets the
-  wait; so does a restart.
+  wait; so does a restart asked for. A process that was ready and ends
+  sooner is a start that failed too, whether it exited, closed its
+  socket or broke the protocol: else one that always dies at once was
+  started again every tick, for ever. Not one the server killed for a
+  call or a run that did not end in time: that says nothing of how it
+  starts. The server therefore says why with each kill it asks
+  (`SidecarKill.Cause`), as it reads a dead process's close, and asks
+  its kill, before the supervisor sees the exit.
+- **A start has 30 s** (`Process.ready_ticks`, the first start's
+  limit). A process that runs and is not ready by then hangs as it
+  loads, or was refused at its READY and did not exit: its group is
+  killed, and it counts as a start that failed. Before, it held its
+  place for as long as the server ran. A development server kills none
+  and says it, once for each start: a debugger may hold the process as
+  it loads, and a save replaces it.
 - **The server stops its processes as it stops.** At SIGINT, and at
   SIGTERM once it has answered what it holds (`decision-stop.md`), a
   server that started them kills each group and reaps it, then dies by

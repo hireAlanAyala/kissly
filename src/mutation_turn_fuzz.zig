@@ -1103,7 +1103,7 @@ fn tick(env: *Env) void {
 /// Take the kills the server asked for, as main.zig does: each of the
 /// one sidecar process there is (it gave up waiting for an answer).
 fn kills_take(env: *Env) void {
-    const process = env.server.sidecar_kill_take() orelse return;
+    const process = (env.server.sidecar_kill_take() orelse return).process;
     assert(process == env.process);
     assert(env.server.sidecar_kill_take() == null);
     env.stats.kills += 1;

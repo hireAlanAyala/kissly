@@ -545,6 +545,37 @@ test "sidecar: multiple requests during disconnect → all nothing applied" {
     try resp2.expect_failure(.nothing_applied);
 }
 
+test "sidecar: a process that ends soon after its READY is started again at longer waits" {
+    // Whichever is seen first: its exit, by the supervisor, or its close,
+    // by the server, which then asks its kill. That kill excuses nothing.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    const place = &h.supervision.supervisor.processes[h.sidecar.place];
+    for ([_]u64{ 1, 2, 4, 8 }, 1..) |wait_ticks, ends| {
+        h.connect_sidecar();
+        const process = h.sidecar.process;
+        h.os.exit(h.os.running(h.sidecar.os_serial).?.pid);
+        h.actors_follow();
+        const close_first = ends % 2 == 0;
+        if (close_first) {
+            h.io.run_for_ns(10 * std.time.ns_per_ms);
+            h.kills_take();
+            try std.testing.expectEqual(.closed, place.killed.?);
+        }
+        h.tick_server();
+        try std.testing.expectEqual(.exited, place.state);
+        try std.testing.expectEqual(process, place.id);
+        if (!close_first) try std.testing.expectEqual(null, place.killed);
+        try std.testing.expectEqual(@as(u32, @intCast(ends)), place.restart_count);
+        try std.testing.expectEqual(h.supervisor_ticks + wait_ticks, place.restart_at);
+        h.run_server_until(TestHarness.all_bus_connections_closed);
+        for (0..wait_ticks + 2) |_| h.tick_server();
+        try std.testing.expect(h.sidecar.process != process);
+    }
+}
+
 test "sidecar: an empty frame where the READY belongs ends that connection only" {
     // Its checksum is right, so it is no broken byte: it is a program
     // that does not speak the protocol, or an adapter with a fault. The

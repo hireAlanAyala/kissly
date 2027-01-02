@@ -925,7 +925,9 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 const process = entry.owner;
                 const leaves = entry.owner_leaves;
                 server.worker_dispatch.release(entry);
-                if (violated or leaves) Server.Processes.worker_process_replace(server, process);
+                if (violated or leaves) {
+                    Server.Processes.worker_process_replace(server, process, .violation);
+                }
             }
         }
 
@@ -1021,7 +1023,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 assert(entry.state == .stopping);
                 const process = entry.owner;
                 server.worker_dispatch.release(entry);
-                Server.Processes.worker_process_replace(server, process);
+                Server.Processes.worker_process_replace(server, process, .late);
             }
         }
 

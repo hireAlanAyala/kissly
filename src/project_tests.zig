@@ -4919,7 +4919,7 @@ pub const ProjectServer = struct {
     /// environment, and have no role. A command that has not executed
     /// yet (its environment is still the server's), or that ends while
     /// it is read, is not among them.
-    fn processes_of_role(
+    pub fn processes_of_role(
         shell: *Shell,
         parent: std.posix.pid_t,
         role: []const u8,

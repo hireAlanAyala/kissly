@@ -36,6 +36,16 @@ const assert = std.debug.assert;
 /// checks: main.zig, once a tick (`FirstStart.step`). A limit and not an
 /// option: handlers that need longer to load do work that belongs in an
 /// action.
+///
+/// The same is the most time any process started later may run before it is
+/// ready (`Supervisor.Process.ready_ticks`): a process started again, or a
+/// worker's, loads the same handlers on the same machine. What it bounds
+/// there: how long a place is taken by a process that hangs as it loads, or
+/// that the server refused and that did not exit. What an excess gets: its
+/// group is killed and another is started, after a longer wait each time.
+/// Who checks: `Supervisor.tick`. A development server kills none, as it
+/// does not stop at its first start: it says so, once for each start. A
+/// debugger may hold the process, and a save replaces it.
 pub const first_start_max_ms: u32 = 30_000;
 
 /// The same on a development server, which then accepts, so that its pages
