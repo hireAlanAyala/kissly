@@ -16,6 +16,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const limits = @import("limits.zig");
 const scan = @import("compile_scan.zig");
+const take = @import("compile_take.zig");
 
 const Annotation = scan.Annotation;
 const OperationEntry = scan.OperationEntry;
@@ -23,14 +24,341 @@ const OperationStatuses = scan.OperationStatuses;
 const Phase = scan.Phase;
 const PrefetchKey = scan.PrefetchKey;
 const PrefetchQuery = scan.PrefetchQuery;
+const Read = take.Read;
 const ServerParam = scan.ServerParam;
 const WorkerTarget = scan.WorkerTarget;
 const registry_value_root = scan.registry_value_root;
+const registry_name_root = "root";
+const runtime_known = scan.runtime_known;
 const runtime_of = scan.runtime_of;
 const snake_case_valid = scan.snake_case_valid;
 const status_name_reserved = scan.status_name_reserved;
 const string_less = scan.string_less;
 const worker_timeout_ms = scan.worker_timeout_ms;
+
+/// Both files of a project, before what the build adds to them: the files it
+/// serves, its tables' migrations, the digest.
+pub const Texts = struct {
+    /// `project_zig_text` and `operation_statuses_text`.
+    project: []const u8,
+    /// `manifest_text`.
+    manifest: []const u8,
+};
+
+/// What both files are written from.
+pub const Input = struct {
+    annotations: []const Annotation,
+    /// With what the annotations say of each (`registry_derive_mutations`).
+    registry: []const OperationEntry,
+    targets: []const WorkerTarget,
+    /// `statuses_collect` of the next.
+    statuses: []const []const u8,
+    op_statuses: []const OperationStatuses,
+    body_max: ?u32,
+    /// Where the project file is written.
+    folder: Folder,
+};
+
+pub fn texts_of(arena: std.mem.Allocator, input: *const Input) !Texts {
+    // Every assert below this on what is written from holds because of it.
+    assert(try emittable(arena, input) == null);
+    const project = try project_zig_text(
+        arena,
+        input.annotations,
+        input.registry,
+        input.targets,
+        input.statuses,
+        input.body_max,
+        input.folder,
+    );
+    const statuses = try operation_statuses_text(arena, input.op_statuses, input.registry);
+    return .{
+        .project = try std.mem.concat(arena, u8, &.{ project, statuses }),
+        .manifest = try manifest_text(
+            arena,
+            input.annotations,
+            input.targets,
+            input.op_statuses,
+            input.body_max,
+        ),
+    };
+}
+
+/// The input of a project's lists (`compile_take.scan_of_project`), or why
+/// nothing can be written from them.
+pub fn input_of_scan(
+    arena: std.mem.Allocator,
+    project: *const take.Scan,
+    folder: Folder,
+) !union(enum) { input: Input, refused: Unemittable } {
+    const registry = try arena.alloc(OperationEntry, project.registry.len);
+    for (project.registry, registry) |*from, *entry| {
+        entry.* = .{ .name = from.name, .value = from.value };
+    }
+    // Asked before the registry is filled, which goes by the names.
+    if (registry_refused(registry)) |why| return .{ .refused = why };
+    registry_derive_mutations(registry, project.annotations, project.reads, project.targets);
+
+    var statuses_refused = std.ArrayList(StatusRefused).init(arena);
+    const statuses = try statuses_collect(arena, &statuses_refused, project.statuses);
+    const input: Input = .{
+        .annotations = project.annotations,
+        .registry = registry,
+        .targets = project.targets,
+        .statuses = statuses.items,
+        .op_statuses = project.statuses,
+        .body_max = project.options.body_max,
+        .folder = folder,
+    };
+    if (try emittable(arena, &input)) |why| return .{ .refused = why };
+    assert(statuses_refused.items.len == 0);
+    return .{ .input = input };
+}
+
+// =====================================================================
+// What a project must be for its files to be written
+// =====================================================================
+
+/// Why no file can be written from an input. Each is a condition that the
+/// scan's rules have held a project to, and that an emitter counts on.
+pub const Unemittable = enum {
+    /// Not the server's (`limits`).
+    body_max,
+    /// The registry has no `root` with the number 0, or has nothing.
+    registry_root,
+    /// Its numbers are not in order, or one is twice or too high.
+    registry_order,
+    /// A name that is no action's, or is there twice.
+    registry_name,
+    /// A status that cannot be one, or more than a project has.
+    status,
+    /// An annotation's action has no number.
+    action_unnumbered,
+    /// Its file is of no language that has handlers.
+    file_language,
+    /// A route's address does not begin with `/`.
+    route_pattern,
+    /// It binds what its phase does not (`binding_emittable`).
+    binding,
+    /// A worker with no timeout or no failure action, or a schedule with no
+    /// interval.
+    directive_missing,
+    /// A query is returned under no name.
+    prefetch_key,
+    /// Not every query says where the server takes its values from.
+    prefetch_server_queries,
+    /// The registry has for a worker what no annotation says is one.
+    worker_undeclared,
+    /// A worker that runs on a schedule.
+    worker_scheduled,
+    /// A page is sent again of a worker, or of an action that writes.
+    live_writes,
+    /// A worker names what is no action, or another worker.
+    worker_names_other,
+    /// It names one twice, or more than it may.
+    worker_names_many,
+    /// An action in the server's own language that is no request, lacks a
+    /// phase of one, or has one in another language or under no function.
+    native,
+};
+
+/// The first condition of an emitter that `input` does not hold, or null:
+/// then both files are written without stopping. Asked of what comes in from
+/// outside (`compile_files.zig`) and asserted where it is written
+/// (`texts_of`).
+pub fn emittable(arena: std.mem.Allocator, input: *const Input) !?Unemittable {
+    if (input.body_max) |limit| if (!body_max_emittable(limit)) return .body_max;
+    if (registry_refused(input.registry)) |why| return why;
+    // It is no action: it neither writes nor runs.
+    if (input.registry[0].mutation or input.registry[0].worker) return .registry_root;
+    if (!statuses_emittable(input.statuses, input.op_statuses)) return .status;
+    for (input.annotations) |*ann| {
+        if (annotation_refused(input.registry, ann)) |why| return why;
+    }
+    for (input.registry) |*entry| {
+        if (!entry.worker) continue;
+        if (!worker_declared(input.annotations, entry.name)) return .worker_undeclared;
+    }
+    if (targets_refused(input.registry, input.targets)) |why| return why;
+    for (input.registry) |*entry| {
+        if (!try native_emittable(arena, input, entry.name)) return .native;
+    }
+    return null;
+}
+
+fn body_max_emittable(limit: u32) bool {
+    return limit >= limits.body_max_floor and limit <= limits.body_max_ceiling;
+}
+
+fn registry_refused(registry: []const OperationEntry) ?Unemittable {
+    if (registry.len == 0) return .registry_root;
+    const root = &registry[0];
+    if (root.value != registry_value_root) return .registry_root;
+    if (!std.mem.eql(u8, root.name, registry_name_root)) return .registry_root;
+    for (registry[1..], registry[0 .. registry.len - 1]) |*entry, *before| {
+        if (entry.value <= before.value) return .registry_order;
+    }
+    // Before the names, which are as many at most.
+    if (registry[registry.len - 1].value > limits.operations_max) return .registry_order;
+    for (registry, 0..) |*entry, index| {
+        if (!snake_case_valid(entry.name)) return .registry_name;
+        for (registry[0..index]) |*before| {
+            if (std.mem.eql(u8, entry.name, before.name)) return .registry_name;
+        }
+    }
+    return null;
+}
+
+fn statuses_emittable(
+    statuses: []const []const u8,
+    op_statuses: []const OperationStatuses,
+) bool {
+    if (statuses.len < statuses_framework.len) return false;
+    if (statuses.len > limits.statuses_max) return false;
+    for (op_statuses) |*operation| for (operation.statuses) |name| {
+        if (!status_valid(name)) return false;
+    };
+    return true;
+}
+
+fn status_valid(name: []const u8) bool {
+    return snake_case_valid(name) and !status_name_reserved(name);
+}
+
+/// What is wrong with one annotation, by itself and by its action's entry.
+fn annotation_refused(registry: []const OperationEntry, ann: *const Annotation) ?Unemittable {
+    const entry = entry_find(registry, ann.operation) orelse return .action_unnumbered;
+    if (runtime_known(ann.file) == null) return .file_language;
+    if (ann.route_match) |*match| {
+        if (!std.mem.startsWith(u8, match.pattern, "/")) return .route_pattern;
+    }
+    if (!binding_emittable(ann)) return .binding;
+    if (ann.phase == .worker) {
+        if (ann.timeout_ms == null or ann.failed == null) return .directive_missing;
+    }
+    if (ann.phase == .cron) {
+        if (ann.every_ms == null) return .directive_missing;
+        if (entry.worker) return .worker_scheduled;
+    }
+    if (ann.live and (entry.worker or entry.mutation)) return .live_writes;
+    for (ann.prefetch_keys) |*key| if (key.key.len == 0) return .prefetch_key;
+    if (ann.prefetch_server_queries.len != ann.prefetch_queries.len) {
+        return .prefetch_server_queries;
+    }
+    return null;
+}
+
+/// Whether an annotation binds what its phase does: a `[cron]` nothing, a
+/// `[handle]` a function or none, every other a function, which is after it.
+fn binding_emittable(ann: *const Annotation) bool {
+    return switch (ann.binding) {
+        .none => ann.phase == .cron,
+        .skipped => ann.phase == .execute,
+        .function => |*function| ann.phase != .cron and function.name.len > 0 and
+            function.line > ann.line,
+        .refused => false,
+    };
+}
+
+/// Every action a worker names is one the framework submits for it, and each
+/// worker calls no more than it may, none twice.
+fn targets_refused(
+    registry: []const OperationEntry,
+    targets: []const WorkerTarget,
+) ?Unemittable {
+    for (targets, 0..) |*target, index| {
+        const entry = entry_find(registry, target.operation) orelse return .worker_names_other;
+        if (entry.worker or !entry.submitted) return .worker_names_other;
+        if (target.failure) continue;
+        var calls: u32 = 1;
+        for (targets[0..index]) |*before| {
+            if (before.failure) continue;
+            if (!std.mem.eql(u8, before.worker, target.worker)) continue;
+            if (std.mem.eql(u8, before.operation, target.operation)) return .worker_names_many;
+            calls += 1;
+        }
+        if (calls > limits.worker_operations_max) return .worker_names_many;
+    }
+    return null;
+}
+
+/// Of an action that runs in the server: a request, with each of its four
+/// phases in a file of Zig that the project file can name. Of another, true.
+fn native_emittable(arena: std.mem.Allocator, input: *const Input, name: []const u8) !bool {
+    const first = annotation_find(input.annotations, name, null) orelse return true;
+    if (runtime_of(first.file) != .native or first.zig_in_process) return true;
+    if (operation_kind(input.annotations, input.targets, name) != .request) return false;
+    for ([_]Phase{ .translate, .prefetch, .execute, .render }) |phase| {
+        const ann = annotation_find(input.annotations, name, phase) orelse return false;
+        if (ann.binding != .function) {
+            // Only a handle may have none (`binding_emittable`).
+            assert(phase == .execute);
+            continue;
+        }
+        const relative = try path_from(arena, input.folder, ann.file);
+        if (!std.mem.endsWith(u8, relative, ".zig")) return false;
+    }
+    return true;
+}
+
+fn entry_find(registry: []const OperationEntry, name: []const u8) ?*const OperationEntry {
+    return for (registry) |*entry| {
+        if (std.mem.eql(u8, entry.name, name)) break entry;
+    } else null;
+}
+
+/// The first annotation of `operation`, of any phase or of one.
+fn annotation_find(
+    annotations: []const Annotation,
+    operation: []const u8,
+    phase: ?Phase,
+) ?*const Annotation {
+    return for (annotations) |*ann| {
+        if (phase) |wanted| if (ann.phase != wanted) continue;
+        if (std.mem.eql(u8, ann.operation, operation)) break ann;
+    } else null;
+}
+
+/// Mark as reads the operations whose scanned `[handle]` cannot write,
+/// as workers those with a `[worker]` phase, and as submitted those a
+/// worker names (`targets`). `reads` are of the annotations, at their
+/// indexes.
+pub fn registry_derive_mutations(
+    registry: []OperationEntry,
+    annotations: []const Annotation,
+    reads: []const Read,
+    targets: []const WorkerTarget,
+) void {
+    for (registry) |*entry| {
+        assert(entry.mutation);
+        assert(!entry.worker);
+        assert(!entry.submitted);
+        if (entry.value == registry_value_root) {
+            entry.mutation = false;
+            continue;
+        }
+        entry.worker = worker_declared(annotations, entry.name);
+        entry.submitted = worker_target_find(targets, entry.name) != null;
+        // A worker that a worker names is both: `worker_targets_check`
+        // refused it, and `emittable` does.
+        // A worker has no [handle]: a mutation keeps it out of the
+        // reads. A submitted operation's commit is in the log, with the
+        // end of the run it records, whatever it writes.
+        if (entry.worker or entry.submitted) continue;
+        entry.mutation = for (annotations, reads) |ann, read| {
+            if (ann.phase != .execute) continue;
+            if (std.mem.eql(u8, ann.operation, entry.name)) break read.may_write;
+        } else true;
+    }
+}
+
+pub fn worker_declared(annotations: []const Annotation, name: []const u8) bool {
+    assert(name.len > 0);
+    for (annotations) |ann| {
+        if (ann.phase == .worker and std.mem.eql(u8, ann.operation, name)) return true;
+    }
+    return false;
+}
 
 /// What a sidecar states of its registry in READY and the server compares:
 /// CRC32 over each action in the order of its number, its number (two
@@ -100,7 +428,7 @@ pub fn statuses_collect(
 
     for (op_statuses, 0..) |*operation, at| {
         for (operation.statuses, 0..) |name, index| {
-            if (!snake_case_valid(name) or status_name_reserved(name)) {
+            if (!status_valid(name)) {
                 try refused.append(.{ .why = .name_invalid, .operation = at, .index = index });
                 continue;
             }
@@ -384,13 +712,10 @@ pub fn manifest_text(
 /// (`Annotation.binding`). Only an annotation that binds a function has
 /// one; a skipped handle and a cron have none.
 pub fn emit_manifest_function(w: anytype, ann: Annotation) !void {
+    assert(binding_emittable(&ann));
     switch (ann.binding) {
-        .none => assert(ann.phase == .cron),
-        .skipped => assert(ann.phase == .execute),
+        .none, .skipped => {},
         .function => |function| {
-            assert(ann.phase != .cron);
-            assert(function.name.len > 0);
-            assert(function.line > ann.line);
             try w.print(", \"function\": \"{s}\"", .{function.name});
         },
         // The build stops on a refusal before it writes the manifest.
@@ -861,10 +1186,7 @@ pub fn project_zig_text(
     body_max: ?u32,
     out_dir: Folder,
 ) ![]const u8 {
-    if (body_max) |limit| {
-        assert(limit >= limits.body_max_floor);
-        assert(limit <= limits.body_max_ceiling);
-    }
+    if (body_max) |limit| assert(body_max_emittable(limit));
     var buf = std.ArrayList(u8).init(arena);
     const w = buf.writer();
 
@@ -1303,7 +1625,7 @@ fn emit_prefetch_section(
             try w.print("        null, // unused value {d}\n", .{val});
             continue;
         }
-        if (std.mem.eql(u8, maybe_name.?, "root")) {
+        if (std.mem.eql(u8, maybe_name.?, registry_name_root)) {
             try w.print("        null, // .root\n", .{});
             continue;
         }

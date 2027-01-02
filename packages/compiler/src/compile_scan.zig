@@ -458,8 +458,16 @@ pub fn string_less(_: void, a: []const u8, b: []const u8) bool {
 /// said of it (`Annotation.zig_in_process`). The path is of a file that was
 /// scanned, and each language's adapter in the scanner holds this to its own.
 pub fn runtime_of(path: []const u8) Runtime {
-    if (std.mem.endsWith(u8, path, ".zig")) return .native;
-    if (std.mem.endsWith(u8, path, ".rs")) return .native;
-    assert(std.mem.endsWith(u8, path, ".ts") or std.mem.endsWith(u8, path, ".js"));
-    return .sidecar;
+    return runtime_known(path) orelse unreachable;
+}
+
+/// The same of a path that may be of no language that has handlers.
+pub fn runtime_known(path: []const u8) ?Runtime {
+    for ([_][]const u8{ ".zig", ".rs" }) |extension| {
+        if (std.mem.endsWith(u8, path, extension)) return .native;
+    }
+    for ([_][]const u8{ ".ts", ".js" }) |extension| {
+        if (std.mem.endsWith(u8, path, extension)) return .sidecar;
+    }
+    return null;
 }

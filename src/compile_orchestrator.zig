@@ -6,8 +6,8 @@
 //!
 //! Nothing calls this but its tests yet. What it leaves is a sealed build:
 //! every file's facts, in the application's database, each with the hash the
-//! scanner gives them. It asks for no generated file, which no action makes
-//! yet.
+//! scanner gives them, and the generated files made of them, whose text it
+//! gives back. It writes nothing to the project.
 //!
 //! - **The bytes hashed are the bytes sent.** A file's text is given once,
 //!   read by whoever calls. It is hashed, cut in pieces and read for its
@@ -21,6 +21,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const compile_files = @import("compile").files;
 const facts = @import("compile").facts;
 const limits = @import("compile").limits;
 
@@ -67,8 +68,10 @@ comptime {
 /// which nobody changes until the build has ended.
 pub const Source = struct { path: []const u8, text: []const u8 };
 
-/// What reads the sources for their facts, asked at most once a build and
-/// not at all when every file is known. It reads the texts of
+/// What reads the sources for their facts, asked once however many builds
+/// are begun, and when every file is known too: what follows from more than
+/// one file (the plans, after each file's own facts) is worked out outside
+/// of the application and is sent for every build. It reads the texts of
 /// `Options.files` and never the disk again: a file saved during the build
 /// would be another one than was hashed (`Run.sources_read` asserts it).
 pub const Reader = struct {
@@ -115,6 +118,12 @@ pub const Options = struct {
     /// Where the project's Zig runs: some facts of a Zig file follow from
     /// it, so it is part of a reading's name.
     zig: @FieldType(facts.Options, "zig"),
+    /// The project's `operations.json`, in which every action has its number.
+    operations: []const u8,
+    /// As `.framework` has it, or null.
+    body_max: ?u32,
+    /// Where the project file is written, from the project's folder.
+    folder: []const u8,
     reader: Reader,
     sender: Sender,
 };
@@ -125,6 +134,14 @@ pub const Result = struct {
     named: u32,
     sent: u32,
     known: u32,
+    /// The project file and the manifest, of the allocator `build` was given.
+    project: []const u8,
+    manifest: []const u8,
+
+    pub fn deinit(result: *const Result, gpa: std.mem.Allocator) void {
+        gpa.free(result.project);
+        gpa.free(result.manifest);
+    }
 };
 
 pub const Error = error{
@@ -143,6 +160,12 @@ pub const Error = error{
     PiecesMissing,
     /// The application made other facts of what it was sent.
     FactsDiffer,
+    /// What beside the files a build is made of is not what it is to be, or
+    /// no generated file can be written from it: the scanner takes the
+    /// project, or says what is wrong.
+    ProjectRefused,
+    /// More facts or longer files than one action has room for.
+    ProjectTooLarge,
     /// `builds_max` builds were begun, and each missed a file, or had a
     /// wrong piece of one.
     FilesMissing,
@@ -211,12 +234,15 @@ pub fn build(
     }
     file_refused.* = "";
 
+    const read = try sources_read(arena, options, files);
     var run: Run = .{
         .gpa = gpa,
         .arena = arena,
         .options = options,
         .files = files,
         .file_refused = file_refused,
+        .read = read,
+        .inputs = try Inputs.of(arena, options, read),
     };
     for (0..builds_max) |_| {
         for (files) |*file| file.state = .named;
@@ -225,14 +251,56 @@ pub fn build(
     return error.FilesMissing;
 }
 
+/// What a build is made of beside its files.
+const Inputs = struct {
+    operations: Text,
+    options: Text,
+    project: Text,
+
+    fn of(
+        arena: std.mem.Allocator,
+        options: *const Options,
+        read: []const facts.File,
+    ) error{ OutOfMemory, TextNotUtf8 }!Inputs {
+        var project = std.ArrayList(u8).init(arena);
+        try compile_files.project_text_write(read, project.writer());
+        return .{
+            .operations = Text.of(options.operations),
+            .options = Text.of(try json(arena, compile_files.Options{
+                .body_max = options.body_max,
+                .folder = options.folder,
+            })),
+            .project = Text.of(project.items),
+        };
+    }
+};
+
+fn sources_read(
+    arena: std.mem.Allocator,
+    options: *const Options,
+    files: []const File,
+) error{ ReadFailed, OutOfMemory }![]const facts.File {
+    const read = try options.reader.read(options.reader.context, arena);
+    // The reader read what we hashed, every file of it, and no other.
+    facts.files_check(read);
+    assert(read.len == files.len);
+    for (read, files) |*file, *ours| {
+        assert(std.mem.eql(u8, file.path, ours.path));
+        assert(file.bytes == ours.text.bytes.len);
+        assert(std.mem.eql(u8, &hash_text(file.text_hash), &ours.text.hash));
+    }
+    return read;
+}
+
 const Run = struct {
     gpa: std.mem.Allocator,
     arena: std.mem.Allocator,
     options: *const Options,
     files: []File,
     file_refused: *[]const u8,
-    /// What the reader gave, once it was asked.
-    read: ?[]const facts.File = null,
+    /// What the reader gave.
+    read: []const facts.File,
+    inputs: Inputs,
 
     /// One build, sealed, or null when the application says at its end that
     /// it lacks a file, or a piece of one came in wrong.
@@ -253,15 +321,26 @@ const Run = struct {
             .named, .sent => unreachable, // `name` was told of each.
         };
         if (unread.items.len > 0) {
-            if (run.read == null) run.read = try run.sources_read();
             if (!try run.files_send(&id, unread.items)) return null;
         }
+
+        if (!try run.inputs_send(&id)) return null;
+        // The application counts for itself: it has read every file.
+        if (!try run.seal(&id)) return null;
+
+        const project = try run.output(&id, "project");
+        errdefer run.gpa.free(project);
+
+        const manifest = try run.output(&id, "manifest");
+        errdefer comptime unreachable;
 
         var result: Result = .{
             .build = id,
             .named = @intCast(run.files.len),
             .sent = 0,
             .known = 0,
+            .project = project,
+            .manifest = manifest,
         };
         for (run.files) |*file| switch (file.state) {
             .sent => result.sent += 1,
@@ -271,9 +350,59 @@ const Run = struct {
         // Every file was sent or known, once.
         assert(result.sent + result.known == result.named);
         assert(result.sent == unread.items.len);
+        return result;
+    }
 
-        // The application counts for itself: it has read every file.
-        return if (try run.seal(&id)) result else null;
+    /// Send what the build is made of beside its files. False: a piece came
+    /// in wrong.
+    fn inputs_send(run: *Run, id: *const [32]u8) Error!bool {
+        var next = std.atomic.Value(u32).init(0);
+        const sender: FileSender = .{ .run = run, .id = id, .files = &.{}, .next = &next };
+        const inputs = [_]*const Text{
+            &run.inputs.operations, &run.inputs.options, &run.inputs.project,
+        };
+        for (inputs) |text| {
+            if (text.bytes.len > limits.facts_bytes_max) return error.ProjectTooLarge;
+            const whole = sender.text_ensure(run.arena, text) catch |err| switch (err) {
+                error.PieceWrong => return false,
+                else => |cause| return cause,
+            };
+            if (!whole) return error.PiecesMissing;
+        }
+        return true;
+    }
+
+    /// A generated file, of `gpa`: every part of it, in order.
+    fn output(run: *Run, id: *const [32]u8, output_name: []const u8) Error![]const u8 {
+        var text = std.ArrayList(u8).init(run.gpa);
+        errdefer text.deinit();
+
+        var parts: u32 = 1;
+        var part: u32 = 0;
+        while (part < parts) : (part += 1) {
+            const path = try std.fmt.allocPrint(
+                run.arena,
+                "/builds/{s}/outputs/{s}/{d}",
+                .{ id, output_name, part },
+            );
+            const page = try run.options.sender.send(run.arena, .GET, path, "");
+            const answer = try Answer.read(enum { ok, not_found, not_sealed }, page);
+            // It was sealed above, with both files.
+            if (answer.status != .ok) return error.AnswerUnknown;
+            const said = std.fmt.parseInt(u32, answer.rest, 10) catch return error.AnswerUnknown;
+            if (said == 0 or said > limits.output_parts_max) return error.AnswerUnknown;
+            if (part > 0 and said != parts) return error.AnswerUnknown;
+            parts = said;
+            const base64 = try Answer.text(page);
+            const decoder = std.base64.standard.Decoder;
+            const size = decoder.calcSizeForSlice(base64) catch return error.AnswerUnknown;
+            if (size == 0 or size > limits.output_part_bytes) return error.AnswerUnknown;
+            decoder.decode(try text.addManyAsSlice(size), base64) catch
+                return error.AnswerUnknown;
+        }
+        assert(part == parts);
+        assert(text.items.len > 0);
+        return text.toOwnedSlice();
     }
 
     /// End the build, which is then shown and takes nothing more. False when
@@ -281,8 +410,25 @@ const Run = struct {
     fn seal(run: *Run, id: *const [32]u8) Error!bool {
         const path = try std.fmt.allocPrint(run.arena, "/builds/{s}/seal", .{id});
         const answer = try Answer.read(
-            enum { ok, exists, build_unknown, made_by_other, names_short, files_missing },
-            try run.options.sender.send(run.arena, .POST, path, ""),
+            enum {
+                ok,
+                exists,
+                inputs_differ,
+                build_unknown,
+                malformed,
+                made_by_other,
+                names_short,
+                files_missing,
+                inputs_missing,
+                input_damaged,
+                not_emittable,
+                too_large,
+            },
+            try run.options.sender.send(run.arena, .POST, path, try json(run.arena, .{
+                .operations = @as([]const u8, &run.inputs.operations.hash),
+                .options = @as([]const u8, &run.inputs.options.hash),
+                .project = @as([]const u8, &run.inputs.project.hash),
+            })),
         );
         switch (answer.status) {
             // Sealed already is as good: the id is ours alone.
@@ -291,6 +437,10 @@ const Run = struct {
             .made_by_other => return error.MadeByOther,
             // Every file was named, or `name` had failed.
             .build_unknown, .names_short => return error.AnswerUnknown,
+            // The id is ours alone, and each text was checked.
+            .malformed, .inputs_differ, .inputs_missing => return error.AnswerUnknown,
+            .input_damaged, .not_emittable => return error.ProjectRefused,
+            .too_large => return error.ProjectTooLarge,
         }
     }
 
@@ -375,25 +525,10 @@ const Run = struct {
         }
     }
 
-    fn sources_read(run: *Run) Error![]const facts.File {
-        assert(run.read == null);
-        const reader = run.options.reader;
-        const read = try reader.read(reader.context, run.arena);
-        // The reader read what we hashed, every file of it, and no other.
-        facts.files_check(read);
-        assert(read.len == run.files.len);
-        for (read, run.files) |*file, *ours| {
-            assert(std.mem.eql(u8, file.path, ours.path));
-            assert(file.bytes == ours.text.bytes.len);
-            assert(std.mem.eql(u8, &hash_text(file.text_hash), &ours.text.hash));
-        }
-        return read;
-    }
-
     fn facts_of(run: *const Run, file: *const File) *const facts.File {
         const index = (@intFromPtr(file) - @intFromPtr(run.files.ptr)) / @sizeOf(File);
         assert(file == &run.files[index]);
-        const read = &run.read.?[index];
+        const read = &run.read[index];
         assert(std.mem.eql(u8, read.path, file.path));
         return read;
     }
@@ -489,16 +624,37 @@ const FileSender = struct {
         if (facts_text.bytes.len > limits.facts_bytes_max) return error.FactsTooLarge;
 
         for (0..file_tries_max) |_| {
-            // Asked first: a text any build sent before is not sent again.
-            if (!try sender.text_check(arena, &file.text)) {
-                try sender.text_send(arena, &file.text);
-                if (!try sender.text_check(arena, &file.text)) continue;
-            }
+            if (!try sender.text_sent(arena, &file.text)) continue;
             // Joined and hashed by `save_file`, which reads them.
             try sender.text_send(arena, &facts_text);
             if (try sender.file_save(arena, file, &own, &facts_text)) return;
         }
         return error.PiecesMissing;
+    }
+
+    /// Have the application hold the text whole. False: after every try a
+    /// piece of it is missing.
+    fn text_ensure(
+        sender: *const FileSender,
+        arena: std.mem.Allocator,
+        text: *const Text,
+    ) SendError!bool {
+        for (0..file_tries_max) |_| {
+            if (try sender.text_sent(arena, text)) return true;
+        }
+        return false;
+    }
+
+    /// Send the text unless it is there. Whether it then is.
+    fn text_sent(
+        sender: *const FileSender,
+        arena: std.mem.Allocator,
+        text: *const Text,
+    ) SendError!bool {
+        // Asked first: a text any build sent before is not sent again.
+        if (try sender.text_check(arena, text)) return true;
+        try sender.text_send(arena, text);
+        return sender.text_check(arena, text);
     }
 
     /// Whether the application has the text whole: it joined the pieces and
@@ -654,17 +810,25 @@ const Answer = struct {
     }
 
     fn read(comptime Status: type, page: []const u8) error{AnswerUnknown}!SaidType(Status) {
-        const mark = "<p id=\"answer\">";
-        const start = (std.mem.indexOf(u8, page, mark) orelse return error.AnswerUnknown) +
-            mark.len;
-        const end = std.mem.indexOfScalarPos(u8, page, start, '<') orelse
-            return error.AnswerUnknown;
-        const said = page[start..end];
+        const said = try between(page, "<p id=\"answer\">");
         const word = said[0 .. std.mem.indexOfScalar(u8, said, ' ') orelse said.len];
         return .{
             .status = std.meta.stringToEnum(Status, word) orelse return error.AnswerUnknown,
             .rest = std.mem.trimLeft(u8, said[word.len..], " "),
         };
+    }
+
+    /// The text a page has beside its answer, as base64.
+    fn text(page: []const u8) error{AnswerUnknown}![]const u8 {
+        return between(page, "<p id=\"text\">");
+    }
+
+    fn between(page: []const u8, mark: []const u8) error{AnswerUnknown}![]const u8 {
+        const start = (std.mem.indexOf(u8, page, mark) orelse return error.AnswerUnknown) +
+            mark.len;
+        const end = std.mem.indexOfScalarPos(u8, page, start, '<') orelse
+            return error.AnswerUnknown;
+        return page[start..end];
     }
 };
 

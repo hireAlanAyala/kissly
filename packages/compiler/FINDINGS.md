@@ -135,6 +135,21 @@ Counted also when small.
     not the scanner's, which none does. Whoever sends stopped for both. The
     first is `text_differs` now, as it is of a source. (`facts_differ.test`)
     Exposed by: a reviewer.
+25. Facts that `save_file` takes, and lists that are made of them without a
+    fault, can still be of a project no file can be written from: a route whose
+    address does not begin with `/`, a worker that names 33 actions, an action
+    in the server's own language with no render. Whoever wrote the file's text
+    counted on the build's rules having refused those, and the seal runs none
+    of them. Every such condition is in one function now (`emittable` in
+    `compile_emit.zig`), and the seal says `not_emittable`.
+    (`not_emittable.test`; `src/compile_files_test.zig` has each by itself)
+    Exposed by: the builder's reading, when the code came to be run by an
+    action.
+26. Three actions can make a project file too long to keep. Its tables have a
+    line for every number up to the highest, used or not, so a project whose
+    newest action has the number 1,000 has 300,000 bytes of them. The seal says
+    `too_large`, and the build outside takes such a project. (`seal_large.test`)
+    Exposed by: working out a test for the limit of both files.
 
 `kissly check`'s 6,400 random requests found nothing, and running it by hand
 (a file of 35,200 bytes in three pieces, and one of 128,000 with 198,186 bytes

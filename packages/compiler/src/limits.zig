@@ -38,16 +38,38 @@ pub const path_bytes_max = 255;
 pub const files_max = 65_536;
 
 /// What the server holds a project to, and the text of its files with it.
-/// Its own are `statuses_max` and `worker_operations_max`
+/// Its own are `operations_max`, `statuses_max` and `worker_operations_max`
 /// (`src/dte/protocol.zig`) and `body_max_floor` and `body_max_ceiling`
 /// (`src/dte/http.zig`), with the reason of each; Kissly's build is not
 /// made when one here is another number (`src/annotation_emit.zig`).
+pub const operations_max = 1_000;
 pub const statuses_max = 1_000;
 pub const worker_operations_max = 32;
 pub const body_max_floor = 1024;
 pub const body_max_ceiling = 65_535;
 
+/// What `seal_build` is given at once: every fact of a build and its other
+/// inputs, as the rows that hold them. One action's rows have room for
+/// 235,544 bytes at our `body_max`; the rest is for what the sums leave out.
+/// The scanner takes a project with more.
+pub const seal_bytes_max = 150_000;
+
+/// A generated file is kept in parts of at most this: one value of a write
+/// holds 65,535 bytes, and a page a part as base64 (`output_text_bytes`).
+pub const output_part_bytes = 60_000;
+pub const output_text_bytes = std.base64.standard.Encoder.calcSize(output_part_bytes);
+
+/// Both generated files together: an action's writes have room for 262,144
+/// bytes, with their SQL.
+pub const outputs_bytes_max = 200_000;
+
+/// The parts of one generated file, each at least as long as
+/// `output_part_bytes` less a character cut in two.
+pub const output_parts_max = 4;
+
 comptime {
+    assert(output_parts_max * (output_part_bytes - 3) >= outputs_bytes_max);
+    assert(output_text_bytes == 80_000);
     assert(piece_text_bytes == 16_000);
     assert(source_parts_max == 11);
     assert(facts_parts_max == 17);

@@ -3028,13 +3028,7 @@ pub const SqlStringIterator = struct {
     }
 };
 
-pub fn worker_declared(annotations: []const Annotation, name: []const u8) bool {
-    assert(name.len > 0);
-    for (annotations) |ann| {
-        if (ann.phase == .worker and std.mem.eql(u8, ann.operation, name)) return true;
-    }
-    return false;
-}
+pub const worker_declared = annotation_emit.worker_declared;
 
 /// Extract the first whitespace-delimited word from a SQL string.
 pub fn sql_first_keyword(sql: []const u8) ?[]const u8 {
@@ -4502,38 +4496,7 @@ pub fn cron_prefetch_check(diagnostics: *Diagnostics, annotations: []const Annot
     }
 }
 
-/// Mark as reads the operations whose scanned `[handle]` cannot write,
-/// as workers those with a `[worker]` phase, and as submitted those a
-/// worker names (`targets`). `reads` are of the annotations, at their
-/// indexes.
-pub fn registry_derive_mutations(
-    registry: []OperationEntry,
-    annotations: []const Annotation,
-    reads: []const compile_facts_scan.Read,
-    targets: []const WorkerTarget,
-) void {
-    for (registry) |*entry| {
-        assert(entry.mutation);
-        assert(!entry.worker);
-        assert(!entry.submitted);
-        if (entry.value == registry_value_root) {
-            entry.mutation = false;
-            continue;
-        }
-        entry.worker = worker_declared(annotations, entry.name);
-        entry.submitted = annotation_binding.worker_target_find(targets, entry.name) != null;
-        // `worker_targets_check` refused a worker a worker names.
-        if (entry.worker) assert(!entry.submitted);
-        // A worker has no [handle]: a mutation keeps it out of the
-        // reads. A submitted operation's commit is in the log, with the
-        // end of the run it records, whatever it writes.
-        if (entry.worker or entry.submitted) continue;
-        entry.mutation = for (annotations, reads) |ann, read| {
-            if (ann.phase != .execute) continue;
-            if (std.mem.eql(u8, ann.operation, entry.name)) break read.may_write;
-        } else true;
-    }
-}
+pub const registry_derive_mutations = annotation_emit.registry_derive_mutations;
 
 /// Whether operation `name`'s scanned `[handle]` may write or dispatch.
 /// A skipped `[handle]` cannot. An operation with no `[handle]` in the

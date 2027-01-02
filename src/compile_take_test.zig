@@ -17,7 +17,7 @@ const Fact = facts.Fact;
 /// A list as `json_read` takes it, whatever its facts are: what
 /// `facts.json_write` writes, without its asserts. The raw fields are
 /// written here and below, which no other file may: a list nobody made.
-fn list_text(arena: std.mem.Allocator, list: []const Fact) ![]const u8 {
+pub fn list_text(arena: std.mem.Allocator, list: []const Fact) ![]const u8 {
     var text = std.ArrayList(u8).init(arena);
     const w = text.writer();
     try w.writeByte('[');
@@ -40,7 +40,7 @@ fn list_text(arena: std.mem.Allocator, list: []const Fact) ![]const u8 {
 }
 
 /// `good` with a few of its facts changed, left out, said twice or moved.
-fn damaged(arena: std.mem.Allocator, prng: *PRNG, good: []const Fact) ![]const Fact {
+pub fn damaged(arena: std.mem.Allocator, prng: *PRNG, good: []const Fact) ![]const Fact {
     var list = std.ArrayList(Fact).init(arena);
     try list.appendSlice(good);
     for (0..prng.range_inclusive(u32, 1, 3)) |_| {
